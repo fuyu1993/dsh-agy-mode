@@ -42,7 +42,8 @@
     "./locale/*.json": "./locale/*.json",
     "./icon": "./icon.svg",
     "./package.json": "./package.json",
-    "./stream-parser": "./stream-parser.js"
+    "./stream-parser": "./stream-parser.js",
+    "./dashboard-store": "./dashboard-store.js"
   },
   "files": [
     "scripts",
@@ -52,6 +53,7 @@
     "config.js",
     "config-model.js",
     "stream-parser.js",
+    "dashboard-store.js",
     "config-runtime.js",
     "client.js",
     "cordis.patch.yml",
