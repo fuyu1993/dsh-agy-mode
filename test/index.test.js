@@ -1278,3 +1278,154 @@ test('a shell edit during an in-flight review still keeps the gate shut', async 
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+// --- the dashboard's Host-side wiring ---
+
+/** A context with the services the dashboard touches, and nothing more. */
+function makeDashboardCtx({ spare = '', subprocess } = {}) {
+  const services = new Map()
+  const cleanups = []
+  if (subprocess !== undefined) services.set('subprocess', subprocess)
+  const route = { registered: undefined, disposed: false }
+  if (spare === 'webServer') {
+    services.set('webServer', {
+      register(r) { route.registered = r; return () => { route.disposed = true } },
+    })
+  }
+  const ctx = {
+    services,
+    route,
+    provide(name, value) {
+      if (services.has(name)) throw new Error(`service "${name}" has already been registered`)
+      services.set(name, value)
+      const dispose = () => services.delete(name)
+      cleanups.push(dispose)
+      return dispose
+    },
+    set(name, value) {
+      if (!services.has(name)) throw new Error(`cannot set property "${name}" without provide`)
+      services.set(name, value)
+    },
+    get: name => services.get(name),
+    effect(factory) { const d = factory(); if (typeof d === 'function') cleanups.push(d); return d },
+    inject(_deps, callback) { callback(this) },
+  }
+  return { ctx, services, cleanups, route }
+}
+
+test('the dashboard store is provided and removed with the configuration row', async () => {
+  const { mountConfig, DASHBOARD_SERVICE } = await import('../config-runtime.js')
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-agy-dash-'))
+  try {
+    const { ctx, services, cleanups } = makeDashboardCtx()
+    mountConfig(ctx, {}, { reader: () => ({}), schedule: () => 0, repeat: () => 0, cancel: () => {}, storageDir: dir })
+    const dashboard = services.get(DASHBOARD_SERVICE)
+    assert.equal(typeof dashboard.startCall, 'function')
+
+    const id = dashboard.startCall({ rootId: 'root-1', tool: 'agy_consult' })
+    dashboard.pushConsole(id, 'working')
+    const snap = dashboard.snapshot({ rootId: 'root-1', consoleCallId: id })
+    assert.equal(snap.activeCalls.length, 1)
+    assert.deepEqual(snap.console.lines, ['working'])
+
+    for (const cleanup of cleanups) cleanup()
+    assert.equal(services.has(DASHBOARD_SERVICE), false)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('the row still mounts when the profile has no web server', async () => {
+  // A headless profile must load the configuration row; only the route is lost.
+  const { mountConfig, DASHBOARD_SERVICE, DEFAULTS_SERVICE } = await import('../config-runtime.js')
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-agy-noweb-'))
+  try {
+    const { ctx, services } = makeDashboardCtx()
+    mountConfig(ctx, {}, { reader: () => ({}), schedule: () => 0, repeat: () => 0, cancel: () => {}, storageDir: dir })
+    assert.equal(services.has(DEFAULTS_SERVICE), true)
+    assert.equal(services.has(DASHBOARD_SERVICE), true)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('the route is registered on a web server and disposed with the row', async () => {
+  const { mountConfig } = await import('../config-runtime.js')
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-agy-route-'))
+  try {
+    const { ctx, route, cleanups } = makeDashboardCtx({ spare: 'webServer' })
+    mountConfig(ctx, {}, { reader: () => ({}), schedule: () => 0, repeat: () => 0, cancel: () => {}, storageDir: dir })
+    assert.equal(route.registered?.kind, 'prefix')
+    assert.equal(route.registered?.path, '/api/agy-dashboard')
+    assert.equal(typeof route.registered?.handler, 'function')
+    for (const cleanup of cleanups) cleanup()
+    assert.equal(route.disposed, true)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('a quota probe parses the real /usage envelope and is cached', async () => {
+  const { mountConfig } = await import('../config-runtime.js')
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-agy-quota-'))
+  // The measured envelope, trimmed to the fields that matter.
+  const payload = JSON.stringify({
+    command: {
+      data: {
+        groups: [{
+          name: 'Gemini Models',
+          buckets: [{ id: 'gemini-weekly', name: 'Weekly Limit Remaining', window: 'weekly', remaining_fraction: 0.875, reset_time: '2026-12-03T07:17:15Z' }],
+        }],
+      },
+    },
+  })
+  let spawns = 0
+  const subprocess = {
+    async resolveExecutable(cmd) { return cmd },
+    spawn() {
+      spawns += 1
+      return {
+        done: Promise.resolve({ exitCode: 0 }),
+        collected: { stdout: { readFrom: () => ({ text: payload }) }, stderr: { readFrom: () => ({ text: '' }) } },
+      }
+    },
+  }
+  try {
+    const { ctx, services } = makeDashboardCtx({ subprocess })
+    const runtime = mountConfig(ctx, {}, {
+      reader: () => ({}), schedule: () => 0, repeat: () => 0, cancel: () => {}, storageDir: dir, cwd: dir,
+    })
+    const first = await runtime.probeQuota({ force: false })
+    assert.equal(first.status, 'ok')
+    assert.equal(first.groups[0].name, 'Gemini Models')
+    assert.equal(first.groups[0].buckets[0].remaining, 0.875)
+    assert.ok(services.has('agyDashboard'))
+
+    // Second read inside the TTL must not start another process.
+    await runtime.probeQuota({ force: false })
+    assert.equal(spawns, 1)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('a failed quota probe degrades to a status the panel can render', async () => {
+  const { mountConfig } = await import('../config-runtime.js')
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-agy-quotafail-'))
+  const subprocess = {
+    async resolveExecutable() { throw new Error('ENOENT') },
+    spawn() { throw new Error('should not spawn') },
+  }
+  try {
+    const { ctx } = makeDashboardCtx({ subprocess })
+    const runtime = mountConfig(ctx, {}, {
+      reader: () => ({}), schedule: () => 0, repeat: () => 0, cancel: () => {}, storageDir: dir, cwd: dir,
+    })
+    const result = await runtime.probeQuota({ force: true })
+    // Never a throw: the panel needs a value to render, not an exception.
+    assert.equal(result.status, 'error')
+    assert.match(result.error, /ENOENT/)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
