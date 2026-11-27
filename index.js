@@ -32,6 +32,7 @@ import { homedir, tmpdir } from 'node:os'
 import { createHash, randomUUID } from 'node:crypto'
 import { lstat, readFile, realpath, stat, unlink } from 'node:fs/promises'
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { createStreamParser } from './stream-parser.js'
 
 export const name = 'agy-planner'
 // Required services only; everything else is read through ctx.get() so the
@@ -554,6 +555,14 @@ export function apply(ctx, config = {}) {
    * CLI cannot resume it.
    */
   const conversations = new Map()
+
+  /**
+   * Whether this `agy` build accepts `--output-format stream-json`.
+   *
+   * Discovered once: a build that rejects it will reject it every time, and
+   * retrying on each call would cost an extra process launch per tool call.
+   */
+  let streamJsonSupported = true
 
   /** Per-task-root mutex so parallel calls do not race on the same agy conversation. */
   const conversationLocks = new Map()
@@ -1208,16 +1217,42 @@ export function apply(ctx, config = {}) {
 
     const executable = await ctx.subprocess.resolveExecutable(command, undefined, exec.signal)
 
+    // The dashboard store lives on the Host row and is reached through the
+    // context, so it is optional: a Host without the dashboard still runs every
+    // tool, and `agy so far:` keeps working on its own.
+    const dashboard = ctx.get('agyDashboard')
+    const sessionId = exec.agent?.session?.id
+    let callId
+    if (dashboard !== undefined) {
+      callId = dashboard.startCall({
+        rootId,
+        sessionId: typeof sessionId === 'string' ? sessionId : undefined,
+        cwd,
+        tool: purpose,
+        tier: purpose,
+        model,
+        effort,
+      })
+    }
+
     return withRootLock(rootId, async () => {
       const logFile = join(tmpdir(), `dsh-agy-${process.pid}-${randomUUID().slice(0, 8)}.log`)
 
-      /** One attempt. `resume` is the conversation id to continue, if any. */
-      const attempt = async (resume) => {
+      /**
+       * One attempt. `resume` is the conversation id to continue, if any.
+       *
+       * stdout is read incrementally while the process runs, not once at the end:
+       * `readFrom(fromByte)` returns everything written since that offset, which
+       * is what lets the dashboard show progress. A reader that reports no
+       * `nextOffset` cannot be polled (an older provider, or a test double), so
+       * that case falls back to the single post-exit read this code always did.
+       */
+      const attempt = async (resume, useStream) => {
         const argv = [
           executable,
           '--print', boundedPrompt,
           '--dangerously-skip-permissions',
-          '--output-format', 'json',
+          '--output-format', useStream ? 'stream-json' : 'json',
           // The CLI's own plan mode is read-only: it may inspect, never modify.
           '--mode', 'plan',
         ]
@@ -1241,8 +1276,56 @@ export function apply(ctx, config = {}) {
           graceMs: 5000,
           signal: exec.signal,
         })
-        const { exitCode } = await handle.done
-        return { exitCode, stdout: textOf(handle.collected.stdout), stderr: textOf(handle.collected.stderr) }
+
+        const parser = createStreamParser({
+          onConsoleLine: line => {
+            if (callId !== undefined) dashboard?.pushConsole(callId, line)
+          },
+        })
+        let offset = 0
+        let pollable = useStream
+        const drain = () => {
+          if (!pollable) return
+          const reader = handle.collected?.stdout
+          if (reader === undefined) return
+          // Bounded: a fast producer must not spin this loop forever in one tick.
+          for (let i = 0; i < 64; i += 1) {
+            const chunk = reader.readFrom(offset)
+            if (chunk === undefined || chunk === null) break
+            if (typeof chunk.nextOffset !== 'number') {
+              pollable = false
+              return
+            }
+            if (chunk.lossy === true) parser.markLossy()
+            if (typeof chunk.text === 'string' && chunk.text.length > 0) parser.push(chunk.text)
+            if (chunk.nextOffset <= offset) break
+            offset = chunk.nextOffset
+          }
+        }
+
+        const timer = useStream ? setInterval(drain, 300) : undefined
+        let exitCode
+        try {
+          drain()
+          ;({ exitCode } = await handle.done)
+        } finally {
+          if (timer !== undefined) clearInterval(timer)
+        }
+        // The final result event often lands between the last tick and exit, so
+        // the drain after `done` is not optional.
+        if (pollable) drain()
+        else parser.push(textOf(handle.collected.stdout))
+
+        const parsed = parser.finish()
+        return {
+          exitCode,
+          stream: parsed,
+          stderr: textOf(handle.collected.stderr),
+          // Kept for the legacy path: one string to report and to classify.
+          get stdout() {
+            return parsed.result !== undefined ? '' : (parsed.raw ?? '')
+          },
+        }
       }
 
       // Reuse the conversation only when enabled, same cwd, and under turn cap.
@@ -1251,21 +1334,34 @@ export function apply(ctx, config = {}) {
       let resume = known !== undefined && known.cwd === cwd && known.turns < maxConversationTurns ? known.id : undefined
       if (key !== undefined && resume === undefined) conversations.delete(key)
 
+      // Stream-json is what makes live progress possible, but an older CLI may
+      // not accept it. One rejection turns it off for the rest of the process
+      // rather than retrying it on every call.
+      let useStream = streamJsonSupported
       let output
       let transientAttempts = 0
       try {
         for (; ;) {
-          output = await attempt(resume)
+          output = await attempt(resume, useStream)
           if (output.exitCode === 0) break
-          const haystack = `${output.stdout}\n${output.stderr}`
+          const haystack = `${output.raw ?? ''}\n${output.stderr}`
+          // An older CLI that does not know the format must not fail the task.
+          if (useStream && /(?:invalid|unknown|unsupported|unrecognized).*(?:stream-json|output-format)|(?:stream-json).*(?:invalid|unknown|unsupported)/i.test(haystack)) {
+            useStream = false
+            streamJsonSupported = false
+            if (callId !== undefined) dashboard?.pushConsole(callId, '[fallback] this agy build does not accept --output-format stream-json; using json')
+            continue
+          }
           // A conversation the CLI cannot resume must not fail the task: start cold once.
           if (resume !== undefined) {
             conversations.delete(key)
             resume = undefined
+            if (callId !== undefined) dashboard?.markAttempt(callId, 'conversation could not be resumed; starting cold')
             continue
           }
           if (transientAttempts < retries && transientHint(haystack) && !exec.signal?.aborted) {
             transientAttempts += 1
+            if (callId !== undefined) dashboard?.markAttempt(callId, `transient failure, attempt ${transientAttempts}`)
             await new Promise(resolve => setTimeout(resolve, 400 * transientAttempts))
             continue
           }
@@ -1274,7 +1370,9 @@ export function apply(ctx, config = {}) {
 
         if (output.exitCode !== 0) {
           const hint = authHint(output.stderr)
-          const transient = transientHint(`${output.stdout}\n${output.stderr}`)
+          const haystack = `${output.raw ?? ''}\n${output.stderr}`
+          const transient = transientHint(haystack)
+          if (callId !== undefined) dashboard?.finishCall(callId, { status: 'error', error: `exit ${output.exitCode}` })
           throw new Error(`agy exited with code ${output.exitCode}${hint === undefined ? '' : `. ${hint}`}${
             transient ? ' The gateway or account looked temporarily unavailable; retrying the same call later may work, or run it on another model.' : ''
           }\n${summarise(output.stderr, 4000)}`)
@@ -1283,17 +1381,71 @@ export function apply(ctx, config = {}) {
         await unlink(logFile).catch(() => {})
       }
 
-      let parsed
-      try {
-        parsed = JSON.parse(output.stdout)
-      } catch {
-        // Plain-text output from an older CLI: report the raw answer.
-        const plain = summarise(output.stdout)
-        if (plain.length === 0) {
-          const hint = authHint(output.stderr)
-          throw new Error(`agy returned an empty answer.${hint === undefined ? ` stderr: ${summarise(output.stderr, 2000)}` : ` ${hint}`}`)
+      const streamed = output.stream
+      const parsed = streamed?.result
+      if (parsed === undefined) {
+        // Not stream-json: either an older CLI's single object, or plain prose.
+        // `stream.raw` holds whatever did not parse as an event.
+        const raw = streamed?.raw ?? output.raw ?? ''
+        let legacy
+        try {
+          legacy = JSON.parse(raw)
+        } catch {
+          const plain = summarise(raw)
+          if (plain.length === 0) {
+            const hint = authHint(output.stderr)
+            if (callId !== undefined) dashboard?.finishCall(callId, { status: 'error', error: 'empty answer' })
+            throw new Error(`agy returned an empty answer.${hint === undefined ? ` stderr: ${summarise(output.stderr, 2000)}` : ` ${hint}`}`)
+          }
+          if (callId !== undefined) dashboard?.finishCall(callId, { status: 'ok' })
+          return { plain, model, effort, cost: rootId === undefined ? undefined : costLine(rootId) }
         }
-        return { plain, model, effort, cost: rootId === undefined ? undefined : costLine(rootId) }
+        return finishFromResult(normaliseResult(legacy, legacy.conversation_id), raw)
+      }
+      return finishFromResult(parsed, streamed.raw ?? '')
+
+      /**
+       * Shared tail for both paths: validate the status, remember the
+       * conversation, account the tokens, and shape the tool's return value.
+       * @param result - a normalised result.
+       * @param raw - unpreprocessed text, for error reporting.
+       */
+      function finishFromResult(result, raw) {
+        if (result === undefined) {
+          throw new Error(`agy returned output this plugin could not read: ${summarise(raw, 2000)}`)
+        }
+        if (result.status !== undefined && result.status !== 'SUCCESS') {
+          if (callId !== undefined) dashboard?.finishCall(callId, { status: 'error', error: `agy reported ${result.status}` })
+          throw new Error(`agy reported ${result.status}: ${summarise(result.response || output.stderr, 2000)}`)
+        }
+        if (reuseConversations && key !== undefined && typeof result.conversationId === 'string') {
+          boundedSet(conversations, key, {
+            id: result.conversationId,
+            turns: typeof result.numTurns === 'number' ? result.numTurns : 1,
+            cwd,
+          })
+        }
+        if (rootId !== undefined) recordSpend(rootId, result.usage)
+        if (callId !== undefined) dashboard?.finishCall(callId, {
+          status: 'ok',
+          usage: result.usage,
+          durationMs: result.durationMs,
+        })
+        // Shape the tool's return value here rather than in a shared helper:
+        // `model`, `effort` and `costLine` are per-call, so a helper outside this
+        // closure would have to take four parameters to do the same job.
+        const usage = result.usage === undefined ? undefined : JSON.stringify(result.usage)
+        const cost = rootId === undefined ? undefined : costLine(rootId)
+        const answer = typeof result.response === 'string' && result.response.length > 0 ? result.response : raw
+        if (result.structured === undefined) {
+          const plain = summarise(answer)
+          if (plain.length === 0) {
+            const hint = authHint(output.stderr)
+            throw new Error(`agy returned no structured output and an empty answer.${hint === undefined ? '' : ` ${hint}`}`)
+          }
+          return { plain, model, effort, usage, cost }
+        }
+        return { structured: result.structured, plain: summarise(answer), model, effort, usage, cost }
       }
 
       if (parsed.status !== undefined && parsed.status !== 'SUCCESS') {
@@ -1308,21 +1460,6 @@ export function apply(ctx, config = {}) {
           cwd,
         })
       }
-      if (rootId !== undefined) recordSpend(rootId, parsed.usage)
-
-      const usage = parsed.usage === undefined ? undefined : JSON.stringify(parsed.usage)
-      const cost = rootId === undefined ? undefined : costLine(rootId)
-      const structured = parsed.structured_output
-      const answer = typeof parsed.response === 'string' ? parsed.response : output.stdout
-      if (structured === undefined) {
-        const plain = summarise(answer)
-        if (plain.length === 0) {
-          const hint = authHint(output.stderr)
-          throw new Error(`agy returned no structured output and an empty answer.${hint === undefined ? '' : ` ${hint}`}`)
-        }
-        return { plain, model, effort, usage, cost }
-      }
-      return { structured, plain: summarise(answer), model, effort, usage, cost }
     })
   }
 
