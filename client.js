@@ -18,6 +18,9 @@ window.__ModuleLoader__.load({
 
     const React = require('react')
     const h = React.createElement
+    // The dashboard's view layer lives in its own module so this factory stays a
+    // wiring file rather than a 900-line component dump.
+    const { createDashboardView, DASHBOARD_STYLE } = require('./dashboard-view.js')
     const { useState, useCallback, useSyncExternalStore } = React
 
     /** Profile entry id of the Host configuration row; also the settings namespace. */
@@ -58,6 +61,35 @@ window.__ModuleLoader__.load({
       saving: '保存中…',
       saved: '已保存',
       saveFailed: '保存失败，请重试。',
+      dashTitle: 'agy 运行看板',
+      dashTabCurrent: '本次任务',
+      dashTabHistory: '历史',
+      dashCalls: '调用',
+      dashThisTask: '本次任务',
+      dashInput: '输入',
+      dashOutput: '输出',
+      dashThinking: 'thinking',
+      dashLatency: '耗时',
+      dashHitRate: '缓存命中',
+      dashCached: '缓存读',
+      dashNewInput: '新增输入',
+      dashRunning: '运行中',
+      dashIdle: '空闲',
+      dashFinished: '已结束',
+      dashConsole: 'agy 输出',
+      dashConsoleEmpty: '还没有输出行。',
+      dashNoCalls: '本次任务还没有已完成的调用。',
+      dashNoHistory: '还没有历史记录。',
+      dashQuotaWeekly: '周',
+      dashQuotaFiveHour: '5 小时',
+      dashQuotaUnknown: '额度读取中…',
+      dashQuotaUnavailable: '额度不可用',
+      dashRefreshQuota: '刷新额度',
+      dashRefreshing: '读取中…',
+      dashLoadFailed: '读取看板失败：',
+      dashFootnote: '额度与 token 来自 agy 自身输出；调用历史存在 ~/.dsh/agy-mode。控制台仅在本次运行内保留。',
+      dashOpen: 'agy 运行看板',
+      dashClose: '关闭',
     }
 
     const en = {
@@ -83,6 +115,35 @@ window.__ModuleLoader__.load({
       saving: 'Saving…',
       saved: 'Saved',
       saveFailed: 'The save did not land. Try again.',
+      dashTitle: 'agy runtime',
+      dashTabCurrent: 'This task',
+      dashTabHistory: 'History',
+      dashCalls: 'calls',
+      dashThisTask: 'this task',
+      dashInput: 'input',
+      dashOutput: 'output',
+      dashThinking: 'thinking',
+      dashLatency: 'latency',
+      dashHitRate: 'cache hit',
+      dashCached: 'cache read',
+      dashNewInput: 'new input',
+      dashRunning: 'running',
+      dashIdle: 'idle',
+      dashFinished: 'finished',
+      dashConsole: 'agy output',
+      dashConsoleEmpty: 'No output lines yet.',
+      dashNoCalls: 'No finished calls in this task yet.',
+      dashNoHistory: 'No history yet.',
+      dashQuotaWeekly: 'weekly',
+      dashQuotaFiveHour: '5h',
+      dashQuotaUnknown: 'Reading quota…',
+      dashQuotaUnavailable: 'Quota unavailable',
+      dashRefreshQuota: 'Refresh quota',
+      dashRefreshing: 'Reading…',
+      dashLoadFailed: 'Could not read the dashboard: ',
+      dashFootnote: 'Quota and tokens come from agy itself; call history is stored under ~/.dsh/agy-mode. The console is kept for this run only.',
+      dashOpen: 'agy runtime dashboard',
+      dashClose: 'Close',
     }
 
     const CSS = `
@@ -106,6 +167,14 @@ window.__ModuleLoader__.load({
 .agy-note-ok{color:var(--dsw-alias-state-success-primary,light-dark(#1a7f5a,#4cc38a))}
 .agy-note-err{color:var(--dsw-alias-state-error-primary,light-dark(#c02b45,#ef6b7e))}
 .agy-models{margin:0;padding:8px 10px;max-height:150px;overflow:auto;border:1px solid var(--dsw-alias-border-secondary,light-dark(#e3e6ec,#2c313c));border-radius:8px;background:var(--dsw-alias-bg-layer-1,light-dark(#ffffff,#12151b));font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;line-height:17px;white-space:pre-wrap;word-break:break-word}
+.agy-dash-trigger{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 8px;border:1px solid var(--dsw-alias-border-primary,light-dark(#d7dbe3,#353b48));border-radius:6px;background:var(--dsw-alias-bg-layer-1,light-dark(#ffffff,#12151b));color:inherit;font:inherit;font-size:11px;cursor:pointer}
+.agy-dash-trigger:hover{background:var(--dsw-alias-bg-layer-2,light-dark(#f2f4f7,#1a1e26))}
+.agy-dash-trigger-glyph{font-family:var(--dsw-alias-font-family-mono,ui-monospace,monospace);font-size:11px;letter-spacing:.02em}
+.agy-dash-trigger-label{font-size:11px}
+.agy-dash-overlay{position:fixed;inset:0;z-index:2147483000;display:flex;align-items:center;justify-content:center;padding:24px;background:light-dark(rgba(15,17,21,.34),rgba(0,0,0,.58))}
+.agy-dash-modal{position:relative;width:min(880px,100%);max-height:86vh;overflow:auto;padding:18px 20px;border:1px solid var(--dsw-alias-border-secondary,light-dark(#e3e6ec,#2c313c));border-radius:14px;background:var(--dsw-alias-bg-layer-1,light-dark(#ffffff,#12151b));box-shadow:0 18px 48px light-dark(rgba(15,17,21,.18),rgba(0,0,0,.6))}
+.agy-dash-close{position:absolute;top:10px;inset-inline-end:12px;width:26px;height:26px;border:none;border-radius:6px;background:transparent;color:inherit;font-size:18px;line-height:1;cursor:pointer}
+.agy-dash-close:hover{background:var(--dsw-alias-bg-layer-2,light-dark(#f2f4f7,#1a1e26))}
 `
 
     /**
@@ -258,6 +327,89 @@ window.__ModuleLoader__.load({
       )
     }
 
+    /**
+     * The sidebar entry: a compact trigger that opens the panel.
+     *
+     * The footer seat is narrow (about 40px collapsed), so it shows a glyph and a
+     * live dot rather than figures — text there would break the sidebar. The full
+     * panel opens over the app, which is the only place with room for it.
+     */
+    function DashboardTrigger(props) {
+      const ReactDOM = require('react-dom')
+      const [open, setOpen] = useState(false)
+      // `wide` is the footer's own hint about available width; the label appears
+      // only when there is room for it.
+      const wide = props?.wide === true
+      return h(React.Fragment, null,
+        h('button', {
+          type: 'button',
+          className: 'agy-dash-trigger',
+          title: t('dashOpen'),
+          'aria-label': t('dashOpen'),
+          onClick: () => setOpen(value => !value),
+        },
+          h('span', { className: 'agy-dash-trigger-glyph' }, 'agy'),
+          wide ? h('span', { className: 'agy-dash-trigger-label' }, 'agy') : null,
+        ),
+        open
+          ? ReactDOM.createPortal(
+            h('div', {
+              className: 'agy-dash-overlay',
+              role: 'dialog',
+              'aria-modal': 'true',
+              onClick: (event) => { if (event.target === event.currentTarget) setOpen(false) },
+            },
+              h('div', { className: 'agy-dash-modal' },
+                h('button', {
+                  type: 'button',
+                  className: 'agy-dash-close',
+                  'aria-label': t('dashClose'),
+                  onClick: () => setOpen(false),
+                }, '×'),
+                h(DashboardPanel, {}),
+              ),
+            ),
+            document.body,
+          )
+          : null,
+      )
+    }
+
+    /** Locale keys the dashboard adds, layered over the card's table. */
+    function dashStrings(bound) {
+      return {
+        title: bound('dashTitle'),
+        tabCurrent: bound('dashTabCurrent'),
+        tabHistory: bound('dashTabHistory'),
+        calls: bound('dashCalls'),
+        thisTask: bound('dashThisTask'),
+        input: bound('dashInput'),
+        output: bound('dashOutput'),
+        thinking: bound('dashThinking'),
+        latency: bound('dashLatency'),
+        hitRate: bound('dashHitRate'),
+        cached: bound('dashCached'),
+        newInput: bound('dashNewInput'),
+        running: bound('dashRunning'),
+        idle: bound('dashIdle'),
+        finished: bound('dashFinished'),
+        console: bound('dashConsole'),
+        consoleEmpty: bound('dashConsoleEmpty'),
+        noCalls: bound('dashNoCalls'),
+        noHistory: bound('dashNoHistory'),
+        quotaWeekly: bound('dashQuotaWeekly'),
+        quotaFiveHour: bound('dashQuotaFiveHour'),
+        quotaUnknown: bound('dashQuotaUnknown'),
+        quotaUnavailable: bound('dashQuotaUnavailable'),
+        refreshQuota: bound('dashRefreshQuota'),
+        refreshing: bound('dashRefreshing'),
+        loadFailed: bound('dashLoadFailed'),
+        footnote: bound('dashFootnote'),
+        dashOpen: bound('dashOpen'),
+        dashClose: bound('dashClose'),
+      }
+    }
+
     return {
       name: 'dsh-agy-mode',
       // `configForms` is the only data path: the model catalog arrives as a
@@ -275,6 +427,25 @@ window.__ModuleLoader__.load({
           key: 'dsh-agy-mode',
           locale: NS,
         }, (props) => h(SettingsCard, { ...props, t: { ...t, t, form } })))
+
+        // The dashboard lives in the sidebar footer, not on this bundle's page:
+        // it is something to glance at while working, not a setting.
+        const { DashboardPanel } = createDashboardView(React, dashStrings(t))
+
+        ctx.effect(() => {
+          const style = document.createElement('style')
+          style.setAttribute('data-agy-dashboard', '')
+          style.textContent = DASHBOARD_STYLE
+          document.head.appendChild(style)
+          return () => style.remove()
+        }, 'agy-mode:dashboard-style')
+
+        ctx.slots.inject('sidebar.footer.action', () => ctx.slots.register({
+          name: 'sidebar.footer.action',
+          id: 'agy-mode-dashboard',
+          order: 20,
+          locale: NS,
+        }, DashboardTrigger))
       },
     }
   },
