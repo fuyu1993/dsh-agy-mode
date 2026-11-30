@@ -1482,10 +1482,6 @@ export function apply(ctx, config = {}) {
         if (result.structured === undefined) return { plain, model, effort, usage, cost }
         return { structured: result.structured, plain, model, effort, usage, cost }
       }
-
-      if (parsed.status !== undefined && parsed.status !== 'SUCCESS') {
-        throw new Error(`agy reported ${parsed.status}: ${summarise(parsed.response ?? output.stderr, 2000)}`)
-      }
       } catch (error) {
         settleOnFailure(error)
         throw error

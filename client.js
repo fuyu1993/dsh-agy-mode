@@ -465,6 +465,9 @@ window.__ModuleLoader__.load({
             setError(undefined)
             return next
           } catch (failure) {
+            // A failure from a superseded poll must not surface either: it would
+            // report an error for a task the user already left.
+            if (generation !== generationRef.current) return undefined
             // Keep the last good snapshot on screen: a flicker to empty on one
             // failed poll reads as "the dashboard broke".
             setError(String(failure?.message ?? failure))
