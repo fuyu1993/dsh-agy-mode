@@ -44,8 +44,7 @@
     "./package.json": "./package.json",
     "./stream-parser": "./stream-parser.js",
     "./dashboard-store": "./dashboard-store.js",
-    "./dashboard-http": "./dashboard-http.js",
-    "./dashboard-view": "./dashboard-view.js"
+    "./dashboard-http": "./dashboard-http.js"
   },
   "files": [
     "scripts",
@@ -59,7 +58,6 @@
     "dashboard-http.js",
     "config-runtime.js",
     "client.js",
-    "dashboard-view.js",
     "cordis.patch.yml",
     "locale/*.json",
     "docs",

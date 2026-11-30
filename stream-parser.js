@@ -62,6 +62,8 @@ export function createStreamParser(options = {}) {
   const consoleLines = []
   /** Live counters, for the "still running" panel. */
   let sawDelta = false
+  /** Per-step text fragments waiting for a newline or completion. */
+  const deltaBuffers = new Map()
 
   const remember = (line) => {
     consoleLines.push(line)
@@ -87,10 +89,27 @@ export function createStreamParser(options = {}) {
     if (delta !== undefined && delta.length > 0) {
       sawDelta = true
       // Text deltas are the model's own prose. Emitting one line per token would
-      // flood the panel, so a delta only produces a line when it ends a sentence
-      // or is substantial; the live panel shows the tail separately.
-      if (delta.includes('\n') || delta.length >= 80) emit(clip(`[step ${index ?? '?'} · ${type ?? 'text'}] ${delta.trim()}`))
+      // flood the panel, so fragments are buffered per step and flushed on a
+      // newline, a substantial length, or completion — dropping them would lose
+      // output that never happens to contain a newline.
+      const key = index ?? 0
+      const pending = (deltaBuffers.get(key) ?? '') + delta
+      if (pending.includes('\n') || pending.length >= 80) {
+        emit(clip(`[step ${key} · ${type ?? 'text'}] ${pending.trim()}`))
+        deltaBuffers.delete(key)
+      } else {
+        deltaBuffers.set(key, pending)
+      }
       return
+    }
+    // A step finishing flushes whatever it had buffered.
+    if (state === 'DONE') {
+      const key = index ?? 0
+      const rest = deltaBuffers.get(key)
+      if (rest !== undefined && rest.trim().length > 0) {
+        emit(clip(`[step ${key} · ${type ?? 'text'}] ${rest.trim()}`))
+        deltaBuffers.delete(key)
+      }
     }
     // A state transition is worth a line; a bare DONE for a text step is not.
     if (state === 'ACTIVE' && type !== undefined && type !== 'agent_response') {
@@ -175,6 +194,11 @@ export function createStreamParser(options = {}) {
     const tail = pending.trim()
     pending = ''
     if (tail.length > 0) consume(tail)
+    // Anything still buffered belongs to a step that never completed.
+    for (const [index, rest] of deltaBuffers) {
+      if (rest.trim().length > 0) emit(clip(`[step ${index}] ${rest.trim()}`))
+    }
+    deltaBuffers.clear()
     return {
       streamSeen,
       result,
@@ -268,16 +292,23 @@ export function parseQuota(text) {
     return {
       name: typeof group?.name === 'string' ? group.name : 'Models',
       detail: typeof group?.description === 'string' ? group.description : undefined,
-      buckets: buckets.map(bucket => ({
-        id: typeof bucket?.id === 'string' ? bucket.id : undefined,
-        name: typeof bucket?.name === 'string' ? bucket.name : undefined,
-        window: typeof bucket?.window === 'string' ? bucket.window : undefined,
-        // Clamp: a CLI that reports 1.0000001 must not draw a bar past its track.
-        remaining: typeof bucket?.remaining_fraction === 'number'
-          ? Math.max(0, Math.min(1, bucket.remaining_fraction))
-          : undefined,
-        resetTime: typeof bucket?.reset_time === 'string' ? bucket.reset_time : undefined,
-      })).filter(bucket => bucket.remaining !== undefined || bucket.resetTime !== undefined),
+      buckets: buckets.map((bucket) => {
+        const resetTime = typeof bucket?.reset_time === 'string' ? bucket.reset_time : undefined
+        return {
+          id: typeof bucket?.id === 'string' ? bucket.id : undefined,
+          name: typeof bucket?.name === 'string' ? bucket.name : undefined,
+          window: typeof bucket?.window === 'string' ? bucket.window : undefined,
+          // Clamp: a CLI that reports 1.0000001 must not draw a bar past its track.
+          remaining: typeof bucket?.remaining_fraction === 'number'
+            ? Math.max(0, Math.min(1, bucket.remaining_fraction))
+            : undefined,
+          resetTime,
+          // Formatted here rather than in the view: a reset time is data, and a
+          // consumer that forgets to convert it shows a UTC instant to someone
+          // who was promised Beijing time.
+          beijing: formatBeijing(resetTime),
+        }
+      }).filter(bucket => bucket.remaining !== undefined || bucket.resetTime !== undefined),
     }
   }).filter(group => group.buckets.length > 0)
 
@@ -311,6 +342,7 @@ export function parseQuotaTable(text) {
       window: /five\s*hour/i.test(bucketName) ? '5h' : (/weekly/i.test(bucketName) ? 'weekly' : undefined),
       remaining: Math.max(0, Math.min(1, percent / 100)),
       resetTime: resetText,
+      beijing: formatBeijing(resetText),
     })
   }
   if (groups.size === 0) return undefined

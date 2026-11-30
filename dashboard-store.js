@@ -137,6 +137,12 @@ export function createDashboardStore(options = {}) {
         skipped += 1
         continue
       }
+      // A patch names a record that was written earlier; it is not itself a call.
+      if (record.patch === true) {
+        const target = records.find(existing => existing.id === record.id)
+        if (target !== undefined && typeof record.verdict === 'string') target.verdict = record.verdict
+        continue
+      }
       records.push(record)
       if (typeof record.sessionId === 'string' && typeof record.rootId === 'string') {
         sessionToRoot.set(record.sessionId, record.rootId)
@@ -299,20 +305,31 @@ export function createDashboardStore(options = {}) {
     // has something to show right after a call ends.
     recent.push({ ...record, console: call.console })
     if (recent.length > RETAINED_CONSOLES) recent.splice(0, recent.length - RETAINED_CONSOLES)
-    void append(record).then(() => compact()).catch(() => {})
+    // Append first, compact after, both on the same chain: a rename racing an
+    // append would drop the record that append was writing.
+    void append(record).then(() => { writeChain = writeChain.then(() => compact()).catch(() => {}) })
     bump()
     return record
   }
 
-  /** Attach a verdict to an already-finished call (agy_review resolves it late). */
+  /**
+   * Attach a verdict to an already-finished call (agy_review resolves it late).
+   *
+   * The verdict is appended as a patch record rather than by rewriting the whole
+   * ledger: a rewrite would have to re-serialise every line, and a crash in the
+   * middle of it would lose the history. `load()` replays patches onto the record
+   * they name.
+   */
   function annotateCall(callId, patch = {}) {
+    if (typeof patch.verdict !== 'string') return false
     const target = records.find(record => record.id === callId)
     if (target === undefined) {
       const live = active.get(callId)
-      if (live !== undefined && typeof patch.verdict === 'string') live.verdict = patch.verdict
+      if (live !== undefined) live.verdict = patch.verdict
       return false
     }
-    if (typeof patch.verdict === 'string') target.verdict = patch.verdict
+    target.verdict = patch.verdict
+    void append({ v: 1, patch: true, id: callId, verdict: patch.verdict, at: new Date(now()).toISOString() })
     bump()
     return true
   }
@@ -373,7 +390,14 @@ export function createDashboardStore(options = {}) {
    * @param options - `{ rootId, consoleCallId, quota }`.
    */
   function snapshot(options = {}) {
-    const rootId = rootOf(options.rootId)
+    // Omitted rootId means "the task the user is looking at": the running one if
+    // any, else the most recent. A footer-mounted card has no session id to pass,
+    // so this fallback is what makes its default view show something.
+    const rootId = options.rootId === undefined
+      ? (active.size > 0
+        ? [...active.values()][0].rootId
+        : (records.at(-1)?.rootId))
+      : rootOf(options.rootId)
     const liveCalls = [...active.values()].map(call => ({
       id: call.id,
       rootId: call.rootId,

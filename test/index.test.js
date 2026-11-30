@@ -50,6 +50,7 @@ function makeMockCtx({ spawnHandler, liveAgents = [], executors = {} } = {}) {
   const listeners = new Map()
   const sessions = new Map()
   const spawned = []
+  const dashboards = new Map()
 
   const ctx = {
     tools: {
@@ -78,10 +79,25 @@ function makeMockCtx({ spawnHandler, liveAgents = [], executors = {} } = {}) {
           resolved = res
           return { exitCode: res.exitCode }
         })
+        // `offsetReader` opts a test into the incremental protocol the real
+        // provider uses (a `nextOffset` per read); without it the reader is the
+        // legacy one-shot shape, which is what exercises runAgy's fallback.
+        // Evaluated inside readFrom: at spawn time `done` has not resolved yet, so
+        // `resolved` is still the empty default and the flag would read false.
+        const wantsOffsets = () => resolved.offsetReader === true || opts.offsetReader === true
         return {
           done: wrappedDone,
           collected: {
-            stdout: { readFrom: () => ({ text: resolved.stdout }) },
+            stdout: {
+              readFrom(fromByte = 0) {
+                const text = resolved.stdout ?? ''
+                if (wantsOffsets()) {
+                  const slice = text.slice(fromByte)
+                  return { text: slice, nextOffset: text.length, lossy: false }
+                }
+                return { text }
+              },
+            },
             stderr: { readFrom: () => ({ text: resolved.stderr }) },
           },
         }
@@ -98,6 +114,7 @@ function makeMockCtx({ spawnHandler, liveAgents = [], executors = {} } = {}) {
     get(service) {
       if (service === 'agents') return { list: () => liveAgents }
       if (service === 'sessions') return sessions
+      if (service === 'agyDashboard') return dashboards.get(0)
       return undefined
     },
   }
@@ -143,7 +160,7 @@ function makeMockCtx({ spawnHandler, liveAgents = [], executors = {} } = {}) {
     }
   }
 
-  return { ctx, tools, guards, sessions, spawned, callTool, stopTurn }
+  return { ctx, tools, guards, sessions, spawned, callTool, stopTurn, dashboards }
 }
 
 /** Subprocess wrapper that executes real `git` commands when spawned, and mocks `agy`. */
@@ -1425,6 +1442,198 @@ test('a failed quota probe degrades to a status the panel can render', async () 
     // Never a throw: the panel needs a value to render, not an exception.
     assert.equal(result.status, 'error')
     assert.match(result.error, /ENOENT/)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+// --- runAgy on the stream-json path ---
+
+/** A dashboard double that records every call it is told about. */
+function makeDashboardSpy() {
+  const calls = new Map()
+  const finished = []
+  return {
+    startCall(info) {
+      const id = `call-${calls.size + 1}`
+      calls.set(id, { ...info, console: [] })
+      return id
+    },
+    pushConsole(id, line) { calls.get(id)?.console.push(line) },
+    markAttempt(id, reason) { calls.get(id)?.console.push(`[retry] ${reason}`) },
+    previewUsage() {},
+    finishCall(id, outcome) { finished.push({ id, ...outcome }) },
+    annotateCall(id, patch) { finished.push({ id, ...patch }) },
+    snapshot() { return {} },
+    get records() { return calls.values() },
+    get finished() { return finished },
+    callsWithConsole() {
+      return [...calls].map(([id, call]) => ({ id, lines: call.console }))
+    },
+  }
+}
+
+/** One NDJSON stream, as agy emits it. */
+const STREAM_OK = [
+  '{"event":"init","conversation_id":"conv-1","init":{"cwd":"/tmp"}}',
+  '{"event":"step_update","step_update":{"step_index":1,"state":"ACTIVE","step_type":"tool_call"}}',
+  '{"event":"result","result":{"conversation_id":"conv-1","status":"SUCCESS","response":"done\\n","duration_seconds":2.5,"num_turns":1,"usage":{"input_tokens":900,"output_tokens":40,"cache_read_tokens":800,"thinking_tokens":5}}}',
+].join('\n') + '\n'
+
+test('runAgy streams console lines, records spend, and settles the call', async () => {
+  const spy = makeDashboardSpy()
+  const { ctx, callTool, dashboards } = makeMockCtx({
+    spawnHandler: () => ({ exitCode: 0, stdout: STREAM_OK, offsetReader: true }),
+  })
+  dashboards.set(0, spy)
+  apply(ctx, { retries: 0 })
+  const agent = makeAgent({ id: 'root-s', depth: 0 }).agent
+
+  const outcome = await callTool('agy_consult', { prompt: 'hello' }, agent)
+  assert.equal(outcome.isError, false)
+  // The tool's return carries `text` (what `render` prints); `plain` is internal.
+  assert.match(outcome.value.text ?? '', /done/)
+  assert.match(outcome.value.usage ?? '', /input_tokens/)
+
+  const [finish] = spy.finished.filter(entry => entry.status !== undefined)
+  assert.equal(finish.status, 'ok')
+  // Usage is the authoritative total from the result event.
+  assert.equal(finish.usage.input_tokens, 900)
+  assert.equal(finish.durationMs, 2500)
+
+  // The console must have received the stream events, which is what makes the
+  // panel live. The spy keys pushed lines by the call id runAgy created.
+  const withConsole = spy.callsWithConsole().filter(entry => entry.lines.length > 0)
+  assert.ok(withConsole.length >= 1, 'no console lines reached the dashboard')
+  assert.ok(withConsole.some(entry => entry.lines.some(line => /init|step/.test(line))))
+})
+
+test('runAgy falls back once when the CLI rejects stream-json', async () => {
+  // An older agy: the first attempt refuses the format, the second must succeed
+  // and must not keep re-trying the format on later calls.
+  let attempts = 0
+  const { ctx, callTool, spawned } = makeMockCtx({
+    spawnHandler: () => {
+      attempts += 1
+      if (attempts === 1) {
+        return { exitCode: 2, stdout: '', stderr: 'error: invalid value "stream-json" for --output-format' }
+      }
+      return { exitCode: 0, stdout: '{"conversation_id":"c1","status":"SUCCESS","response":"ok"}' }
+    },
+  })
+  apply(ctx, { retries: 0 })
+  const agent = makeAgent({ id: 'root-f', depth: 0 }).agent
+  const outcome = await callTool('agy_consult', { prompt: 'x' }, agent)
+  assert.equal(outcome.isError, false)
+  assert.equal(attempts, 2)
+  // The fallback attempt must have used the legacy format.
+  const formats = spawned.map(entry => entry.argv[entry.argv.indexOf('--output-format') + 1])
+  assert.deepEqual(formats.slice(0, 2), ['stream-json', 'json'])
+})
+
+test('a throw after the call starts still settles it instead of leaving it running', async () => {
+  const spy = makeDashboardSpy()
+  const { ctx, callTool, dashboards } = makeMockCtx({
+    spawnHandler: () => ({ exitCode: 1, stdout: '', stderr: 'boom: authentication failed' }),
+  })
+  dashboards.set(0, spy)
+  apply(ctx, { retries: 0 })
+  const agent = makeAgent({ id: 'root-e', depth: 0 }).agent
+  // The tool throws; what matters is that the call was settled anyway.
+  await assert.rejects(() => callTool('agy_consult', { prompt: 'x' }, agent), /exited with code 1/)
+  const [finish] = spy.finished.filter(entry => entry.status !== undefined)
+  assert.equal(finish.status, 'error')
+})
+
+test('a truncated stream is an error rather than being reported as prose', async () => {
+  // The stream opened and never produced a result event: the old code would have
+  // handed the raw events back as an answer.
+  const { ctx, callTool } = makeMockCtx({
+    spawnHandler: () => ({
+      exitCode: 0,
+      offsetReader: true,
+      stdout: '{"event":"init","conversation_id":"c9","init":{}}\n{"event":"step_update","step_update":{"step_index":1,"state":"ACTIVE","step_type":"tool_call"}}\n',
+    }),
+  })
+  apply(ctx, { retries: 0 })
+  const agent = makeAgent({ id: 'root-t', depth: 0 }).agent
+  await assert.rejects(() => callTool('agy_consult', { prompt: 'x' }, agent), /without a result/)
+})
+
+test('agy_review attaches its verdict to the recorded call', async () => {
+  const spy = makeDashboardSpy()
+  const { ctx, callTool, dashboards } = makeMockCtx({
+    spawnHandler: () => ({
+      exitCode: 0,
+      offsetReader: true,
+      stdout: '{"event":"result","result":{"conversation_id":"c2","status":"SUCCESS","response":"","duration_seconds":1,"structured_output":{"verdict":"pass","summary":"ok","findings":[]},"usage":{"input_tokens":10,"output_tokens":2}}}\n',
+    }),
+  })
+  dashboards.set(0, spy)
+  apply(ctx, { retries: 0 })
+  const agent = makeAgent({ id: 'root-v', depth: 0 }).agent
+  const outcome = await callTool('agy_review', { work: 'w', requirements: 'r' }, agent)
+  assert.equal(outcome.isError, false)
+  assert.equal(outcome.value.verdict, 'pass')
+  // The badge in the call list is driven by this annotation.
+  assert.ok(spy.finished.some(entry => entry.verdict === 'pass'), JSON.stringify(spy.finished))
+})
+
+test('a call is recorded under the tool name, not the tier', async () => {
+  const spy = makeDashboardSpy()
+  const { ctx, callTool, dashboards } = makeMockCtx({
+    spawnHandler: () => ({ exitCode: 0, stdout: STREAM_OK, offsetReader: true }),
+  })
+  dashboards.set(0, spy)
+  apply(ctx, { retries: 0 })
+  const agent = makeAgent({ id: 'root-n', depth: 0 }).agent
+  await callTool('agy_consult', { prompt: 'x' }, agent)
+  const recorded = [...spy.records]
+  assert.equal(recorded.length, 1)
+  // `purpose` is the tier; the call list must show the tool a reader recognises.
+  assert.equal(recorded[0].tool, 'agy_consult')
+})
+
+test('the quota snapshot carries Beijing reset times end to end', async () => {
+  // The previous review found `bucket.beijing` was rendered but never populated,
+  // so every reset time showed '—'. This asserts the whole path: CLI JSON →
+  // parseQuota → mountConfig's probe → the snapshot the panel reads.
+  const { mountConfig } = await import('../config-runtime.js')
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-agy-bj-'))
+  const payload = JSON.stringify({
+    command: {
+      data: {
+        groups: [{
+          name: 'Gemini Models',
+          buckets: [
+            { id: 'w', window: 'weekly', remaining_fraction: 0.875, reset_time: '2026-12-03T07:17:15Z' },
+            { id: 'h', window: '5h', remaining_fraction: 1, reset_time: '1970-01-01T00:00:00Z' },
+          ],
+        }],
+      },
+    },
+  })
+  const subprocess = {
+    async resolveExecutable(cmd) { return cmd },
+    spawn() {
+      return {
+        done: Promise.resolve({ exitCode: 0 }),
+        collected: { stdout: { readFrom: () => ({ text: payload }) }, stderr: { readFrom: () => ({ text: '' }) } },
+      }
+    },
+  }
+  try {
+    const { ctx } = makeDashboardCtx({ subprocess })
+    const runtime = mountConfig(ctx, {}, {
+      reader: () => ({}), schedule: () => 0, repeat: () => 0, cancel: () => {}, storageDir: dir, cwd: dir,
+    })
+    const quota = await runtime.probeQuota({ force: true })
+    assert.equal(quota.status, 'ok')
+    const [weekly, fiveHour] = quota.groups[0].buckets
+    // 07:17 UTC is 15:17 in Beijing, and the formatter says so.
+    assert.equal(weekly.beijing, '2026-12-03 15:17 (UTC+8)')
+    // An untouched window reports the Unix epoch; that must not render as 1970.
+    assert.equal(fiveHour.beijing, undefined)
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

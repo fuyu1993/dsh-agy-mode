@@ -120,12 +120,15 @@ export function createDashboardHandler(options) {
           sendJson(res, 405, { ok: false, error: 'method-not-allowed' })
           return
         }
+        // `quota.read` is async (it may start a probe), and an un-awaited Promise
+        // serialises as `{}` — the panel would then show "unavailable" forever.
+        // The probe itself is non-blocking: it returns the cached reading and
+        // refreshes in the background.
+        const quotaValue = quota === undefined ? undefined : await quota.read({ force: false })
         const snapshot = store.snapshot({
           rootId: param(url, 'rootId'),
           consoleCallId: param(url, 'consoleCallId'),
-          // Never block the snapshot on the CLI: hand back whatever is cached and
-          // let the background probe fill it in.
-          quota: quota === undefined ? undefined : quota.read({ force: false }),
+          quota: quotaValue,
         })
         // The parse cursor lets the client ask only for new console lines.
         const sinceRaw = param(url, 'consoleSince')

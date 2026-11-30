@@ -175,3 +175,32 @@ test('the ETag is stable for equal values and differs when they change', () => {
   assert.equal(etagOf({ a: 1 }), etagOf({ a: 1 }))
   assert.notEqual(etagOf({ a: 1 }), etagOf({ a: 2 }))
 })
+
+test('an async quota reader is awaited, not serialised as an empty object', async () => {
+  // A Promise stringifies to `{}`, so an un-awaited read would leave the panel
+  // permanently saying "quota unavailable". This is the regression that shipped.
+  const quota = {
+    read: async ({ force }) => {
+      assert.equal(force, false)
+      return { status: 'ok', groups: [{ name: 'Gemini Models', buckets: [{ remaining: 0.875, window: 'weekly' }] }] }
+    },
+  }
+  await withServer(async ({ base }) => {
+    const body = await (await fetch(`${base}/snapshot`)).json()
+    assert.notDeepEqual(body.quota, {})
+    assert.equal(body.quota.status, 'ok')
+    assert.equal(body.quota.groups[0].buckets[0].remaining, 0.875)
+  }, { quota })
+})
+
+test('a snapshot with no rootId falls back to the task being watched', async () => {
+  // The sidebar card has no session id to pass, so the default view must resolve
+  // to the running task rather than rendering zeros forever.
+  await withServer(async ({ base, store }) => {
+    const finished = store.startCall({ rootId: 'older' })
+    store.finishCall(finished, { status: 'ok', usage: { input_tokens: 10 } })
+    store.startCall({ rootId: 'running-now' })
+    const body = await (await fetch(`${base}/snapshot`)).json()
+    assert.equal(body.rootId, 'running-now')
+  })
+})

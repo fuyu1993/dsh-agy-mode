@@ -1195,6 +1195,11 @@ export function apply(ctx, config = {}) {
    * @param options.prompt the prompt text to send.
    */
   async function runAgy(args, exec, { purpose, schema, prompt }) {
+    /**
+     * The tool name a reader sees, which is not the tier: `review` runs
+     * `agy_review`, `quick` and `plan` both run `agy_consult`.
+     */
+    const toolName = purpose === 'review' ? 'agy_review' : 'agy_consult'
     if (args.effort !== undefined && !AGY_EFFORTS.includes(args.effort)) {
       throw new Error(`unknown reasoning effort ${JSON.stringify(args.effort)}; use one of ${AGY_EFFORTS.join(', ')}`)
     }
@@ -1228,7 +1233,9 @@ export function apply(ctx, config = {}) {
         rootId,
         sessionId: typeof sessionId === 'string' ? sessionId : undefined,
         cwd,
-        tool: purpose,
+        // `purpose` is the tier (plan/review/quick); the tool name is what a
+        // reader recognises in the call list.
+        tool: toolName,
         tier: purpose,
         model,
         effort,
@@ -1236,6 +1243,16 @@ export function apply(ctx, config = {}) {
     }
 
     return withRootLock(rootId, async () => {
+      // Everything after `startCall` must settle the call, including a throw from
+      // the spawn, an abort, or a failed parse — otherwise it stays "running" in
+      // the panel forever.
+      let settled = false
+      const settleOnFailure = (error) => {
+        if (settled || callId === undefined) return
+        settled = true
+        dashboard?.finishCall(callId, { status: 'error', error: String(error?.message ?? error) })
+      }
+      try {
       const logFile = join(tmpdir(), `dsh-agy-${process.pid}-${randomUUID().slice(0, 8)}.log`)
 
       /**
@@ -1344,7 +1361,7 @@ export function apply(ctx, config = {}) {
         for (; ;) {
           output = await attempt(resume, useStream)
           if (output.exitCode === 0) break
-          const haystack = `${output.raw ?? ''}\n${output.stderr}`
+          const haystack = `${output.stream?.raw ?? ''}\n${output.stderr}`
           // An older CLI that does not know the format must not fail the task.
           if (useStream && /(?:invalid|unknown|unsupported|unrecognized).*(?:stream-json|output-format)|(?:stream-json).*(?:invalid|unknown|unsupported)/i.test(haystack)) {
             useStream = false
@@ -1370,7 +1387,7 @@ export function apply(ctx, config = {}) {
 
         if (output.exitCode !== 0) {
           const hint = authHint(output.stderr)
-          const haystack = `${output.raw ?? ''}\n${output.stderr}`
+          const haystack = `${output.stream?.raw ?? ''}\n${output.stderr}`
           const transient = transientHint(haystack)
           if (callId !== undefined) dashboard?.finishCall(callId, { status: 'error', error: `exit ${output.exitCode}` })
           throw new Error(`agy exited with code ${output.exitCode}${hint === undefined ? '' : `. ${hint}`}${
@@ -1383,10 +1400,16 @@ export function apply(ctx, config = {}) {
 
       const streamed = output.stream
       const parsed = streamed?.result
+      if (parsed === undefined && streamed?.streamSeen === true) {
+        // The stream started and never produced a result: a truncated run. Falling
+        // through to the legacy path would report the raw events as prose.
+        if (callId !== undefined) dashboard?.finishCall(callId, { status: 'error', error: 'stream ended without a result' })
+        throw new Error(`agy's stream ended without a result event${streamed.errors === undefined ? '' : `: ${summarise(streamed.errors.join('; '), 800)}`}`)
+      }
       if (parsed === undefined) {
         // Not stream-json: either an older CLI's single object, or plain prose.
         // `stream.raw` holds whatever did not parse as an event.
-        const raw = streamed?.raw ?? output.raw ?? ''
+        const raw = streamed?.raw ?? ''
         let legacy
         try {
           legacy = JSON.parse(raw)
@@ -1426,41 +1449,39 @@ export function apply(ctx, config = {}) {
           })
         }
         if (rootId !== undefined) recordSpend(rootId, result.usage)
-        if (callId !== undefined) dashboard?.finishCall(callId, {
-          status: 'ok',
-          usage: result.usage,
-          durationMs: result.durationMs,
-        })
+        // Validate before settling as ok: an empty answer is a failure, and a
+        // ledger entry claiming 'ok' would hide it.
         // Shape the tool's return value here rather than in a shared helper:
         // `model`, `effort` and `costLine` are per-call, so a helper outside this
         // closure would have to take four parameters to do the same job.
         const usage = result.usage === undefined ? undefined : JSON.stringify(result.usage)
         const cost = rootId === undefined ? undefined : costLine(rootId)
         const answer = typeof result.response === 'string' && result.response.length > 0 ? result.response : raw
-        if (result.structured === undefined) {
-          const plain = summarise(answer)
-          if (plain.length === 0) {
-            const hint = authHint(output.stderr)
-            throw new Error(`agy returned no structured output and an empty answer.${hint === undefined ? '' : ` ${hint}`}`)
-          }
-          return { plain, model, effort, usage, cost }
+        const plain = summarise(answer)
+        // An empty answer with no structured output is a failure, and recording it
+        // as 'ok' in the ledger would hide that.
+        if (result.structured === undefined && plain.length === 0) {
+          if (callId !== undefined) dashboard?.finishCall(callId, { status: 'error', error: 'empty answer' })
+          const hint = authHint(output.stderr)
+          throw new Error(`agy returned no structured output and an empty answer.${hint === undefined ? '' : ` ${hint}`}`)
         }
-        return { structured: result.structured, plain: summarise(answer), model, effort, usage, cost }
+        if (callId !== undefined) dashboard?.finishCall(callId, {
+          status: 'ok',
+          usage: result.usage,
+          durationMs: result.durationMs,
+        })
+        if (result.structured === undefined) return { plain, model, effort, usage, cost }
+        return { structured: result.structured, plain, model, effort, usage, cost }
       }
 
       if (parsed.status !== undefined && parsed.status !== 'SUCCESS') {
         throw new Error(`agy reported ${parsed.status}: ${summarise(parsed.response ?? output.stderr, 2000)}`)
       }
-
-      // Remember the conversation so the next call in this task can continue it.
-      if (reuseConversations && key !== undefined && typeof parsed.conversation_id === 'string') {
-        boundedSet(conversations, key, {
-          id: parsed.conversation_id,
-          turns: typeof parsed.num_turns === 'number' ? parsed.num_turns : 1,
-          cwd,
-        })
+      } catch (error) {
+        settleOnFailure(error)
+        throw error
       }
-    })
+    }).then(value => (value === undefined ? value : { ...value, callId }))
   }
 
   ctx.tools.register({
@@ -1718,6 +1739,10 @@ export function apply(ctx, config = {}) {
       const verdict = resolveVerdict(structured)
       const summary = typeof structured.summary === 'string' ? structured.summary : ''
       const round = gate === undefined ? 1 : gate.rounds + 1
+      // The record is already closed by the time the verdict is known, so the
+      // verdict is attached afterwards — that is what makes the ✓ / ! badge real.
+      // `dashboard` is runAgy's own local, so it is resolved from the context here.
+      if (result.callId !== undefined) ctx.get('agyDashboard')?.annotateCall(result.callId, { verdict })
       const review = { verdict, summary, findings }
 
       // Gate state is settled by the `tools/execute` middleware, which also
