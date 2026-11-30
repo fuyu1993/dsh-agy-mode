@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
-# 发布一个版本：推送 → tag → Release → npm。
-# Release a version: push, tag, GitHub Release, npm.
+# 发布一个版本：推送 → tag → 等 CI 发布到 npm → Release。
+# Release a version: push, tag, wait for CI to publish to npm, then the Release.
 #
 # 规则（见 CONTRIBUTING.md）：提交推送后必须依次完成打 tag、建 Release、发布
 # 到 npm，四处指向同一个提交。本脚本把顺序固定下来，任一步失败即停，不留下
@@ -14,15 +14,18 @@
 # 用法 / Usage:
 #   scripts/release.sh --notes FILE    # 用指定文件作为 Release 正文（必填）
 #   scripts/release.sh --notes FILE --title TEXT   # 指定 Release 标题
-#   scripts/release.sh --notes FILE --otp 123456   # 2FA 账号发布 npm 用
+#   （--otp 已不再需要：npm 由 tag 触发的 GitHub Actions 用 OIDC 发布）
 #   scripts/release.sh --notes FILE --dry-run      # 只检查，不发布
 #
 # 标题缺省为 tag 名；建议用双语形式，与 CONTRIBUTING.md 的约定一致。
 # The title defaults to the tag name; the bilingual form CONTRIBUTING.md shows is
 # preferred when you pass one.
 #
-# 前置 / Requires: clean tree, gh authenticated, npm authenticated for
-# registry.npmjs.org, and the version not yet published.
+# 前置 / Requires: clean tree on main, gh authenticated, and the tag-triggered
+# publish workflow configured on npmjs (Trusted Publisher). No local npm token is
+# needed. Re-running after a partial failure is supported: completed steps are
+# detected and skipped, and only a tag or a published version naming a *different*
+# commit is refused.
 
 set -euo pipefail
 
@@ -71,10 +74,10 @@ commit_version() {
 
 # --- 版本 / version ---------------------------------------------------------
 
+PACKAGE=$(node -p "require('./package.json').name")
 VERSION=$(node -p "require('./package.json').version")
 TAG="v$VERSION"
 # The workflow publishes this package; the script only waits for it to appear.
-PACKAGE=$(node -p "require('./package.json').name")
 # Long enough for a queued runner to finish, short enough that a broken workflow
 # does not hang a release indefinitely.
 PUBLISH_TIMEOUT=${PUBLISH_TIMEOUT:-600}
@@ -103,9 +106,21 @@ HEAD_VERSION=$(commit_version HEAD)
 
 # --- 前置检查 / preconditions -----------------------------------------------
 
-# 版本未被占用：已发布的版本不可覆盖，早失败好过推送后才发现。
-if npm view "dsh-agy-mode@$VERSION" version --registry "$REGISTRY" >/dev/null 2>&1; then
-  fail "dsh-agy-mode@$VERSION is already on the registry; bump the version first"
+# 版本是否已在 registry 上。这不再一律致命：CI 发布后若 gh release 失败，重跑时版本
+# 已经存在，而那恰恰是应该继续的场景。只有当它由**另一个提交**发布时才拒绝——那个
+# 版本号已被占用。
+#
+# Whether the version is already published. This is no longer automatically fatal:
+# if CI published and then `gh release` failed, a re-run meets an existing version,
+# which is exactly the case that should continue. It only refuses when that version
+# was published from a *different* commit, since the number is then taken.
+ALREADY_PUBLISHED=''
+if npm view "$PACKAGE@$VERSION" version --registry "$REGISTRY" >/dev/null 2>&1; then
+  ALREADY_PUBLISHED=$(npm view "$PACKAGE@$VERSION" gitHead --registry "$REGISTRY" 2>/dev/null | tr -d "'\"")
+  if [ "$ALREADY_PUBLISHED" != "$(git rev-parse HEAD)" ]; then
+    fail "$PACKAGE@$VERSION is already on the registry from commit ${ALREADY_PUBLISHED:-unknown}, not HEAD; bump the version first"
+  fi
+  say "note: $PACKAGE@$VERSION is already published from HEAD; skipping the wait"
 fi
 
 # 工作区必须干净，否则打出的 tag 会指向一个不完整的提交。
@@ -115,25 +130,35 @@ fi
 BRANCH=$(git rev-parse --abbrev-ref HEAD)
 [ "$BRANCH" = 'main' ] || fail "not on main (on $BRANCH); releasing from another branch is not supported"
 
-# tag 若已存在，说明这个版本已经打过，不能静默覆盖。
+# 本地 tag 若已存在且指向 HEAD，说明上次已经打过 tag，跳过即可；指向别处才是冲突。
+# An existing local tag pointing at HEAD means a previous run already tagged: skip
+# it. Pointing anywhere else is a conflict.
+SKIP_TAG=''
 if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
-  fail "tag $TAG already exists locally"
+  EXISTING_TAG_HEAD=$(git rev-parse "$TAG^{commit}")
+  [ "$EXISTING_TAG_HEAD" = "$(git rev-parse HEAD)" ] \
+    || fail "tag $TAG already exists locally and points at $EXISTING_TAG_HEAD, not HEAD"
+  SKIP_TAG=1
 fi
 
 # 认证先于推送：gh 或 npm 未登录时，早失败好过推了 main 和 tag 才发现，那会留下
 # 一个本地 tag 挡住直接重跑。
 # Auth before pushing: an unauthenticated gh or npm fails better here than after
 # main and the tag are public, which would leave a local tag blocking a re-run.
+# 只需要 gh：npm 现在由 GitHub Actions 用 OIDC 发布，本机没有 npm 令牌也能跑。
+# Only gh is required: npm is published by GitHub Actions over OIDC now, so this
+# works on a machine with no local npm token.
 step 'auth'
-gh auth status >/dev/null 2>&1 || fail 'gh is not authenticated'
-npm whoami --registry "$REGISTRY" >/dev/null 2>&1 \
-  || fail "not authenticated for $REGISTRY (the default registry in ~/.npmrc is a mirror)"
+gh auth status >/dev/null 2>&1 || fail 'gh is not authenticated' 
 
 # 远端 tag 同名也算冲突：覆盖已发布的 tag 会让别人拉到与本地不同的提交。
 # A remote tag of the same name is a conflict too: overwriting a published tag
 # makes others fetch a different commit than the local one.
-if git ls-remote --tags origin "refs/tags/$TAG" | grep -q .; then
-  fail "tag $TAG already exists on origin"
+if REMOTE_TAG_HEAD=$(git ls-remote --tags origin "refs/tags/$TAG^{}" | cut -f1 | grep .); then
+  # Annotated tags dereference with ^{}; fall back to the tag object itself.
+  [ "$REMOTE_TAG_HEAD" = "$(git rev-parse HEAD)" ] \
+    || fail "tag $TAG already exists on origin and points at $REMOTE_TAG_HEAD, not HEAD"
+  SKIP_TAG=1
 fi
 
 step 'tests'
@@ -188,9 +213,14 @@ git push origin main
 # --- 3. 打 tag / tag --------------------------------------------------------
 
 # annotated，而不是轻量 tag：它记录发布者与时间，且指向确切的提交。
-git tag -a "$TAG" -m "$TAG" -m "由 scripts/release.sh 发布 / released by scripts/release.sh"
-step "push $TAG"
-git push origin "$TAG"
+# A re-run that already tagged HEAD skips both steps.
+if [ -n "$SKIP_TAG" ]; then
+  say "tag $TAG already names HEAD; skipping tag and push"
+else
+  git tag -a "$TAG" -m "$TAG" -m "由 scripts/release.sh 发布 / released by scripts/release.sh"
+  step "push $TAG"
+  git push origin "$TAG"
+fi
 
 # --- 4. 等 workflow 发布 / wait for the publish workflow --------------------
 
@@ -200,6 +230,9 @@ step "wait for $REGISTRY to have $VERSION"
 # Poll rather than sleep a fixed time: the run usually takes a minute or two, but
 # queueing time varies.
 WAITED=0
+if [ -n "$ALREADY_PUBLISHED" ]; then
+  say "$PACKAGE@$VERSION is already published from HEAD"
+else
 until [ "$(npm view "$PACKAGE@$VERSION" version --registry "$REGISTRY" 2>/dev/null)" = "$VERSION" ]; do
   if [ "$WAITED" -ge "$PUBLISH_TIMEOUT" ]; then
     fail "npm never received $VERSION within ${PUBLISH_TIMEOUT}s. The tag is pushed, so check the Actions tab; re-running the workflow is safe (npm refuses a duplicate version)."
@@ -208,12 +241,25 @@ until [ "$(npm view "$PACKAGE@$VERSION" version --registry "$REGISTRY" 2>/dev/nu
   WAITED=$((WAITED + 10))
 done
 say "published $VERSION"
+fi
+
+# 在创建 Release **之前**确认发布出来的是这个提交。否则 Release 会先出现，而
+# verify 之后才发现 gitHead 不符——那正是「GitHub 已发、npm 是别的东西」。
+# Confirm the published commit *before* creating the Release, or the Release would
+# exist while verify later finds a gitHead mismatch.
+PUBLISHED_HEAD=$(npm view "$PACKAGE@$VERSION" gitHead --registry "$REGISTRY" 2>/dev/null | tr -d "'\"")
+[ "$PUBLISHED_HEAD" = "$(git rev-parse HEAD)" ] \
+  || fail "$PACKAGE@$VERSION on the registry names commit ${PUBLISHED_HEAD:-unknown}, not HEAD"
 
 # --- 5. 建 Release / GitHub Release -----------------------------------------
 
 [ -n "$TITLE" ] || TITLE="$TAG"
-step "create release $TAG ($TITLE)"
-gh release create "$TAG" --title "$TITLE" --notes-file "$NOTES" --verify-tag
+if gh release view "$TAG" >/dev/null 2>&1; then
+  say "release $TAG already exists; skipping"
+else
+  step "create release $TAG ($TITLE)"
+  gh release create "$TAG" --title "$TITLE" --notes-file "$NOTES" --verify-tag
+fi
 
 # --- 6. 一致性校验 / verify -------------------------------------------------
 
@@ -231,7 +277,7 @@ TAGGED_VERSION=$(commit_version "$TAG_HEAD")
 REMOTE_HEAD=$(git rev-parse 'origin/main' 2>/dev/null || true)
 [ "$REMOTE_HEAD" = "$TAG_HEAD" ] || fail "origin/main ($REMOTE_HEAD) and $TAG ($TAG_HEAD) disagree"
 
-PUBLISHED_HEAD=$(npm view "dsh-agy-mode@$VERSION" gitHead --registry "$REGISTRY" 2>/dev/null | tr -d "'\"")
+PUBLISHED_HEAD=$(npm view "$PACKAGE@$VERSION" gitHead --registry "$REGISTRY" 2>/dev/null | tr -d "'\"")
 [ "$PUBLISHED_HEAD" = "$TAG_HEAD" ] \
   || fail "npm gitHead ($PUBLISHED_HEAD) and $TAG ($TAG_HEAD) disagree"
 
