@@ -32,9 +32,9 @@ jobs:
   publish:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version: '22'
           registry-url: 'https://registry.npmjs.org'
@@ -42,8 +42,10 @@ jobs:
           package-manager-cache: false
 
       # Trusted publishing needs npm >= 11.5.1; the runner's bundled npm is older.
+      # Pinned rather than @latest: this job holds id-token: write, so an unpinned
+      # install would let a compromised release run with publish rights.
       - name: Use a current npm
-        run: npm install --global npm@latest
+        run: npm install --global npm@12.2.3
 
       # The suite needs no install step: the plugin has no runtime dependencies and
       # its tests use only Node builtins.
@@ -52,14 +54,21 @@ jobs:
 
       # The tag is the release's name, so a mismatch means the wrong commit is being
       # published. Fail before publishing rather than after.
-      - name: Check the tag matches package.json
+      - name: Check the tag belongs to a commit on main
         run: |
           version="$(node -p "require('./package.json').version")"
           if [ "v$version" != "${GITHUB_REF_NAME}" ]; then
             echo "tag ${GITHUB_REF_NAME} does not match package.json version ${version}" >&2
             exit 1
           fi
-          echo "publishing $version"
+          # A tag can point anywhere; the published release must at least be on the
+          # default branch, or a stray tag would ship an unmerged commit.
+          git fetch --no-tags origin main
+          if ! git merge-base --is-ancestor HEAD origin/main; then
+            echo "tagged commit is not on main; refusing to publish" >&2
+            exit 1
+          fi
+          echo "publishing $version from ${GITHUB_SHA}"
 
       - name: Publish
         run: npm publish
