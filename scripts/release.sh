@@ -163,7 +163,8 @@ while read -r sha ref; do
   [ -n "${ref:-}" ] || continue
   case "$ref" in
     "refs/tags/$TAG^{}") REMOTE_TAG_HEAD="$sha"; break ;;
-    "refs/tags/$TAG") [ -z "$REMOTE_TAG_HEAD" ] && REMOTE_TAG_HEAD="$sha" ;;
+    # `if` rather than `&&`: under `set -e` a false test would exit the script.
+    "refs/tags/$TAG") if [ -z "$REMOTE_TAG_HEAD" ]; then REMOTE_TAG_HEAD="$sha"; fi ;;
   esac
 done <<EOF
 $(git ls-remote --tags origin "refs/tags/$TAG" "refs/tags/$TAG^{}" 2>/dev/null || true)
@@ -172,9 +173,6 @@ if [ -n "$REMOTE_TAG_HEAD" ]; then
   [ "$REMOTE_TAG_HEAD" = "$(git rev-parse HEAD)" ] \
     || fail "tag $TAG already exists on origin and points at $REMOTE_TAG_HEAD, not HEAD"
   HAS_REMOTE_TAG=1
-  # 远端有、本地没有时补拉到本地，后面 `git rev-parse "$TAG^{commit}"` 才不会失败。
-  # Fetch it when only the remote has it, or the later rev-parse aborts.
-  [ -n "$HAS_LOCAL_TAG" ] || git fetch --tags origin "refs/tags/$TAG:refs/tags/$TAG" >/dev/null 2>&1 || true
 fi
 
 step 'tests'
@@ -232,6 +230,11 @@ git push origin main
 # A re-run that already tagged HEAD skips both steps.
 if [ -n "$HAS_LOCAL_TAG" ]; then
   say "tag $TAG already exists locally at HEAD"
+elif [ -n "$HAS_REMOTE_TAG" ]; then
+  # 远端已有、本地没有：把这个 tag 取回本地即可，不能重新打（会因已存在而失败）。
+  # The remote has it and we do not: fetch that one tag. Re-creating it would abort.
+  step "fetch $TAG from origin"
+  git fetch origin "refs/tags/$TAG:refs/tags/$TAG"
 else
   git tag -a "$TAG" -m "$TAG" -m "由 scripts/release.sh 发布 / released by scripts/release.sh"
 fi
