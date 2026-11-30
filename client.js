@@ -442,9 +442,15 @@ window.__ModuleLoader__.load({
         const sinceRef = useRef(0)
         const consoleCallRef = useRef(undefined)
 
+        // A generation counter: a response that belonged to a previous task (or a
+        // superseded poll) must not overwrite the panel, even briefly.
+        const generationRef = useRef(0)
+
         const read = useCallback(async (query) => {
+          const generation = generationRef.current
           try {
             const next = await fetchSnapshot(query)
+            if (generation !== generationRef.current) return undefined
             setSnapshot(previous => {
               // Console lines arrive as a delta from `consoleSince`. Replacing the
               // snapshot wholesale would throw away every earlier line and leave
@@ -472,6 +478,8 @@ window.__ModuleLoader__.load({
         useEffect(() => {
           consoleCallRef.current = undefined
           sinceRef.current = 0
+          // Invalidate anything already in flight for the previous task.
+          generationRef.current += 1
         }, [selectedRootId])
 
         useEffect(() => {

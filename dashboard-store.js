@@ -313,7 +313,15 @@ export function createDashboardStore(options = {}) {
     records.push(record)
     // Keep the console for the last few finished calls so the detail view still
     // has something to show right after a call ends.
-    recent.push({ ...record, console: call.console })
+    // Keep the ring's base and total with the retained console: without them the
+    // last poll after a >200-line call would translate its cursor from 0 and miss
+    // the lines emitted just before exit.
+    recent.push({
+      ...record,
+      console: call.console,
+      consoleBase: call.consoleBase ?? 0,
+      consoleTotal: call.consoleTotal ?? 0,
+    })
     if (recent.length > RETAINED_CONSOLES) recent.splice(0, recent.length - RETAINED_CONSOLES)
     // Append first, compact after, both on the same chain: a rename racing an
     // append would drop the record that append was writing.

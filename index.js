@@ -1422,10 +1422,10 @@ export function apply(ctx, config = {}) {
           if (plain.length === 0) {
             const hint = authHint(output.stderr)
             markSettled()
-            markSettled()
-          if (callId !== undefined) dashboard?.finishCall(callId, { status: 'error', error: 'empty answer' })
+            if (callId !== undefined) dashboard?.finishCall(callId, { status: 'error', error: 'empty answer' })
             throw new Error(`agy returned an empty answer.${hint === undefined ? ` stderr: ${summarise(output.stderr, 2000)}` : ` ${hint}`}`)
           }
+          markSettled()
           if (callId !== undefined) dashboard?.finishCall(callId, { status: 'ok' })
           return { plain, model, effort, cost: rootId === undefined ? undefined : costLine(rootId) }
         }
@@ -1468,6 +1468,7 @@ export function apply(ctx, config = {}) {
         // An empty answer with no structured output is a failure, and recording it
         // as 'ok' in the ledger would hide that.
         if (result.structured === undefined && plain.length === 0) {
+          markSettled()
           if (callId !== undefined) dashboard?.finishCall(callId, { status: 'error', error: 'empty answer' })
           const hint = authHint(output.stderr)
           throw new Error(`agy returned no structured output and an empty answer.${hint === undefined ? '' : ` ${hint}`}`)

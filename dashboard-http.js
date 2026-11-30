@@ -24,9 +24,6 @@ import { createHash } from 'node:crypto'
 /** Route prefix; the client and the tests share this constant. */
 export const ROUTE_PREFIX = '/api/agy-dashboard'
 
-/** Bytes of request body tolerated on POST; the routes take no payload. */
-const MAX_BODY = 4 * 1024
-
 /** Write a JSON response with the headers a browser poll needs. */
 function sendJson(res, status, value, extraHeaders = {}) {
   const body = JSON.stringify(value)
@@ -206,6 +203,3 @@ export function createDashboardHandler(options) {
 
   return { handler, route: { kind: 'prefix', path: ROUTE_PREFIX, handler } }
 }
-
-/** Largest request body accepted by a route that expects none. */
-export const MAX_REQUEST_BODY = MAX_BODY
