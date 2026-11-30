@@ -217,6 +217,8 @@ export function createDashboardStore(options = {}) {
       startedMs: now(),
       attempts: 1,
       console: [],
+      consoleBase: 0,
+      consoleTotal: 0,
       // Live token view from step_update events; the authoritative total arrives
       // with the result event, so this is only ever a preview.
       liveUsage: undefined,
@@ -236,7 +238,15 @@ export function createDashboardStore(options = {}) {
     const call = active.get(callId)
     if (call === undefined || typeof line !== 'string' || line.length === 0) return
     call.console.push(line)
-    if (call.console.length > CONSOLE_LIMIT) call.console.splice(0, call.console.length - CONSOLE_LIMIT)
+    // `consoleTotal` never decreases, `consoleBase` is the index of the oldest
+    // retained line. Without the pair, a client cursor would eventually point past
+    // a ring that had evicted from the front and the live console would freeze.
+    call.consoleTotal = (call.consoleTotal ?? 0) + 1
+    if (call.console.length > CONSOLE_LIMIT) {
+      const drop = call.console.length - CONSOLE_LIMIT
+      call.console.splice(0, drop)
+      call.consoleBase = (call.consoleBase ?? 0) + drop
+    }
     bump()
   }
 
@@ -425,6 +435,9 @@ export function createDashboardStore(options = {}) {
       console: consoleCall === undefined ? undefined : {
         callId: consoleCall.id,
         lines: Array.isArray(consoleCall.console) ? [...consoleCall.console] : [],
+        // A cursor below `base` would ask for lines that have been evicted.
+        base: consoleCall.consoleBase ?? 0,
+        total: consoleCall.consoleTotal ?? 0,
         running: active.has(consoleCall.id),
       },
       quota: options.quota,

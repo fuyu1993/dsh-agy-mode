@@ -32,7 +32,7 @@ import { homedir, tmpdir } from 'node:os'
 import { createHash, randomUUID } from 'node:crypto'
 import { lstat, readFile, realpath, stat, unlink } from 'node:fs/promises'
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
-import { createStreamParser } from './stream-parser.js'
+import { createStreamParser, normaliseResult } from './stream-parser.js'
 
 export const name = 'agy-planner'
 // Required services only; everything else is read through ctx.get() so the
@@ -1252,6 +1252,8 @@ export function apply(ctx, config = {}) {
         settled = true
         dashboard?.finishCall(callId, { status: 'error', error: String(error?.message ?? error) })
       }
+      /** Mark the call as accounted for, so the catch below does not settle twice. */
+      const markSettled = () => { settled = true }
       try {
       const logFile = join(tmpdir(), `dsh-agy-${process.pid}-${randomUUID().slice(0, 8)}.log`)
 
@@ -1389,6 +1391,7 @@ export function apply(ctx, config = {}) {
           const hint = authHint(output.stderr)
           const haystack = `${output.stream?.raw ?? ''}\n${output.stderr}`
           const transient = transientHint(haystack)
+          markSettled()
           if (callId !== undefined) dashboard?.finishCall(callId, { status: 'error', error: `exit ${output.exitCode}` })
           throw new Error(`agy exited with code ${output.exitCode}${hint === undefined ? '' : `. ${hint}`}${
             transient ? ' The gateway or account looked temporarily unavailable; retrying the same call later may work, or run it on another model.' : ''
@@ -1403,6 +1406,7 @@ export function apply(ctx, config = {}) {
       if (parsed === undefined && streamed?.streamSeen === true) {
         // The stream started and never produced a result: a truncated run. Falling
         // through to the legacy path would report the raw events as prose.
+        markSettled()
         if (callId !== undefined) dashboard?.finishCall(callId, { status: 'error', error: 'stream ended without a result' })
         throw new Error(`agy's stream ended without a result event${streamed.errors === undefined ? '' : `: ${summarise(streamed.errors.join('; '), 800)}`}`)
       }
@@ -1417,7 +1421,9 @@ export function apply(ctx, config = {}) {
           const plain = summarise(raw)
           if (plain.length === 0) {
             const hint = authHint(output.stderr)
-            if (callId !== undefined) dashboard?.finishCall(callId, { status: 'error', error: 'empty answer' })
+            markSettled()
+            markSettled()
+          if (callId !== undefined) dashboard?.finishCall(callId, { status: 'error', error: 'empty answer' })
             throw new Error(`agy returned an empty answer.${hint === undefined ? ` stderr: ${summarise(output.stderr, 2000)}` : ` ${hint}`}`)
           }
           if (callId !== undefined) dashboard?.finishCall(callId, { status: 'ok' })
@@ -1438,6 +1444,7 @@ export function apply(ctx, config = {}) {
           throw new Error(`agy returned output this plugin could not read: ${summarise(raw, 2000)}`)
         }
         if (result.status !== undefined && result.status !== 'SUCCESS') {
+          markSettled()
           if (callId !== undefined) dashboard?.finishCall(callId, { status: 'error', error: `agy reported ${result.status}` })
           throw new Error(`agy reported ${result.status}: ${summarise(result.response || output.stderr, 2000)}`)
         }
@@ -1465,6 +1472,7 @@ export function apply(ctx, config = {}) {
           const hint = authHint(output.stderr)
           throw new Error(`agy returned no structured output and an empty answer.${hint === undefined ? '' : ` ${hint}`}`)
         }
+        markSettled()
         if (callId !== undefined) dashboard?.finishCall(callId, {
           status: 'ok',
           usage: result.usage,

@@ -100,7 +100,9 @@ export function createStreamParser(options = {}) {
       } else {
         deltaBuffers.set(key, pending)
       }
-      return
+      // A step that is finishing flushes immediately: waiting for `finish()` would
+      // hold its last words back until the whole run ended.
+      if (state !== 'DONE') return
     }
     // A step finishing flushes whatever it had buffered.
     if (state === 'DONE') {
@@ -153,8 +155,9 @@ export function createStreamParser(options = {}) {
       if (line.length > 0) consume(line)
       index = pending.indexOf('\n')
     }
-    // Keep the fallback copy bounded even when nothing parses.
-    if (!streamSeen && raw.length < RAW_FALLBACK_LIMIT) raw += text
+    // `raw` is appended by `consume` only. Appending the whole chunk here as well
+    // would duplicate every line, and turn a multi-line legacy JSON document into
+    // invalid JSON on the second pass.
   }
 
   /** Parse one complete line, or keep it as raw fallback text. */
@@ -194,6 +197,19 @@ export function createStreamParser(options = {}) {
     const tail = pending.trim()
     pending = ''
     if (tail.length > 0) consume(tail)
+    // A legacy `--output-format json` document is often pretty-printed, so it is
+    // not JSON line by line. Once the stream is known not to be event-based, the
+    // whole buffer is worth one parse attempt.
+    if (!streamSeen && result === undefined && raw.trim().length > 0) {
+      try {
+        const document = JSON.parse(raw)
+        if (document !== null && typeof document === 'object' && typeof document.event !== 'string') {
+          result = normaliseResult(document, document.conversation_id)
+        }
+      } catch {
+        // Genuinely prose, not a JSON document; `raw` is the answer.
+      }
+    }
     // Anything still buffered belongs to a step that never completed.
     for (const [index, rest] of deltaBuffers) {
       if (rest.trim().length > 0) emit(clip(`[step ${index}] ${rest.trim()}`))

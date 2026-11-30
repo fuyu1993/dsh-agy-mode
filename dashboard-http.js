@@ -134,17 +134,31 @@ export function createDashboardHandler(options) {
         const sinceRaw = param(url, 'consoleSince')
         const since = sinceRaw === undefined ? undefined : Number.parseInt(sinceRaw, 10)
         if (snapshot.console !== undefined) {
-          const from = Number.isFinite(since) && since >= 0 ? since : 0
+          // Translate an absolute cursor into the retained ring. A cursor that has
+          // fallen behind eviction is clamped to the oldest retained line rather
+          // than silently returning nothing for the rest of the call.
+          const base = snapshot.console.base ?? 0
+          const requested = Number.isFinite(since) && since >= 0 ? since : base
+          const from = Math.max(0, requested - base)
           snapshot.console.from = from
           snapshot.console.lines = snapshot.console.lines.slice(from)
-          snapshot.console.nextSince = from + snapshot.console.lines.length
+          snapshot.console.nextSince = base + from + snapshot.console.lines.length
         }
         // The ETag must ignore fields that change on a clock alone. `version`
         // already covers every real mutation (a call starting or finishing, a
         // console line, a quota refresh), so hashing the whole snapshot would
         // defeat the cache: `elapsedMs` differs on every request while a call
         // runs, and every poll would rebuild the payload for nothing.
-        const etag = etagOf({ version: snapshot.version, quota: snapshot.quota })
+        // Hash the query too: two tasks (or two cursors) at the same store version
+        // are different responses, and a shared ETag would hand one client the
+        // other's body.
+        const etag = etagOf({
+          version: snapshot.version,
+          rootId: snapshot.rootId,
+          consoleCallId: snapshot.console?.callId,
+          since: snapshot.console?.nextSince,
+          quota: snapshot.quota,
+        })
         const ifNoneMatch = req?.headers?.['if-none-match']
         if (typeof ifNoneMatch === 'string' && ifNoneMatch === etag) {
           sendNotModified(res, etag)

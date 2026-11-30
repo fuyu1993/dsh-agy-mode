@@ -17,7 +17,18 @@ function loadBundle({ strict = true } = {}) {
   const required = []
   const seedRequire = (specifier) => {
     required.push(specifier)
-    if (specifier === 'react') return { createElement: () => null, Fragment: {}, useState: () => [undefined, () => {}], useEffect: () => {}, useCallback: fn => fn, useRef: () => ({ current: undefined }) }
+    // A createElement that records what it was asked to build: returning null
+    // would hide whether the component actually produced an element tree.
+    if (specifier === 'react') {
+      return {
+        createElement: (type, props, ...children) => ({ type, props, children }),
+        Fragment: Symbol('Fragment'),
+        useState: () => [undefined, () => {}],
+        useEffect: () => {},
+        useCallback: fn => fn,
+        useRef: () => ({ current: undefined }),
+      }
+    }
     if (specifier === 'react-dom') return { createPortal: () => null }
     if (strict) throw new Error(`client-modules: require("${specifier}") missed the module table`)
     return {}
@@ -91,5 +102,37 @@ test('the dashboard stylesheet is injected globally, not only on the Plugins pag
   const css = injected.map(node => node.textContent).join('\n')
   for (const rule of ['.agy-dash-trigger{', '.agy-dash-overlay{', '.agy-dash-modal{', '.agy-dash-close{']) {
     assert.ok(css.includes(rule), `${rule} must be in the global sheet`)
+  }
+})
+
+test('the registered sidebar component renders without a ReferenceError', () => {
+  // The previous revision defined DashboardTrigger in the factory's outer scope
+  // while `t` and `DashboardPanel` were declared inside apply(ctx), so the very
+  // first render threw ReferenceError. Rendering it is the only way to know.
+  const loaded = loadBundle()
+  const { definition, seedRequire } = loaded
+  const registered = []
+  const ctx = {
+    effect(fn) { fn(); return () => {} },
+    locale: { register: () => {}, bind: () => (key => key) },
+    configForms: { get: () => ({ getSnapshot: () => ({}), subscribe: () => () => {} }) },
+    slots: { inject: (_n, fn) => fn(), register: (config, component) => { registered.push({ ...config, component }); return () => {} } },
+  }
+  const exportsObject = definition.factory(seedRequire, ctx)
+  exportsObject.apply(ctx)
+  const entry = registered.find(item => item.name === 'sidebar.footer.action')
+  assert.ok(entry !== undefined, 'the sidebar slot must be registered')
+  assert.equal(typeof entry.component, 'function', 'the slot needs a component')
+
+  // React hooks need a dispatcher; stub the minimum the trigger uses so a render
+  // either produces an element tree or throws the ReferenceError we are hunting.
+  const React = seedRequire('react')
+  const originalUseState = React.useState
+  React.useState = () => [false, () => {}]
+  try {
+    const tree = entry.component({ wide: true })
+    assert.ok(tree !== undefined && tree !== null, 'the trigger rendered nothing')
+  } finally {
+    React.useState = originalUseState
   }
 })

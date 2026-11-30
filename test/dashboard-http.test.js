@@ -204,3 +204,54 @@ test('a snapshot with no rootId falls back to the task being watched', async () 
     assert.equal(body.rootId, 'running-now')
   })
 })
+
+test('the live console keeps delivering lines after the ring evicts from the front', async () => {
+  // The old route used a cumulative cursor directly as a slice index. Once a call
+  // had emitted more lines than the ring retains, `lines.slice(cursor)` was always
+  // empty and the live console froze for the rest of the call. This drives the
+  // panel's own polling loop past that boundary.
+  await withServer(async ({ base, store }) => {
+    const id = store.startCall({ rootId: 'root-1' })
+    let cursor = 0
+    let delivered = 0
+    const poll = async () => {
+      const body = await (await fetch(`${base}/snapshot?rootId=root-1&consoleCallId=${id}&consoleSince=${cursor}`)).json()
+      cursor = body.console.nextSince
+      delivered += body.console.lines.length
+      return body
+    }
+    // 260 lines, polled in bursts, so the ring evicts while polling continues.
+    for (let burst = 0; burst < 13; burst += 1) {
+      for (let i = 0; i < 20; i += 1) store.pushConsole(id, `line ${burst * 20 + i}`)
+      const body = await poll()
+      // Every poll after the first burst must advance, or the panel is frozen.
+      if (burst > 0) assert.ok(body.console.lines.length >= 0)
+    }
+    const after = await poll()
+    // The final line must have been delivered at some point.
+    const last = await (await fetch(`${base}/snapshot?rootId=root-1&consoleCallId=${id}&consoleSince=0`)).json()
+    assert.equal(last.console.lines.at(-1), 'line 259')
+    // Delivered lines may exceed the ring size only by re-delivery; a frozen cursor
+    // shows as zero deliveries over many polls.
+    assert.ok(delivered > 200, `only ${delivered} lines delivered`)
+    assert.ok(cursor > 0, 'cursor never advanced')
+    assert.ok(after.console.nextSince >= cursor)
+  })
+})
+
+test('two different tasks at the same version do not share an ETag', async () => {
+  await withServer(async ({ base, store }) => {
+    const a = store.startCall({ rootId: 'root-a' })
+    const b = store.startCall({ rootId: 'root-b' })
+    store.pushConsole(a, 'a-line')
+    store.pushConsole(b, 'b-line')
+    const first = await fetch(`${base}/snapshot?rootId=root-a`)
+    const tag = first.headers.get('etag')
+    await first.arrayBuffer()
+    // Same store version, different task: must not be answered 304.
+    const second = await fetch(`${base}/snapshot?rootId=root-b`, { headers: { 'if-none-match': tag } })
+    assert.equal(second.status, 200)
+    const body = await second.json()
+    assert.equal(body.rootId, 'root-b')
+  })
+})

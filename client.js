@@ -491,6 +491,9 @@ window.__ModuleLoader__.load({
               consoleCallId: consoleCallRef.current,
               consoleSince: sinceRef.current,
             })
+            // The task may have changed, or the panel unmounted, while this was in
+            // flight; a stale response must not touch refs or schedule again.
+            if (cancelled) return
             if (next !== undefined) {
               const live = Array.isArray(next.activeCalls) && next.activeCalls.length > 0
               // Follow the newest running call's console automatically, so the panel
@@ -777,46 +780,6 @@ window.__ModuleLoader__.load({
 .agy-dash-close:hover{background:var(--dsw-alias-bg-layer-2,light-dark(#f2f4f7,#1a1e26))}
 `
 
-    function DashboardTrigger(props) {
-      const ReactDOM = require('react-dom')
-      const [open, setOpen] = useState(false)
-      // `wide` is the footer's own hint about available width; the label appears
-      // only when there is room for it.
-      const wide = props?.wide === true
-      return h(React.Fragment, null,
-        h('button', {
-          type: 'button',
-          className: 'agy-dash-trigger',
-          title: t('dashOpen'),
-          'aria-label': t('dashOpen'),
-          onClick: () => setOpen(value => !value),
-        },
-          h('span', { className: wide ? 'agy-dash-trigger-label' : 'agy-dash-trigger-glyph' }, 'agy'),
-        ),
-        open
-          ? ReactDOM.createPortal(
-            h('div', {
-              className: 'agy-dash-overlay',
-              role: 'dialog',
-              'aria-modal': 'true',
-              onClick: (event) => { if (event.target === event.currentTarget) setOpen(false) },
-            },
-              h('div', { className: 'agy-dash-modal' },
-                h('button', {
-                  type: 'button',
-                  className: 'agy-dash-close',
-                  'aria-label': t('dashClose'),
-                  onClick: () => setOpen(false),
-                }, '×'),
-                h(DashboardPanel, {}),
-              ),
-            ),
-            document.body,
-          )
-          : null,
-      )
-    }
-
     /** Locale keys the dashboard adds, layered over the card's table. */
     function dashStrings(bound) {
       return {
@@ -874,6 +837,47 @@ window.__ModuleLoader__.load({
         // it is something to glance at while working, not a setting.
         const { DashboardPanel } = createDashboardView(React, dashStrings(t))
 
+        /** The sidebar entry, closed over the bound `t` and the built panel. */
+        function DashboardTrigger(props) {
+          const ReactDOM = require('react-dom')
+          const [open, setOpen] = useState(false)
+          const wide = props?.wide === true
+          const say = props?.t ?? t
+          const Panel = props?.Panel ?? DashboardPanel
+          return h(React.Fragment, null,
+            h('button', {
+              type: 'button',
+              className: 'agy-dash-trigger',
+              title: say('dashOpen'),
+              'aria-label': say('dashOpen'),
+              onClick: () => setOpen(value => !value),
+            },
+              h('span', { className: wide ? 'agy-dash-trigger-label' : 'agy-dash-trigger-glyph' }, 'agy'),
+            ),
+            open
+              ? ReactDOM.createPortal(
+                h('div', {
+                  className: 'agy-dash-overlay',
+                  role: 'dialog',
+                  'aria-modal': 'true',
+                  onClick: (event) => { if (event.target === event.currentTarget) setOpen(false) },
+                },
+                  h('div', { className: 'agy-dash-modal' },
+                    h('button', {
+                      type: 'button',
+                      className: 'agy-dash-close',
+                      'aria-label': say('dashClose'),
+                      onClick: () => setOpen(false),
+                    }, '×'),
+                    h(Panel, {}),
+                  ),
+                ),
+                document.body,
+              )
+              : null,
+          )
+        }
+
         ctx.effect(() => {
           const style = document.createElement('style')
           style.setAttribute('data-agy-dashboard', '')
@@ -882,12 +886,15 @@ window.__ModuleLoader__.load({
           return () => style.remove()
         }, 'agy-mode:dashboard-style')
 
+        // Declared here, not in the factory's outer scope: it closes over `t` and
+        // `DashboardPanel`, and a trigger outside `apply` throws ReferenceError on
+        // first render.
         ctx.slots.inject('sidebar.footer.action', () => ctx.slots.register({
           name: 'sidebar.footer.action',
           id: 'agy-mode-dashboard',
           order: 20,
           locale: NS,
-        }, DashboardTrigger))
+        }, (props) => DashboardTrigger({ ...props, t, Panel: DashboardPanel })))
       },
     }
   },
