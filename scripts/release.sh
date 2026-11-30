@@ -130,35 +130,51 @@ fi
 BRANCH=$(git rev-parse --abbrev-ref HEAD)
 [ "$BRANCH" = 'main' ] || fail "not on main (on $BRANCH); releasing from another branch is not supported"
 
-# 本地 tag 若已存在且指向 HEAD，说明上次已经打过 tag，跳过即可；指向别处才是冲突。
-# An existing local tag pointing at HEAD means a previous run already tagged: skip
-# it. Pointing anywhere else is a conflict.
-SKIP_TAG=''
+# 本地 tag 与远端 tag 要分开判断。合并成一个标志会漏掉最常见的重跑场景：上次在
+# `git push origin "$TAG"` 那一步失败，本地有 tag、远端没有——此时跳过推送就会让 CI
+# 永远不触发，最后卡在 PUBLISH_TIMEOUT。
+#
+# Local and remote tags are tracked separately. Collapsing them into one flag misses
+# the most likely re-run: the previous attempt failed at `git push origin "$TAG"`, so
+# the tag exists locally but not on origin. Skipping the push then means CI never
+# triggers and the run stalls until PUBLISH_TIMEOUT.
+HAS_LOCAL_TAG=''
 if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
   EXISTING_TAG_HEAD=$(git rev-parse "$TAG^{commit}")
   [ "$EXISTING_TAG_HEAD" = "$(git rev-parse HEAD)" ] \
     || fail "tag $TAG already exists locally and points at $EXISTING_TAG_HEAD, not HEAD"
-  SKIP_TAG=1
+  HAS_LOCAL_TAG=1
 fi
 
-# 认证先于推送：gh 或 npm 未登录时，早失败好过推了 main 和 tag 才发现，那会留下
-# 一个本地 tag 挡住直接重跑。
-# Auth before pushing: an unauthenticated gh or npm fails better here than after
-# main and the tag are public, which would leave a local tag blocking a re-run.
-# 只需要 gh：npm 现在由 GitHub Actions 用 OIDC 发布，本机没有 npm 令牌也能跑。
+# 只要求 gh：npm 现在由 GitHub Actions 用 OIDC 发布，本机没有 npm 令牌也能跑。
 # Only gh is required: npm is published by GitHub Actions over OIDC now, so this
 # works on a machine with no local npm token.
 step 'auth'
-gh auth status >/dev/null 2>&1 || fail 'gh is not authenticated' 
+gh auth status >/dev/null 2>&1 || fail 'gh is not authenticated'
 
-# 远端 tag 同名也算冲突：覆盖已发布的 tag 会让别人拉到与本地不同的提交。
-# A remote tag of the same name is a conflict too: overwriting a published tag
-# makes others fetch a different commit than the local one.
-if REMOTE_TAG_HEAD=$(git ls-remote --tags origin "refs/tags/$TAG^{}" | cut -f1 | grep .); then
-  # Annotated tags dereference with ^{}; fall back to the tag object itself.
+# 远端同名 tag：指向 HEAD 就可以跳过推送，指向别处才是冲突。轻量 tag 没有 `^{}` 行，
+# 所以要同时查两种引用，否则轻量 tag 会绕过判断并在 push 时才失败。
+# A remote tag naming HEAD means the push is done; anything else is a conflict.
+# A lightweight tag has no `^{}` line, so both refs are queried — otherwise it
+# would slip past this check and only fail at `git push`.
+HAS_REMOTE_TAG=''
+REMOTE_TAG_HEAD=''
+while read -r sha ref; do
+  [ -n "${ref:-}" ] || continue
+  case "$ref" in
+    "refs/tags/$TAG^{}") REMOTE_TAG_HEAD="$sha"; break ;;
+    "refs/tags/$TAG") [ -z "$REMOTE_TAG_HEAD" ] && REMOTE_TAG_HEAD="$sha" ;;
+  esac
+done <<EOF
+$(git ls-remote --tags origin "refs/tags/$TAG" "refs/tags/$TAG^{}" 2>/dev/null || true)
+EOF
+if [ -n "$REMOTE_TAG_HEAD" ]; then
   [ "$REMOTE_TAG_HEAD" = "$(git rev-parse HEAD)" ] \
     || fail "tag $TAG already exists on origin and points at $REMOTE_TAG_HEAD, not HEAD"
-  SKIP_TAG=1
+  HAS_REMOTE_TAG=1
+  # 远端有、本地没有时补拉到本地，后面 `git rev-parse "$TAG^{commit}"` 才不会失败。
+  # Fetch it when only the remote has it, or the later rev-parse aborts.
+  [ -n "$HAS_LOCAL_TAG" ] || git fetch --tags origin "refs/tags/$TAG:refs/tags/$TAG" >/dev/null 2>&1 || true
 fi
 
 step 'tests'
@@ -214,10 +230,14 @@ git push origin main
 
 # annotated，而不是轻量 tag：它记录发布者与时间，且指向确切的提交。
 # A re-run that already tagged HEAD skips both steps.
-if [ -n "$SKIP_TAG" ]; then
-  say "tag $TAG already names HEAD; skipping tag and push"
+if [ -n "$HAS_LOCAL_TAG" ]; then
+  say "tag $TAG already exists locally at HEAD"
 else
   git tag -a "$TAG" -m "$TAG" -m "由 scripts/release.sh 发布 / released by scripts/release.sh"
+fi
+if [ -n "$HAS_REMOTE_TAG" ]; then
+  say "tag $TAG already exists on origin at HEAD; skipping push"
+else
   step "push $TAG"
   git push origin "$TAG"
 fi
