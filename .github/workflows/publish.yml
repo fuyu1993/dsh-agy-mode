@@ -1,0 +1,65 @@
+# Publish dsh-agy-mode to npm from a tag, using Trusted Publishing.
+#
+# Why this exists: the npm account uses "auth-and-writes" two-factor auth, so
+# `npm publish` from a developer machine always demands a one-time password with a
+# ~30 second lifetime. Any relay through a human agent, a chat message or a review
+# step spends that window before the command runs. OIDC removes the code entirely:
+# the registry trusts this workflow, and the CLI exchanges a short-lived token it
+# never has to show anyone.
+#
+# The trade-off is ordering. The local release script publishes to npm first and
+# only then pushes, so a failed publish never leaves GitHub ahead of the registry.
+# Here the workflow is triggered *by* the push, so the tag reaches GitHub before the
+# package reaches npm. The window is seconds, and a failed run is visible in the
+# Actions tab and safe to retry — npm refuses a duplicate version, so a re-run
+# cannot double-publish.
+#
+# Setup (one time, on npmjs.com): package → Settings → Trusted publishing → GitHub
+# Actions, with user `fuyu1993`, repository `dsh-agy-mode`, workflow `publish.yml`.
+name: publish
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  # Required for OIDC. Without it the CLI falls back to token auth and fails.
+  id-token: write
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          registry-url: 'https://registry.npmjs.org'
+          # A cache would let a stale tarball into a release build.
+          package-manager-cache: false
+
+      # Trusted publishing needs npm >= 11.5.1; the runner's bundled npm is older.
+      - name: Use a current npm
+        run: npm install --global npm@latest
+
+      # The suite needs no install step: the plugin has no runtime dependencies and
+      # its tests use only Node builtins.
+      - name: Test
+        run: npm test
+
+      # The tag is the release's name, so a mismatch means the wrong commit is being
+      # published. Fail before publishing rather than after.
+      - name: Check the tag matches package.json
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          if [ "v$version" != "${GITHUB_REF_NAME}" ]; then
+            echo "tag ${GITHUB_REF_NAME} does not match package.json version ${version}" >&2
+            exit 1
+          fi
+          echo "publishing $version"
+
+      - name: Publish
+        run: npm publish
