@@ -44,8 +44,12 @@ while [ $# -gt 0 ]; do
       [ $# -ge 2 ] || { echo 'release: --title needs text' >&2; exit 2; }
       TITLE="$2"; shift 2 ;;
     --otp)
+      # Accepted and ignored: npm is published by the tag-triggered workflow, so a
+      # local one-time password has nothing to unlock. Keeping the flag means an old
+      # invocation fails loudly later rather than at argument parsing.
       [ $# -ge 2 ] || { echo 'release: --otp needs a code' >&2; exit 2; }
-      OTP="$2"; shift 2 ;;
+      OTP="$2"; shift 2
+      echo 'release: note — --otp is no longer used; npm is published by CI' >&2 ;;
     -h|--help) awk 'NR>1 && /^#/ {sub(/^# ?/,""); print; next} NR>1 {exit}' "$0"; exit 0 ;;
     *) echo "release: unknown argument: $1" >&2; exit 2 ;;
   esac
@@ -69,6 +73,11 @@ commit_version() {
 
 VERSION=$(node -p "require('./package.json').version")
 TAG="v$VERSION"
+# The workflow publishes this package; the script only waits for it to appear.
+PACKAGE=$(node -p "require('./package.json').name")
+# Long enough for a queued runner to finish, short enough that a broken workflow
+# does not hang a release indefinitely.
+PUBLISH_TIMEOUT=${PUBLISH_TIMEOUT:-600}
 [ -n "$VERSION" ] || fail 'package.json has no version'
 
 step "version $VERSION (tag $TAG)"
@@ -157,32 +166,20 @@ fi
 
 # --- 1. 发布到 npm / publish -----------------------------------------------
 
-# npm 排在最前，而不是最后。一次性验证码只有约 30 秒有效期，若先推 main、打 tag、
-# 建 Release 再发布，验证码往往已过期，于是又留下「GitHub 已发、npm 没有」的半成品
-# ——正是本脚本要避免的状态。npm 也拒绝重复版本，所以它是最安全的第一道闸门：
-# 它成功即证明这个版本号未被占用，后面的步骤都可以安全重跑。
+# 发布分两段，因为 npm 现在由 GitHub Actions 用 Trusted Publishing（OIDC）发，
+# 而它是被 tag 推送触发的。
 #
-# npm comes first, not last. A one-time password lives about 30 seconds, so
-# pushing main, tagging and creating the Release before publishing usually lets
-# it expire — leaving exactly the "GitHub ahead of npm" state this script exists
-# to prevent. npm also refuses a duplicate version, which makes it the safest
-# first gate: its success proves the version number is free, and every later step
-# is safely re-runnable.
-# 显式指定 registry：本机 ~/.npmrc 默认指向镜像，认证只对 npmjs 有效。
-step "publish to $REGISTRY"
-
-# prepublishOnly 会再跑一遍测试，而测试刚刚跑过。跳过它省掉几十秒，也缩小验证码
-# 过期窗口；真正把关的是上面那次 npm test。
-# prepublishOnly would re-run the tests that just ran. Skipping it saves the tens
-# of seconds that matter for a 30-second code; the real gate is the run above.
-if [ -n "$OTP" ]; then
-  npm publish --access public --registry "$REGISTRY" --otp "$OTP" --ignore-scripts \
-    || fail "npm publish failed. Nothing was pushed yet, so this is safe to retry: scripts/release.sh --notes $NOTES --otp <new code>"
-else
-  npm publish --access public --registry "$REGISTRY" --ignore-scripts \
-    || fail "npm publish failed (a 2FA account needs --otp CODE). Nothing was pushed yet, so this is safe to retry: scripts/release.sh --notes $NOTES --otp <code>"
-fi
-
+# 于是顺序变成：推 main → 打 tag → 等 workflow 发布成功 → 建 Release。Release 放在
+# 最后，是为了不让它先于包出现——这正是本脚本一直要避免的「GitHub 已发、npm 没有」。
+# 若 workflow 失败，脚本在 gh release 之前退出，Registry 上不会有这个版本，重跑安全。
+#
+# Publishing now happens in GitHub Actions via Trusted Publishing (OIDC), which a
+# tag push triggers. The order is therefore: push main, tag, wait for the workflow
+# to publish, then create the Release — the Release comes last so it can never
+# appear before the package, which is the "GitHub ahead of npm" state this script
+# exists to prevent. If the workflow fails, the script exits before `gh release`,
+# nothing is on the Registry, and a re-run is safe.
+#
 # --- 2. 推送 / push ---------------------------------------------------------
 
 step 'push main'
@@ -195,13 +192,30 @@ git tag -a "$TAG" -m "$TAG" -m "由 scripts/release.sh 发布 / released by scri
 step "push $TAG"
 git push origin "$TAG"
 
-# --- 4. 建 Release / GitHub Release -----------------------------------------
+# --- 4. 等 workflow 发布 / wait for the publish workflow --------------------
+
+step "wait for $REGISTRY to have $VERSION"
+
+# 轮询而不是固定等待：workflow 从触发到可见版本通常一两分钟，但排队时间会波动。
+# Poll rather than sleep a fixed time: the run usually takes a minute or two, but
+# queueing time varies.
+WAITED=0
+until [ "$(npm view "$PACKAGE@$VERSION" version --registry "$REGISTRY" 2>/dev/null)" = "$VERSION" ]; do
+  if [ "$WAITED" -ge "$PUBLISH_TIMEOUT" ]; then
+    fail "npm never received $VERSION within ${PUBLISH_TIMEOUT}s. The tag is pushed, so check the Actions tab; re-running the workflow is safe (npm refuses a duplicate version)."
+  fi
+  sleep 10
+  WAITED=$((WAITED + 10))
+done
+say "published $VERSION"
+
+# --- 5. 建 Release / GitHub Release -----------------------------------------
 
 [ -n "$TITLE" ] || TITLE="$TAG"
 step "create release $TAG ($TITLE)"
 gh release create "$TAG" --title "$TITLE" --notes-file "$NOTES" --verify-tag
 
-# --- 5. 一致性校验 / verify -------------------------------------------------
+# --- 6. 一致性校验 / verify -------------------------------------------------
 
 step 'verify'
 TAG_HEAD=$(git rev-parse "$TAG^{commit}")
