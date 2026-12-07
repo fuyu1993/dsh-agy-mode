@@ -69,28 +69,28 @@ const effort = fallback => z.union([z.const(''), ...AGY_EFFORTS.map(value => z.c
 const model = (fallback, tier) => z.string()
   .default(fallback)
   .volatile()
-  .description(`${tier} tier model id. Empty uses the CLI default. A suffixed id (…-high) carries its own effort and wins over the effort field.`)
+  .description(`${tier} 档的模型 id。留空使用 CLI 默认模型；以强度结尾的 id（如 …-high）自带强度，优先于强度字段。`)
 
 export const Config = z.object({
-  planModel: model('gemini-4-hydrogen', 'Planning'),
+  planModel: model('gemini-4-hydrogen', '规划'),
   planEffort: effort('high'),
-  consultModel: model('gemini-3.8-flash', 'Quick-consult'),
+  consultModel: model('gemini-3.8-flash', '快问'),
   consultEffort: effort('low'),
-  reviewModel: model('gemini-4-hydrogen', 'Review'),
+  reviewModel: model('gemini-4-hydrogen', '审核'),
   reviewEffort: effort('high'),
   /** Default subagent delegation switches, persisted so new tasks need not re-ask. */
   defaultAllowSubagents: z.boolean().default(true).volatile()
-    .description('Allow subagents by default for new Antigravity planner tasks.'),
+    .description('新任务默认允许派发子代理。'),
   defaultMaxChildren: z.number().default(2).volatile()
-    .description('Default maximum concurrent subagents per task.'),
+    .description('每个任务默认允许同时运行的子代理数。'),
   defaultMaxDepth: z.number().default(1).volatile()
-    .description('Default maximum subagent recursion depth.'),
+    .description('默认允许的子代理递归层数。'),
   /** Skip the startup confirmation questionnaire when defaults are configured. */
   skipStartupQuestions: z.boolean().default(true).volatile()
-    .description('Use persisted defaults directly instead of asking startup configuration questions.'),
+    .description('直接沿用已保存的默认配置，不再开场询问。'),
   /** Abort an in-flight agy subprocess when the user sends a new message. */
   interruptOnUserMessage: z.boolean().default(true).volatile()
-    .description('Abort a running agy call when the user sends a new message so the agent responds immediately.'),
+    .description('用户发新消息时立即中止运行中的 agy，优先响应最新需求。'),
   /** Newline-joined ids from the last successful `agy models`; empty until it runs. */
   modelCatalog: z.string().default('').volatile(),
   /** When the catalog was read, so the page can say how fresh it is. */

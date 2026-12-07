@@ -1,6 +1,6 @@
-# Antigravity 规划模式 / Antigravity planner mode
+# 反重力规划模式 / Antigravity planner mode
 
-给 DSH（DeepSeek Harness）加一个模式：判断交给本机 **Antigravity CLI（`agy`）**，干活交给 **DSH**。三档 agy 模型与子任务预算**持久化保存**，新任务直接沿用；对话前、对话中都能用快捷配置随时改。
+给 DSH（DeepSeek Harness）加一个模式：判断交给本机 **反重力 CLI（Antigravity CLI，`agy`）**，干活交给 **DSH**。三档 agy 模型与子任务预算**持久化保存**，新任务直接沿用；对话前、对话中都能用快捷配置随时改。
 
 **最要紧的一条**：dsh 干完的活质量不由 dsh 自己说了算 —— 交付前必须过 `agy_review`，agy 给结构化判定（pass / fail）和按严重度排的具体问题。有 blocker 或 major，这活就不算完。
 
@@ -47,17 +47,17 @@
 
 ## 模式名与语言
 
-模式选择器里固定显示 **Antigravity planner**，描述也是一句英文，不随界面语言变化。
+模式选择器里固定显示 **反重力规划模式**，描述也是一句中文，不随界面语言变化。
 
-早期版本试过用 `!!js` 读界面语言动态换名，在 DSH 0.2.2-rc.5 上不成立：preset 这一行声明了 `EntryGroup`，而 loader 对这类行整块跳过 `!!js` 求值（它要等子插件各自激活才求值），但插件自己的 schema 又要求 `name` 是字符串，于是激活直接报 `expected string but got [object Object]`。所以这两项现在是字面量。
+之所以是字面量而不是 `!!js`：preset 这一行声明了 `EntryGroup`，loader 对这类行整块跳过 `!!js` 求值（它要等子插件各自激活才求值），而插件自己的 schema 又要求 `name` 是字符串，早期版本据此动态换名时在 DSH 0.2.2-rc.5 上报 `expected string but got [object Object]`。
 
-插件页里的标题与说明不受影响，仍来自 `locale/zh.json` 与 `locale/en.json`，由 DSH 自己的本地化机制切换。
+插件页里的标题与说明不受影响，仍来自 `locale/zh.json` 与 `locale/en.json`，由 DSH 自己的本地化机制切换（中文界面显示「反重力规划模式」）。
 
 ## 它和其它模式的区别
 
 | | 标准模式 | 本模式 |
 |---|---|---|
-| 谁做技术判断 | DSH 自己 | `agy`（本机 Antigravity CLI） |
+| 谁做技术判断 | DSH 自己 | `agy`（本机反重力 CLI） |
 | 谁动文件、跑命令、跑测试 | DSH | DSH（不变） |
 | 成品质量谁说了算 | DSH 自己 | `agy_review` 的结构化判定 |
 | 没审核就收尾 | 可以 | 会被拦住，要求先审 |
@@ -84,7 +84,7 @@ dsh plugin --profile <profile> add /绝对路径/dsh-agy-mode
 
 只有从 npm 安装的插件，插件详情页才会出现「版本」栏（可更新到哪个版本、还有几个新版本、逐版本升级）。从 GitHub 或本地路径安装的，Host 不认为它有可查询的版本序列，那一栏就不会渲染。
 
-装好后重启一次 DSH，新建任务时在模式选择器里选 **Antigravity planner**（这是固定英文名，不随界面语言变化）。
+装好后重启一次 DSH，新建任务时在模式选择器里选 **反重力规划模式**。
 
 ## 配置
 

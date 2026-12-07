@@ -34,9 +34,10 @@
         id: agy
         # Literal strings on purpose: a preset row declares EntryGroup, so the
         # loader evaluates no `!!js` inside its own config, and `name` is a plain
-        # string in the plugin's schema. Keep this language-neutral.
-        name: Antigravity planner
-        description: Antigravity CLI plans, reviews and signs off on quality; DSH carries out the work. Persisted defaults apply immediately and can be tuned anytime via the quick config pill or /agy.
+        # string in the plugin's schema. Written in Chinese on purpose: this is
+        # the face of the mode in the picker, and its audience reads Chinese.
+        name: 反重力规划模式
+        description: 本机反重力 CLI（agy）负责规划、评审与质量签收，DSH 负责具体执行。三档模型与子代理预算已持久化，随时可用快捷配置或 /agy 调整。
         # Beside the shipped presets: Standard is 1, PTC 2, Minimal 3, Creator 4.
         order: 5
         plugins:
@@ -44,7 +45,7 @@
             name: '@deepseek-ai/dsh-persona'
             config:
               prefix: |-
-                You are a coding agent powered by the {{model}} model, working in Antigravity planner mode.
+                You are a coding agent powered by the {{model}} model, working in 反重力规划模式 (the Antigravity planner mode).
 
                 Work is split in two. The local Antigravity CLI (`agy`) owns judgement — inspecting the repository, writing the implementation plan, deciding between approaches, and signing off on quality. You own execution — every edit, command, test run, and commit is your work, done with your own tools. Do not plan by yourself and do not ask agy to change files; it runs read-only.
 

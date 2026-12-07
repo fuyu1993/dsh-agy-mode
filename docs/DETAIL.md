@@ -1,119 +1,75 @@
-# Antigravity planner mode
+# 反重力规划模式
 
-An agent mode for DeepSeek Harness that inherits Standard mode and splits the
-work: the local Antigravity CLI (`agy`) owns judgement, DSH owns execution.
-Quality sign-off is agy's, enforced by the mode rather than left to DSH's own
-opinion of its work.
+给 DeepSeek Harness 加的一个 Agent 模式：继承标准模式，把活分成两半——本机反重力 CLI（`agy`）负责判断，DSH 负责执行。质量签收由 agy 说了算，并且由模式强制，而不是交给 DSH 自己评价自己的活。
 
-## What is different from Standard
+## 与标准模式的区别
 
-| | Standard | This mode |
+| | 标准模式 | 本模式 |
 |---|---|---|
-| Technical judgement | DSH | `agy` |
-| Edits, commands, tests, commits | DSH | DSH |
-| Quality sign-off | DSH | `agy_review` structured verdict |
-| Closing a turn without review | allowed | steered back to review |
-| Model and effort | no | three agy tiers, persisted, editable any time |
-| Delegation budget | Host settings | persisted default plus per-task override, enforced |
-| Live agy progress | n/a | inline tool card with elapsed time, then the verdict |
+| 技术判断 | DSH | `agy` |
+| 编辑、命令、测试、提交 | DSH | DSH |
+| 质量签收 | DSH | `agy_review` 的结构化判定 |
+| 未审核就收尾 | 允许 | 被引导回审核 |
+| 模型与思考强度 | 无 | 三档 agy，持久化，随时可改 |
+| 子任务预算 | Host 设置 | 持久默认 + 本任务覆盖，且强制执行 |
+| agy 实时进度 | 无 | 内嵌工具卡片显示耗时，结束后给判定 |
 
-The bundle inserts two rows. `preset-agy` declares the same 23 plugin rows as
-Standard and adds `agy-planner`, which registers all five tools inside the
-preset, so no other mode gains them.
+本包插入两行。`preset-agy` 声明与标准模式相同的 23 个插件，另加 `agy-planner`，把五个工具全部注册在 preset 内部，因此其它模式拿不到它们。
 
-Pure plumbing lives apart: `agy-git.js` holds prompt budgeting, `git status`/
-diff parsing, untracked-file filtering and the non-git snapshot, and `index.js`
-imports and re-exports it. The split is test-driven, not cosmetic — those
-helpers are exactly the ones that can be exercised without a DSH installation. The second row, `agy-planner-config`, sits
-at Host level and holds only the choices, which is what lets the plugin page
-edit them: the settings service projects profile patch entries, and a preset's
-`plugins` list is not one.
+纯粹的底层工具单独成文件：`agy-git.js` 放提示词预算、`git status`/diff 解析、未跟踪文件过滤与非 Git 快照，`index.js` 引入并继续对外导出。这样拆不是为了好看，而是这些辅助函数恰好都能在不装 DSH 的机器上测。
 
-## Mode name and language
+第二行 `agy-planner-config` 位于 Host 层，只保存那些选择项——这正是插件页能编辑它们的原因：设置服务只投影 profile 的 patch 条目，而 preset 的 `plugins` 列表不是。
 
-The preset's `name` and `description` are literal strings, fixed to English:
+## 模式名与语言
+
+preset 的 `name` 与 `description` 是写死的中文字面量：
 
 ```yaml
-name: Antigravity planner
-description: Antigravity CLI plans, reviews and signs off on quality; ...
+name: 反重力规划模式
+description: 本机反重力 CLI（agy）负责规划、评审与质量签收，……
 ```
 
-They cannot be `!!js`. `@deepseek-ai/dsh-agent-preset` sets
-`static [EntryGroup.key] = true` so child expressions are preserved for their
-own plugins, and the loader therefore skips `interpolate` over this row's whole
-config (`loader/lib/index.js`, the `internal/config` hook). The plugin's own
-Config still requires `name: z.string()`, so an expression reaches schemastery
-as `{ __jsExpr }` and activation fails with `$.name expected string but got
-[object Object]`. An earlier revision read the interface language this way and
-broke on 0.2.2-rc.5.
+它们不能写成 `!!js`。`@deepseek-ai/dsh-agent-preset` 设置了 `static [EntryGroup.key] = true`，子表达式会留给各自的插件处理，于是 loader 对整行 config 跳过 `interpolate`（`loader/lib/index.js` 的 `internal/config` 钩子）。而插件自己的 Config 仍要求 `name: z.string()`，表达式到达 schemastery 时是 `{ __jsExpr }`，激活会以 `$.name expected string but got [object Object]` 失败——早期版本曾这样读取界面语言，在 0.2.2-rc.5 上正是这么坏的。
 
-`locale/zh.json` and `locale/en.json` still carry the plugin-page title and
-description, which follow
-DSH's own locale mechanism.
+`locale/zh.json` 与 `locale/en.json` 仍携带插件页的标题与说明，遵循 DSH 自己的语言机制。
 
-## Start of a task: defaults first, questions only when needed
+## 开工：先沿用默认配置，只在需要时提问
 
-The three agy tiers and the delegation budget are persisted on the
-`agy-planner-config` row, so a new task starts from them instead of from a
-questionnaire. The mode publishes that state as a system-prompt variable
-(`agy_startup_policy`) which tells DSH to begin work directly and reserve
-`ask_user_question` for genuine ambiguity.
+三档 agy 路由与子任务预算都持久化在 `agy-planner-config` 行上，新任务直接从这些值开始，而不是从一串提问开始。模式把这份状态作为系统提示变量（`agy_startup_policy`）发布，告诉 DSH 直接开工，只有真正的歧义才用 `ask_user_question`。
 
-Turning **Use defaults (skip startup confirmation)** off restores the older
-flow: pull `agy_models`, ask once with `ask_user_question` about the agy route,
-the delegation budget and anything the plan cannot discover, then record the
-answers through `agy_routes` / `agy_delegation_budget`.
+关掉**「沿用默认配置（跳过开场确认）」**就回到旧流程：先拉 `agy_models`，用 `ask_user_question` 一次问清 agy 路由、子任务预算以及方案里查不到的信息，再把答案通过 `agy_routes` / `agy_delegation_budget` 记下。
 
-The delegation guard always runs: a per-task answer wins, otherwise it uses the
-persisted default, and it still checks live descendant count and caller depth.
+子任务守卫始终生效：本任务的答案优先，否则用持久默认值，并且仍会实时检查存活子任务数与调用者深度。
 
-## Configuring without opening the plugin page
+## 不打开插件页也能配置
 
-Three surfaces write through the same Host route (`GET/POST
-/api/agy-mode/config`), so they cannot disagree:
+三个入口写的是同一个 Host 路由（`GET/POST /api/agy-mode/config`），因此不会互相打架：
 
-- a compact `agy` pill beside the mode selector on the home screen
-  (`conversation.hero.options`);
-- the same pill in the session header (`conversation.session.header.actions`);
-- the `/agy` slash command, which searches models and toggles the budget.
+- 首页模式选择器旁的 `agy` 胶囊（`conversation.hero.options`）；
+- 会话标题栏里的同款胶囊（`conversation.session.header.actions`）；
+- `/agy` 斜杠命令，可搜索模型、切换子代理预算。
 
-Before a conversation has started the write lands in the global defaults; during
-a conversation it becomes a per-session override, with an option to also store it
-as the default. A session override is shown with a dot on the pill and can be
-cleared back to the defaults.
+对话开始前的写入落在全局默认；对话中则成为本次会话的覆盖，并可选「同时存为全局默认」。会话覆盖会在胶囊上显示一个圆点，也可以恢复成全局默认。
 
-## Live progress and interruption
+## 实时进度与打断
 
-`agy_consult` and `agy_review` register a `tool.call.toolview`, so the chat row
-itself shows the tier badge, model and elapsed time while a call runs, then the
-verdict (`PASS`, `PASS with notes`, `FAIL`) and a collapsible findings list.
-There is no separate runtime dashboard: token totals ride along with every
-answer as the `agy so far: …` cost line.
+`agy_consult` 与 `agy_review` 注册了 `tool.call.toolview`，所以对话行本身就显示档位徽标、模型与用时；结束后显示判定（`PASS`、`PASS with notes`、`FAIL`）与可折叠的问题列表。没有单独的运行看板：token 统计以 `agy so far: …` 的形式随每次回答带回。
 
-When a real user message arrives while a call is in flight, `agent/inbox/inserted`
-aborts that agy subprocess and returns an interruption notice, so DSH answers the
-new message instead of finishing a stale one. Folding notices
-(`source.kind === 'plugin:agy-mode'`) never trigger it, and the behaviour has a
-switch on the plugin page.
+调用进行中若来了真实的用户消息，`agent/inbox/inserted` 会中止那个 agy 子进程并返回一条打断说明，让 DSH 先回答新消息，而不是把旧活干完。折叠通知（`source.kind === 'plugin:agy-mode'`）不会触发它，这个行为在插件页有开关。
 
-## Workflow
+## 工作流
 
-1. DSH inspects the repository to build a self-contained brief.
-2. `agy_consult` in plan mode returns the implementation plan. agy sees the
-   repository, never this conversation.
-3. DSH implements with its own tools and verifies the way the project expects.
-4. `agy_review` returns a structured verdict on the changes.
-5. Blockers and majors are fixed and re-reviewed; minors are reported.
+1. DSH 先读仓库，拼出一份自包含的简报。
+2. `agy_consult` 以 plan 档返回实现方案。agy 看得到仓库，但看不到这段对话。
+3. DSH 用自己的工具实现，并按项目既有的方式验证。
+4. `agy_review` 对改动给出结构化判定。
+5. blocker 与 major 修完再审；minor 如实汇报。
 
-The mode enforces step 4: a turn that mutated the workspace cannot close until
-`agy_review` has run on those changes. The enforcement is a steering
-instruction, not a hard stop, so a user who declines the review can end the
-task by saying so.
+模式强制第 4 步：改过工作区的回合，在 `agy_review` 跑过之前不能收尾。这个强制是一条引导指令，不是硬失败，所以明确表示不要审核的用户仍可以结束任务。
 
-## The review contract
+## 审核契约
 
-`agy_review` sends a JSON Schema to agy's `--json-schema` flag and reads
-`structured_output` back:
+`agy_review` 把一个 JSON Schema 交给 agy 的 `--json-schema`，再读回 `structured_output`：
 
 ```json
 {
@@ -123,152 +79,86 @@ task by saying so.
 }
 ```
 
-The plugin, not the model, decides the gate: any blocker or major forces
-`fail`. A verdict of `pass` with only minor findings renders as
-`PASS with notes`. If agy returns no structured output, the tool throws rather
-than inventing a verdict.
+判定由插件而不是模型决定：任何 blocker 或 major 都强制 `fail`。只有 minor 的 `pass` 渲染成 `PASS with notes`。agy 没返回结构化输出时，工具直接报错，而不是猜一个判定。
 
-The prompt scopes agy to the requirement as stated, so a limitation the
-requirement never covered is a minor note rather than a blocker. Measured
-effect: the same piece of deliberately loose code went from `fail` (major) to
-`pass` (minor) after this constraint was added.
+提示词把 agy 的判断范围限定在需求原文上，所以需求没覆盖到的限制只算 minor 而非 blocker。实测效果：同一段故意宽松的代码，加上这条约束后从 `fail`（major）变成了 `pass`（minor）。
 
-### The gate stays shut on a failure
+### 判定失败，闸门不打开
 
-A review that fails is unfinished work, not a cleared gate. The gate opens only
-on a `pass`; until then a closing turn is steered back with the outstanding
-findings named. A `fail` with no findings locks it too, treated as one major.
+审核失败属于「活没干完」，不是「闸门已清」。闸门只在 `pass` 时打开；在那之前，收尾会被引导回去，并点名还挂着哪几条问题。`fail` 却一条问题都没给，同样锁住闸门，按一条 major 处理。
 
-After `maxReviewRounds` consecutive failures the mode stops steering and asks
-for the disagreement to be reported to the user, so a stuck loop costs three
-calls rather than unbounded ones.
+连续失败到 `maxReviewRounds` 后，模式停止引导，改为要求把分歧如实汇报给用户，这样卡住的循环最多花三次调用，而不是无上限地烧。
 
-### Diff first
+### 默认送 diff
 
-By default the plugin collects the change itself — `git diff HEAD` plus the
-porcelain file list — and puts it in the prompt. The author's description is
-included when given, but it is not the subject of review: the diff is.
+插件默认自己收集改动——`git diff HEAD` 加上 porcelain 文件列表——塞进提示词。作者描述有就一并带上，但审核的对象不是描述，而是 diff。
 
-The measurement behind this: the same change reviewed with the diff in the
-prompt cost 10913 tokens; letting agy rediscover it cost 10807 tokens and
-finished in one turn without reading a file. Equal cost, unverifiable answer.
-`scope: "repo"` opts back into exploration for changes that need cross-file
-tracking.
+这么做的依据：同一份改动把 diff 放进提示词审核耗 10913 token；让 agy 自己去仓库里重新发现耗 10807 token，而且只转 1 轮、一个文件都没读就答完了。钱一样多，答案却无从验证。需要跨文件追踪调用方时，用 `scope: "repo"` 退回探索模式。
 
-## Cost
+## 成本
 
-Three tiers, because one effort for every call is either wasteful or shallow:
+三档，因为所有调用都用同一档强度，要么浪费要么太浅：
 
-| Tier | Used by | Default |
+| 档位 | 谁在用 | 默认 |
 |---|---|---|
-| `plan` | `agy_consult` (default mode) | `gemini-4-hydrogen` / `high` |
-| `consult` | `agy_consult` with `mode: quick` | `gemini-3.8-flash` / `low` |
+| `plan` | `agy_consult`（默认档） | `gemini-4-hydrogen` / `high` |
+| `consult` | `agy_consult` 且 `mode: quick` | `gemini-3.8-flash` / `low` |
 | `review` | `agy_review` | `gemini-4-hydrogen` / `high` |
 
-Two facts drive the design. An `agy` call has a fixed cost of about 10.8k input
-tokens whatever it is asked, so the lever is *how many calls* and *what tier*,
-not prompt wording. And `agy` can resume a conversation (`--conversation`), so
-a follow-up need not re-explore the repository.
+有两个事实决定了这套设计。其一，每次 `agy` 调用无论问什么都固定约 10.8k 输入 token，能调的杠杆是**调用几次**和**用哪一档**，不是措辞。其二，`agy` 能续接会话（`--conversation`），所以追问不必重新探索仓库。
 
-Conversations are keyed by the task root and shared across tiers: a plan, a
-lookup and a review all concern the same checkout, and splitting them would
-make agy re-read what it already read. A conversation is dropped when the
-directory changes, when it exceeds `maxConversationTurns`, or when the CLI
-cannot resume it (in which case the call is retried cold rather than failing).
+会话按任务根节点归属，三档共用：规划、快查与审核面对的是同一个代码库，分开只会让 agy 把自己读过的再读一遍。换目录、超过 `maxConversationTurns`、或 CLI 无法续接时，会话会被丢弃（无法续接的那次改为冷启动重试，而不是让任务失败）。
 
-Spend is accumulated per task and reported as
-`agy so far: N call(s), X in (Y% cached), Z out`. `cache_read_tokens` is a
-subset of `input_tokens` in agy's accounting (`total = input + output`), so the
-two are never added.
+花费按任务累计，并以 `agy so far: N call(s), X in (Y% cached), Z out` 回报。agy 的账里 `cache_read_tokens` 是 `input_tokens` 的**子集**（`total = input + output`），所以两者从不相加。
 
-### Model ids carry their own effort
+### 模型 id 自带强度
 
-`agy` model ids end in their effort (`gemini-4-hydrogen-high`), and passing
-`--effort` alongside one is rejected as a conflict. So a suffixed id wins and
-the effort argument is dropped; an unsuffixed id (a family name, an
-orchestrator) takes the effort. A tier that must vary its effort therefore has
-to use an unsuffixed id.
+`agy` 的模型 id 以强度结尾（`gemini-4-hydrogen-high`），此时再传 `--effort` 会被判为冲突。所以带后缀的 id 优先、强度参数被丢弃；不带后缀的 id（家族名、编排模型）才吃 `--effort`。要让某一档真正切换强度，就得用不带后缀的 id。
 
-## Requirements and limits
+## 要求与限制
 
-- `agy` must be installed and signed in; a signed-out CLI reports only on
-  stderr and is translated into a sign-in hint.
-- `agy` always runs with `--mode plan`, so it cannot modify the repository even
-  with `--dangerously-skip-permissions` (verified empirically).
-- agy does not share the conversation; prompts must be self-contained.
-- Prompts travel over stdin (`--input-format text`) when the CLI accepts it,
-  which lifts the argv ceiling; a build that rejects it falls back to `--print`
-  once and stays there.
-- Non-git workspaces are reviewed from a bounded file snapshot (200 files, depth
-  6), with the same editor/build noise filter the git path uses.
-- The persisted budget is the default; a per-task answer lives in memory, so a
-  restarted Host falls back to the default rather than a stale number.
-- Each consultation costs time and quota; review large changes in batches.
+- 本机必须装好并登录 `agy`；未登录时 CLI 只在 stderr 报错，插件会把它翻译成登录提示。
+- `agy` 始终以 `--mode plan` 运行，即使给了 `--dangerously-skip-permissions` 也改不了仓库（实测确认）。
+- agy 看不到这段对话，提示词必须自包含。
+- CLI 接受时提示词走 stdin（`--input-format text`），从而绕开 argv 上限；不接受的旧版本一次性回退到 `--print` 并保持。
+- 非 Git 工作区用有界文件快照审核（200 个文件、6 层），编辑器与构建产物过滤与 Git 路径一致。
+- 持久预算是默认值；本任务的答案只存在内存里，Host 重启后回到默认，而不是一个过期的数字。
+- 每次咨询都要花时间与额度；大改动建议一次审完。
 
-## Verification
+## 验证
 
-See [VERIFICATION.md](VERIFICATION.md).
+见 [VERIFICATION.md](VERIFICATION.md)。
 
-## Default route
+## 默认路由
 
-Three tiers, each with its own model and effort on the `agy-planner-config`
-row, so the plugin page can change them without a restart:
+三档各有自己的模型与强度，放在 `agy-planner-config` 行上，插件页改完不用重启：
 
-| Tier | Used by | Default |
+| 档位 | 谁在用 | 默认 |
 |---|---|---|
-| `plan` | `agy_consult` (default mode) | `gemini-4-hydrogen` / `high` |
-| `consult` | `agy_consult` with `mode: quick` | `gemini-3.8-flash` / `low` |
+| `plan` | `agy_consult`（默认档） | `gemini-4-hydrogen` / `high` |
+| `consult` | `agy_consult` 且 `mode: quick` | `gemini-3.8-flash` / `low` |
 | `review` | `agy_review` | `gemini-4-hydrogen` / `high` |
 
-`agy_consult` with `mode: "review"` runs on the `review` tier (it used to fall
-through to `plan`, which ignored a separate review route), while still being
-recorded under the `agy_consult` tool name.
+`agy_consult` 传 `mode: "review"` 时走 `review` 档（早期版本会掉进 `plan`，等于忽略了单独配置的审核路由），但仍以 `agy_consult` 这个工具名记录。
 
-The fields are `volatile`, so a saved edit reaches the next call rather than the
-next session. Precedence, highest first: the call's own `model`/`effort`
-argument, the task's `agy_routes` choice, the plugin page, then built-in
-defaults. The startup policy text and the quick-config pill read the same
-resolved values, so all three agree.
+这些字段是 `volatile` 的，所以保存后修改下一次调用就生效，不必等到下个会话。优先级从高到低：调用自带的 `model`/`effort` 参数、本任务的 `agy_routes` 选择、插件页、内置默认。启动策略文本与快捷配置胶囊读的是同一份解析结果，因此三处永远一致。
 
-## Page-editable configuration
+## 插件页可编辑的配置
 
-`agy-planner-config` is a second mount of this package (its root entry, `dsh-agy-mode`)
-whose `Config` is all hull and no machinery: it registers no tools and no hooks,
-only publishes a reader on the Host context that the preset-child row resolves
-with `ctx.get('agyModeDefaults')` on every call. The same package is mounted
-twice on purpose — one mount cannot both avoid leaking tools into other modes
-and be addressable by settings.
+`agy-planner-config` 是本包的第二次挂载（它的根条目是 `dsh-agy-mode`），其 `Config` 只有外壳、没有机械：不注册工具、不注册钩子，只在 Host context 上发布一个 reader，preset 子行每次调用时用 `ctx.get('agyModeDefaults')` 取。
 
-Because a volatile field is a stable reference the Loader updates in place, the
-reader unwraps it at call time. Capturing the values in `apply` would freeze
-whatever was there at activation, which is exactly the value the page is meant
-to change.
+同一个包挂两次是故意的：一次挂载无法既避免把工具泄漏给其它模式，又被设置服务寻址。
 
-The reader also carries `.delegation()`, `.behavior()` and `.all()` accessors, so
-the budget switches and the persisted catalog arrive through the same object
-without changing the `agyModeDefaults(tier)` call shape older callers use.
+因为 volatile 字段是 Loader 就地更新的稳定引用，reader 在调用时才解包。若在 `apply` 里把值抓下来，冻结的正是插件页想要改的那个值。
 
-## Preset inventory drift
+reader 上还挂了 `.delegation()`、`.behavior()`、`.all()`，这样预算开关与持久化的模型目录通过同一个对象到达，而老调用方用的 `agyModeDefaults(tier)` 形状不变。
 
-`cordis.patch.yml` mirrors the Standard preset's plugin list, so a DSH release
-that adds or renames a built-in plugin would otherwise leave this bundle quietly
-behind. `npm run check:drift` (and a test) parses both files, groups nested
-`cordis:group` children under their parent id, and fails on a missing entry, an
-unexpected extra, or a changed package name. Only `agy-planner` is allowed on
-top. The check locates `@deepseek-ai/dsh-web-app/presets/standard.patch.yml` by
-module resolution, by `DSH_STANDARD_PRESET_PATH`, or from the packaged desktop
-app.
+## 预设清单漂移
 
-### Why the root entry is the configuration row
+`cordis.patch.yml` 镜像了标准模式的插件清单，所以 DSH 发布版新增或改名某个内置插件时，本包不会悄悄落后。`npm run check:drift`（以及一个测试）解析两个文件，把嵌套的 `cordis:group` 子项归到父 id 下，遇到缺失条目、多余条目或包名变化即失败。只允许 `agy-planner` 是多出来的那一个。检查按模块解析、`DSH_STANDARD_PRESET_PATH`、或打包后的桌面版依次定位 `@deepseek-ai/dsh-web-app/presets/standard.patch.yml`。
 
-The browser half is discovered per Loader row: `client-modules` narrows a row's
-`name` with `exactPackageSpecifier` and returns nothing for anything containing
-`/` — a subpath, a path or a scheme — so only a row named exactly `dsh-agy-mode`
-contributes this package's `./client` bundle. 0.4.2 had neither such row (its
-rows were `dsh-agy-mode/config` and the preset), which is why the plugin page
-showed the bundle but no configuration card.
+### 为什么根条目是配置行
 
-So the root export (`dsh-agy-mode`, `config.js`) is the configuration row, and
-the five tools moved to the `dsh-agy-mode/planner` subpath that the preset child
-row mounts. The client bundle is served exactly once, by the Host row, which is
-where the card belongs.
+浏览器半边是按 Loader 行发现的：`client-modules` 用 `exactPackageSpecifier` 收紧行的 `name`，凡是含 `/` 的（子路径、路径、scheme）一律返回空，所以只有名字正好是 `dsh-agy-mode` 的行才会带上本包的 `./client` bundle。0.4.2 没有这样的行（当时是 `dsh-agy-mode/config` 与 preset），插件页因此只显示 bundle、没有配置卡片。
+
+于是根导出（`dsh-agy-mode`、`config.js`）就是配置行，五个工具挪到了 preset 子行挂载的 `dsh-agy-mode/planner` 子路径。client bundle 只由 Host 行提供一次，配置卡片也正该在那里。

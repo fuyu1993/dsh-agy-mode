@@ -44,7 +44,7 @@ window.__ModuleLoader__.load({
     ]
 
     const zh = {
-      title: 'agy 模型与思考强度',
+      title: '反重力模型与思考强度',
       description: '规划、快问、审核三档分别使用哪个 agy 模型和多高的思考强度。保存后下一次 agy 调用即生效，不必新建任务。',
       tierPlan: '规划档',
       tierPlanHint: 'agy_consult 默认走这一档：出实现方案。',
@@ -79,7 +79,7 @@ window.__ModuleLoader__.load({
       interruptOnMsg: '发新消息时中止运行中的 agy',
       interruptOnMsgHint: '等待 agy 回复期间如果你发送了新消息，立即终止旧的 agy 子进程并优先响应最新需求。',
       behaviorGlobalHint: '启动与打断是全局设置，保存后对所有会话生效。',
-      quickTitle: 'Antigravity 快捷配置',
+      quickTitle: '反重力快捷配置',
       quickSubagentsOn: '子代理',
       quickSubagentsOff: '禁子代理',
       quickDefaultBadge: '默认',
@@ -89,8 +89,8 @@ window.__ModuleLoader__.load({
       quickAlsoDefault: '同时存为全局默认',
       quickResetSession: '恢复全局默认',
       quickSave: '保存',
-      cmdLabel: 'Antigravity 配置',
-      cmdDesc: '切换 agy 三档模型、思考强度与子代理预算',
+      cmdLabel: '反重力配置',
+      cmdDesc: '切换反重力三档模型、思考强度与子代理预算',
       cmdSearch: '搜索 agy 模型或操作…',
       cmdEmpty: '暂无可选项',
       cmdNoMatch: '未找到匹配项',

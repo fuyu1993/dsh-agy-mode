@@ -1,285 +1,160 @@
-# Verification
+# 验证情况
 
-What was actually run against the `agy` on this machine (`agy` 1.5.18,
-`~/.local/antigravity/bin/agy`), and what remains unverified.
+本机实测过什么（`agy` 1.5.18，`~/.local/antigravity/bin/agy`），以及哪些还没验。
 
-## Automated tests
+## 自动化测试
 
-Run `npm test` (or `node --test`) to execute `test/index.test.js`, which verifies:
+运行 `npm test`（或 `node --test`）会执行 `test/` 下的五个文件，覆盖：
 
-- Pure helpers: `reconcileEffort`, `resolveVerdict` (including empty `fail` locking the gate), `parsePorcelainStatus`, `prioritizeAndClipDiff` (source files prioritized ahead of lockfiles), `renderReview`, `authHint`, `transientHint`, `summarise`, `boundedSet`, `promptUnits`, `clipToUnits` (byte budget without splitting a character), and `isUntrackedNoise`.
-- Delegation guard across all budget branches and `agy_routes` inheritance across child sessions and tiers.
-- Review gate across root and subagent edits, empty-`fail` locking, `stalled` re-arming on new edits, and shell-only fingerprint verification against real temporary git repositories.
-- `collectDiff` inclusion of untracked text files, binary skipping, symlink skipping, and `baseHead..HEAD` mid-task commit diffs.
-- `runAgy` per-root serialization, stale conversation recovery, transient retries, and `agy_models` auth hints.
-- A read-only shell call during an in-flight review leaving the pass valid.
+- 纯函数：`reconcileEffort`、`resolveVerdict`（含 `fail` 但无问题也锁闸门）、`parsePorcelainStatus`、`prioritizeAndClipDiff`（源码优先于锁文件）、`renderReview`、`authHint`、`transientHint`、`summarise`、`boundedSet`、`promptUnits`、`clipToUnits`（按字节预算且不切断字符）、`isUntrackedNoise`。
+- 子任务守卫的全部分支，以及 `agy_routes` 在子会话与档位之间的继承。
+- 审核闸门：根节点与子代理的改动、空 `fail` 锁闸门、`stalled` 在新改动后重新武装、只读 shell 命令对真实临时 git 仓库的指纹验证。
+- `collectDiff`：未跟踪文本文件的纳入、二进制与符号链接的跳过、任务内提交的 `baseHead..HEAD` diff。
+- `runAgy`：按根节点串行、过期会话恢复、瞬时失败重试，以及 `agy_models` 的登录提示。
+- 审核进行中到来一条只读 shell 调用，不会让这次 `pass` 失效。
+- `agy_review` 的 diff 预算：`diffMaxBytes` 生效，提示词其余部分（需求、证据、评分规则）部完整保留。
+- 无 `HEAD` 的仓库：合并 `git diff` 与 `git diff --cached`，`git add` 过的文件也会送审。
+- 审核通过后基线前移：多阶段任务再审第二段时，不会重复发送已通过的旧 diff。
+- 干净仓库的指纹：`git status --porcelain` 为空时不执行任何 `git diff`；未跟踪条目用 `lstat` 读取，符号链接无法把仓外文件带进哈希。
+- 排队中的 agy 调用：控制器在 root 锁之前注册，新用户消息可以打断它，且它不会再 spawn 进程。
 
-30 tests in total as of 0.4.6.
+### 0.7.1
 
-### 0.6.0
+模式名改为「反重力规划模式」，插件页、快捷配置与工具卡片的中文文案统一为「反重力」，`docs/DETAIL.md` 与 `docs/VERIFICATION.md` 整篇译为中文。功能与测试未变：`npm test` 仍 73 项，`check:drift` 仍逐条一致。
 
-`npm test` is now 73 tests across five files, and `npm run check:drift` runs the
-preset comparison against the installed DSH.
+### 0.7.0
 
-New behaviour covered:
+`npm test` 现在共 73 项，分布在五个文件；`npm run check:drift` 会与已安装的 DSH 比对预设清单。
 
-- **Folded notices.** `agent/turn-stopping` steers with
-  `source: { kind: 'plugin:agy-mode', form: 'notice', summary }`, so the review
-  reminder no longer renders as a user bubble.
-- **Persisted defaults.** With a reader carrying `defaultAllowSubagents` /
-  `defaultMaxChildren` / `defaultMaxDepth`, the guard allows depth-1 delegation
-  without `agy_delegation_budget`, still enforces the depth cap, and lets a
-  per-task answer override the default.
-- **Startup policy.** The injected `agy_startup_policy` variable tells DSH not to
-  ask when defaults exist, and reverts to the questionnaire wording when
-  `skipStartupQuestions` is off.
-- **Tier routing.** `agy_consult` with `mode: "review"` reaches the review tier.
-- **stdin prompts.** The first attempt omits `--print`, sends the prompt as
-  `stdio.stdin.data`, and falls back to `--print` argv once when the CLI rejects
-  `--input-format`; later calls stay on the fallback.
-- **Interruption.** A `source.kind === 'user'` message aborts the in-flight
-  subprocess and rejects with an interruption message, while a
-  `plugin:agy-mode` notice leaves it running.
-- **Non-git workspaces.** `workspaceSnapshot` filters noise and skips symlinks;
-  a read-only shell call does not dirty the gate, a created file does, and the
-  review prompt is built from the snapshot (with screenshots and artifacts
-  listed) instead of forcing a cold start.
-- **Review baseline.** A committed stage that agy accepts advances the task's
-  baseline, so a later review of a second stage does not re-send the first one.
-- **Clean-tree fingerprint.** With `git status --porcelain` empty, a read-only
-  shell call performs no `git diff` at all, and untracked entries are read with
-  `lstat` so a symlink cannot pull an outside file into the hash.
-- **Model catalog refresh.** The plugin page asks `POST /api/agy-mode/config
-  {refreshModels:true}`, which runs the Host probe once instead of polling a
-  volatile nonce every second.
-- **Screenshot scope.** A screenshot path outside the allowed roots is refused
-  before any prompt is built.
-- **Quick config route.** `GET/POST /api/agy-mode/config` reports preset and
-  blank-session state, writes per-session overrides without touching defaults,
-  persists global defaults, clears overrides, rejects a cross-site POST and an
-  `Origin: null`, and still persists a behaviour switch saved from a
-  session-scoped dialog.
-- **Client slots.** The bundle registers the hero pill, the header pill, both
-  `tool.call.toolview` keys and the `/agy` command, and registers no sidebar
-  entry; a finished review and a running consult tool view both render.
-- **Preset drift.** The parser handles nested groups and YAML block scalars; the
-  live comparison against the installed `preset-standard` passes.
+本次删除运行看板后新增/保留的行为覆盖：
 
-Verified by hand on this machine (agy 1.5.18): the CLI accepts a prompt on stdin
-with no `--print` (`--input-format text`, `--output-format stream-json`,
-`--conversation`, `--json-schema` all accepted alongside it), and returns a
-normal result event. `--print -` and `--print ""` do not work, which is why the
-stdin path omits `--print` entirely.
+- **折叠通知。** `agent/turn-stopping` 用 `source: { kind: 'plugin:agy-mode', form: 'notice', summary }` 引导，审核提醒不再伪装成用户气泡。
+- **持久默认值。** reader 带上 `defaultAllowSubagents` / `defaultMaxChildren` / `defaultMaxDepth` 时，守卫无需 `agy_delegation_budget` 就允许一层委派，仍执行深度上限，并允许本任务答案覆盖默认。
+- **启动策略。** 注入的 `agy_startup_policy` 变量在默认值齐备时告诉 DSH 不要问，关掉 `skipStartupQuestions` 后回到问卷口径。
+- **档位路由。** `agy_consult` 传 `mode: "review"` 时到达 `review` 档。
+- **stdin 提示词。** 首次尝试不带 `--print`、把提示词放进 `stdio.stdin.data`；CLI 拒绝 `--input-format` 时一次性回退到 `--print` argv，之后保持回退。
+- **打断。** `source.kind === 'user'` 的消息中止在跑的子进程并以打断信息拒绝；`plugin:agy-mode` 通知不会打断。
+- **非 Git 工作区。** `workspaceSnapshot` 过滤噪声、跳过符号链接；只读 shell 命令不会弄脏闸门，新建文件会；审核提示词由快照构建（并列出 screenshots 与 artifacts），不必冷启动。
+- **审核基线。** agy 接受了一段已提交的工作后，任务基线前移，之后的审核不再重发这一段。
+- **干净树指纹。** `git status --porcelain` 为空时，只读 shell 调用完全不执行 `git diff`；未跟踪条目用 `lstat` 读取，符号链接无法把仓外文件拉进哈希。
+- **模型目录刷新。** 插件页发 `POST /api/agy-mode/config {refreshModels:true}`，Host 只探测一次，不再每秒轮询 volatile nonce。
+- **截图范围。** 超出允许根目录的截图路径在构建任何提示词之前就被拒绝。
+- **快捷配置路由。** `GET/POST /api/agy-mode/config` 报告预设与空白会话状态、写会话级覆盖而不动全局默认、持久化全局默认、清除覆盖、拒绝跨站 POST 与 `Origin: null`，并且仍然会把会话级弹窗里改的行为开关落库。
+- **客户端 slot。** bundle 注册首页胶囊、标题栏胶囊、两个 `tool.call.toolview` 与 `/agy` 命令，且不再注册侧边栏条目；已完成的审核卡片与运行中的 consult 卡片都能渲染。
+- **预设漂移。** 解析器处理嵌套分组与 YAML 块标量；与已安装 `preset-standard` 的实机比对通过。
+
+本机手工验证过（agy 1.5.18）：CLI 接受从 stdin 传入提示词且不带 `--print`（`--input-format text`、`--output-format stream-json`、`--conversation`、`--json-schema` 可同时使用），并正常返回 result 事件。`--print -` 与 `--print ""` 都不行，这正是 stdin 路径干脆不带 `--print` 的原因。
 
 ### 0.4.5
 
-Two defects found by an audit, both reachable in ordinary use.
+一次审计发现两个缺陷，且都在常规使用中可达。
 
-- **An untracked symlink leaked its target into the prompt.** `collectUntrackedDiffs`
-  checked that `resolve(root, relPath)` stayed under the repository, then called
-  `stat` and `readFile` — both of which follow links. An untracked
-  `leak -> ~/.npmrc` passed the path check and had the target's bytes quoted
-  into the diff sent to agy. It now `lstat`s first and skips a symlink, and
-  re-checks with `realpath` after reading in case the link was swapped in
-  between. The skip is reported as `<path> (symlink)`, like every other omission.
-- **A read-only command during a review invalidated the pass.** The gate samples
-  a repository fingerprint only while the task is clean. The code still computed
-  one after a shell call on an already-dirty task, discarded the answer, and fell
-  through to `markDirty`, which bumps the epoch — so a `git status` arriving
-  while `agy_review` was in flight made its verdict look stale and the task was
-  steered back to re-review approved work. It also paid three git invocations
-  plus up to 200 `stat`s for an answer it threw away.
-  The first attempt at this fixed the symptom and broke the invariant: skipping
-  `markDirty` for every shell call on a dirty directory also skipped a mutating
-  `bash` that landed mid-review, so its edit was credited to a pass that never
-  saw it. The gate now carries an in-flight review counter (`gate.reviews`), and
-  a shell call is fingerprinted whenever the task is clean *or* a review is
-  running; only an unchanged fingerprint short-circuits. No dirtiness shortcut
-  remains.
+- **未跟踪的符号链接把目标文件泄漏进了提示词。** `collectUntrackedDiffs` 先确认 `resolve(root, relPath)` 落在仓库内，随后调用 `stat` 与 `readFile`——两者都会跟随链接。一个未跟踪的 `leak -> ~/.npmrc` 因此通过路径检查，把目标文件的字节引进了送给 agy 的 diff。现在先 `lstat`，遇到符号链接直接跳过，读完后还用 `realpath` 复核，以防期间被换掉。跳过会像其它省略一样报成 `<path> (symlink)`。
+- **审核期间的一条只读命令让 `pass` 失效。** 闸门只在任务干净时才采样仓库指纹。旧代码在已脏的任务上仍会在 shell 调用后计算一次、丢掉结果，然后落到 `markDirty` 并把 epoch 推高——于是审核飞行期间到来的 `git status` 让判定显得过期，任务被赶回去重审已经通过的工作；同时还为这个被丢掉的结果付了三次 git 调用加最多 200 次 `stat`。
+  第一次修法治了症状却破坏了不变式：对脏目录上的所有 shell 调用都跳过 `markDirty`，也跳过了审核期间真正改文件的 `bash`，那次编辑于是被记到一次从未看见它的 `pass` 头上。现在闸门带一个进行中审核计数器（`gate.reviews`），任务干净**或**审核正在跑时都会采样指纹，只有指纹不变才短路；不再有任何「按脏标记走捷径」的路径。
 
-Three tests guard this, and each was confirmed red against the behaviour it is
-meant to reject rather than merely green against the new code:
-`not ok 28` when the symlink guards are removed, `not ok 29` when a shell call on
-a dirty task is not fingerprinted (the 0.4.4 behaviour), and `not ok 30` when a
-dirty directory short-circuits `markDirty` (the rejected first attempt).
+三个测试守着这一点，且都确认过在它们要拒绝的行为下变红，而不只是在新代码下变绿：移除符号链接防护时 `not ok 28`，脏任务上的 shell 调用不采样时 `not ok 29`（0.4.4 的行为），脏目录短路 `markDirty` 时 `not ok 30`（被否决的第一次尝试）。
 
 ### 0.4.1
 
-- **The configuration row could not be mounted at all.** 0.4.0 published its
-  reader with `ctx.set('agyModeDefaults', …)`, which Cordis rejects with
-  `cannot set property "agyModeDefaults" without provide` — a fiber may only
-  assign a name it has declared. Every plugin page failed to load the row.
-  Fixed by using `ctx.provide`, which declares the service and registers its
-  own disposer.
-- The mount code moved to `config-runtime.js` so `npm test` can reach it: it
-  lived in `config.js`, which imports `@deepseek-ai/schemastery` and therefore
-  cannot be loaded from this checkout. That is why 0.4.0 shipped the bug with a
-  green suite.
-- Four tests now cover it. Their stub enforces the real contract — `set` throws
-  unless the name was provided — and reverting the fix to `ctx.set` reproduces
-  the exact production error in four tests, so the rule cannot silently regress.
+- **配置行根本挂不上。** 0.4.0 用 `ctx.set('agyModeDefaults', …)` 发布 reader，Cordis 以 `cannot set property "agyModeDefaults" without provide` 拒绝——fiber 只能赋值自己声明过的名字。所有插件页都加载不了这一行。改用 `ctx.provide` 后修复：它声明服务并注册自己的销毁器。
+- 挂载代码搬到 `config-runtime.js`，`npm test` 才够得着：它原先住在 `config.js`，而那里 import 了 `@deepseek-ai/schemastery`，从本仓库检出的目录加载不了。0.4.0 就是这样带着绿灯发布了 bug。
+- 现在有四个测试覆盖它。测试替身执行真实契约——名字没声明过 `set` 就抛错——把修复回退成 `ctx.set` 会让四个测试复现完全相同的生产错误，因此这条规则不会悄悄回归。
 
 ### 0.4.2
 
-- `mountConfig` registered `options.reader` unconditionally, so a caller that
-  passed none got a `undefined` service and the preset row would call
-  `undefined(tier)` on every agy tool. It now falls back to `createReader(config)`,
-  and a test mounts without a reader and reads a tier back.
-- The unload test asserted the service existed but never that unloading removed
-  it: the stub's `provide` returned a disposer without registering it, so the
-  cleanup loop could not delete anything. The stub now registers the provider's
-  disposer the way Cordis does, and the test asserts the service is gone
-  afterwards.
-- 27 tests. Reverting the `provide` call still turns five of them red.
+- `mountConfig` 无条件注册 `options.reader`，不传 reader 的调用方拿到 `undefined` 服务，preset 行会在每次 agy 工具调用时执行 `undefined(tier)`。现在回落到 `createReader(config)`，并有测试在不传 reader 的情况下挂载并读回一档。
+- 卸载测试只断言服务存在，从没断言卸载后消失：测试替身的 `provide` 返回了销毁器却没登记，清理循环什么也删不掉。现在替身按 Cordis 的方式登记 provider 的销毁器，测试断言卸载后服务确实没了。
+- 27 项测试。回退 `provide` 调用仍会让其中五项变红。
 
 ### 0.4.0
 
-- **Read-only shell no longer demands a review.** A task whose only shell call was `git status` closes with no steering; the same test then writes `app.js` through `bash` and gets steered, so the check distinguishes the two rather than skipping both. Measured against real temporary git repositories.
-- **A read-only shell does not re-arm a stalled loop.** After `maxReviewRounds` is hit, `git status` leaves `stalled` and `rounds` alone.
-- **A change during an in-flight review keeps the gate shut.** A subagent `write` lands while `agy_review` is running; the review returns `pass`, and the following close still steers with "changed while the review was running" instead of accepting the verdict.
-- **`cwd` containment.** An outside directory is refused with a message naming the workspace and the two config keys; the session's own directory, a configured `allowedRoots` entry, and `allowExternalCwd: true` each pass.
-- **Prompt budget.** With a CJK change of twice the prompt limit, the sent argv stays within `PROMPT_LIMIT_BYTES` and still carries `Must satisfy:`, `How they verified it:` and the pass/fail rubric — the tail that the old tail-truncation dropped first. The diff itself is clipped and says so.
-- **Editor state stays out.** `.idea/workspace.xml` appears neither in the diff, the touched-file list, nor the omitted list; the untracked source file next to it does, and the prompt reports only a count of skipped paths.
-- **Patch shape.** `cordis.patch.yml` parses with the loader's `js` tag: two insert rows (`agy-planner-config`, `preset-agy`), 24 child rows, `name` still a literal string, and 4 child `!!js` expressions preserved.
+- **只读 shell 不再要求审核。** 一次任务只有 `git status` 时收尾不会被引导；同一测试随后通过 `bash` 写 `app.js` 就会被引导——检查区分了两者，而不是一起跳过。均对真实临时 git 仓库测量。
+- **只读 shell 不会重新武装已停下的循环。** 达到 `maxReviewRounds` 后，`git status` 不会改动 `stalled` 与 `rounds`。
+- **审核飞行期间的改动让闸门保持关闭。** 子代理的 `write` 在 `agy_review` 运行时落地；审核返回 `pass`，随后的收尾仍以「审核运行期间工作区发生了变化」引导，而不接受该判定。
+- **`cwd` 包含性。** 指向外部的目录会被拒绝，报错点名工作区与两个配置项；会话自己的目录、`allowedRoots` 中的条目、`allowExternalCwd: true` 各自放行。
+- **提示词预算。** 给一份两倍提示词上限的中文改动，实际发送的 argv 仍不超过 `PROMPT_LIMIT_BYTES`，并且仍带 `Must satisfy:`、`How they verified it:` 与 pass/fail 评分规则——也就是旧的尾部截断最先丢掉的尾巴。diff 本身被裁剪并注明。
+- **编辑器状态不进提示词。** `.idea/workspace.xml` 不出现在 diff、改动文件列表或省略列表里；旁边未跟踪的源码文件会出现，提示词只报一个被跳过路径的数量。
+- **补丁形状。** `cordis.patch.yml` 用 loader 的 `js` 标签可解析：两条 insert（`agy-planner-config`、`preset-agy`）、24 个子行、`name` 仍是字面量字符串、4 个 `!!js` 子表达式保留。
 
-## Verified
+## 已实测
 
-### Composition
+### 组成
 
-- `dsh --profile <copy of desktop> --dump-config` composes `preset-agy` with 24
-  child rows: the 23 Standard rows plus `agy-planner`.
-- The mode name is a literal string. An earlier revision resolved it from the
-  interface language with a `!!js` expression; that fails on 0.2.2-rc.5 with
-  `$.name expected string but got [object Object]`, because a preset row
-  declares `EntryGroup` and the loader skips `interpolate` for its config while
-  the plugin's own schema still requires a string. Verified fixed by parsing
-  `cordis.patch.yml` with the loader's `!!js` tag and validating the row
-  against the real `Config`: `name`/`description` are strings, `plugins` keeps
-  its 4 child `!!js` expressions, and the row validates with 24 child rows.
-- The bundle parses as YAML with the loader's `!!js` tag, and the profile's own
-  patch still parses.
+- `dsh --profile <desktop 的副本> --dump-config` 组合出 `preset-agy` 的 24 个子行：23 个标准行加 `agy-planner`。
+- 模式名是字面量字符串。早期版本用 `!!js` 从界面语言解析它；这在 0.2.2-rc.5 上以 `$.name expected string but got [object Object]` 失败，因为 preset 行声明了 `EntryGroup`，loader 跳过其 config 的 `interpolate`，而插件自己的 schema 仍要求字符串。修复后已用 loader 的 `!!js` 标签解析 `cordis.patch.yml` 并用真实 `Config` 校验：`name`/`description` 是字符串、`plugins` 保留 4 个 `!!js` 子表达式、该行以 24 个子行通过校验。
+- 本包可用 loader 的 `!!js` 标签解析为 YAML，profile 自己的 patch 也仍可解析。
 
-### Tools
+### 工具
 
-- `agy_models` returns 27 model ids and the five effort levels.
-- `agy_consult` returns the CLI's answer and echoes the model and effort used;
-  the configured default route (`gemini-4-hydrogen-high` / `high`) works when
-  the call omits both.
-- `agy_delegation_budget` records a budget and the guard then behaves on all
-  four paths: no budget → denied, allowed → passed, depth 1 with `maxDepth` 1 →
-  denied, `allow: false` → denied.
-- `agy_review` returns structured output driven by agy's `--json-schema`.
+- `agy_models` 返回 27 个模型 id 与五档思考强度。
+- `agy_consult` 返回 CLI 的答案并回报所用模型与强度；调用两者都省略时，配置的默认路由（`gemini-4-hydrogen-high` / `high`）生效。
+- `agy_delegation_budget` 记录预算后，守卫在四条路径上都正确：无预算 → 拒绝；允许 → 放行；深度 1 且 `maxDepth` 为 1 → 拒绝；`allow: false` → 拒绝。
+- `agy_review` 通过 agy 的 `--json-schema` 返回结构化输出。
 
-### The quality gate
+### 质量闸门
 
-Measured with a deliberately wrong implementation
-(`total = (a, b) => a - b`, requirement "total must be the sum of a and b"):
+用故意写错的实现（`total = (a, b) => a - b`，需求是「total 必须是 a 与 b 的和」）测得：
 
-- verdict `fail`, 2 findings, severities `blocker` and `major`, with
-  `app.js:1` and a concrete fix. The blocking finding was not generic: agy
-  named the wrong operator.
+- 判定 `fail`，2 条问题，严重度为 `blocker` 与 `major`，带 `app.js:1` 与具体修法。阻塞项并不笼统：agy 指出了错误的运算符。
 
-Measured with the corrected implementation (`a + b`) plus its verification
-output:
+用修正后的实现（`a + b`）连同验证输出测得：
 
-- verdict `pass` with minor notes only (no test suite; the requirement says
-  nothing about non-number inputs).
-- Before the prompt was scoped to the stated requirement, the same code was a
-  `fail` with a major finding about string concatenation. The scoping changed
-  the outcome, which is why it is in the prompt.
+- 判定 `pass`，只有 minor 备注（没有测试套件；需求没提非数字输入）。
+- 在提示词被限定到需求原文之前，同一份代码是 `fail`，带一条关于字符串拼接的 major。这个限定改变了结果，所以它留在提示词里。
 
-A `fail` carrying nothing above minor severity now renders as
-`PASS with notes`, and the gate keys on severity rather than on the model's
-verdict string alone.
+`fail` 但没有任何高于 minor 的严重度，现在渲染为 `PASS with notes`；闸门看的是严重度，而不只是模型给的 verdict 字符串。
 
-### The closing-turn enforcement
+### 收尾强制
 
-- A clean session closes with no steering.
-- After a successful mutating call, the close is steered exactly once, and the
-  injected instruction names `agy_review`.
-- Closing the same turn twice does not steer twice.
-- After a successful `agy_review`, the session closes without steering.
-- A **failed** mutating call does not mark the session dirty, so an error does
-  not demand a review.
+- 干净的会话收尾不被引导。
+- 一次成功的改动调用后，收尾被引导恰好一次，且注入的指令点名 `agy_review`。
+- 同一回合收尾两次不会引导两次。
+- 成功的 `agy_review` 之后，会话收尾不再被引导。
+- **失败**的改动调用不会把会话标记为脏，因此错误不会要求审核。
 
-### A failing review keeps the gate shut (0.3.0)
+### 审核失败时闸门保持关闭（0.3.0）
 
-- `agy_review` returning `fail` leaves the gate closed: the next close steers
-  with "agy still rejects this work" and names the outstanding findings.
-- A `fail` carrying **no** findings also locks the gate, treated as one major.
-- After `maxReviewRounds` consecutive failures the steering text changes to
-  "stop looping, report the disagreement", and the following close is silent —
-  the loop stops instead of burning calls.
-- A later `pass` (even with minor notes) clears everything: no steering.
+- `agy_review` 返回 `fail` 后闸门不开：下一次收尾以「agy still rejects this work」引导，并点名未解决的问题。
+- **一条问题都没有**的 `fail` 同样锁闸门，按一条 major 处理。
+- 连续失败到 `maxReviewRounds` 后，引导文字变为「停止循环，汇报分歧」，随后的收尾保持安静——循环停下，而不是继续烧调用。
+- 之后的 `pass`（即使带 minor 备注）清空一切：不再引导。
 
-### Cost work (0.3.0)
+### 成本相关（0.3.0）
 
-Measured on this machine with `agy` 1.5.17:
+在本机用 `agy` 1.5.17 测得：
 
-- **Conversation reuse works.** Seeding a fact in one call and asking for it in
-  the next, the second call carried `--conversation <id>` and answered the fact
-  back correctly. Without reuse the same follow-up is a cold start.
-- **One conversation per task.** A `plan` call followed by a `quick` call now
-  resumes the same conversation; earlier they were keyed separately and both
-  cold-started.
-- **Tiers route independently.** With `planModel: gemini-4-hydrogen` /
-  `planEffort: high` and `consultModel: gemini-3.8-flash` / `consultEffort:
-  low`, the two calls spawned with exactly those argv pairs.
-- **Diff scope.** With a real working-tree change, `agy_review` reported
-  `scope: diff`, judged the actual diff, and passed with no `work` argument
-  given. Against a directory that is not a git repo it falls back to `repo` and
-  demands a description instead of reviewing nothing.
-- **Cost accounting.** `agy`'s usage has `total = input + output`, so
-  `cache_read_tokens` is a **subset** of `input_tokens` and the two must not be
-  added. The first version did add them and printed `161% cached`; the ratio is
-  now capped at 100 and the totals are correct (verified: 24.7k in / 36% cached
-  over two calls).
+- **会话续接有效。** 一次调用里埋下一个事实，下一次询问它，第二次带 `--conversation <id>` 并正确答出。不续接时同样的追问就是冷启动。
+- **一个任务一个会话。** 一次 `plan` 调用后接一次 `quick` 调用，现在续接同一会话；更早的版本分开记 key，两次都冷启动。
+- **各档独立路由。** `planModel: gemini-4-hydrogen` / `planEffort: high` 与 `consultModel: gemini-3.8-flash` / `consultEffort: low` 时，两次调用以完全对应的 argv 启动。
+- **Diff 范围。** 有真实工作区改动时，`agy_review` 报 `scope: diff`，判定真实 diff，且不给 `work` 参数也能通过。指向非 git 目录时回落到 `repo` 并要求描述，而不是审一个空集。
+- **成本记账。** agy 的 usage 里 `total = input + output`，所以 `cache_read_tokens` 是 `input_tokens` 的**子集**，两者不能相加。第一版相加后打印了 `161% cached`；现在比例封顶 100，总数正确（实测两次调用 24.7k 输入 / 36% 命中缓存）。
 
-### Model ids carry their own effort
+### 模型 id 自带强度
 
-`agy` rejects `--model gemini-3.8-flash-low --effort high` as a conflict:
+`agy` 会以冲突为由拒绝 `--model gemini-3.8-flash-low --effort high`：
 
 ```
 error: invalid model selection (--model "gemini-3.8-flash-low" --effort "high")
 ```
 
-The plugin now reconciles the two: a model id ending in an effort suffix wins
-and `--effort` is omitted; an unsuffixed id takes the effort. Both paths were
-verified by inspecting the spawned argv.
+插件现在把两者调和：以强度结尾的模型 id 优先、省略 `--effort`；不带后缀的 id 才吃强度。两条路径都通过检查启动的 argv 验证过。
 
-### CLI behaviour relied on
+### 依赖的 CLI 行为
 
-- `agy` in `--mode plan` cannot create files even with
-  `--dangerously-skip-permissions`: a run that wrote files outside plan mode
-  wrote none inside it.
-- A signed-out CLI prints `not logged into Antigravity` on stderr, which the
-  plugin maps to a sign-in hint instead of returning the empty answer the CLI
-  produces.
-- `--json-schema` yields `structured_output` alongside `response`.
+- `agy` 在 `--mode plan` 下即使带 `--dangerously-skip-permissions` 也建不了文件：一次在 plan 模式外写文件的运行，在模式内一个都没写。
+- 未登录的 CLI 在 stderr 打印 `not logged into Antigravity`，插件把它映射成登录提示，而不是返回 CLI 产生的空答案。
+- `--json-schema` 会连同 `response` 一起给出 `structured_output`。
 
-## Not verified
+## 未验证
 
-- The rendered mode picker: the name, description and icon as drawn in the Web
-  and desktop UI. The declaration and its language resolution are verified; the
-  pixels are not.
-- A complete real conversation: user answers → `agy_consult` plan → DSH
-  implements → `agy_review` → fix → report, driven by a live model rather than
-  a test harness.
-- The review gate under a Host where `agents.list()` is unavailable: the
-  descendant count then reports 0, so `maxChildren` cannot be exceeded by that
-  path. The depth limit and the `allow` flag still apply.
-- Behaviour against `agy` versions other than 1.5.17.
-- Trimming `agy`'s own tool set. It ships 60 tools per call (16 of them
-  browser automation) that a coding task never uses. `--settings` exists but
-  rejects `agents`, `tools` and unknown keys alike, so the accepted key names
-  are still unknown.
-- Whether concurrent `agy` calls share the prompt cache. Three parallel calls
-  did each report ~8.7k cached tokens, but that is one observation, not a rule.
+- 模式选择器的渲染效果：Web 与桌面 UI 里画出的名称、描述与图标。声明与语言解析已验证，像素没有。
+- 一次完整的真实对话：用户作答 → `agy_consult` 出方案 → DSH 实现 → `agy_review` → 修复 → 汇报，由真实模型驱动而非测试替身。
+- `agents.list()` 不可用的 Host 下的审核闸门：此时后代计数报 0，`maxChildren` 无法经该路径被超出。深度上限与 `allow` 开关仍然生效。
+- 除 1.5.17 之外的 `agy` 版本上的行为。
+- 裁剪 `agy` 自带的工具集。它每次调用带 60 个工具（其中 16 个是浏览器自动化），编程任务一个都用不上。`--settings` 存在，但对 `agents`、`tools` 以及未知键一视同仁地拒绝，所以可接受的键名仍未知。
+- 并发的 `agy` 调用是否共享提示词缓存。三次并行调用各自报了约 8.7k 缓存 token，但那只是一次观察，不是规律。
 
-## After publishing
+## 发布之后
 
-The package was renamed from `@local/dsh-agy-mode` to `dsh-agy-mode` before the
-first push, so the install line in the README (`github:fuyu1993/dsh-agy-mode`)
-matches the row name the plugin manager creates. A second commit added
-`./package.json` to `exports`, because tooling that reads the manifest by
-subpath otherwise fails with `ERR_PACKAGE_PATH_NOT_EXPORTED`.
+包在首次推送前从 `@local/dsh-agy-mode` 改名为 `dsh-agy-mode`，这样 README 里的安装行（`github:fuyu1993/dsh-agy-mode`）与插件管理器创建的行名一致。第二个提交把 `./package.json` 加进了 `exports`，因为按子路径读 manifest 的工具否则会以 `ERR_PACKAGE_PATH_NOT_EXPORTED` 失败。

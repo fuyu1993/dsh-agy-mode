@@ -139,6 +139,6 @@ cannot recur.
 npm test          # 必须全过 / must be green
 ```
 
-改动过代码的提交应经 `agy_review` 签收（本仓库自身运行在 Antigravity planner 模式下）。
+改动过代码的提交应经 `agy_review` 签收（本仓库自身运行在「反重力规划模式」下）。
 Commits that change code should be signed off by `agy_review`; this repository
-itself is developed in Antigravity planner mode.
+itself is developed in the Antigravity planner mode (反重力规划模式).
