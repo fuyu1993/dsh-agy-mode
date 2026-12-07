@@ -1,0 +1,238 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { createServer } from 'node:http'
+
+import { createRuntimeState } from '../config-runtime.js'
+import { readAllConfig } from '../config-model.js'
+import { createConfigHandler, ROUTE_PREFIX, rejectionFor } from '../config-http.js'
+
+/**
+ * Bind the handler on a real ephemeral loopback port.
+ *
+ * A hand-rolled req/res double would be easier, but the things worth testing
+ * here are the ones that only exist over HTTP: origin checking, the status a
+ * refused request gets, and whether an unread POST body keeps the socket alive.
+ */
+async function withServer(fn, options = {}) {
+  const ctx = options.ctx ?? { get: () => undefined }
+  const configBridge = options.configBridge
+  const { handler, route } = createConfigHandler({ ctx, configBridge })
+  const server = createServer((req, res) => { void handler(req, res) })
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  const { port } = server.address()
+  const base = `http://127.0.0.1:${port}${ROUTE_PREFIX}`
+  try {
+    await fn({ base, route })
+  } finally {
+    await new Promise(resolve => server.close(resolve))
+  }
+}
+
+/** A config bridge over one plain config object, so a write is observable. */
+function makeBridge(config, runtimeState = createRuntimeState()) {
+  return {
+    read: () => readAllConfig(config),
+    writable: () => true,
+    updateGlobal: async (patch) => { Object.assign(config, patch); return true },
+    refreshModels: async () => true,
+    runtimeState,
+  }
+}
+
+/** Session fixtures: one mid-task, one still blank before its first message. */
+function makeSessions() {
+  return new Map([
+    ['sess-active', {
+      header: { id: 'sess-active', agentPreset: 'agy' },
+      snapshotEvents: () => [{ type: 'user/message' }],
+    }],
+    ['sess-blank', {
+      header: { id: 'sess-blank', agentPreset: 'standard' },
+      snapshotEvents: () => [{ type: 'agent-preset/selected', data: { agentPreset: 'agy' } }],
+    }],
+  ])
+}
+
+test('the route is registered under the shared prefix', async () => {
+  await withServer(async ({ route }) => {
+    assert.equal(route.kind, 'prefix')
+    assert.equal(route.path, '/api/agy-mode')
+    assert.equal(typeof route.handler, 'function')
+  })
+})
+
+test('a rejected request is refused before any data is built', async () => {
+  // The host web server performs no auth of its own, so this is the only gate.
+  const ctx = { get: name => (name === 'connection' ? { requestRejection: () => 401 } : undefined) }
+  await withServer(async ({ base }) => {
+    const response = await fetch(`${base}/config`)
+    assert.equal(response.status, 401)
+    const body = await response.json()
+    assert.equal(body.ok, false)
+    assert.equal(body.error, 'unauthorized')
+  }, { ctx })
+})
+
+test('without a connection service only a loopback peer is served', () => {
+  // Failing open here would publish the task's model routes to anything that
+  // reached the port.
+  const ctx = { get: () => undefined }
+  assert.equal(rejectionFor(ctx, { socket: { remoteAddress: '127.0.0.1' } }), undefined)
+  assert.equal(rejectionFor(ctx, { socket: { remoteAddress: '::1' } }), undefined)
+  assert.equal(rejectionFor(ctx, { socket: { remoteAddress: '::ffff:127.0.0.1' } }), undefined)
+  assert.equal(rejectionFor(ctx, { socket: { remoteAddress: '192.168.1.20' } }), 403)
+})
+
+test('an unknown action is a 404, not a crash', async () => {
+  await withServer(async ({ base }) => {
+    const response = await fetch(`${base}/snapshot`)
+    assert.equal(response.status, 404)
+  })
+})
+
+test('the config route is 503 when no bridge is mounted', async () => {
+  await withServer(async ({ base }) => {
+    const response = await fetch(`${base}/config`)
+    assert.equal(response.status, 503)
+  })
+})
+
+test('GET/POST /config reads session preset status and writes global or per-session overrides', async () => {
+  const config = {
+    planModel: 'gemini-4-hydrogen',
+    planEffort: 'high',
+    consultModel: 'gemini-3.8-flash',
+    consultEffort: 'low',
+    reviewModel: 'gemini-4-hydrogen',
+    reviewEffort: 'high',
+    defaultAllowSubagents: true,
+    defaultMaxChildren: 2,
+    defaultMaxDepth: 1,
+    skipStartupQuestions: true,
+    interruptOnUserMessage: true,
+    modelCatalog: 'gemini-4-neon-high\ngemini-4-hydrogen-high',
+    modelCatalogAt: '2026-12-07T00:00:00Z',
+  }
+  const runtimeState = createRuntimeState()
+  const sessions = makeSessions()
+  const ctx = { get: name => (name === 'sessions' ? sessions : undefined) }
+  const configBridge = makeBridge(config, runtimeState)
+
+  await withServer(async ({ base }) => {
+    const blank = await (await fetch(`${base}/config?sessionId=sess-blank`)).json()
+    assert.equal(blank.active, true)
+    assert.equal(blank.isBlank, true)
+    assert.equal(blank.effective.tiers.plan.model, 'gemini-4-hydrogen')
+    assert.deepEqual(blank.catalog, ['gemini-4-neon-high', 'gemini-4-hydrogen-high'])
+
+    // Session-scoped override must NOT mutate global defaults.
+    const sessSave = await fetch(`${base}/config`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        sessionId: 'sess-active',
+        scope: 'session',
+        tiers: { plan: { model: 'gemini-4-neon-high', effort: '' } },
+        delegation: { allow: false, maxChildren: 0, maxDepth: 0 },
+      }),
+    })
+    assert.equal(sessSave.status, 200)
+    const afterSess = await sessSave.json()
+    assert.equal(afterSess.session.hasRoutes, true)
+    assert.equal(afterSess.session.hasBudget, true)
+    assert.equal(afterSess.effective.tiers.plan.model, 'gemini-4-neon-high')
+    assert.equal(afterSess.effective.delegation.allow, false)
+    assert.equal(config.planModel, 'gemini-4-hydrogen')
+
+    // Global write persists into config and clears session override when requested.
+    const globSave = await fetch(`${base}/config`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        sessionId: 'sess-active',
+        scope: 'global',
+        clearSession: true,
+        tiers: { review: { model: 'gemini-4-neon-high' } },
+        behavior: { skipStartupQuestions: false, interruptOnUserMessage: false },
+      }),
+    })
+    assert.equal(globSave.status, 200)
+    const afterGlob = await globSave.json()
+    assert.equal(afterGlob.session.hasRoutes, false)
+    assert.equal(config.reviewModel, 'gemini-4-neon-high')
+    assert.equal(config.skipStartupQuestions, false)
+    assert.equal(config.interruptOnUserMessage, false)
+
+    // Cross-site POST must be rejected.
+    const crossSite = await fetch(`${base}/config`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'sec-fetch-site': 'cross-site' },
+      body: JSON.stringify({ scope: 'global', behavior: { skipStartupQuestions: true } }),
+    })
+    assert.equal(crossSite.status, 403)
+  }, { ctx, configBridge })
+})
+
+test('a behaviour switch saved from a session-scoped dialog still persists globally', async () => {
+  // The switches are process-wide, so the dialog has nowhere else to put them.
+  // Dropping the write — which the previous revision did — closed the dialog on
+  // a change that never happened.
+  const config = { skipStartupQuestions: true, interruptOnUserMessage: true }
+  const ctx = { get: name => (name === 'sessions' ? makeSessions() : undefined) }
+  await withServer(async ({ base }) => {
+    const response = await fetch(`${base}/config`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        sessionId: 'sess-active',
+        scope: 'session',
+        behavior: { skipStartupQuestions: false },
+      }),
+    })
+    assert.equal(response.status, 200)
+    assert.equal(config.skipStartupQuestions, false)
+    const body = await response.json()
+    assert.equal(body.defaults.behavior.skipStartupQuestions, false)
+  }, { ctx, configBridge: makeBridge(config) })
+})
+
+test('an Origin of null is refused, and a same-origin write on a paired host is allowed', async () => {
+  const config = { skipStartupQuestions: true }
+  await withServer(async ({ base }) => {
+    const nullOrigin = await fetch(`${base}/config`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: 'null' },
+      body: JSON.stringify({ scope: 'global', behavior: { skipStartupQuestions: false } }),
+    })
+    assert.equal(nullOrigin.status, 403)
+    assert.equal(config.skipStartupQuestions, true)
+
+    // Same origin as the request's own Host header: allowed, whatever the port.
+    const sameOrigin = await fetch(`${base}/config`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        origin: base.replace(/\/api\/agy-mode$/, ''),
+      },
+      body: JSON.stringify({ scope: 'global', behavior: { skipStartupQuestions: false } }),
+    })
+    assert.equal(sameOrigin.status, 200)
+    assert.equal(config.skipStartupQuestions, false)
+  }, { configBridge: makeBridge(config) })
+})
+
+test('a refreshModels request runs the Host probe instead of a polled nonce', async () => {
+  // The page used to bump a volatile field every time, which cost a one-second
+  // timer for the whole profile; the button now asks the route directly.
+  let probes = 0
+  const bridge = { ...makeBridge({}), refreshModels: async () => { probes += 1; return true } }
+  await withServer(async ({ base }) => {
+    const response = await fetch(`${base}/config`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ refreshModels: true }),
+    })
+    assert.equal(response.status, 200)
+    assert.equal(probes, 1)
+  }, { configBridge: bridge })
+})

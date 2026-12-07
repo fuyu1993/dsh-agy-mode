@@ -85,8 +85,9 @@ test('the factory runs and registers all UI slots and /agy command without a rel
   exportsObject.apply(ctx)
   const names = registered.map(entry => entry.name)
   assert.ok(names.includes('plugins.bundle.config'), names.join(','))
-  assert.ok(names.includes('sidebar.footer.action'), names.join(','))
   assert.ok(names.includes('conversation.hero.options'), names.join(','))
+  // The runtime dashboard is gone; nothing may re-register a sidebar entry for it.
+  assert.ok(!names.includes('sidebar.footer.action'), names.join(','))
   assert.ok(names.includes('conversation.session.header.actions'), names.join(','))
   const toolViews = registered.filter(entry => entry.name === 'tool.call.toolview').map(entry => entry.key)
   assert.deepEqual(toolViews.sort(), ['agy_consult', 'agy_review'])
@@ -94,9 +95,9 @@ test('the factory runs and registers all UI slots and /agy command without a rel
   assert.equal(commands[0].name, 'agy')
 })
 
-test('the dashboard stylesheet is injected globally, not only on the Plugins page', () => {
-  // The trigger and modal live outside the settings card, so their rules must be
-  // in the globally injected sheet or they render unstyled.
+test('the stylesheet is injected globally, not only on the Plugins page', () => {
+  // The quick dialog and the tool cards live outside the settings card, so their
+  // rules must be in the globally injected sheet or they render unstyled.
   const loaded = loadBundle()
   const { definition, seedRequire } = loaded
   const injected = []
@@ -115,7 +116,7 @@ test('the dashboard stylesheet is injected globally, not only on the Plugins pag
   sandboxDocument.head = { appendChild: () => {} }
   exportsObject.apply(ctx)
   const css = injected.map(node => node.textContent).join('\n')
-  for (const rule of ['.agy-dash-trigger{', '.agy-dash-overlay{', '.agy-dash-modal{', '.agy-dash-close{', '.agy-pill{', '.agy-tool{', '.agy-quick-modal{']) {
+  for (const rule of ['.agy-card{', '.agy-overlay{', '.agy-modal{', '.agy-close{', '.agy-pill{', '.agy-tool{', '.agy-quick-modal{']) {
     assert.ok(css.includes(rule), `${rule} must be in the global sheet`)
   }
 })
@@ -161,36 +162,4 @@ test('registered agy_review and agy_consult tool views render both running and f
     useDisclosure: () => ({ expanded: false, toggle: () => {} }),
   })
   assert.ok(runningConsult !== null && runningConsult !== undefined)
-})
-
-test('the registered sidebar component renders without a ReferenceError', () => {
-  // The previous revision defined DashboardTrigger in the factory's outer scope
-  // while `t` and `DashboardPanel` were declared inside apply(ctx), so the very
-  // first render threw ReferenceError. Rendering it is the only way to know.
-  const loaded = loadBundle()
-  const { definition, seedRequire } = loaded
-  const registered = []
-  const ctx = {
-    effect(fn) { fn(); return () => {} },
-    locale: { register: () => {}, bind: () => (key => key) },
-    configForms: { get: () => ({ getSnapshot: () => ({}), subscribe: () => () => {} }) },
-    slots: { inject: (_n, fn) => fn(), register: (config, component) => { registered.push({ ...config, component }); return () => {} } },
-  }
-  const exportsObject = definition.factory(seedRequire, ctx)
-  exportsObject.apply(ctx)
-  const entry = registered.find(item => item.name === 'sidebar.footer.action')
-  assert.ok(entry !== undefined, 'the sidebar slot must be registered')
-  assert.equal(typeof entry.component, 'function', 'the slot needs a component')
-
-  // React hooks need a dispatcher; stub the minimum the trigger uses so a render
-  // either produces an element tree or throws the ReferenceError we are hunting.
-  const React = seedRequire('react')
-  const originalUseState = React.useState
-  React.useState = () => [false, () => {}]
-  try {
-    const tree = entry.component({ wide: true })
-    assert.ok(tree !== undefined && tree !== null, 'the trigger rendered nothing')
-  } finally {
-    React.useState = originalUseState
-  }
 })

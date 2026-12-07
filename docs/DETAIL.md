@@ -15,11 +15,16 @@ opinion of its work.
 | Closing a turn without review | allowed | steered back to review |
 | Model and effort | no | three agy tiers, persisted, editable any time |
 | Delegation budget | Host settings | persisted default plus per-task override, enforced |
-| Live agy progress | n/a | inline tool card plus sidebar dashboard |
+| Live agy progress | n/a | inline tool card with elapsed time, then the verdict |
 
 The bundle inserts two rows. `preset-agy` declares the same 23 plugin rows as
 Standard and adds `agy-planner`, which registers all five tools inside the
-preset, so no other mode gains them. The second row, `agy-planner-config`, sits
+preset, so no other mode gains them.
+
+Pure plumbing lives apart: `agy-git.js` holds prompt budgeting, `git status`/
+diff parsing, untracked-file filtering and the non-git snapshot, and `index.js`
+imports and re-exports it. The split is test-driven, not cosmetic — those
+helpers are exactly the ones that can be exercised without a DSH installation. The second row, `agy-planner-config`, sits
 at Host level and holds only the choices, which is what lets the plugin page
 edit them: the settings service projects profile patch entries, and a preset's
 `plugins` list is not one.
@@ -65,7 +70,7 @@ persisted default, and it still checks live descendant count and caller depth.
 ## Configuring without opening the plugin page
 
 Three surfaces write through the same Host route (`GET/POST
-/api/agy-dashboard/config`), so they cannot disagree:
+/api/agy-mode/config`), so they cannot disagree:
 
 - a compact `agy` pill beside the mode selector on the home screen
   (`conversation.hero.options`);
@@ -80,9 +85,10 @@ cleared back to the defaults.
 ## Live progress and interruption
 
 `agy_consult` and `agy_review` register a `tool.call.toolview`, so the chat row
-itself shows the tier badge, model, elapsed time and the last few console lines
-while a call runs, then the verdict (`PASS`, `PASS with notes`, `FAIL`) and a
-collapsible findings list. The sidebar dashboard remains for quota and history.
+itself shows the tier badge, model and elapsed time while a call runs, then the
+verdict (`PASS`, `PASS with notes`, `FAIL`) and a collapsible findings list.
+There is no separate runtime dashboard: token totals ride along with every
+answer as the `agy so far: …` cost line.
 
 When a real user message arrives while a call is in flight, `agent/inbox/inserted`
 aborts that agy subprocess and returns an interruption notice, so DSH answers the

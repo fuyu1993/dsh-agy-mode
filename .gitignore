@@ -3,3 +3,5 @@ node_modules/
 .DS_Store
 .agy-consult.log
 dsh-agy-consult.log
+.idea/
+.openidea/

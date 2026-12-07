@@ -13,19 +13,14 @@
  * @module dsh-agy-mode/config-runtime
  */
 
-import { createReader, parseModelCatalog, readAllConfig, unwrap } from './config-model.js'
-import { createDashboardStore } from './dashboard-store.js'
-import { createDashboardHandler, ROUTE_PREFIX } from './dashboard-http.js'
-import { parseQuota } from './stream-parser.js'
+import { createReader, parseModelCatalog, readAllConfig } from './config-model.js'
+import { createConfigHandler, ROUTE_PREFIX } from './config-http.js'
 
 /** Profile entry id; also the settings namespace the page reads. */
 export const ENTRY_ID = 'agy-planner-config'
 
 /** The service name the preset-child row resolves with `ctx.get`. */
 export const DEFAULTS_SERVICE = 'agyModeDefaults'
-
-/** The telemetry service the preset-child row writes its calls into. */
-export const DASHBOARD_SERVICE = 'agyDashboard'
 
 /** Shared per-task runtime overrides (routes & delegation budgets) across Host UI and preset tools. */
 export const RUNTIME_STATE_SERVICE = 'agyRuntimeState'
@@ -46,8 +41,8 @@ function boundedSet(map, key, value, maxEntries = MAX_RUNTIME_ROOTS) {
 /**
  * Create the shared Host-level per-task override store.
  *
- * `index.js` (inside the `agy` preset) and `dashboard-http.js` (on Host) both
- * read and write here so a choice made via the quick UI pill, `/agy`, or the
+ * `index.js` (inside the `agy` preset) and `config-http.js` (on Host) both read
+ * and write here so a choice made via the quick UI pill, `/agy`, or the
  * `agy_routes` / `agy_delegation_budget` tools stays synchronized immediately.
  */
 export function createRuntimeState() {
@@ -73,15 +68,6 @@ export function createRuntimeState() {
   }
 }
 
-/** How long a quota reading is reused before another probe is worth doing. */
-const QUOTA_TTL_MS = 60_000
-
-/** Minimum gap between forced quota probes, so a button cannot spawn a CLI storm. */
-const QUOTA_COOLDOWN_MS = 15_000
-
-/** Deadline for one quota probe. */
-const QUOTA_TIMEOUT_MS = 30_000
-
 /** Deadline for one `agy models` probe. */
 const MODEL_PROBE_TIMEOUT_MS = 20_000
 
@@ -98,9 +84,6 @@ const PUBLISH_RETRY_MS = 120
  */
 const PUBLISH_DELAY_MS = 400
 
-/** How often to look for a changed refresh request from the page. */
-const NONCE_POLL_MS = 1000
-
 /**
  * Mount the configuration row's behaviour.
  *
@@ -115,17 +98,15 @@ const NONCE_POLL_MS = 1000
  */
 export function mountConfig(ctx, config = {}, options = {}) {
   const publishDelayMs = options.publishDelayMs ?? PUBLISH_DELAY_MS
-  const pollMs = options.pollMs ?? NONCE_POLL_MS
   const probeTimeoutMs = options.probeTimeoutMs ?? MODEL_PROBE_TIMEOUT_MS
   const now = options.now ?? (() => new Date().toISOString())
-  /** Epoch milliseconds, separate from `now` because that one returns an ISO string. */
-  const epochMs = options.epochMs ?? (() => Date.now())
   /** Injected so a test can await the startup probe instead of racing a timer. */
   const schedule = options.schedule ?? ((fn, ms) => setTimeout(fn, ms))
-  const repeat = options.repeat ?? ((fn, ms) => setInterval(fn, ms))
   const cancel = options.cancel ?? (handle => (typeof handle === 'number' ? clearTimeout(handle) : clearInterval(handle)))
 
   let disposed = false
+  /** In-flight probes, so unloading the row aborts them instead of orphaning a process. */
+  const inflight = new Set()
   const track = (fn, label) => {
     // Registered as an effect so Cordis disposes it with the row; the tests
     // pass an `effect` that simply runs the factory.
@@ -133,6 +114,10 @@ export function mountConfig(ctx, config = {}, options = {}) {
       const dispose = fn()
       return () => {
         disposed = true
+        for (const controller of inflight) {
+          try { controller.abort() } catch {}
+        }
+        inflight.clear()
         if (typeof dispose === 'function') dispose()
       }
     }, label)
@@ -208,6 +193,7 @@ export function mountConfig(ctx, config = {}, options = {}) {
     const subprocess = ctx.get('subprocess')
     if (subprocess === undefined) return false
     const controller = new AbortController()
+    inflight.add(controller)
     const timer = setTimeout(() => controller.abort(), probeTimeoutMs)
     try {
       const executable = await subprocess.resolveExecutable('agy', undefined, controller.signal)
@@ -226,13 +212,13 @@ export function mountConfig(ctx, config = {}, options = {}) {
       if (exitCode !== 0) return false
       const models = parseModelCatalog(handle.collected?.stdout?.readFrom(0)?.text)
       if (models.length === 0) return false
-      const okCatalog = await publish('modelCatalog', models.join('\n'))
-      const okAt = await publish('modelCatalogAt', now())
-      return okCatalog && okAt
+      // One write, not two: every settings update recomposes the profile.
+      return publishPatch({ modelCatalog: models.join('\n'), modelCatalogAt: now() })
     } catch {
       return false
     } finally {
       clearTimeout(timer)
+      inflight.delete(controller)
     }
   }
 
@@ -254,111 +240,6 @@ export function mountConfig(ctx, config = {}, options = {}) {
     return () => cancel(startup)
   }, 'agy-mode.model-probe')
 
-  // The page's refresh control bumps `modelProbeNonce`; poll the reference for a
-  // change, because a volatile field notifies nobody.
-  let lastNonce = unwrap(config.modelProbeNonce) ?? ''
-  let inflight = false
-  let poll
-  track(() => {
-    poll = repeat(async () => {
-      if (disposed || inflight) return
-      const nonce = unwrap(config.modelProbeNonce) ?? ''
-      if (nonce === lastNonce) return
-      lastNonce = nonce
-      inflight = true
-      try {
-        await probeModels()
-      } finally {
-        inflight = false
-      }
-    }, pollMs)
-    return () => cancel(poll)
-  }, 'agy-mode.model-probe-watch')
-
-  // ---- telemetry: the dashboard store, its routes, and the quota probe -------
-
-  /**
-   * Probe `agy -p '/usage'` and cache the reading.
-   *
-   * The query costs no tokens (measured: `usage` comes back all zeros), but it
-   * does start a process, so a reading is reused for a minute and a forced
-   * refresh is rate-limited. `read()` never throws: the panel shows the last
-   * reading and says how old it is, which beats an error where a percentage
-   * should be.
-   */
-  let quotaCache
-  let quotaProbing
-  let quotaForcedAt = 0
-
-  const probeQuota = async ({ force = false } = {}) => {
-    const nowMs = epochMs()
-    if (force) {
-      if (nowMs - quotaForcedAt < QUOTA_COOLDOWN_MS) return quotaCache ?? { status: 'unavailable' }
-      quotaForcedAt = nowMs
-    }
-    if (!force && quotaCache !== undefined && nowMs - Date.parse(quotaCache.fetchedAt) < QUOTA_TTL_MS) return quotaCache
-    if (quotaProbing !== undefined) return quotaProbing
-    const subprocess = ctx.get('subprocess')
-    if (subprocess === undefined) return quotaCache ?? { status: 'unavailable' }
-    quotaProbing = (async () => {
-      const controller = new AbortController()
-      const timer = setTimeout(() => controller.abort(), QUOTA_TIMEOUT_MS)
-      try {
-        const executable = await subprocess.resolveExecutable('agy', undefined, controller.signal)
-        const handle = subprocess.spawn({
-          argv: [executable, '-p', '/usage', '--output-format', 'json'],
-          cwd: options.cwd ?? process.cwd(),
-          stdio: {
-            stdin: 'ignore',
-            stdout: { maxBytes: 512 * 1024 },
-            stderr: { maxBytes: 64 * 1024 },
-          },
-          graceMs: 5000,
-          signal: controller.signal,
-        })
-        const { exitCode } = await handle.done
-        const text = handle.collected?.stdout?.readFrom(0)?.text ?? ''
-        if (exitCode !== 0) {
-          return quotaCache ?? { status: 'error', error: `agy exited with code ${exitCode}`, fetchedAt: new Date(nowMs).toISOString() }
-        }
-        const parsed = parseQuota(text)
-        if (parsed === undefined) {
-          return quotaCache ?? { status: 'error', error: 'agy returned no readable quota', fetchedAt: new Date(nowMs).toISOString() }
-        }
-        quotaCache = { status: 'ok', fetchedAt: new Date(nowMs).toISOString(), ...parsed }
-        return quotaCache
-      } catch (error) {
-        return quotaCache ?? { status: 'error', error: String(error?.message ?? error), fetchedAt: new Date(nowMs).toISOString() }
-      } finally {
-        clearTimeout(timer)
-        quotaProbing = undefined
-      }
-    })()
-    return quotaProbing
-  }
-
-  const store = createDashboardStore({ storageDir: options.storageDir })
-  track(() => {
-    let disposed = false
-    void store.load().then(() => { if (disposed) return }).catch(() => {})
-    return () => { disposed = true }
-  }, 'agy-mode.dashboard-store')
-
-  // The tools reach the store through the context, so it is published the same
-  // way the model/effort reader is — no import from the preset row's half.
-  ctx.provide(DASHBOARD_SERVICE, {
-    startCall: info => store.startCall(info),
-    pushConsole: (callId, line) => store.pushConsole(callId, line),
-    markAttempt: (callId, reason) => store.markAttempt(callId, reason),
-    previewUsage: (callId, usage) => store.previewUsage(callId, usage),
-    finishCall: (callId, outcome) => store.finishCall(callId, outcome),
-    annotateCall: (callId, patch) => store.annotateCall(callId, patch),
-    snapshot: query => store.snapshot(query),
-  })
-
-  // The HTTP surface is optional: a profile without a web server must still load
-  // this row, so `webServer` is injected rather than required.
-  const quota = { read: query => probeQuota(query) }
   const configBridge = {
     read: () => readAllConfig(config),
     writable: () => {
@@ -369,20 +250,16 @@ export function mountConfig(ctx, config = {}, options = {}) {
     refreshModels: () => probeModels(),
     runtimeState,
   }
+
+  // The HTTP surface is optional: a profile without a web server must still load
+  // this row, so `webServer` is injected rather than required.
   ctx.inject(['webServer'], (webCtx) => {
     const webServer = webCtx.get('webServer')
     if (webServer === undefined || typeof webServer.register !== 'function') return
-    const { route } = createDashboardHandler({ ctx, store, quota, configBridge })
-    track(() => webServer.register(route), 'agy-mode.dashboard-route')
+    const { route } = createConfigHandler({ ctx, configBridge })
+    track(() => webServer.register(route), 'agy-mode.config-route')
   })
 
-  // One quota reading shortly after start, so the first visit to the panel is
-  // not empty. Deliberately after the model probe, which is cheaper to miss.
-  track(() => {
-    const handle = schedule(() => { void probeQuota({ force: false }) }, publishDelayMs + 500)
-    return () => cancel(handle)
-  }, 'agy-mode.quota-probe')
-
   // Exposed so a test can drive one probe without waiting on a timer.
-  return { probeModels, publish, publishPatch, probeQuota, store, runtimeState, routePrefix: ROUTE_PREFIX }
+  return { probeModels, publish, publishPatch, runtimeState, routePrefix: ROUTE_PREFIX }
 }

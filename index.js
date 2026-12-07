@@ -30,9 +30,36 @@
 
 import { homedir, tmpdir } from 'node:os'
 import { createHash, randomUUID } from 'node:crypto'
-import { lstat, readdir, readFile, realpath, stat, unlink } from 'node:fs/promises'
+import { lstat, realpath, stat, unlink } from 'node:fs/promises'
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { createStreamParser, normaliseResult } from './stream-parser.js'
+
+import {
+  NON_GIT_MAX_FILES,
+  PROMPT_LIMIT_BYTES,
+  STDIN_PROMPT_LIMIT_BYTES,
+  clipToUnits,
+  collectUntrackedDiffs,
+  isUntrackedNoise,
+  parsePorcelainStatus,
+  porcelainPath,
+  prioritizeAndClipDiff,
+  promptUnits,
+  workspaceSnapshot,
+} from './agy-git.js'
+
+// Re-exported so the public helpers keep one import path for callers and tests.
+export {
+  NON_GIT_MAX_FILES,
+  PROMPT_LIMIT_BYTES,
+  STDIN_PROMPT_LIMIT_BYTES,
+  clipToUnits,
+  isUntrackedNoise,
+  parsePorcelainStatus,
+  prioritizeAndClipDiff,
+  promptUnits,
+  workspaceSnapshot,
+} from './agy-git.js'
 
 export const name = 'agy-planner'
 // Required services only; everything else is read through ctx.get() so the
@@ -57,47 +84,12 @@ const MUTATING_TOOLS = new Set([...FILE_MUTATING_TOOLS, ...SHELL_TOOLS])
 /** Findings at these severities hold a task back; the rest are notes. */
 const BLOCKING = new Set(['blocker', 'major'])
 
-/** Files deprioritized when a large diff must be clipped to fit budget. */
-const LOW_PRIORITY_DIFF_RE = /(?:^|\/)(?:package-lock\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?|Cargo\.lock|poetry\.lock|Gemfile\.lock|composer\.lock|go\.sum)$|\.(?:min\.js|min\.css|map|snap)$/i
 
 /** Maximum tracked task roots per in-memory map to bound long-running processes. */
 const MAX_TRACKED_ROOTS = 200
 
-/**
- * Untracked paths never worth spending review budget on. These are editor and
- * tool state directories, not deliverables: agy reading them costs tokens and
- * tells it nothing about the change under review.
- */
-const UNTRACKED_NOISE_RE = /(?:^|\/)(?:\.idea|\.vscode|\.openidea|\.fleet|\.DS_Store|node_modules|coverage|\.nyc_output|dist|build|out|target|__pycache__|\.pytest_cache|\.mypy_cache|\.ruff_cache|\.turbo|\.parcel-cache|\.next|\.nuxt)(?:\/|$)/i
 
-/**
- * Byte ceiling for one argv string, per platform.
- *
- * Linux caps a single argument at MAX_ARG_STRLEN (131072 bytes), Windows at
- * ~32k UTF-16 units for the whole command line, and macOS has no per-string
- * limit at all (measured: 1,000,000 bytes passes, 1,200,000 fails with E2BIG).
- * Truncation is measured in characters today, so a CJK diff can occupy three
- * bytes per character and overflow a limit its character count says it fits.
- */
-export const PROMPT_LIMIT_BYTES = process.platform === 'linux'
-  ? 120_000
-  : process.platform === 'win32'
-    ? 26_000
-    : 500_000
 
-/**
- * Byte ceiling when the prompt is delivered over stdin instead of argv.
- *
- * Stdin bypasses OS argv limits (26KB on Windows, 120KB on Linux) and keeps
- * code/diff text out of process listings (`ps`), while still bounding memory.
- */
-export const STDIN_PROMPT_LIMIT_BYTES = 1_000_000
-
-/** Maximum files walked during a lightweight non-Git workspace snapshot. */
-const NON_GIT_MAX_FILES = 200
-
-/** Maximum directory nesting depth for a non-Git workspace snapshot. */
-const NON_GIT_MAX_DEPTH = 6
 
 /** Schema agy fills for one review, so the verdict is machine-readable. */
 const REVIEW_SCHEMA = {
@@ -175,49 +167,6 @@ export function summarise(text, limit = 24000) {
   return value.length > limit ? `${value.slice(0, limit)}\n…[truncated ${value.length - limit} chars]` : value
 }
 
-/**
- * How many units one string occupies against a platform prompt budget.
- *
- * win32 counts UTF-16 code units (`CreateProcess` limit) while POSIX counts
- * UTF-8 bytes. Mixing them up is what lets a CJK prompt pass a character check
- * and then fail the spawn.
- */
-export function promptUnits(text) {
-  return process.platform === 'win32' ? text.length : Buffer.byteLength(text, 'utf8')
-}
-
-/**
- * Clip text to a budget measured in `promptUnits`, without splitting a
- * surrogate pair or a multi-byte character in half.
- * @param text - the text to clip.
- * @param limit - maximum units to keep.
- * @param note - appended when clipping happened; `{n}` receives the dropped count.
- */
-export function clipToUnits(text, limit, note = '…[truncated {n}]') {
-  if (limit <= 0) return ''
-  if (promptUnits(text) <= limit) return text
-  const suffix = note.replace('{n}', String(promptUnits(text) - limit))
-  const budget = Math.max(0, limit - promptUnits(suffix))
-
-  if (process.platform === 'win32') {
-    let cut = Math.min(budget, text.length)
-    // Never leave a lone high surrogate at the boundary.
-    const code = text.charCodeAt(cut - 1)
-    if (cut > 0 && code >= 0xd800 && code <= 0xdbff) cut -= 1
-    return `${text.slice(0, cut)}${suffix}`
-  }
-
-  // Walk whole code points so the cut lands on a UTF-8 boundary.
-  let used = 0
-  let cut = 0
-  for (const char of text) {
-    const size = Buffer.byteLength(char, 'utf8')
-    if (used + size > budget) break
-    used += size
-    cut += char.length
-  }
-  return `${text.slice(0, cut)}${suffix}`
-}
 
 /** The launcher reports a signed-out CLI only on stderr; surface it as advice. */
 export function authHint(stderr) {
@@ -247,272 +196,6 @@ const objectSchema = (properties, required = []) => ({
   ...required.length === 0 ? {} : { required },
 })
 
-/** Unquote a `git status --porcelain` path when git C-quotes special characters. */
-function unquoteGitPath(raw) {
-  const trimmed = raw.trim()
-  if (!(trimmed.startsWith('"') && trimmed.endsWith('"'))) return trimmed
-  return trimmed
-    .slice(1, -1)
-    .replace(/\\([\\"tnr])/g, (_m, ch) => ({ '\\': '\\', '"': '"', t: '\t', n: '\n', r: '\r' }[ch] ?? ch))
-}
-
-/** Parse `git status --porcelain -uall` output into display lines and untracked paths. */
-export function parsePorcelainStatus(stdout) {
-  const lines = stdout.split(/\r?\n/).filter(line => line.length >= 4)
-  const files = lines.map(line => line.trim())
-  const untracked = []
-  for (const line of lines) {
-    if (!line.startsWith('?? ')) continue
-    const path = unquoteGitPath(line.slice(3))
-    if (path.length > 0 && !path.endsWith('/')) untracked.push(path)
-  }
-  return { files, untracked }
-}
-
-/**
- * The path out of one trimmed porcelain display line.
- *
- * `parsePorcelainStatus` trims each line (`M  src/a.js` → `M src/a.js`), so the
- * status columns are no longer fixed-width. The path starts after the last
- * whitespace in the leading status run, which is either one or two characters.
- * @param line - one trimmed porcelain line.
- */
-function porcelainPath(line) {
-  return unquoteGitPath(line.replace(/^[ MADRCU?!]{1,2}\s+/, ''))
-}
-
-/** Extract the `b/...` path from a `diff --git` chunk header. */
-function diffChunkPath(chunk) {
-  const firstLine = chunk.split(/\r?\n/, 1)[0] ?? ''
-  const match = firstLine.match(/^diff --git a\/.+ b\/(.+)$/)
-  return match === null ? undefined : unquoteGitPath(match[1])
-}
-
-/**
- * Clip a unified diff to a budget, keeping source files ahead of lockfiles
- * and generated bundles so noise does not crowd out real code changes.
- * @param diffText - the unified diff.
- * @param maxUnits - budget in `measure` units.
- * @param measure - unit counter; defaults to `promptUnits`.
- */
-export function prioritizeAndClipDiff(diffText, maxUnits, measure = promptUnits) {
-  if (measure(diffText) <= maxUnits) return { diff: diffText, omittedFiles: [] }
-
-  const chunks = diffText.split(/^(?=diff --git )/m).filter(chunk => chunk.length > 0)
-  if (chunks.length <= 1) {
-    const omitted = chunks.length === 1 ? [diffChunkPath(chunks[0])].filter(Boolean) : []
-    return {
-      diff: clipToUnits(diffText, maxUnits, `\n…[diff truncated at ${maxUnits} units; {n} omitted]`),
-      omittedFiles: omitted,
-    }
-  }
-
-  const primary = []
-  const secondary = []
-  for (const chunk of chunks) {
-    const file = diffChunkPath(chunk)
-    if (file !== undefined && LOW_PRIORITY_DIFF_RE.test(file)) secondary.push({ file, chunk })
-    else primary.push({ file, chunk })
-  }
-
-  const kept = []
-  const omittedFiles = []
-  let used = 0
-  const reserve = 256
-  const limit = Math.max(0, maxUnits - reserve)
-
-  for (const item of [...primary, ...secondary]) {
-    const size = measure(item.chunk)
-    if (used + size <= limit) {
-      kept.push(item.chunk)
-      used += size
-      continue
-    }
-    if (kept.length === 0 && limit > 0) {
-      kept.push(clipToUnits(item.chunk, limit, '\n…[file diff truncated]'))
-      used = limit
-    }
-    if (item.file !== undefined) omittedFiles.push(item.file)
-  }
-
-  const suffix = omittedFiles.length === 0
-    ? ''
-    : `\n…[diff truncated at ${maxUnits} units; omitted/clipped files: ${omittedFiles.join(', ')}]`
-  return { diff: `${kept.join('')}${suffix}`, omittedFiles }
-}
-
-/**
- * Whether an untracked path is editor/tool state rather than a deliverable.
- * @param relPath - repository-relative path.
- */
-export function isUntrackedNoise(relPath) {
-  return UNTRACKED_NOISE_RE.test(relPath)
-}
-
-/**
- * Lightweight, symlink-safe snapshot of a non-Git directory.
- *
- * Walks `cwd` up to `maxDepth` / `maxFiles`, skipping `.git`, symlinks, and
- * `UNTRACKED_NOISE_RE` directories so prototype folders (HTML/SVG/scripts)
- * support both read-only shell detection and diff-first reviews.
- * @param cwd - workspace root directory.
- * @param options - `{ maxFiles, maxDepth }`.
- * @returns `{ entries: Array<{ relPath, size, mtimeMs }>, skippedNoise: number, truncated: boolean }`.
- */
-export async function workspaceSnapshot(cwd, { maxFiles = NON_GIT_MAX_FILES, maxDepth = NON_GIT_MAX_DEPTH } = {}) {
-  const root = resolve(cwd)
-  const entries = []
-  let skippedNoise = 0
-  let truncated = false
-
-  async function walk(dir, prefix, depth) {
-    if (entries.length >= maxFiles) {
-      truncated = true
-      return
-    }
-    let items
-    try {
-      items = await readdir(dir, { withFileTypes: true })
-    } catch {
-      return
-    }
-    items.sort((a, b) => a.name.localeCompare(b.name))
-    for (const item of items) {
-      if (entries.length >= maxFiles) {
-        truncated = true
-        return
-      }
-      if (item.name === '.git') continue
-      const relPath = prefix === '' ? item.name : `${prefix}/${item.name}`
-      if (isUntrackedNoise(relPath)) {
-        skippedNoise += 1
-        continue
-      }
-      if (item.isSymbolicLink()) continue
-      const absPath = join(dir, item.name)
-      if (item.isDirectory()) {
-        if (depth < maxDepth) await walk(absPath, relPath, depth + 1)
-        continue
-      }
-      if (!item.isFile()) continue
-      try {
-        const info = await lstat(absPath)
-        if (info.isSymbolicLink() || !info.isFile()) continue
-        entries.push({ relPath, size: info.size, mtimeMs: Math.trunc(info.mtimeMs) })
-      } catch {
-        // File vanished mid-walk; ignore.
-      }
-    }
-  }
-
-  await walk(root, '', 0)
-  return { entries, skippedNoise, truncated }
-}
-
-/**
- * Format untracked non-binary text files into synthetic diff blocks within a
- * unit budget. Editor state directories are skipped before they consume any.
- * @param cwd - repository root.
- * @param untracked - repository-relative untracked paths.
- * @param budgetUnits - budget in `promptUnits`.
- * @param measure - unit counter; defaults to `promptUnits`.
- */
-async function collectUntrackedDiffs(cwd, untracked, budgetUnits, measure = promptUnits) {
-  const wanted = untracked.filter(path => !isUntrackedNoise(path))
-  const noisy = untracked.filter(path => isUntrackedNoise(path))
-  if (wanted.length === 0 || budgetUnits <= 256) {
-    return { text: '', omitted: [...wanted], skippedNoise: noisy.length }
-  }
-  const root = resolve(cwd)
-  const blocks = []
-  const omitted = []
-  let remaining = budgetUnits
-
-  for (const relPath of wanted) {
-    const absPath = resolve(root, relPath)
-    if (absPath !== root && !absPath.startsWith(`${root}${sep}`)) {
-      omitted.push(relPath)
-      continue
-    }
-    // `resolve` alone does not settle containment: a symlink inside the
-    // repository can point anywhere, and both `stat` and `readFile` follow it.
-    // An untracked `leak -> ~/.npmrc` would otherwise pass the path check and
-    // have its target's bytes quoted into the diff sent to agy. `lstat` sees the
-    // link itself, so a symlink is skipped rather than resolved.
-    try {
-      const link = await lstat(absPath)
-      if (link.isSymbolicLink()) {
-        omitted.push(`${relPath} (symlink)`)
-        continue
-      }
-    } catch {
-      omitted.push(relPath)
-      continue
-    }
-    if (remaining < 200) {
-      omitted.push(relPath)
-      continue
-    }
-    let buf
-    try {
-      const info = await stat(absPath)
-      if (!info.isFile()) continue
-      if (info.size > 256 * 1024) {
-        omitted.push(`${relPath} (${info.size} bytes)`)
-        continue
-      }
-      // Re-check containment immediately before the read: the `lstat` above
-      // already rejected a link, but the path could have been swapped for one
-      // since. Checking after `readFile` would have read the target first and
-      // then discarded it, which is the wrong order for the thing being avoided.
-      const real = await realpath(absPath)
-      if (real !== absPath) {
-        omitted.push(`${relPath} (symlink)`)
-        continue
-      }
-      buf = await readFile(absPath)
-    } catch {
-      omitted.push(relPath)
-      continue
-    }
-
-    // Skip binary files containing NUL bytes in the leading sample.
-    const sampleLen = Math.min(buf.length, 4096)
-    let isBinary = false
-    for (let i = 0; i < sampleLen; i++) {
-      if (buf[i] === 0) {
-        isBinary = true
-        break
-      }
-    }
-    if (isBinary) {
-      omitted.push(`${relPath} (binary)`)
-      continue
-    }
-
-    const content = buf.toString('utf8')
-    const lines = content.length === 0 ? [] : content.replace(/\r\n/g, '\n').split('\n')
-    if (lines.length > 0 && lines[lines.length - 1] === '') lines.pop()
-    const body = lines.map(line => `+${line}`).join('\n')
-    const header = `diff --git a/${relPath} b/${relPath}\nnew file mode 100644\n--- /dev/null\n+++ b/${relPath}\n@@ -0,0 +1,${lines.length} @@\n`
-    const fullBlock = `${header}${body}\n`
-    if (measure(fullBlock) <= remaining) {
-      blocks.push(fullBlock)
-      remaining -= measure(fullBlock)
-    } else if (blocks.length === 0 && remaining > measure(header) + 80) {
-      const sliceLen = remaining - measure(header) - 64
-      blocks.push(`${header}${clipToUnits(body, sliceLen, '\n…[new file truncated]')}\n`)
-      remaining = 0
-      omitted.push(`${relPath} (partial)`)
-    } else {
-      omitted.push(relPath)
-    }
-  }
-
-  // Editor state is reported only as a count: naming those paths would put
-  // them back in front of agy, which is what skipping them avoided.
-  return { text: blocks.join(''), omitted, skippedNoise: noisy.length }
-}
 
 /** Render one review as model-facing text, strongest findings first. */
 export function renderReview(review, { round, cost, scope }) {
@@ -861,6 +544,38 @@ export function apply(ctx, config = {}) {
     return undefined
   }
 
+  /**
+   * Move the task's review baseline forward to the state agy just accepted.
+   *
+   * The baseline means "what was already reviewed". Without this, a long task
+   * that commits each stage keeps sending every earlier stage's diff to agy:
+   * later reviews pay for it twice and can re-raise findings that were fixed
+   * before the previous pass.
+   */
+  async function advanceBase(rootId, cwd, signal) {
+    if (rootId === undefined || cwd === undefined) return
+    const key = `${rootId}\0${cwd}`
+    try {
+      const head = await runCommand(['git', 'rev-parse', '--verify', 'HEAD'], cwd, signal, 4096)
+      if (head.exitCode === 0 && head.stdout.trim().length > 0) {
+        boundedSet(baseHeads, key, head.stdout.trim())
+        baseSnapshots.delete(key)
+        return
+      }
+      const inGit = await runCommand(['git', 'rev-parse', '--is-inside-work-tree'], cwd, signal, 1024)
+      if (inGit.exitCode === 0) return
+    } catch {
+      // Not a git checkout (or git is missing); fall through to the snapshot.
+    }
+    try {
+      const snap = await workspaceSnapshot(cwd)
+      const map = new Map(snap.entries.map(item => [item.relPath, { size: item.size, mtimeMs: item.mtimeMs }]))
+      boundedSet(baseSnapshots, key, map)
+    } catch {
+      // An unreadable workspace keeps whatever baseline it had.
+    }
+  }
+
   /** Compute a lightweight working-tree + HEAD fingerprint (with non-Git snapshot fallback). */
   async function repoFingerprint(cwd, signal) {
     try {
@@ -875,26 +590,33 @@ export function apply(ctx, config = {}) {
         return hash.digest('hex')
       }
       const head = await runCommand(['git', 'rev-parse', '--verify', 'HEAD'], cwd, signal, 4096)
-      let diff = head.exitCode === 0
-        ? await runCommand(['git', '--no-pager', 'diff', 'HEAD'], cwd, signal, 4 * 1024 * 1024)
-        : await runCommand(['git', '--no-pager', 'diff'], cwd, signal, 4 * 1024 * 1024)
-      if (diff.exitCode !== 0) return undefined
 
       const hash = createHash('sha256')
       hash.update(head.exitCode === 0 ? head.stdout.trim() : 'UNBORN')
       hash.update('\0')
       hash.update(status.stdout)
-      hash.update('\0')
-      hash.update(diff.stdout)
 
-      // Without a HEAD commit `git diff` reports unstaged changes only, so a
-      // file staged in a fresh repository hashes identically before and after
-      // another edit-plus-stage. Fold the index in for that case.
-      if (head.exitCode !== 0) {
-        const staged = await runCommand(['git', '--no-pager', 'diff', '--cached'], cwd, signal, 4 * 1024 * 1024)
-        if (staged.exitCode === 0) {
-          hash.update('\0')
-          hash.update(staged.stdout)
+      // A clean tree has no tracked change, and `git diff` on it is the most
+      // expensive part of the sample. `git status --porcelain` already reported
+      // every modified, staged and untracked path, so an empty answer means
+      // there is nothing left to hash.
+      if (status.stdout.trim().length > 0) {
+        const diff = head.exitCode === 0
+          ? await runCommand(['git', '--no-pager', 'diff', 'HEAD'], cwd, signal, 4 * 1024 * 1024)
+          : await runCommand(['git', '--no-pager', 'diff'], cwd, signal, 4 * 1024 * 1024)
+        if (diff.exitCode !== 0) return undefined
+        hash.update('\0')
+        hash.update(diff.stdout)
+
+        // Without a HEAD commit `git diff` reports unstaged changes only, so a
+        // file staged in a fresh repository hashes identically before and after
+        // another edit-plus-stage. Fold the index in for that case.
+        if (head.exitCode !== 0) {
+          const staged = await runCommand(['git', '--no-pager', 'diff', '--cached'], cwd, signal, 4 * 1024 * 1024)
+          if (staged.exitCode === 0) {
+            hash.update('\0')
+            hash.update(staged.stdout)
+          }
         }
       }
 
@@ -907,7 +629,9 @@ export function apply(ctx, config = {}) {
         const absPath = resolve(root, relPath)
         if (absPath !== root && !absPath.startsWith(`${root}${sep}`)) continue
         try {
-          const info = await stat(absPath)
+          // `lstat`, not `stat`: a symlink's own metadata is what belongs in the
+          // fingerprint, and following it would hash a file outside the tree.
+          const info = await lstat(absPath)
           hash.update(`\0${relPath}:${info.size}:${info.mtimeMs}`)
         } catch {
           hash.update(`\0${relPath}:missing`)
@@ -1261,6 +985,9 @@ export function apply(ctx, config = {}) {
           gate.rounds = 0
           gate.stalled = false
           gate.findings = undefined
+          // The reviewed state is the new baseline: a later review in this task
+          // must judge only what lands after it.
+          await advanceBase(rootId, reviewedCwd, execution.signal)
         }
       } else {
         // Keep the gate shut: a fail only clears once a later review passes.
@@ -1449,9 +1176,18 @@ export function apply(ctx, config = {}) {
       }
     }
 
-    let diff = hasHead
-      ? await runCommand(['git', '--no-pager', 'diff', diffRef], cwd, exec.signal, 8 * 1024 * 1024)
-      : await runCommand(['git', '--no-pager', 'diff'], cwd, exec.signal, 8 * 1024 * 1024)
+    let diff
+    if (hasHead) {
+      diff = await runCommand(['git', '--no-pager', 'diff', diffRef], cwd, exec.signal, 8 * 1024 * 1024)
+    } else {
+      // No HEAD yet: plain `git diff` reports unstaged changes only, so a file
+      // staged in a fresh repository would look unchanged. Both are the change.
+      const unstaged = await runCommand(['git', '--no-pager', 'diff'], cwd, exec.signal, 8 * 1024 * 1024)
+      const staged = await runCommand(['git', '--no-pager', 'diff', '--cached'], cwd, exec.signal, 8 * 1024 * 1024)
+      diff = unstaged.exitCode === 0 && staged.exitCode === 0
+        ? { ...unstaged, stdout: `${unstaged.stdout}${staged.stdout}` }
+        : unstaged
+    }
     if (diff.exitCode !== 0 && hasHead && diffRef !== 'HEAD') {
       diff = await runCommand(['git', '--no-pager', 'diff', 'HEAD'], cwd, exec.signal, 8 * 1024 * 1024)
       diffRef = 'HEAD'
@@ -1470,7 +1206,7 @@ export function apply(ctx, config = {}) {
     if (promptUnits(body) > budgetUnits) {
       const statRes = hasHead
         ? await runCommand(['git', '--no-pager', 'diff', '--stat', diffRef], cwd, exec.signal, 128 * 1024)
-        : await runCommand(['git', '--no-pager', 'diff', '--stat'], cwd, exec.signal, 128 * 1024)
+        : await runCommand(['git', '--no-pager', 'diff', '--stat', '--cached'], cwd, exec.signal, 128 * 1024)
       if (statRes.exitCode === 0) statText = statRes.stdout.trim()
     }
 
@@ -1530,16 +1266,10 @@ export function apply(ctx, config = {}) {
    * @param args the tool arguments.
    * @param exec the tool run context.
    * @param options.purpose which tier and conversation this call belongs to.
-   * @param options.tool explicit tool name for dashboard telemetry.
    * @param options.schema a JSON Schema agy must satisfy, for structured output.
    * @param options.prompt the prompt text to send.
    */
-  async function runAgy(args, exec, { purpose, tool, schema, prompt }) {
-    /**
-     * The tool name a reader sees, which is not the tier: `agy_review` or
-     * `agy_consult` (including `agy_consult(mode: "review")`).
-     */
-    const toolName = tool ?? (purpose === 'review' ? 'agy_review' : 'agy_consult')
+  async function runAgy(args, exec, { purpose, schema, prompt }) {
     if (args.effort !== undefined && !AGY_EFFORTS.includes(args.effort)) {
       throw new Error(`unknown reasoning effort ${JSON.stringify(args.effort)}; use one of ${AGY_EFFORTS.join(', ')}`)
     }
@@ -1562,331 +1292,233 @@ export function apply(ctx, config = {}) {
 
     const executable = await ctx.subprocess.resolveExecutable(command, undefined, exec.signal)
 
-    // The dashboard store lives on the Host row and is reached through the
-    // context, so it is optional: a Host without the dashboard still runs every
-    // tool, and `agy so far:` keeps working on its own.
-    const dashboard = ctx.get('agyDashboard')
-    const sessionId = exec.agent?.session?.id
-    let callId
-    if (dashboard !== undefined) {
-      callId = dashboard.startCall({
-        rootId,
-        sessionId: typeof sessionId === 'string' ? sessionId : undefined,
-        cwd,
-        // `purpose` is the tier (plan/review/consult); the tool name is what a
-        // reader recognises in the call list.
-        tool: toolName,
-        tier: purpose,
-        model,
-        effort,
-      })
+    // Register the controller before queueing on the root lock. A second call
+    // for the same task waits in that queue, and a new user message must be able
+    // to cancel it while it waits — not only once it has started a process.
+    const callController = new AbortController()
+    const controllerEntry = { controller: callController, interrupted: false }
+    const onParentAbort = () => {
+      try { callController.abort(exec.signal?.reason) } catch {}
     }
+    if (exec.signal?.aborted) onParentAbort()
+    else exec.signal?.addEventListener('abort', onParentAbort, { once: true })
+    let bucket
+    if (rootId !== undefined) {
+      bucket = activeControllers.get(rootId)
+      if (bucket === undefined) {
+        bucket = new Set()
+        activeControllers.set(rootId, bucket)
+      }
+      bucket.add(controllerEntry)
+    }
+    const releaseController = () => {
+      exec.signal?.removeEventListener('abort', onParentAbort)
+      if (bucket === undefined) return
+      bucket.delete(controllerEntry)
+      if (bucket.size === 0) activeControllers.delete(rootId)
+    }
+    const interruptedError = () => new Error(
+      'agy call was interrupted because the user sent a new message. Read and address the user\'s latest message first, then call agy again if still needed.',
+    )
+    const wasInterrupted = () => controllerEntry.interrupted || callController.signal.aborted
 
     return withRootLock(rootId, async () => {
-      // Everything after `startCall` must settle the call, including a throw from
-      // the spawn, an abort, or a failed parse — otherwise it stays "running" in
-      // the panel forever.
-      let settled = false
-      const settleOnFailure = (error) => {
-        if (settled || callId === undefined) return
-        settled = true
-        dashboard?.finishCall(callId, { status: 'error', error: String(error?.message ?? error) })
-      }
-      /** Mark the call as accounted for, so the catch below does not settle twice. */
-      const markSettled = () => { settled = true }
-
-      // Link a per-call AbortController to exec.signal so a new user message can
-      // interrupt just this agy subprocess without cancelling the whole turn.
-      const callController = new AbortController()
-      const controllerEntry = { controller: callController, interrupted: false }
-      const onParentAbort = () => {
-        try { callController.abort(exec.signal?.reason) } catch {}
-      }
-      if (exec.signal?.aborted) onParentAbort()
-      else exec.signal?.addEventListener('abort', onParentAbort, { once: true })
-      if (rootId !== undefined) {
-        let bucket = activeControllers.get(rootId)
-        if (bucket === undefined) {
-          bucket = new Set()
-          activeControllers.set(rootId, bucket)
-        }
-        bucket.add(controllerEntry)
-      }
-
       try {
-      const logFile = join(tmpdir(), `dsh-agy-${process.pid}-${randomUUID().slice(0, 8)}.log`)
+        // Cancelled while queued: do not spend a turn on it anyway.
+        if (wasInterrupted()) throw interruptedError()
+        const logFile = join(tmpdir(), `dsh-agy-${process.pid}-${randomUUID().slice(0, 8)}.log`)
 
-      /**
-       * One attempt. `resume` is the conversation id to continue, if any.
-       *
-       * stdout is read incrementally while the process runs, not once at the end:
-       * `readFrom(fromByte)` returns everything written since that offset, which
-       * is what lets the dashboard show progress. A reader that reports no
-       * `nextOffset` cannot be polled (an older provider, or a test double), so
-       * that case falls back to the single post-exit read this code always did.
-       */
-      const attempt = async (resume, useStream, useStdin) => {
-        const argv = [executable]
-        if (useStdin) {
-          argv.push('--input-format', 'text')
-        } else {
-          argv.push('--print', argvBoundedPrompt)
-        }
-        argv.push(
-          '--dangerously-skip-permissions',
-          '--output-format', useStream ? 'stream-json' : 'json',
-          // The CLI's own plan mode is read-only: it may inspect, never modify.
-          '--mode', 'plan',
-        )
-        if (model !== undefined) argv.push('--model', model)
-        if (effort !== undefined) argv.push('--effort', effort)
-        if (timeoutSeconds > 0) argv.push('--print-timeout', `${timeoutSeconds}s`)
-        if (schema !== undefined) argv.push('--json-schema', JSON.stringify(schema))
-        if (resume !== undefined) argv.push('--conversation', resume)
-        if (extraArgs.length > 0) argv.push(...extraArgs)
-        // Per-call log outside the checkout so concurrent runs never contend.
-        argv.push('--log-file', logFile)
+        /**
+         * One attempt. `resume` is the conversation id to continue, if any.
+         *
+         * stdout is read once, after the process exits. A stream-json run used to
+         * be drained incrementally to drive the runtime dashboard; with that
+         * dashboard gone there is nothing to publish mid-flight, so the single
+         * post-exit read is both simpler and cheaper.
+         */
+        const attempt = async (resume, useStream, useStdin) => {
+          const argv = [executable]
+          if (useStdin) {
+            argv.push('--input-format', 'text')
+          } else {
+            argv.push('--print', argvBoundedPrompt)
+          }
+          argv.push(
+            '--dangerously-skip-permissions',
+            '--output-format', useStream ? 'stream-json' : 'json',
+            // The CLI's own plan mode is read-only: it may inspect, never modify.
+            '--mode', 'plan',
+          )
+          if (model !== undefined) argv.push('--model', model)
+          if (effort !== undefined) argv.push('--effort', effort)
+          if (timeoutSeconds > 0) argv.push('--print-timeout', `${timeoutSeconds}s`)
+          if (schema !== undefined) argv.push('--json-schema', JSON.stringify(schema))
+          if (resume !== undefined) argv.push('--conversation', resume)
+          if (extraArgs.length > 0) argv.push(...extraArgs)
+          // Per-call log outside the checkout so concurrent runs never contend.
+          argv.push('--log-file', logFile)
 
-        const handle = ctx.subprocess.spawn({
-          argv,
-          cwd,
-          stdio: {
-            stdin: useStdin ? { data: stdinBoundedPrompt } : 'ignore',
-            stdout: { maxBytes: 4 * 1024 * 1024 },
-            stderr: { maxBytes: 256 * 1024 },
-          },
-          graceMs: 5000,
-          signal: callController.signal,
-        })
+          const handle = ctx.subprocess.spawn({
+            argv,
+            cwd,
+            stdio: {
+              stdin: useStdin ? { data: stdinBoundedPrompt } : 'ignore',
+              stdout: { maxBytes: 4 * 1024 * 1024 },
+              stderr: { maxBytes: 256 * 1024 },
+            },
+            graceMs: 5000,
+            signal: callController.signal,
+          })
 
-        const parser = createStreamParser({
-          onConsoleLine: line => {
-            if (callId !== undefined) dashboard?.pushConsole(callId, line)
-          },
-        })
-        let offset = 0
-        let pollable = useStream
-        const drain = () => {
-          if (!pollable) return
-          const reader = handle.collected?.stdout
-          if (reader === undefined) return
-          // Bounded: a fast producer must not spin this loop forever in one tick.
-          for (let i = 0; i < 64; i += 1) {
-            const chunk = reader.readFrom(offset)
-            if (chunk === undefined || chunk === null) break
-            if (typeof chunk.nextOffset !== 'number') {
-              pollable = false
-              return
-            }
-            if (chunk.lossy === true) parser.markLossy()
-            if (typeof chunk.text === 'string' && chunk.text.length > 0) parser.push(chunk.text)
-            if (chunk.nextOffset <= offset) break
-            offset = chunk.nextOffset
+          const { exitCode } = await handle.done
+          const parser = createStreamParser()
+          parser.push(textOf(handle.collected.stdout))
+          const stream = parser.finish()
+          return {
+            exitCode,
+            stream,
+            stderr: textOf(handle.collected.stderr),
+            // Kept for the legacy path: one string to report and to classify.
+            get stdout() {
+              return stream.result !== undefined ? '' : (stream.raw ?? '')
+            },
           }
         }
 
-        const timer = useStream ? setInterval(drain, 300) : undefined
-        let exitCode
+        // Reuse the conversation only when enabled, same cwd, and under turn cap.
+        const key = rootId
+        const known = reuseConversations && key !== undefined ? conversations.get(key) : undefined
+        let resume = known !== undefined && known.cwd === cwd && known.turns < maxConversationTurns ? known.id : undefined
+        if (key !== undefined && resume === undefined) conversations.delete(key)
+
+        // Stream-json is what makes structured output and usage readable, and
+        // stdin avoids argv length caps and process-table leakage. Either one
+        // falls back cleanly once if an older CLI build does not accept it.
+        let useStream = streamJsonSupported
+        let useStdin = stdinPromptSupported
+        let output
+        let transientAttempts = 0
         try {
-          drain()
-          ;({ exitCode } = await handle.done)
-        } finally {
-          if (timer !== undefined) clearInterval(timer)
-        }
-        // The final result event often lands between the last tick and exit, so
-        // the drain after `done` is not optional.
-        if (pollable) drain()
-        else parser.push(textOf(handle.collected.stdout))
-
-        const parsed = parser.finish()
-        return {
-          exitCode,
-          stream: parsed,
-          stderr: textOf(handle.collected.stderr),
-          // Kept for the legacy path: one string to report and to classify.
-          get stdout() {
-            return parsed.result !== undefined ? '' : (parsed.raw ?? '')
-          },
-        }
-      }
-
-      // Reuse the conversation only when enabled, same cwd, and under turn cap.
-      const key = rootId
-      const known = reuseConversations && key !== undefined ? conversations.get(key) : undefined
-      let resume = known !== undefined && known.cwd === cwd && known.turns < maxConversationTurns ? known.id : undefined
-      if (key !== undefined && resume === undefined) conversations.delete(key)
-
-      // Stream-json is what makes live progress possible, and stdin avoids argv
-      // length caps and process-table leakage. Either one falls back cleanly
-      // once if an older CLI build does not accept it.
-      let useStream = streamJsonSupported
-      let useStdin = stdinPromptSupported
-      let output
-      let transientAttempts = 0
-      try {
-        for (; ;) {
-          try {
-            output = await attempt(resume, useStream, useStdin)
-          } catch (spawnError) {
-            if (controllerEntry.interrupted) {
-              markSettled()
-              if (callId !== undefined) dashboard?.finishCall(callId, { status: 'error', error: 'interrupted by new user message' })
-              throw new Error('agy call was interrupted because the user sent a new message. Read and address the user\'s latest message first, then call agy again if still needed.')
+          for (; ;) {
+            try {
+              output = await attempt(resume, useStream, useStdin)
+            } catch (spawnError) {
+              if (wasInterrupted()) throw interruptedError()
+              if (useStdin && /stdin/i.test(String(spawnError?.message ?? spawnError))) {
+                useStdin = false
+                stdinPromptSupported = false
+                continue
+              }
+              throw spawnError
             }
-            if (useStdin && !callController.signal.aborted && /stdin/i.test(String(spawnError?.message ?? spawnError))) {
+            if (wasInterrupted()) throw interruptedError()
+            if (output.exitCode === 0) break
+            const haystack = `${output.stream?.raw ?? ''}\n${output.stderr}`
+            // An older CLI that rejects stdin / --input-format must fall back to --print argv.
+            if (useStdin && /(?:empty prompt|no prompt|usage:.*--print|requires.*--print|(?:unknown|unrecognized|invalid|unsupported|not defined).*(?:input-format))/i.test(haystack)) {
               useStdin = false
               stdinPromptSupported = false
-              if (callId !== undefined) dashboard?.pushConsole(callId, '[fallback] subprocess provider rejected stdin payload; using --print argv')
               continue
             }
-            throw spawnError
+            // An older CLI that does not know the format must not fail the task.
+            if (useStream && /(?:invalid|unknown|unsupported|unrecognized).*(?:stream-json|output-format)|(?:stream-json).*(?:invalid|unknown|unsupported)/i.test(haystack)) {
+              useStream = false
+              streamJsonSupported = false
+              continue
+            }
+            // A conversation the CLI cannot resume must not fail the task: start cold once.
+            if (resume !== undefined) {
+              conversations.delete(key)
+              resume = undefined
+              continue
+            }
+            if (transientAttempts < retries && transientHint(haystack) && !callController.signal.aborted) {
+              transientAttempts += 1
+              await new Promise(resolve => setTimeout(resolve, 400 * transientAttempts))
+              continue
+            }
+            break
           }
-          if (controllerEntry.interrupted) {
-            markSettled()
-            if (callId !== undefined) dashboard?.finishCall(callId, { status: 'error', error: 'interrupted by new user message' })
-            throw new Error('agy call was interrupted because the user sent a new message. Read and address the user\'s latest message first, then call agy again if still needed.')
-          }
-          if (output.exitCode === 0) break
-          const haystack = `${output.stream?.raw ?? ''}\n${output.stderr}`
-          // An older CLI that rejects stdin / --input-format must fall back to --print argv.
-          if (useStdin && /(?:empty prompt|no prompt|usage:.*--print|requires.*--print|(?:unknown|unrecognized|invalid|unsupported|not defined).*(?:input-format))/i.test(haystack)) {
-            useStdin = false
-            stdinPromptSupported = false
-            if (callId !== undefined) dashboard?.pushConsole(callId, '[fallback] this agy build does not accept stdin prompts; using --print argv')
-            continue
-          }
-          // An older CLI that does not know the format must not fail the task.
-          if (useStream && /(?:invalid|unknown|unsupported|unrecognized).*(?:stream-json|output-format)|(?:stream-json).*(?:invalid|unknown|unsupported)/i.test(haystack)) {
-            useStream = false
-            streamJsonSupported = false
-            if (callId !== undefined) dashboard?.pushConsole(callId, '[fallback] this agy build does not accept --output-format stream-json; using json')
-            continue
-          }
-          // A conversation the CLI cannot resume must not fail the task: start cold once.
-          if (resume !== undefined) {
-            conversations.delete(key)
-            resume = undefined
-            if (callId !== undefined) dashboard?.markAttempt(callId, 'conversation could not be resumed; starting cold')
-            continue
-          }
-          if (transientAttempts < retries && transientHint(haystack) && !callController.signal.aborted) {
-            transientAttempts += 1
-            if (callId !== undefined) dashboard?.markAttempt(callId, `transient failure, attempt ${transientAttempts}`)
-            await new Promise(resolve => setTimeout(resolve, 400 * transientAttempts))
-            continue
-          }
-          break
-        }
 
-        if (output.exitCode !== 0) {
-          const hint = authHint(output.stderr)
-          const haystack = `${output.stream?.raw ?? ''}\n${output.stderr}`
-          const transient = transientHint(haystack)
-          markSettled()
-          if (callId !== undefined) dashboard?.finishCall(callId, { status: 'error', error: `exit ${output.exitCode}` })
-          throw new Error(`agy exited with code ${output.exitCode}${hint === undefined ? '' : `. ${hint}`}${
-            transient ? ' The gateway or account looked temporarily unavailable; retrying the same call later may work, or run it on another model.' : ''
-          }\n${summarise(output.stderr, 4000)}`)
-        }
-      } finally {
-        await unlink(logFile).catch(() => {})
-      }
-
-      const streamed = output.stream
-      const parsed = streamed?.result
-      if (parsed === undefined && streamed?.streamSeen === true) {
-        // The stream started and never produced a result: a truncated run. Falling
-        // through to the legacy path would report the raw events as prose.
-        markSettled()
-        if (callId !== undefined) dashboard?.finishCall(callId, { status: 'error', error: 'stream ended without a result' })
-        throw new Error(`agy's stream ended without a result event${streamed.errors === undefined ? '' : `: ${summarise(streamed.errors.join('; '), 800)}`}`)
-      }
-      if (parsed === undefined) {
-        // Not stream-json: either an older CLI's single object, or plain prose.
-        // `stream.raw` holds whatever did not parse as an event.
-        const raw = streamed?.raw ?? ''
-        let legacy
-        try {
-          legacy = JSON.parse(raw)
-        } catch {
-          const plain = summarise(raw)
-          if (plain.length === 0) {
+          if (output.exitCode !== 0) {
             const hint = authHint(output.stderr)
-            markSettled()
-            if (callId !== undefined) dashboard?.finishCall(callId, { status: 'error', error: 'empty answer' })
-            throw new Error(`agy returned an empty answer.${hint === undefined ? ` stderr: ${summarise(output.stderr, 2000)}` : ` ${hint}`}`)
+            const haystack = `${output.stream?.raw ?? ''}\n${output.stderr}`
+            const transient = transientHint(haystack)
+            throw new Error(`agy exited with code ${output.exitCode}${hint === undefined ? '' : `. ${hint}`}${
+              transient ? ' The gateway or account looked temporarily unavailable; retrying the same call later may work, or run it on another model.' : ''
+            }\n${summarise(output.stderr, 4000)}`)
           }
-          markSettled()
-          if (callId !== undefined) dashboard?.finishCall(callId, { status: 'ok' })
-          return { plain, model, effort, cost: rootId === undefined ? undefined : costLine(rootId) }
+        } finally {
+          await unlink(logFile).catch(() => {})
         }
-        return finishFromResult(normaliseResult(legacy, legacy.conversation_id), raw)
-      }
-      return finishFromResult(parsed, streamed.raw ?? '')
 
-      /**
-       * Shared tail for both paths: validate the status, remember the
-       * conversation, account the tokens, and shape the tool's return value.
-       * @param result - a normalised result.
-       * @param raw - unpreprocessed text, for error reporting.
-       */
-      function finishFromResult(result, raw) {
-        if (result === undefined) {
-          throw new Error(`agy returned output this plugin could not read: ${summarise(raw, 2000)}`)
+        const streamed = output.stream
+        const parsed = streamed?.result
+        if (parsed === undefined && streamed?.streamSeen === true) {
+          // The stream started and never produced a result: a truncated run. Falling
+          // through to the legacy path would report the raw events as prose.
+          throw new Error(`agy's stream ended without a result event${streamed.errors === undefined ? '' : `: ${summarise(streamed.errors.join('; '), 800)}`}`)
         }
-        if (result.status !== undefined && result.status !== 'SUCCESS') {
-          markSettled()
-          if (callId !== undefined) dashboard?.finishCall(callId, { status: 'error', error: `agy reported ${result.status}` })
-          throw new Error(`agy reported ${result.status}: ${summarise(result.response || output.stderr, 2000)}`)
-        }
-        if (reuseConversations && key !== undefined && typeof result.conversationId === 'string') {
-          boundedSet(conversations, key, {
-            id: result.conversationId,
-            turns: typeof result.numTurns === 'number' ? result.numTurns : 1,
-            cwd,
-          })
-        }
-        if (rootId !== undefined) recordSpend(rootId, result.usage)
-        // Validate before settling as ok: an empty answer is a failure, and a
-        // ledger entry claiming 'ok' would hide it.
-        // Shape the tool's return value here rather than in a shared helper:
-        // `model`, `effort` and `costLine` are per-call, so a helper outside this
-        // closure would have to take four parameters to do the same job.
-        const usage = result.usage === undefined ? undefined : JSON.stringify(result.usage)
-        const cost = rootId === undefined ? undefined : costLine(rootId)
-        const answer = typeof result.response === 'string' && result.response.length > 0 ? result.response : raw
-        const plain = summarise(answer)
-        // An empty answer with no structured output is a failure, and recording it
-        // as 'ok' in the ledger would hide that.
-        if (result.structured === undefined && plain.length === 0) {
-          markSettled()
-          if (callId !== undefined) dashboard?.finishCall(callId, { status: 'error', error: 'empty answer' })
-          const hint = authHint(output.stderr)
-          throw new Error(`agy returned no structured output and an empty answer.${hint === undefined ? '' : ` ${hint}`}`)
-        }
-        markSettled()
-        if (callId !== undefined) dashboard?.finishCall(callId, {
-          status: 'ok',
-          usage: result.usage,
-          durationMs: result.durationMs,
-        })
-        if (result.structured === undefined) return { plain, model, effort, usage, cost }
-        return { structured: result.structured, plain, model, effort, usage, cost }
-      }
-      } catch (error) {
-        settleOnFailure(error)
-        throw error
-      } finally {
-        exec.signal?.removeEventListener('abort', onParentAbort)
-        if (rootId !== undefined) {
-          const bucket = activeControllers.get(rootId)
-          if (bucket !== undefined) {
-            bucket.delete(controllerEntry)
-            if (bucket.size === 0) activeControllers.delete(rootId)
+        if (parsed === undefined) {
+          // Not stream-json: either an older CLI's single object, or plain prose.
+          // `stream.raw` holds whatever did not parse as an event.
+          const raw = streamed?.raw ?? ''
+          let legacy
+          try {
+            legacy = JSON.parse(raw)
+          } catch {
+            const plain = summarise(raw)
+            if (plain.length === 0) {
+              const hint = authHint(output.stderr)
+              throw new Error(`agy returned an empty answer.${hint === undefined ? ` stderr: ${summarise(output.stderr, 2000)}` : ` ${hint}`}`)
+            }
+            return { plain, model, effort, cost: rootId === undefined ? undefined : costLine(rootId) }
           }
+          return finishFromResult(normaliseResult(legacy, legacy.conversation_id), raw)
         }
+        return finishFromResult(parsed, streamed.raw ?? '')
+
+        /**
+         * Shared tail for both paths: validate the status, remember the
+         * conversation, account the tokens, and shape the tool's return value.
+         * @param result - a normalised result.
+         * @param raw - unpreprocessed text, for error reporting.
+         */
+        function finishFromResult(result, raw) {
+          if (result === undefined) {
+            throw new Error(`agy returned output this plugin could not read: ${summarise(raw, 2000)}`)
+          }
+          if (result.status !== undefined && result.status !== 'SUCCESS') {
+            throw new Error(`agy reported ${result.status}: ${summarise(result.response || output.stderr, 2000)}`)
+          }
+          if (reuseConversations && key !== undefined && typeof result.conversationId === 'string') {
+            boundedSet(conversations, key, {
+              id: result.conversationId,
+              turns: typeof result.numTurns === 'number' ? result.numTurns : 1,
+              cwd,
+            })
+          }
+          if (rootId !== undefined) recordSpend(rootId, result.usage)
+          // Shape the tool's return value here rather than in a shared helper:
+          // `model`, `effort` and `costLine` are per-call, so a helper outside this
+          // closure would have to take four parameters to do the same job.
+          const usage = result.usage === undefined ? undefined : JSON.stringify(result.usage)
+          const cost = rootId === undefined ? undefined : costLine(rootId)
+          const answer = typeof result.response === 'string' && result.response.length > 0 ? result.response : raw
+          const plain = summarise(answer)
+          // An empty answer with no structured output is a failure the caller
+          // must see, not a success with nothing in it.
+          if (result.structured === undefined && plain.length === 0) {
+            const hint = authHint(output.stderr)
+            throw new Error(`agy returned no structured output and an empty answer.${hint === undefined ? '' : ` ${hint}`}`)
+          }
+          if (result.structured === undefined) return { plain, model, effort, usage, cost }
+          return { structured: result.structured, plain, model, effort, usage, cost }
+        }
+      } finally {
+        releaseController()
       }
-    }).then(value => (value === undefined ? value : { ...value, callId }))
+    })
   }
 
   ctx.tools.register({
@@ -1933,7 +1565,7 @@ export function apply(ctx, config = {}) {
       const prompt = mode === 'review'
         ? `Review the work described below as a skeptical senior engineer. Report concrete defects, risks and missing tests with file paths and line numbers. Do not modify any file.\n\n${args.prompt}`
         : args.prompt
-      const result = await runAgy(args, exec, { purpose, tool: 'agy_consult', prompt })
+      const result = await runAgy(args, exec, { purpose, prompt })
       return {
         text: result.plain,
         ...result.model === undefined ? {} : { model: result.model },
@@ -2120,10 +1752,12 @@ export function apply(ctx, config = {}) {
         tail,
       ].join('\n')
       const nonDiffUnits = promptUnits(nonDiffProbe) - promptUnits('DIFF')
-      // When stdin prompt transport is active, we can carry much larger diffs;
-      // when falling back to argv, respect the platform argv ceiling.
+      // The room left in this call's prompt, on whichever transport is active.
+      // `diffMaxBytes` still caps the diff itself: stdin removes the OS argv
+      // ceiling, and without the cap a large change would send the whole budget
+      // (up to 1 MB) to agy in a single review.
       const budgetCeiling = stdinPromptSupported ? stdinPromptLimit : argvPromptLimit
-      const diffBudget = Math.max(1024, budgetCeiling - nonDiffUnits - 512)
+      const diffBudget = Math.min(diffBudgetUnits, Math.max(1024, budgetCeiling - nonDiffUnits - 512))
 
       // A diff is ground truth; a description is not. Collect one unless the
       // caller explicitly asks agy to explore the checkout instead.
@@ -2176,7 +1810,7 @@ export function apply(ctx, config = {}) {
       }
       lines.push(tail)
 
-      const result = await runAgy(args, exec, { purpose: 'review', tool: 'agy_review', schema: REVIEW_SCHEMA, prompt: lines.join('\n') })
+      const result = await runAgy(args, exec, { purpose: 'review', schema: REVIEW_SCHEMA, prompt: lines.join('\n') })
       if (result.structured === undefined) {
         // Without a structured answer there is no verdict to trust: report the
         // prose so the caller can judge, and say the gate did not run.
@@ -2188,10 +1822,6 @@ export function apply(ctx, config = {}) {
       const verdict = resolveVerdict(structured)
       const summary = typeof structured.summary === 'string' ? structured.summary : ''
       const round = gate === undefined ? 1 : gate.rounds + 1
-      // The record is already closed by the time the verdict is known, so the
-      // verdict is attached afterwards — that is what makes the ✓ / ! badge real.
-      // `dashboard` is runAgy's own local, so it is resolved from the context here.
-      if (result.callId !== undefined) ctx.get('agyDashboard')?.annotateCall(result.callId, { verdict })
       const review = { verdict, summary, findings }
 
       // Gate state is settled by the `tools/execute` middleware, which also

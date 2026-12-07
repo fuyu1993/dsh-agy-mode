@@ -12,17 +12,17 @@ window.__ModuleLoader__.load({
      *
      * Plain JavaScript on purpose: nothing from a Harness Client package is
      * imported, every colour is a `--dsw-alias-*` token with a `light-dark`
-     * fallback so a renamed token still renders, and the only stylesheet is a
-     * component-owned <style> element under this plugin's `agy-` prefix.
+     * fallback so a renamed token still renders, and the only stylesheet is the
+     * plugin-owned one this module injects once, under its `agy-` prefix.
      */
 
     const React = require('react')
     const h = React.createElement
     /*
-     * The dashboard's view layer is inlined below rather than required from a
-     * sibling file. A client bundle may only `require` platform seeds (`react`,
-     * `react-dom`) or another package id: the loader's require misses the module
-     * table for a relative path, and a module that is not itself wrapped in
+     * Every view is inlined below rather than required from a sibling file. A
+     * client bundle may only `require` platform seeds (`react`, `react-dom`) or
+     * another package id: the loader's require misses the module table for a
+     * relative path, and a module that is not itself wrapped in
      * `window.__ModuleLoader__.load` cannot be loaded as a chunk either. Verified
      * against the installed `dsh-client-modules`.
      */
@@ -58,7 +58,8 @@ window.__ModuleLoader__.load({
       effortDefault: 'CLI 默认',
       modelHint: '模型 id 以强度结尾（如 -high）时会自带强度，此时强度选项不生效。留空两项即交给 CLI 决定。',
       listModels: '重新读取本机模型',
-      modelsTitle: '本机 agy 可用模型（点一下填入）',
+      modelsTitle: '本机 agy 可用模型（点一下填入当前聚焦的档位）',
+      fillModelHint: '填入当前聚焦的那一档模型输入框',
       modelsEmpty: '还没读到模型列表，点「重新读取」再试；agy 未安装或未登录时会读不到。',
       catalogAt: '读取于',
       noForm: '配置服务未就绪，此页面暂时无法编辑。',
@@ -66,35 +67,7 @@ window.__ModuleLoader__.load({
       saving: '保存中…',
       saved: '已保存',
       saveFailed: '保存失败，请重试。',
-      dashTitle: 'agy 运行看板',
-      dashTabCurrent: '本次任务',
-      dashTabHistory: '历史',
-      dashCalls: '调用',
-      dashThisTask: '本次任务',
-      dashInput: '输入',
-      dashOutput: '输出',
-      dashThinking: 'thinking',
-      dashLatency: '耗时',
-      dashHitRate: '缓存命中',
-      dashCached: '缓存读',
-      dashNewInput: '新增输入',
-      dashRunning: '运行中',
-      dashIdle: '空闲',
-      dashFinished: '已结束',
-      dashConsole: 'agy 输出',
-      dashConsoleEmpty: '还没有输出行。',
-      dashNoCalls: '本次任务还没有已完成的调用。',
-      dashNoHistory: '还没有历史记录。',
-      dashQuotaWeekly: '周',
-      dashQuotaFiveHour: '5 小时',
-      dashQuotaUnknown: '额度读取中…',
-      dashQuotaUnavailable: '额度不可用',
-      dashRefreshQuota: '刷新额度',
-      dashRefreshing: '读取中…',
-      dashLoadFailed: '读取看板失败：',
-      dashFootnote: '额度与 token 来自 agy 自身输出；调用历史存在 ~/.dsh/agy-mode。控制台仅在本次运行内保留。',
-      dashOpen: 'agy 运行看板',
-      dashClose: '关闭',
+      close: '关闭',
       delegationTitle: '默认子代理预算',
       delegationDesc: '持久化保存后，新任务直接生效，无需每次开工前重复询问。',
       allowSubagents: '允许派发子代理',
@@ -105,6 +78,7 @@ window.__ModuleLoader__.load({
       skipStartupHint: '开启后不再在每个新会话开场弹四连问，直接按默认模型与子代理预算开工。',
       interruptOnMsg: '发新消息时中止运行中的 agy',
       interruptOnMsgHint: '等待 agy 回复期间如果你发送了新消息，立即终止旧的 agy 子进程并优先响应最新需求。',
+      behaviorGlobalHint: '启动与打断是全局设置，保存后对所有会话生效。',
       quickTitle: 'Antigravity 快捷配置',
       quickSubagentsOn: '子代理',
       quickSubagentsOff: '禁子代理',
@@ -115,19 +89,17 @@ window.__ModuleLoader__.load({
       quickAlsoDefault: '同时存为全局默认',
       quickResetSession: '恢复全局默认',
       quickSave: '保存',
-      quickOpenDash: '运行看板',
       cmdLabel: 'Antigravity 配置',
-      cmdDesc: '切换 agy 三档模型、思考强度、子代理预算或打开运行看板',
+      cmdDesc: '切换 agy 三档模型、思考强度与子代理预算',
       cmdSearch: '搜索 agy 模型或操作…',
       cmdEmpty: '暂无可选项',
       cmdNoMatch: '未找到匹配项',
       cmdOpenDialog: '打开完整快捷配置…',
       cmdOpenDialogDetail: '调整规划/快问/审核三档模型、子代理预算与打断开关',
-      cmdOpenDash: '打开 agy 运行看板',
-      cmdOpenDashDetail: '查看实时控制台、token 统计、缓存命中率与额度',
       cmdToggleSubagents: '切换子代理权限',
       cmdResetSession: '清除本会话覆盖（恢复默认）',
       cmdGroupPlan: '切换规划档模型 (plan)',
+      cmdGroupConsult: '切换快问档模型 (consult)',
       cmdGroupReview: '切换审核档模型 (review)',
       toolRunning: '思考中',
       toolInterruptHint: '发送新消息可随时打断',
@@ -161,7 +133,8 @@ window.__ModuleLoader__.load({
       effortDefault: 'CLI default',
       modelHint: 'A model id ending in an effort (such as -high) carries its own, and the effort choice stops applying. Leaving both blank lets the CLI decide.',
       listModels: 'Read the model list again',
-      modelsTitle: 'agy models on this machine (click to fill in)',
+      modelsTitle: 'agy models on this machine (a click fills the tier you last focused)',
+      fillModelHint: 'Fill the model box of the tier you last focused',
       modelsEmpty: 'No model list yet. Press the button again; an uninstalled or signed-out agy cannot be read.',
       catalogAt: 'read at',
       noForm: 'The configuration service is not ready, so this page cannot be edited right now.',
@@ -169,35 +142,7 @@ window.__ModuleLoader__.load({
       saving: 'Saving…',
       saved: 'Saved',
       saveFailed: 'The save did not land. Try again.',
-      dashTitle: 'agy runtime',
-      dashTabCurrent: 'This task',
-      dashTabHistory: 'History',
-      dashCalls: 'calls',
-      dashThisTask: 'this task',
-      dashInput: 'input',
-      dashOutput: 'output',
-      dashThinking: 'thinking',
-      dashLatency: 'latency',
-      dashHitRate: 'cache hit',
-      dashCached: 'cache read',
-      dashNewInput: 'new input',
-      dashRunning: 'running',
-      dashIdle: 'idle',
-      dashFinished: 'finished',
-      dashConsole: 'agy output',
-      dashConsoleEmpty: 'No output lines yet.',
-      dashNoCalls: 'No finished calls in this task yet.',
-      dashNoHistory: 'No history yet.',
-      dashQuotaWeekly: 'weekly',
-      dashQuotaFiveHour: '5h',
-      dashQuotaUnknown: 'Reading quota…',
-      dashQuotaUnavailable: 'Quota unavailable',
-      dashRefreshQuota: 'Refresh quota',
-      dashRefreshing: 'Reading…',
-      dashLoadFailed: 'Could not read the dashboard: ',
-      dashFootnote: 'Quota and tokens come from agy itself; call history is stored under ~/.dsh/agy-mode. The console is kept for this run only.',
-      dashOpen: 'agy runtime dashboard',
-      dashClose: 'Close',
+      close: 'Close',
       delegationTitle: 'Default delegation budget',
       delegationDesc: 'Persisted defaults apply to new tasks automatically without repeating startup questions.',
       allowSubagents: 'Allow subagents',
@@ -208,6 +153,7 @@ window.__ModuleLoader__.load({
       skipStartupHint: 'Start work directly with saved model routes and delegation budget instead of asking upfront.',
       interruptOnMsg: 'Abort running agy on new user message',
       interruptOnMsgHint: 'Stop an in-flight agy process immediately when you send a new message so the agent pivots right away.',
+      behaviorGlobalHint: 'Startup and interruption are global settings; a save applies to every session.',
       quickTitle: 'Antigravity quick config',
       quickSubagentsOn: 'subagents',
       quickSubagentsOff: 'no subagents',
@@ -218,19 +164,17 @@ window.__ModuleLoader__.load({
       quickAlsoDefault: 'Also save as global default',
       quickResetSession: 'Reset to defaults',
       quickSave: 'Save',
-      quickOpenDash: 'Dashboard',
       cmdLabel: 'Antigravity config',
-      cmdDesc: 'Switch agy tier models, reasoning effort, delegation budget, or open the dashboard',
+      cmdDesc: 'Switch agy tier models, reasoning effort, and the delegation budget',
       cmdSearch: 'Search agy models or actions…',
       cmdEmpty: 'No options available',
       cmdNoMatch: 'No matching options',
       cmdOpenDialog: 'Open full quick config…',
       cmdOpenDialogDetail: 'Configure plan/consult/review tiers, delegation budget & switches',
-      cmdOpenDash: 'Open agy runtime dashboard',
-      cmdOpenDashDetail: 'View live console, token totals, cache hit rate & quota',
       cmdToggleSubagents: 'Toggle subagents',
       cmdResetSession: 'Reset session overrides to defaults',
       cmdGroupPlan: 'Switch plan model',
+      cmdGroupConsult: 'Switch quick-consult model',
       cmdGroupReview: 'Switch review model',
       toolRunning: 'thinking',
       toolInterruptHint: 'send a message to interrupt',
@@ -249,31 +193,6 @@ window.__ModuleLoader__.load({
       tierReviewBadge: 'review',
     }
 
-    const CSS = `
-.agy-card{display:flex;flex-direction:column;gap:14px;font-size:13px;line-height:20px;color:var(--dsw-alias-label-primary,light-dark(#0f1115,#f9fafb))}
-.agy-head{display:flex;flex-direction:column;gap:2px}
-.agy-title{font-size:13px;font-weight:600}
-.agy-desc{font-size:12px;color:var(--dsw-alias-label-secondary,light-dark(#5c6270,#a8aebc))}
-.agy-tier{display:flex;flex-direction:column;gap:8px;padding:12px;border:1px solid var(--dsw-alias-border-secondary,light-dark(#e3e6ec,#2c313c));border-radius:10px;background:var(--dsw-alias-bg-layer-2,light-dark(#f7f8fa,#1a1e26))}
-.agy-row{display:flex;align-items:center;gap:8px}
-.agy-row-label{flex:0 0 auto;min-width:64px;font-size:12px;color:var(--dsw-alias-label-secondary,light-dark(#5c6270,#a8aebc))}
-.agy-field{display:flex;flex-direction:column;gap:4px;flex:1 1 auto;min-width:0}
-.agy-input,.agy-select{box-sizing:border-box;width:100%;height:28px;padding:0 8px;border:1px solid var(--dsw-alias-border-primary,light-dark(#d7dbe3,#353b48));border-radius:6px;background:var(--dsw-alias-bg-layer-1,light-dark(#ffffff,#12151b));color:inherit;font:inherit}
-.agy-input:focus-visible,.agy-select:focus-visible,.agy-btn:focus-visible{outline:2px solid var(--dsw-alias-brand-primary,#247bbf);outline-offset:1px}
-.agy-input:disabled,.agy-select:disabled{opacity:.6;cursor:not-allowed}
-.agy-hint{font-size:11px;line-height:16px;color:var(--dsw-alias-label-tertiary,light-dark(#7b8291,#8f96a5))}
-.agy-btn{display:inline-flex;align-items:center;height:26px;padding:0 10px;border:1px solid var(--dsw-alias-border-primary,light-dark(#d7dbe3,#353b48));border-radius:6px;background:var(--dsw-alias-bg-layer-1,light-dark(#ffffff,#12151b));color:inherit;font:inherit;font-size:12px;cursor:pointer}
-.agy-btn:hover:not(:disabled){background:var(--dsw-alias-bg-layer-3,light-dark(#eef1f6,#21262f))}
-.agy-btn:disabled{opacity:.55;cursor:not-allowed}
-.agy-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
-.agy-note{font-size:12px}
-.agy-note-ok{color:var(--dsw-alias-state-success-primary,light-dark(#1a7f5a,#4cc38a))}
-.agy-note-err{color:var(--dsw-alias-state-error-primary,light-dark(#c02b45,#ef6b7e))}
-.agy-models{margin:0;padding:8px 10px;max-height:150px;overflow:auto;border:1px solid var(--dsw-alias-border-secondary,light-dark(#e3e6ec,#2c313c));border-radius:8px;background:var(--dsw-alias-bg-layer-1,light-dark(#ffffff,#12151b));font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;line-height:17px;white-space:pre-wrap;word-break:break-word}
-.agy-check{display:flex;align-items:center;gap:8px;cursor:pointer;font-size:12px}
-.agy-check input{margin:0;accent-color:var(--dsw-alias-brand-primary,#247bbf)}
-.agy-grid-2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
-`
 
     /**
      * Subscribe one component to the entry's config form.
@@ -297,7 +216,7 @@ window.__ModuleLoader__.load({
      * that is stored as an empty string rather than unset, because unsetting
      * reverts the field to the row's configured default instead.
      */
-    function TierFields({ tier, t, value, catalog, writable, save }) {
+    function TierFields({ tier, t, value, catalog, writable, save, onFocusTier }) {
       const [draft, setDraft] = useState(undefined)
       const current = value?.[`${tier.id}Model`]
       const shown = draft ?? (typeof current === 'string' ? current : '')
@@ -331,6 +250,7 @@ window.__ModuleLoader__.load({
             value: shown,
             onChange: (event) => setDraft(event.target.value),
             onBlur: commitModel,
+            onFocus: () => onFocusTier?.(tier.id),
             onKeyDown: (event) => {
               if (event.key === 'Enter') {
                 event.preventDefault()
@@ -390,8 +310,28 @@ window.__ModuleLoader__.load({
         }
       }
 
-      /** Ask the Host row to re-read `agy models`; the catalog arrives as config. */
-      const refreshModels = () => save('modelProbeNonce', String(Date.now()))
+      /** Which tier a click in the model list fills in. */
+      const focusedTier = useRef('plan')
+
+      /**
+       * Ask the Host row to re-read `agy models`.
+       *
+       * This goes over the config route rather than a volatile nonce field: the
+       * Host used to poll that field every second, which is a timer per profile
+       * to serve one button press.
+       */
+      const refreshModels = async () => {
+        setSaving(true)
+        setNote(undefined)
+        try {
+          await postConfig({ refreshModels: true })
+          setNote('ok')
+        } catch {
+          setNote('err')
+        } finally {
+          setSaving(false)
+        }
+      }
 
       const allowSubagents = value.defaultAllowSubagents !== false
       const maxChildren = typeof value.defaultMaxChildren === 'number' && Number.isFinite(value.defaultMaxChildren)
@@ -404,7 +344,6 @@ window.__ModuleLoader__.load({
       const interruptOnMsg = value.interruptOnUserMessage !== false
 
       return h('div', { className: 'agy-card' },
-        h('style', undefined, CSS),
         h('div', { className: 'agy-head' },
           h('span', { className: 'agy-title' }, t.t('title')),
           h('span', { className: 'agy-desc' }, t.t('description')),
@@ -417,6 +356,7 @@ window.__ModuleLoader__.load({
           catalog,
           writable,
           save,
+          onFocusTier: (tierId) => { focusedTier.current = tierId },
         })),
         h('div', { className: 'agy-tier' },
           h('div', { className: 'agy-row' },
@@ -499,7 +439,18 @@ window.__ModuleLoader__.load({
         ),
         h('div', { className: 'agy-field' },
           h('span', { className: 'agy-hint' }, catalog.length === 0 ? t.t('modelsEmpty') : t.t('modelsTitle')),
-          catalog.length === 0 ? null : h('pre', { className: 'agy-models' }, catalog.join('\n')),
+          catalog.length === 0
+            ? null
+            : h('div', { className: 'agy-chips' },
+              ...catalog.map(id => h('button', {
+                key: id,
+                type: 'button',
+                className: `agy-chip${value[`${focusedTier.current}Model`] === id ? ' agy-chip-on' : ''}`,
+                disabled: !writable,
+                title: t.t('fillModelHint'),
+                onClick: () => { void save(`${focusedTier.current}Model`, id) },
+              }, id)),
+            ),
           catalog.length > 0 && typeof value.modelCatalogAt === 'string' && value.modelCatalogAt.length > 0
             ? h('span', { className: 'agy-hint' }, `${t.t('catalogAt')} ${value.modelCatalogAt}`)
             : null,
@@ -507,30 +458,8 @@ window.__ModuleLoader__.load({
       )
     }
 
-    /**
-     * The sidebar entry: a compact trigger that opens the panel.
-     *
-     * The footer seat is narrow (about 40px collapsed), so it shows a glyph and a
-     * live dot rather than figures — text there would break the sidebar. The full
-     * panel opens over the app, which is the only place with room for it.
-     */
-    /** Route the Host row registers. */
-    const ROUTE = '/api/agy-dashboard'
-
-    /** Poll cadence while the panel is open and idle, in milliseconds. */
-    const POLL_IDLE_MS = 4000
-
-    /** Poll cadence while a call is running: the console is worth watching. */
-    const POLL_LIVE_MS = 500
-
-  /** Console lines the panel keeps, matching the store's own ring. */
-  const CONSOLE_LINES = 200
-
-    /** Scale a token count for a tile. */
-    function scale(value) {
-      if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) return '0'
-      return value >= 1000 ? `${(value / 1000).toFixed(1)}k` : String(Math.round(value))
-    }
+    /** Route the Host row registers for the quick-configuration API. */
+    const ROUTE = '/api/agy-mode'
 
     /** Milliseconds as a short duration. */
     function duration(ms) {
@@ -541,63 +470,6 @@ window.__ModuleLoader__.load({
       const minutes = Math.floor(total / 60)
       const seconds = total % 60
       return seconds === 0 ? `${minutes}m` : `${minutes}m ${String(seconds).padStart(2, '0')}s`
-    }
-
-    /**
-     * Cache-hit percentage for the input composition bar.
-     *
-     * Returns undefined when there is nothing to divide, so the view can omit the
-     * bar rather than draw 0% over a division by zero.
-     */
-    function cachePercent(totals) {
-      const input = totals?.input
-      if (typeof input !== 'number' || input <= 0) return undefined
-      const cached = typeof totals.cached === 'number' ? totals.cached : 0
-      return Math.max(0, Math.min(100, Math.round((cached / input) * 1000) / 10))
-    }
-
-    /**
-     * Which tasks the history picker offers.
-     *
-     * The running task leads: it is what the user is watching. Everything else keeps
-     * the order the Host already decided, so this function never re-sorts.
-     */
-    function historyChoices(snapshot) {
-      const tasks = Array.isArray(snapshot?.tasks) ? snapshot.tasks : []
-      return tasks.map(task => ({
-        rootId: task.rootId,
-        label: task.cwd === undefined ? task.rootId : task.cwd.split('/').filter(Boolean).pop() ?? task.rootId,
-        calls: task.calls ?? 0,
-        live: Array.isArray(snapshot?.activeCalls)
-          ? snapshot.activeCalls.some(call => call.rootId === task.rootId)
-          : false,
-      }))
-    }
-
-    /**
-     * Fetch one snapshot.
-     * @param query - `{ rootId, sessionId, consoleCallId, consoleSince }`.
-     */
-    async function fetchSnapshot(query = {}) {
-      const params = new URLSearchParams()
-      if (query.rootId !== undefined) params.set('rootId', query.rootId)
-      if (query.sessionId !== undefined) params.set('sessionId', query.sessionId)
-      if (query.consoleCallId !== undefined) params.set('consoleCallId', query.consoleCallId)
-      if (query.consoleSince !== undefined) params.set('consoleSince', String(query.consoleSince))
-      const suffix = params.toString().length > 0 ? `?${params}` : ''
-      const response = await fetch(`${ROUTE}/snapshot${suffix}`, {
-        credentials: 'same-origin',
-        headers: { accept: 'application/json' },
-      })
-      if (!response.ok) throw new Error(`HTTP ${response.status}`)
-      return response.json()
-    }
-
-    /** Ask the Host to re-read the quota. */
-    async function refreshQuota() {
-      const response = await fetch(`${ROUTE}/quota/refresh`, { method: 'POST', credentials: 'same-origin' })
-      if (!response.ok) throw new Error(`HTTP ${response.status}`)
-      return response.json()
     }
 
     /** Fetch live configuration + session preset status. */
@@ -625,379 +497,39 @@ window.__ModuleLoader__.load({
       return response.json()
     }
 
-    /**
-     * Build the dashboard's components.
-     *
-     * @param React - the React instance the loader handed `client.js`.
-     * @param strings - the locale table for this card.
-     * @returns `{ DashboardPanel, useDashboard }`.
-     */
-    function createDashboardView(React, strings) {
-      const { createElement: h, useCallback, useEffect, useRef, useState } = React
-      const t = key => (strings === undefined ? key : (strings[key] ?? key))
-
-      /**
-       * Poll the snapshot for one task.
-       *
-       * The interval follows what is happening: idle while nothing runs, fast while
-       * a call is in flight. Polling stops entirely when the document is hidden,
-       * which is the difference between a panel that costs nothing in the background
-       * and one that keeps a laptop awake.
-       */
-      function useDashboard(selectedRootId) {
-        const [snapshot, setSnapshot] = useState(undefined)
-        const [error, setError] = useState(undefined)
-        const [paused, setPaused] = useState(false)
-        const sinceRef = useRef(0)
-        const consoleCallRef = useRef(undefined)
-
-        // A generation counter: a response that belonged to a previous task (or a
-        // superseded poll) must not overwrite the panel, even briefly.
-        const generationRef = useRef(0)
-
-        const read = useCallback(async (query) => {
-          const generation = generationRef.current
-          try {
-            const next = await fetchSnapshot(query)
-            if (generation !== generationRef.current) return undefined
-            setSnapshot(previous => {
-              // Console lines arrive as a delta from `consoleSince`. Replacing the
-              // snapshot wholesale would throw away every earlier line and leave
-              // the panel showing only the newest one or two.
-              if (next.console === undefined) return next
-              if (previous === undefined || previous.console === undefined) return next
-              if (previous.console.callId !== next.console.callId) return next
-              if ((next.console.from ?? 0) === 0) return next
-              const merged = [...previous.console.lines, ...next.console.lines]
-              return { ...next, console: { ...next.console, lines: merged.slice(-CONSOLE_LINES) } }
-            })
-            setError(undefined)
-            return next
-          } catch (failure) {
-            // A failure from a superseded poll must not surface either: it would
-            // report an error for a task the user already left.
-            if (generation !== generationRef.current) return undefined
-            // Keep the last good snapshot on screen: a flicker to empty on one
-            // failed poll reads as "the dashboard broke".
-            setError(String(failure?.message ?? failure))
-            return undefined
-          }
-        }, [])
-
-        // Reset the cursors when the task changes, and only then: pausing toggles
-        // the polling effect too, and clearing the offsets there would re-fetch
-        // lines that are already on screen.
-        useEffect(() => {
-          consoleCallRef.current = undefined
-          sinceRef.current = 0
-          // Invalidate anything already in flight for the previous task.
-          generationRef.current += 1
-        }, [selectedRootId])
-
-        useEffect(() => {
-          let cancelled = false
-          let timer
-          const tick = async () => {
-            if (cancelled) return
-            // A paused panel must actually stop asking: otherwise the pause
-            // button only stops re-rendering, not the network traffic.
-            if (paused) { timer = setTimeout(tick, POLL_IDLE_MS); return }
-            if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
-              timer = setTimeout(tick, POLL_IDLE_MS)
-              return
-            }
-            const next = await read({
-              rootId: selectedRootId,
-              consoleCallId: consoleCallRef.current,
-              consoleSince: sinceRef.current,
-            })
-            // The task may have changed, or the panel unmounted, while this was in
-            // flight; a stale response must not touch refs or schedule again.
-            if (cancelled) return
-            if (next !== undefined) {
-              const live = Array.isArray(next.activeCalls) && next.activeCalls.length > 0
-              // Follow the newest running call's console automatically, so the panel
-              // shows something without the user picking a call first.
-              // Follow the newest call, so a second call started later becomes the
-              // one on screen instead of the panel sticking to the first forever.
-              if (live && !next.activeCalls.some(call => call.id === consoleCallRef.current)) {
-                consoleCallRef.current = next.activeCalls[0].id
-                sinceRef.current = 0
-              }
-              if (next.console !== undefined) sinceRef.current = next.console.nextSince ?? 0
-              timer = setTimeout(tick, live ? POLL_LIVE_MS : POLL_IDLE_MS)
-            } else {
-              timer = setTimeout(tick, POLL_IDLE_MS)
-            }
-          }
-          timer = setTimeout(tick, 0)
-          return () => { cancelled = true; if (timer !== undefined) clearTimeout(timer) }
-        }, [read, selectedRootId, paused])
-
-        return {
-          snapshot,
-          error,
-          // Refresh carries the cursors as well: dropping them would refetch lines
-          // already on screen, or lose the tail it has not asked for yet.
-          refresh: () => read({
-            rootId: selectedRootId,
-            consoleCallId: consoleCallRef.current,
-            consoleSince: sinceRef.current,
-          }),
-          pause: () => setPaused(value => !value),
-          paused,
-        }
-      }
-
-      /** One stat tile. */
-      function Tile({ label, sub, value }) {
-        return h('div', { className: 'agy-dash-tile' },
-          h('div', { className: 'agy-dash-tile-label' }, label),
-          h('div', { className: 'agy-dash-tile-value' }, value),
-          sub === undefined ? null : h('div', { className: 'agy-dash-tile-sub' }, sub),
-        )
-      }
-
-      /** The quota block: bars show *remaining*, so a fuller bar is better. */
-      function QuotaBlock({ quota }) {
-        if (quota === undefined) return h('div', { className: 'agy-dash-empty' }, t('quotaUnknown'))
-        if (quota.status !== 'ok') {
-          return h('div', { className: 'agy-dash-empty' }, `${t('quotaUnavailable')}${quota.error === undefined ? '' : ` · ${quota.error}`}`)
-        }
-        return h('div', { className: 'agy-dash-quota' },
-          ...(quota.groups ?? []).map(group => h('div', { key: group.name, className: 'agy-dash-group' },
-            h('div', { className: 'agy-dash-group-name' }, group.name),
-            ...(group.buckets ?? []).map(bucket => {
-              const percent = typeof bucket.remaining === 'number' ? Math.round(bucket.remaining * 100) : undefined
-              const level = percent === undefined ? 'unknown' : (percent <= 20 ? 'low' : (percent <= 50 ? 'mid' : 'ok'))
-              return h('div', { key: bucket.id ?? bucket.name, className: 'agy-dash-bucket' },
-                h('span', { className: 'agy-dash-bucket-name' }, bucket.window === 'weekly' ? t('quotaWeekly') : t('quotaFiveHour')),
-                h('span', { className: 'agy-dash-track' },
-                  h('span', { className: `agy-dash-fill agy-dash-fill-${level}`, style: { width: `${percent ?? 0}%` } }),
-                ),
-                h('span', { className: 'agy-dash-bucket-pct' }, percent === undefined ? '—' : `${percent}%`),
-                h('span', { className: 'agy-dash-bucket-reset' }, bucket.beijing ?? '—'),
-              )
-            }),
-          )),
-        )
-      }
-
-      /** Input composition: cached versus new, from the measured totals. */
-      function Composition({ totals }) {
-        const percent = cachePercent(totals)
-        if (percent === undefined) return null
-        return h('div', { className: 'agy-dash-composition' },
-          h('div', { className: 'agy-dash-track agy-dash-track-wide' },
-            h('span', { className: 'agy-dash-fill agy-dash-fill-cached', style: { width: `${percent}%` } }),
-          ),
-          h('div', { className: 'agy-dash-legend' },
-            h('span', {}, `${t('cached')} ${scale(totals.cached)}`),
-            h('span', {}, `${t('newInput')} ${scale(Math.max(0, totals.input - (totals.cached ?? 0)))}`),
-            h('span', {}, `${t('hitRate')} ${percent}%`),
-          ),
-        )
-      }
-
-      /** The console, as the last visible lines of a running call. */
-      function Console({ console: view }) {
-        if (view === undefined) return null
-        const lines = Array.isArray(view.lines) ? view.lines : []
-        return h('div', { className: 'agy-dash-console' },
-          h('div', { className: 'agy-dash-console-head' },
-            h('span', {}, t('console')),
-            h('span', { className: 'agy-dash-dim' }, view.running === true ? t('running') : t('finished')),
-          ),
-          lines.length === 0
-            ? h('div', { className: 'agy-dash-empty' }, t('consoleEmpty'))
-            : h('pre', { className: 'agy-dash-console-body' }, lines.join('\n')),
-        )
-      }
-
-      /** The call table: the most recent calls of the selected task. */
-      function CallTable({ calls }) {
-        const rows = Array.isArray(calls) ? calls.slice(-8).reverse() : []
-        if (rows.length === 0) return h('div', { className: 'agy-dash-empty' }, t('noCalls'))
-        return h('div', { className: 'agy-dash-calls' },
-          ...rows.map(call => h('div', { key: call.id, className: 'agy-dash-call' },
-            h('span', { className: `agy-dash-tier agy-dash-tier-${call.tier ?? 'other'}` }, call.tier ?? '—'),
-            h('span', { className: 'agy-dash-call-tool' }, call.tool ?? 'agy'),
-            h('span', { className: 'agy-dash-call-model' }, call.model ?? ''),
-            h('span', { className: 'agy-dash-call-dur' }, duration(call.durationMs)),
-            h('span', { className: 'agy-dash-call-tokens' }, `${scale(call.usage?.input)} in / ${scale(call.usage?.output)} out`),
-            h('span', {
-              className: `agy-dash-verdict ${call.status === 'error' ? 'agy-dash-bad' : (call.verdict === 'fail' ? 'agy-dash-warn' : 'agy-dash-good')}`,
-            }, call.status === 'error' ? '!' : (call.verdict === 'pass' ? '✓' : (call.verdict === 'fail' ? '!' : '·'))),
-          )),
-        )
-      }
-
-      /**
-       * The full panel.
-       *
-       * `variant` selects the two views the user asked for: the running task
-       * (`current`) and the stored history (`history`).
-       */
-      function DashboardPanel({ strings: shared }) {
-        void shared
-        const [view, setView] = useState('current')
-        const [selected, setSelected] = useState(undefined)
-        const [quotaBusy, setQuotaBusy] = useState(false)
-        const { snapshot, error, refresh } = useDashboard(selected)
-
-        const totals = snapshot?.task?.totals ?? {}
-        const choices = historyChoices(snapshot)
-        const activeCount = Array.isArray(snapshot?.activeCalls) ? snapshot.activeCalls.length : 0
-
-        const onRefreshQuota = async () => {
-          setQuotaBusy(true)
-          try {
-            await refreshQuota()
-            await refresh()
-          } catch {
-            // The next poll reports the failure; a toast here would duplicate it.
-          } finally {
-            setQuotaBusy(false)
-          }
-        }
-
-        return h('div', { className: 'agy-dash' },
-          h('div', { className: 'agy-dash-head' },
-            h('div', { className: 'agy-dash-title' },
-              t('title'),
-              h('span', { className: `agy-dash-pill ${activeCount > 0 ? 'agy-dash-pill-live' : ''}` },
-                h('span', { className: 'agy-dash-dot' }),
-                activeCount > 0 ? `${activeCount} ${t('running')}` : t('idle'),
-              ),
-            ),
-            h('div', { className: 'agy-dash-tabs' },
-              h('button', {
-                type: 'button',
-                className: `agy-dash-tab ${view === 'current' ? 'agy-dash-tab-on' : ''}`,
-                onClick: () => { setSelected(undefined); setView('current') },
-              }, t('tabCurrent')),
-              h('button', {
-                type: 'button',
-                className: `agy-dash-tab ${view === 'history' ? 'agy-dash-tab-on' : ''}`,
-                onClick: () => setView('history'),
-              }, t('tabHistory')),
-            ),
-          ),
-
-          error === undefined ? null : h('div', { className: 'agy-dash-error' }, `${t('loadFailed')} ${error}`),
-
-          h('div', { className: 'agy-dash-tiles' },
-            h(Tile, { label: t('calls'), sub: t('thisTask'), value: String(totals.calls ?? 0) }),
-            h(Tile, { label: t('input'), sub: `${t('hitRate')} ${cachePercent(totals) ?? 0}%`, value: scale(totals.input) }),
-            h(Tile, { label: t('output'), sub: `${t('thinking')} ${scale(totals.thinking)}`, value: scale(totals.output) }),
-            h(Tile, {
-              label: t('latency'),
-              sub: activeCount > 0 ? `${activeCount} ${t('running')}` : t('finished'),
-              value: duration(totals.durationMs),
-            }),
-          ),
-
-          view === 'history'
-            ? h('div', { className: 'agy-dash-history' },
-              choices.length === 0
-                ? h('div', { className: 'agy-dash-empty' }, t('noHistory'))
-                : h('div', { className: 'agy-dash-choices' },
-                  ...choices.map(choice => h('button', {
-                    key: choice.rootId,
-                    type: 'button',
-                    className: `agy-dash-choice ${selected === choice.rootId ? 'agy-dash-choice-on' : ''}`,
-                    onClick: () => setSelected(choice.rootId),
-                  }, `${choice.label} · ${choice.calls} ${t('calls')}${choice.live ? ` · ${t('running')}` : ''}`)),
-                ),
-            )
-            : null,
-
-          h(QuotaBlock, { quota: snapshot?.quota }),
-          h('button', {
-            type: 'button',
-            className: 'agy-dash-btn',
-            disabled: quotaBusy,
-            onClick: onRefreshQuota,
-          }, quotaBusy ? t('refreshing') : t('refreshQuota')),
-
-          h(Composition, { totals }),
-          h(CallTable, { calls: snapshot?.task?.calls ?? [] }),
-          h(Console, { console: snapshot?.console }),
-          h('div', { className: 'agy-dash-foot' }, t('footnote')),
-        )
-      }
-
-      return { DashboardPanel, useDashboard }
-    }
-
-    /**
-     * The card's stylesheet.
-     *
-     * Every colour is a token with a `light-dark()` fallback, so the card follows the
-     * system scheme the same way the host does. Scoped under `agy-dash-` so it cannot
-     * collide with another plugin's card.
-     */
-    const DASHBOARD_STYLE = `
-    .agy-dash{display:flex;flex-direction:column;gap:12px;font-size:13px;line-height:19px;color:var(--dsw-alias-label-primary,light-dark(#0f1115,#f9fafb))}
-    .agy-dash-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
-    .agy-dash-title{display:flex;align-items:center;gap:8px;font-weight:600}
-    .agy-dash-pill{display:inline-flex;align-items:center;gap:6px;padding:1px 8px;border-radius:999px;font-size:11px;font-weight:400;color:var(--dsw-alias-label-secondary,light-dark(#5c6270,#a8aebc));background:var(--dsw-alias-bg-layer-2,light-dark(#f2f4f7,#1a1e26))}
-    .agy-dash-dot{width:6px;height:6px;border-radius:50%;background:var(--dsw-alias-label-tertiary,light-dark(#9aa2b1,#767e8d))}
-    .agy-dash-pill-live{color:var(--dsw-alias-state-success-primary,light-dark(#1a7f4b,#5ac489));background:var(--dsw-alias-state-success-surface,light-dark(#e8f6ee,#12281d))}
-    .agy-dash-pill-live .agy-dash-dot{background:currentColor}
-    .agy-dash-tabs{display:flex;gap:4px}
-    .agy-dash-tab{height:24px;padding:0 10px;border:1px solid var(--dsw-alias-border-primary,light-dark(#d7dbe3,#353b48));border-radius:6px;background:transparent;color:inherit;font:inherit;font-size:12px;cursor:pointer}
-    .agy-dash-tab-on{background:var(--dsw-alias-bg-layer-1,light-dark(#ffffff,#12151b));font-weight:600}
-    .agy-dash-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px}
-    .agy-dash-tile{padding:10px 12px;border:1px solid var(--dsw-alias-border-secondary,light-dark(#e3e6ec,#2c313c));border-radius:10px;background:var(--dsw-alias-bg-layer-2,light-dark(#f7f8fa,#1a1e26))}
-    .agy-dash-tile-label{font-size:11px;color:var(--dsw-alias-label-secondary,light-dark(#5c6270,#a8aebc))}
-    .agy-dash-tile-value{font-size:22px;font-weight:600;line-height:30px}
-    .agy-dash-tile-sub{font-size:11px;color:var(--dsw-alias-label-tertiary,light-dark(#7b8291,#8f96a5))}
-    .agy-dash-group{margin-bottom:8px}
-    .agy-dash-group-name{font-size:11px;color:var(--dsw-alias-label-secondary,light-dark(#5c6270,#a8aebc));margin-bottom:4px}
-    .agy-dash-bucket{display:flex;align-items:center;gap:8px;font-size:11px}
-    .agy-dash-bucket-name{min-width:44px;color:var(--dsw-alias-label-secondary,light-dark(#5c6270,#a8aebc))}
-    .agy-dash-track{position:relative;flex:1 1 auto;min-width:60px;height:8px;border-radius:4px;background:var(--dsw-alias-border-secondary,light-dark(#e3e6ec,#2c313c));overflow:hidden}
-    .agy-dash-track-wide{height:12px;border-radius:5px;margin-top:4px}
-    .agy-dash-fill{position:absolute;inset-inline-start:0;top:0;bottom:0;border-radius:inherit;background:var(--dsw-alias-state-success-primary,light-dark(#1a7f4b,#5ac489))}
-    .agy-dash-fill-ok{background:var(--dsw-alias-state-success-primary,light-dark(#1a7f4b,#5ac489))}
-    .agy-dash-fill-mid{background:var(--dsw-alias-state-warning-primary,light-dark(#b45309,#d9a441))}
-    .agy-dash-fill-low{background:var(--dsw-alias-state-danger-primary,light-dark(#b3261e,#e0736b))}
-    .agy-dash-fill-cached{background:var(--dsw-alias-state-success-primary,light-dark(#1a7f4b,#5ac489))}
-    .agy-dash-bucket-pct{min-width:34px;text-align:right;font-variant-numeric:tabular-nums}
-    .agy-dash-bucket-reset{min-width:118px;color:var(--dsw-alias-label-tertiary,light-dark(#7b8291,#8f96a5))}
-    .agy-dash-legend{display:flex;gap:12px;margin-top:4px;font-size:11px;color:var(--dsw-alias-label-secondary,light-dark(#5c6270,#a8aebc))}
-    .agy-dash-calls{display:flex;flex-direction:column;gap:4px}
-    .agy-dash-call{display:flex;align-items:center;gap:8px;padding:5px 8px;border-radius:6px;background:var(--dsw-alias-bg-layer-2,light-dark(#f7f8fa,#1a1e26));font-size:11px}
-    .agy-dash-tier{min-width:44px;padding:0 6px;border-radius:4px;text-align:center;background:var(--dsw-alias-bg-layer-1,light-dark(#ffffff,#12151b));border:1px solid var(--dsw-alias-border-secondary,light-dark(#e3e6ec,#2c313c))}
-    .agy-dash-call-tool{min-width:74px;font-family:var(--dsw-alias-font-family-mono,ui-monospace,monospace)}
-    .agy-dash-call-model{flex:1 1 auto;color:var(--dsw-alias-label-secondary,light-dark(#5c6270,#a8aebc));overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-    .agy-dash-call-dur{min-width:38px;text-align:right;color:var(--dsw-alias-label-tertiary,light-dark(#7b8291,#8f96a5))}
-    .agy-dash-call-tokens{min-width:104px;text-align:right;color:var(--dsw-alias-label-secondary,light-dark(#5c6270,#a8aebc))}
-    .agy-dash-good{color:var(--dsw-alias-state-success-primary,light-dark(#1a7f4b,#5ac489))}
-    .agy-dash-warn{color:var(--dsw-alias-state-warning-primary,light-dark(#b45309,#d9a441))}
-    .agy-dash-bad{color:var(--dsw-alias-state-danger-primary,light-dark(#b3261e,#e0736b))}
-    .agy-dash-console{border:1px solid var(--dsw-alias-border-secondary,light-dark(#e3e6ec,#2c313c));border-radius:8px;overflow:hidden}
-    .agy-dash-console-head{display:flex;justify-content:space-between;padding:5px 8px;font-size:11px;background:var(--dsw-alias-bg-layer-2,light-dark(#f7f8fa,#1a1e26));color:var(--dsw-alias-label-secondary,light-dark(#5c6270,#a8aebc))}
-    .agy-dash-console-body{margin:0;padding:8px;max-height:180px;overflow:auto;font-family:var(--dsw-alias-font-family-mono,ui-monospace,monospace);font-size:11px;line-height:16px;white-space:pre-wrap;word-break:break-word;color:var(--dsw-alias-label-secondary,light-dark(#4a5160,#c3c9d4))}
-    .agy-dash-history{display:flex;flex-direction:column;gap:6px}
-    .agy-dash-choices{display:flex;flex-wrap:wrap;gap:6px}
-    .agy-dash-choice{height:24px;padding:0 10px;border:1px solid var(--dsw-alias-border-primary,light-dark(#d7dbe3,#353b48));border-radius:999px;background:transparent;color:inherit;font:inherit;font-size:11px;cursor:pointer}
-    .agy-dash-choice-on{background:var(--dsw-alias-bg-layer-1,light-dark(#ffffff,#12151b));font-weight:600}
-    .agy-dash-btn{align-self:flex-start;height:24px;padding:0 10px;border:1px solid var(--dsw-alias-border-primary,light-dark(#d7dbe3,#353b48));border-radius:6px;background:var(--dsw-alias-bg-layer-1,light-dark(#ffffff,#12151b));color:inherit;font:inherit;font-size:11px;cursor:pointer}
-    .agy-dash-btn:disabled{opacity:.55;cursor:default}
-    .agy-dash-empty{padding:8px 0;font-size:11px;color:var(--dsw-alias-label-tertiary,light-dark(#7b8291,#8f96a5))}
-    .agy-dash-error{font-size:11px;color:var(--dsw-alias-state-danger-primary,light-dark(#b3261e,#e0736b))}
-    .agy-dash-dim{color:var(--dsw-alias-label-tertiary,light-dark(#7b8291,#8f96a5))}
-    .agy-dash-foot{font-size:10px;line-height:15px;color:var(--dsw-alias-label-tertiary,light-dark(#7b8291,#8f96a5))}
-    .agy-dash-trigger{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 8px;border:1px solid var(--dsw-alias-border-primary,light-dark(#d7dbe3,#353b48));border-radius:6px;background:var(--dsw-alias-bg-layer-1,light-dark(#ffffff,#12151b));color:inherit;font:inherit;font-size:11px;cursor:pointer}
-.agy-dash-trigger:hover{background:var(--dsw-alias-bg-layer-2,light-dark(#f2f4f7,#1a1e26))}
-.agy-dash-trigger-glyph{font-family:var(--dsw-alias-font-family-mono,ui-monospace,monospace);font-size:11px;letter-spacing:.02em}
-.agy-dash-trigger-label{font-size:11px}
-.agy-dash-overlay{position:fixed;inset:0;z-index:2147483000;display:flex;align-items:center;justify-content:center;padding:24px;background:light-dark(rgba(15,17,21,.34),rgba(0,0,0,.58))}
-.agy-dash-modal{position:relative;width:min(880px,100%);max-height:86vh;overflow:auto;padding:18px 20px;border:1px solid var(--dsw-alias-border-secondary,light-dark(#e3e6ec,#2c313c));border-radius:14px;background:var(--dsw-alias-bg-layer-1,light-dark(#ffffff,#12151b));box-shadow:0 18px 48px light-dark(rgba(15,17,21,.18),rgba(0,0,0,.6))}
-.agy-dash-close{position:absolute;top:10px;inset-inline-end:12px;width:26px;height:26px;border:none;border-radius:6px;background:transparent;color:inherit;font-size:18px;line-height:1;cursor:pointer}
-.agy-dash-close:hover{background:var(--dsw-alias-bg-layer-2,light-dark(#f2f4f7,#1a1e26))}
+    /** Globally injected stylesheet: the settings card, the quick dialog and the inline tool cards. */
+    const GLOBAL_STYLE = `
+.agy-card{display:flex;flex-direction:column;gap:14px;font-size:13px;line-height:20px;color:var(--dsw-alias-label-primary,light-dark(#0f1115,#f9fafb))}
+.agy-head{display:flex;flex-direction:column;gap:2px}
+.agy-title{font-size:13px;font-weight:600}
+.agy-desc{font-size:12px;color:var(--dsw-alias-label-secondary,light-dark(#5c6270,#a8aebc))}
+.agy-tier{display:flex;flex-direction:column;gap:8px;padding:12px;border:1px solid var(--dsw-alias-border-secondary,light-dark(#e3e6ec,#2c313c));border-radius:10px;background:var(--dsw-alias-bg-layer-2,light-dark(#f7f8fa,#1a1e26))}
+.agy-row{display:flex;align-items:center;gap:8px}
+.agy-row-label{flex:0 0 auto;min-width:64px;font-size:12px;color:var(--dsw-alias-label-secondary,light-dark(#5c6270,#a8aebc))}
+.agy-field{display:flex;flex-direction:column;gap:4px;flex:1 1 auto;min-width:0}
+.agy-input,.agy-select{box-sizing:border-box;width:100%;height:28px;padding:0 8px;border:1px solid var(--dsw-alias-border-primary,light-dark(#d7dbe3,#353b48));border-radius:6px;background:var(--dsw-alias-bg-layer-1,light-dark(#ffffff,#12151b));color:inherit;font:inherit}
+.agy-input:focus-visible,.agy-select:focus-visible,.agy-btn:focus-visible{outline:2px solid var(--dsw-alias-brand-primary,#247bbf);outline-offset:1px}
+.agy-input:disabled,.agy-select:disabled{opacity:.6;cursor:not-allowed}
+.agy-hint{font-size:11px;line-height:16px;color:var(--dsw-alias-label-tertiary,light-dark(#7b8291,#8f96a5))}
+.agy-btn{display:inline-flex;align-items:center;height:26px;padding:0 10px;border:1px solid var(--dsw-alias-border-primary,light-dark(#d7dbe3,#353b48));border-radius:6px;background:var(--dsw-alias-bg-layer-1,light-dark(#ffffff,#12151b));color:inherit;font:inherit;font-size:12px;cursor:pointer}
+.agy-btn:hover:not(:disabled){background:var(--dsw-alias-bg-layer-3,light-dark(#eef1f6,#21262f))}
+.agy-btn:disabled{opacity:.55;cursor:not-allowed}
+.agy-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.agy-note{font-size:12px}
+.agy-note-ok{color:var(--dsw-alias-state-success-primary,light-dark(#1a7f5a,#4cc38a))}
+.agy-note-err{color:var(--dsw-alias-state-error-primary,light-dark(#c02b45,#ef6b7e))}
+.agy-chips{display:flex;flex-wrap:wrap;gap:6px;padding:8px 10px;max-height:150px;overflow:auto;border:1px solid var(--dsw-alias-border-secondary,light-dark(#e3e6ec,#2c313c));border-radius:8px;background:var(--dsw-alias-bg-layer-1,light-dark(#ffffff,#12151b))}
+.agy-chip{height:22px;padding:0 8px;border:1px solid var(--dsw-alias-border-primary,light-dark(#d7dbe3,#353b48));border-radius:6px;background:var(--dsw-alias-bg-layer-2,light-dark(#f7f8fa,#1a1e26));color:inherit;font:inherit;font-family:var(--dsw-alias-font-family-mono,ui-monospace,monospace);font-size:11px;cursor:pointer}
+.agy-chip:hover:not(:disabled){background:var(--dsw-alias-bg-layer-3,light-dark(#eef1f6,#21262f))}
+.agy-chip:disabled{opacity:.55;cursor:not-allowed}
+.agy-chip-on{border-color:var(--dsw-alias-brand-primary,#247bbf);color:var(--dsw-alias-brand-primary,#247bbf)}
+.agy-check{display:flex;align-items:center;gap:8px;cursor:pointer;font-size:12px}
+.agy-check input{margin:0;accent-color:var(--dsw-alias-brand-primary,#247bbf)}
+.agy-grid-2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.agy-overlay{position:fixed;inset:0;z-index:2147483000;display:flex;align-items:center;justify-content:center;padding:24px;background:light-dark(rgba(15,17,21,.34),rgba(0,0,0,.58))}
+.agy-modal{position:relative;width:min(880px,100%);max-height:86vh;overflow:auto;padding:18px 20px;border:1px solid var(--dsw-alias-border-secondary,light-dark(#e3e6ec,#2c313c));border-radius:14px;background:var(--dsw-alias-bg-layer-1,light-dark(#ffffff,#12151b));box-shadow:0 18px 48px light-dark(rgba(15,17,21,.18),rgba(0,0,0,.6))}
+.agy-close{position:absolute;top:10px;inset-inline-end:12px;width:26px;height:26px;border:none;border-radius:6px;background:transparent;color:inherit;font-size:18px;line-height:1;cursor:pointer}
+.agy-close:hover{background:var(--dsw-alias-bg-layer-2,light-dark(#f2f4f7,#1a1e26))}
 .agy-pill{display:inline-flex;align-items:center;gap:6px;height:26px;max-width:260px;padding:0 9px;border:1px solid var(--dsw-alias-border-primary,light-dark(#d7dbe3,#353b48));border-radius:999px;background:var(--dsw-alias-bg-layer-1,light-dark(#ffffff,#12151b));color:var(--dsw-alias-label-primary,light-dark(#0f1115,#f9fafb));font:inherit;font-size:11px;line-height:1;cursor:pointer;white-space:nowrap}
 .agy-pill:hover{background:var(--dsw-alias-bg-layer-2,light-dark(#f2f4f7,#1a1e26))}
 .agy-pill-tag{font-family:var(--dsw-alias-font-family-mono,ui-monospace,monospace);font-weight:600;color:var(--dsw-alias-brand-primary,#247bbf)}
@@ -1029,7 +561,6 @@ window.__ModuleLoader__.load({
 .agy-tool-timer{flex:none;font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-tertiary,light-dark(#7b8291,#8f96a5))}
 .agy-tool-live-dot{width:7px;height:7px;border-radius:50%;flex:none;background:var(--dsw-alias-state-success-primary,light-dark(#1a7f4b,#5ac489));animation:agy-pulse 1.4s ease-in-out infinite}
 @keyframes agy-pulse{0%,100%{opacity:1}50%{opacity:.35}}
-.agy-tool-console{margin:0;padding:6px 10px;border:1px solid var(--dsw-alias-border-secondary,light-dark(#e3e6ec,#2c313c));border-radius:6px;background:var(--dsw-alias-bg-layer-1,light-dark(#ffffff,#12151b));font-family:var(--dsw-alias-font-family-mono,ui-monospace,monospace);font-size:11px;line-height:16px;white-space:pre-wrap;word-break:break-word;color:var(--dsw-alias-label-secondary,light-dark(#4a5160,#c3c9d4))}
 .agy-tool-body{display:flex;flex-direction:column;gap:8px;padding:10px 12px;border:1px solid var(--dsw-alias-border-secondary,light-dark(#e3e6ec,#2c313c));border-radius:8px;background:var(--dsw-alias-bg-layer-1,light-dark(#ffffff,#12151b))}
 .agy-tool-sec{font-size:11px;font-weight:600;color:var(--dsw-alias-label-secondary,light-dark(#5c6270,#a8aebc));margin-bottom:3px}
 .agy-tool-pre{margin:0;padding:8px;max-height:260px;overflow:auto;border-radius:6px;background:var(--dsw-alias-bg-layer-2,light-dark(#f7f8fa,#1a1e26));font-family:var(--dsw-alias-font-family-mono,ui-monospace,monospace);font-size:11px;line-height:16px;white-space:pre-wrap;word-break:break-word}
@@ -1041,41 +572,6 @@ window.__ModuleLoader__.load({
 .agy-tool-fix{color:var(--dsw-alias-label-secondary,light-dark(#5c6270,#a8aebc));padding-inline-start:6px}
 .agy-tool-chev{flex:none;transition:transform .12s;font-size:11px;color:var(--dsw-alias-label-tertiary,light-dark(#7b8291,#8f96a5))}
 `
-
-    /** Locale keys the dashboard adds, layered over the card's table. */
-    function dashStrings(bound) {
-      return {
-        title: bound('dashTitle'),
-        tabCurrent: bound('dashTabCurrent'),
-        tabHistory: bound('dashTabHistory'),
-        calls: bound('dashCalls'),
-        thisTask: bound('dashThisTask'),
-        input: bound('dashInput'),
-        output: bound('dashOutput'),
-        thinking: bound('dashThinking'),
-        latency: bound('dashLatency'),
-        hitRate: bound('dashHitRate'),
-        cached: bound('dashCached'),
-        newInput: bound('dashNewInput'),
-        running: bound('dashRunning'),
-        idle: bound('dashIdle'),
-        finished: bound('dashFinished'),
-        console: bound('dashConsole'),
-        consoleEmpty: bound('dashConsoleEmpty'),
-        noCalls: bound('dashNoCalls'),
-        noHistory: bound('dashNoHistory'),
-        quotaWeekly: bound('dashQuotaWeekly'),
-        quotaFiveHour: bound('dashQuotaFiveHour'),
-        quotaUnknown: bound('dashQuotaUnknown'),
-        quotaUnavailable: bound('dashQuotaUnavailable'),
-        refreshQuota: bound('dashRefreshQuota'),
-        refreshing: bound('dashRefreshing'),
-        loadFailed: bound('dashLoadFailed'),
-        footnote: bound('dashFootnote'),
-        dashOpen: bound('dashOpen'),
-        dashClose: bound('dashClose'),
-      }
-    }
 
     /** Parse text content out of a finished DSH tool-result block. */
     function parseToolResultText(block) {
@@ -1136,7 +632,6 @@ window.__ModuleLoader__.load({
       const inflight = new Map()
       const listeners = new Set()
       let dialogState = { open: false, sessionId: undefined, hostId: undefined }
-      let dashState = { open: false }
       let version = 0
 
       const notify = () => {
@@ -1168,14 +663,12 @@ window.__ModuleLoader__.load({
         const key = keyOf(payload?.sessionId)
         cache.set(key, data)
         if (payload?.scope === 'global' || payload?.alsoSaveDefault === true) {
-          for (const [k, existing] of cache.entries()) {
+          // A global write changes every other session's effective routes, and
+          // patching just `defaults` in place would leave their `effective` tiers
+          // stale. Dropping the entry makes the next read refetch the truth.
+          for (const k of [...cache.keys()]) {
             if (k === key) continue
-            cache.set(k, {
-              ...existing,
-              defaults: data.defaults,
-              catalog: data.catalog,
-              catalogAt: data.catalogAt,
-            })
+            cache.delete(k)
           }
         }
         notify()
@@ -1203,16 +696,6 @@ window.__ModuleLoader__.load({
           notify()
         },
         getDialog: () => dialogState,
-        openDashboard() {
-          dashState = { open: true }
-          notify()
-        },
-        closeDashboard() {
-          if (!dashState.open) return
-          dashState = { open: false }
-          notify()
-        },
-        getDashboard: () => dashState,
       }
     }
 
@@ -1224,8 +707,8 @@ window.__ModuleLoader__.load({
 
     return {
       name: 'dsh-agy-mode',
-      // `configForms` is the only data path for the Plugins page; the quick UI
-      // and live tool cards also use the Host `/api/agy-dashboard` endpoints.
+      // `configForms` is the only data path for the Plugins page; the quick
+      // configuration UI reaches the Host through `/api/agy-mode`.
       inject: ['slots', 'locale', 'configForms'],
 
       apply(ctx) {
@@ -1250,10 +733,6 @@ window.__ModuleLoader__.load({
           key: 'dsh-agy-mode',
           locale: NS,
         }, (props) => h(SettingsCard, { ...props, t: { ...t, t, form } })))
-
-        // The dashboard lives in the sidebar footer, not on this bundle's page:
-        // it is something to glance at while working, not a setting.
-        const { DashboardPanel } = createDashboardView(React, dashStrings(t))
 
         function useStoreVersion(store) {
           const [ver, setVer] = useState(() => store.getVersion())
@@ -1305,6 +784,10 @@ window.__ModuleLoader__.load({
           const [saving, setSaving] = useState(false)
           const [err, setErr] = useState(undefined)
 
+          // The store may refetch while the dialog is open (a preset switch, or
+          // another surface writing). Rebasing the draft on that answer is what
+          // keeps the controls showing what the task actually uses.
+          const effectiveKey = state === undefined ? '' : JSON.stringify(state.effective)
           useEffect(() => {
             if (!isOwner || state === undefined) return
             setDraft({
@@ -1322,12 +805,23 @@ window.__ModuleLoader__.load({
             })
             setAlsoDefault(false)
             setErr(undefined)
-          }, [isOwner, state?.rootId, state?.isBlank])
+          }, [isOwner, state?.rootId, state?.isBlank, effectiveKey])
+
+          // Esc closes the dialog, which is what every other modal in the app does.
+          useEffect(() => {
+            if (!isOwner) return undefined
+            const onKey = (event) => {
+              if (event.key === 'Escape') configStore.closeDialog()
+            }
+            document.addEventListener('keydown', onKey)
+            return () => document.removeEventListener('keydown', onKey)
+          }, [isOwner])
 
           if (!isOwner || state === undefined || draft === undefined) return null
           const isSessionScope = state.isBlank !== true && state.rootId !== undefined
           const catalog = Array.isArray(state.catalog) ? state.catalog : []
           const hasOverride = isSessionScope && (state.session?.hasRoutes || state.session?.hasBudget)
+
 
           const onSave = async () => {
             setSaving(true)
@@ -1386,21 +880,21 @@ window.__ModuleLoader__.load({
 
           return ReactDOM.createPortal(
             h('div', {
-              className: 'agy-dash-overlay',
+              className: 'agy-overlay',
               role: 'dialog',
               'aria-modal': 'true',
               onClick: (event) => { if (event.target === event.currentTarget) configStore.closeDialog() },
             },
-              h('div', { className: 'agy-dash-modal agy-quick-modal' },
+              h('div', { className: 'agy-modal agy-quick-modal' },
                 h('button', {
                   type: 'button',
-                  className: 'agy-dash-close',
-                  'aria-label': t('dashClose'),
+                  className: 'agy-close',
+                  'aria-label': t('close'),
                   onClick: () => configStore.closeDialog(),
                 }, '×'),
                 h('div', { className: 'agy-quick-head' },
                   h('span', { className: 'agy-quick-title' }, t('quickTitle')),
-                  h('span', { className: 'agy-dash-pill' }, isSessionScope ? t('quickScopeSession') : t('quickScopeGlobal')),
+                  h('span', { className: 'agy-hint' }, isSessionScope ? t('quickScopeSession') : t('quickScopeGlobal')),
                 ),
                 h('div', { className: 'agy-quick-sec' },
                   ...TIERS.map(tier => {
@@ -1432,11 +926,6 @@ window.__ModuleLoader__.load({
                   }),
                   h('div', { className: 'agy-actions' },
                     h('button', { type: 'button', className: 'agy-btn', disabled: saving, onClick: onRefreshModels }, t('listModels')),
-                    h('button', {
-                      type: 'button',
-                      className: 'agy-btn',
-                      onClick: () => { configStore.closeDialog(); configStore.openDashboard() },
-                    }, t('quickOpenDash')),
                   ),
                 ),
                 h('div', { className: 'agy-quick-sec' },
@@ -1498,6 +987,7 @@ window.__ModuleLoader__.load({
                     }),
                     h('span', null, t('interruptOnMsg')),
                   ),
+                  h('span', { className: 'agy-hint' }, t('behaviorGlobalHint')),
                 ),
                 err ? h('div', { className: 'agy-note agy-note-err' }, err) : null,
                 h('div', { className: 'agy-quick-foot' },
@@ -1524,14 +1014,13 @@ window.__ModuleLoader__.load({
           )
         }
 
-        /** Inline chat tool card for `agy_consult` and `agy_review` (live progress + collapsible verdict). */
-        function AgyToolView({ toolName, sessionId, block, useDisclosure }) {
+        /** Inline chat tool card for `agy_consult` and `agy_review` (elapsed time + collapsible verdict). */
+        function AgyToolView({ toolName, block, useDisclosure }) {
           const disclosure = typeof useDisclosure === 'function' ? useDisclosure() : { expanded: false, toggle: () => {} }
           const done = block !== undefined && block !== null && 'kind' in block
           const running = !done
           const startedAtRef = useRef(Date.now())
           const [now, setNow] = useState(() => Date.now())
-          const [live, setLive] = useState(undefined)
 
           const parsedArgs = (() => {
             if (!done) {
@@ -1567,44 +1056,12 @@ window.__ModuleLoader__.load({
             return () => clearInterval(tick)
           }, [running])
 
-          useEffect(() => {
-            if (!running) return
-            let cancelled = false
-            let timer
-            const poll = async () => {
-              if (cancelled) return
-              try {
-                const snap = await fetchSnapshot({ sessionId })
-                if (cancelled) return
-                const calls = Array.isArray(snap?.activeCalls) ? snap.activeCalls : []
-                const match = calls.find(c => c.tool === toolName) ?? calls[0]
-                if (match !== undefined) {
-                  let lines = Array.isArray(snap?.console?.lines) && snap.console.callId === match.id
-                    ? snap.console.lines
-                    : []
-                  if (lines.length === 0 && match.id !== undefined) {
-                    const detail = await fetchSnapshot({ sessionId, consoleCallId: match.id })
-                    if (!cancelled && Array.isArray(detail?.console?.lines)) lines = detail.console.lines
-                  }
-                  if (!cancelled) setLive({ call: match, lines: lines.slice(-3) })
-                }
-              } catch {
-                // Keep quiet on transient poll failures.
-              }
-              if (!cancelled) timer = setTimeout(poll, 800)
-            }
-            timer = setTimeout(poll, 150)
-            return () => { cancelled = true; if (timer !== undefined) clearTimeout(timer) }
-          }, [running, sessionId, toolName])
-
           if (running) {
-            const startedAt = typeof live?.call?.startedAt === 'number' ? live.call.startedAt : startedAtRef.current
-            const elapsedMs = Math.max(0, now - startedAt)
+            const elapsedMs = Math.max(0, now - startedAtRef.current)
             const secs = Math.floor(elapsedMs / 1000)
-            const modelText = [live?.call?.model ?? parsedArgs.model, live?.call?.effort ?? parsedArgs.effort].filter(Boolean).join(' / ')
+            const modelText = [parsedArgs.model, parsedArgs.effort].filter(Boolean).join(' / ')
             const metaParts = [modelText, t('toolRunning')]
             if (secs >= 15) metaParts.push(t('toolInterruptHint'))
-            const previewLines = Array.isArray(live?.lines) && live.lines.length > 0 ? live.lines : []
             return h('div', { className: 'agy-tool' },
               h('div', { className: 'agy-tool-head agy-tool-head-static', role: 'status' },
                 h('span', { className: 'agy-tool-live-dot', 'aria-hidden': true }),
@@ -1613,9 +1070,6 @@ window.__ModuleLoader__.load({
                 h('span', { className: 'agy-tool-meta' }, metaParts.filter(Boolean).join(' · ')),
                 h('span', { className: 'agy-tool-timer' }, duration(Math.max(1000, elapsedMs))),
               ),
-              previewLines.length > 0
-                ? h('pre', { className: 'agy-tool-console' }, previewLines.join('\n'))
-                : null,
             )
           }
 
@@ -1695,71 +1149,13 @@ window.__ModuleLoader__.load({
           )
         }
 
-        /** The sidebar entry, closed over the bound `t` and the built panel. */
-        function DashboardTrigger(props) {
-          const ReactDOM = require('react-dom')
-          const [localOpen, setLocalOpen] = useState(false)
-          useStoreVersion(configStore)
-          const open = localOpen || configStore.getDashboard().open === true
-          const close = () => {
-            setLocalOpen(false)
-            configStore.closeDashboard()
-          }
-          const wide = props?.wide === true
-          const say = props?.t ?? t
-          const Panel = props?.Panel ?? DashboardPanel
-          return h(React.Fragment, null,
-            h('button', {
-              type: 'button',
-              className: 'agy-dash-trigger',
-              title: say('dashOpen'),
-              'aria-label': say('dashOpen'),
-              onClick: () => setLocalOpen(value => !value),
-            },
-              h('span', { className: wide ? 'agy-dash-trigger-label' : 'agy-dash-trigger-glyph' }, 'agy'),
-            ),
-            h(QuickConfigDialogHost, { hostId: 'sidebar-global' }),
-            open
-              ? ReactDOM.createPortal(
-                h('div', {
-                  className: 'agy-dash-overlay',
-                  role: 'dialog',
-                  'aria-modal': 'true',
-                  onClick: (event) => { if (event.target === event.currentTarget) close() },
-                },
-                  h('div', { className: 'agy-dash-modal' },
-                    h('button', {
-                      type: 'button',
-                      className: 'agy-dash-close',
-                      'aria-label': say('dashClose'),
-                      onClick: close,
-                    }, '×'),
-                    h(Panel, {}),
-                  ),
-                ),
-                document.body,
-              )
-              : null,
-          )
-        }
-
         ctx.effect(() => {
           const style = document.createElement('style')
-          style.setAttribute('data-agy-dashboard', '')
-          style.textContent = DASHBOARD_STYLE
+          style.setAttribute('data-agy-mode', '')
+          style.textContent = GLOBAL_STYLE
           document.head.appendChild(style)
           return () => style.remove()
-        }, 'agy-mode:dashboard-style')
-
-        // Declared here, not in the factory's outer scope: it closes over `t` and
-        // `DashboardPanel`, and a trigger outside `apply` throws ReferenceError on
-        // first render.
-        ctx.slots.inject('sidebar.footer.action', () => ctx.slots.register({
-          name: 'sidebar.footer.action',
-          id: 'agy-mode-dashboard',
-          order: 20,
-          locale: NS,
-        }, (props) => DashboardTrigger({ ...props, t, Panel: DashboardPanel })))
+        }, 'agy-mode:global-style')
 
         // Pre-conversation quick config pill beside the mode selector on home / blank sessions.
         ctx.slots.inject('conversation.hero.options', () => ctx.slots.register({
@@ -1785,15 +1181,13 @@ window.__ModuleLoader__.load({
           h(QuickConfigDialogHost, { hostId: `header:${props?.sessionId ?? ''}` }),
         )))
 
-        // Inline real-time tool cards for `agy_consult` and `agy_review` inside chat transcripts.
+        // Inline tool cards for `agy_consult` and `agy_review` inside chat transcripts.
         ctx.slots.inject('tool.call.toolview', () => ctx.slots.register({
           name: 'tool.call.toolview',
           key: 'agy_consult',
           locale: NS,
-          inject: sessionId => ({ sessionId }),
         }, (props) => h(AgyToolView, {
           toolName: 'agy_consult',
-          sessionId: props?.sessionId,
           block: props?.block,
           useDisclosure: props?.useDisclosure,
         })))
@@ -1802,10 +1196,8 @@ window.__ModuleLoader__.load({
           name: 'tool.call.toolview',
           key: 'agy_review',
           locale: NS,
-          inject: sessionId => ({ sessionId }),
         }, (props) => h(AgyToolView, {
           toolName: 'agy_review',
-          sessionId: props?.sessionId,
           block: props?.block,
           useDisclosure: props?.useDisclosure,
         })))
@@ -1832,17 +1224,13 @@ window.__ModuleLoader__.load({
                 const st = await configStore.load(sid, false)
                 const del = st?.effective?.delegation ?? { allow: true, maxChildren: 2, maxDepth: 1 }
                 const planCur = st?.effective?.tiers?.plan?.model
+                const consultCur = st?.effective?.tiers?.consult?.model
                 const reviewCur = st?.effective?.tiers?.review?.model
                 const rows = [
                   {
                     id: '__open_dialog__',
                     label: t('cmdOpenDialog'),
                     detail: t('cmdOpenDialogDetail'),
-                  },
-                  {
-                    id: '__open_dashboard__',
-                    label: t('cmdOpenDash'),
-                    detail: t('cmdOpenDashDetail'),
                   },
                   {
                     id: '__toggle_subagents__',
@@ -1863,6 +1251,14 @@ window.__ModuleLoader__.load({
                 }
                 for (const id of catalog) {
                   rows.push({
+                    id: `consult:${id}`,
+                    label: id,
+                    group: { name: 'consult', label: t('cmdGroupConsult') },
+                    ...consultCur === id ? { active: true } : {},
+                  })
+                }
+                for (const id of catalog) {
+                  rows.push({
                     id: `review:${id}`,
                     label: id,
                     group: { name: 'review', label: t('cmdGroupReview') },
@@ -1875,10 +1271,6 @@ window.__ModuleLoader__.load({
                 const sid = session?.sessionId
                 if (option.id === '__open_dialog__') {
                   configStore.openDialog(sid, undefined)
-                  return
-                }
-                if (option.id === '__open_dashboard__') {
-                  configStore.openDashboard()
                   return
                 }
                 const st = configStore.peek(sid)
@@ -1906,6 +1298,14 @@ window.__ModuleLoader__.load({
                     sessionId: sid,
                     scope: scopeKind,
                     tiers: { plan: { model: option.id.slice(5) } },
+                  })
+                  return
+                }
+                if (option.id.startsWith('consult:')) {
+                  await configStore.save({
+                    sessionId: sid,
+                    scope: scopeKind,
+                    tiers: { consult: { model: option.id.slice(8) } },
                   })
                   return
                 }

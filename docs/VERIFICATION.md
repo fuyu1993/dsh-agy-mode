@@ -18,7 +18,7 @@ Run `npm test` (or `node --test`) to execute `test/index.test.js`, which verifie
 
 ### 0.6.0
 
-`npm test` is now 99 tests across five files, and `npm run check:drift` runs the
+`npm test` is now 73 tests across five files, and `npm run check:drift` runs the
 preset comparison against the installed DSH.
 
 New behaviour covered:
@@ -33,8 +33,7 @@ New behaviour covered:
 - **Startup policy.** The injected `agy_startup_policy` variable tells DSH not to
   ask when defaults exist, and reverts to the questionnaire wording when
   `skipStartupQuestions` is off.
-- **Tier routing.** `agy_consult` with `mode: "review"` reaches the review tier
-  while the dashboard still records `tool: 'agy_consult'`.
+- **Tier routing.** `agy_consult` with `mode: "review"` reaches the review tier.
 - **stdin prompts.** The first attempt omits `--print`, sends the prompt as
   `stdio.stdin.data`, and falls back to `--print` argv once when the CLI rejects
   `--input-format`; later calls stay on the fallback.
@@ -45,14 +44,24 @@ New behaviour covered:
   a read-only shell call does not dirty the gate, a created file does, and the
   review prompt is built from the snapshot (with screenshots and artifacts
   listed) instead of forcing a cold start.
+- **Review baseline.** A committed stage that agy accepts advances the task's
+  baseline, so a later review of a second stage does not re-send the first one.
+- **Clean-tree fingerprint.** With `git status --porcelain` empty, a read-only
+  shell call performs no `git diff` at all, and untracked entries are read with
+  `lstat` so a symlink cannot pull an outside file into the hash.
+- **Model catalog refresh.** The plugin page asks `POST /api/agy-mode/config
+  {refreshModels:true}`, which runs the Host probe once instead of polling a
+  volatile nonce every second.
 - **Screenshot scope.** A screenshot path outside the allowed roots is refused
   before any prompt is built.
-- **Quick config route.** `GET/POST /api/agy-dashboard/config` reports preset and
+- **Quick config route.** `GET/POST /api/agy-mode/config` reports preset and
   blank-session state, writes per-session overrides without touching defaults,
-  persists global defaults, clears overrides, and rejects a cross-site POST.
+  persists global defaults, clears overrides, rejects a cross-site POST and an
+  `Origin: null`, and still persists a behaviour switch saved from a
+  session-scoped dialog.
 - **Client slots.** The bundle registers the hero pill, the header pill, both
-  `tool.call.toolview` keys and the `/agy` command; a finished review and a
-  running consult tool view both render.
+  `tool.call.toolview` keys and the `/agy` command, and registers no sidebar
+  entry; a finished review and a running consult tool view both render.
 - **Preset drift.** The parser handles nested groups and YAML block scalars; the
   live comparison against the installed `preset-standard` passes.
 
