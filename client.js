@@ -26,7 +26,7 @@ window.__ModuleLoader__.load({
      * `window.__ModuleLoader__.load` cannot be loaded as a chunk either. Verified
      * against the installed `dsh-client-modules`.
      */
-    const { useState, useCallback, useSyncExternalStore } = React
+    const { useState, useCallback, useEffect, useRef, useSyncExternalStore } = React
 
     /** Profile entry id of the Host configuration row; also the settings namespace. */
     const ENTRY_ID = 'agy-planner-config'
@@ -95,6 +95,55 @@ window.__ModuleLoader__.load({
       dashFootnote: '额度与 token 来自 agy 自身输出；调用历史存在 ~/.dsh/agy-mode。控制台仅在本次运行内保留。',
       dashOpen: 'agy 运行看板',
       dashClose: '关闭',
+      delegationTitle: '默认子代理预算',
+      delegationDesc: '持久化保存后，新任务直接生效，无需每次开工前重复询问。',
+      allowSubagents: '允许派发子代理',
+      maxChildren: '最大并发数',
+      maxDepth: '最大递归深度',
+      behaviorTitle: '启动与打断行为',
+      skipStartup: '沿用默认配置（跳过开场确认）',
+      skipStartupHint: '开启后不再在每个新会话开场弹四连问，直接按默认模型与子代理预算开工。',
+      interruptOnMsg: '发新消息时中止运行中的 agy',
+      interruptOnMsgHint: '等待 agy 回复期间如果你发送了新消息，立即终止旧的 agy 子进程并优先响应最新需求。',
+      quickTitle: 'Antigravity 快捷配置',
+      quickSubagentsOn: '子代理',
+      quickSubagentsOff: '禁子代理',
+      quickDefaultBadge: '默认',
+      quickSessionBadge: '本会话',
+      quickScopeSession: '仅本次会话生效',
+      quickScopeGlobal: '保存为全局默认',
+      quickAlsoDefault: '同时存为全局默认',
+      quickResetSession: '恢复全局默认',
+      quickSave: '保存',
+      quickOpenDash: '运行看板',
+      cmdLabel: 'Antigravity 配置',
+      cmdDesc: '切换 agy 三档模型、思考强度、子代理预算或打开运行看板',
+      cmdSearch: '搜索 agy 模型或操作…',
+      cmdEmpty: '暂无可选项',
+      cmdNoMatch: '未找到匹配项',
+      cmdOpenDialog: '打开完整快捷配置…',
+      cmdOpenDialogDetail: '调整规划/快问/审核三档模型、子代理预算与打断开关',
+      cmdOpenDash: '打开 agy 运行看板',
+      cmdOpenDashDetail: '查看实时控制台、token 统计、缓存命中率与额度',
+      cmdToggleSubagents: '切换子代理权限',
+      cmdResetSession: '清除本会话覆盖（恢复默认）',
+      cmdGroupPlan: '切换规划档模型 (plan)',
+      cmdGroupReview: '切换审核档模型 (review)',
+      toolRunning: '思考中',
+      toolInterruptHint: '发送新消息可随时打断',
+      toolPass: 'PASS',
+      toolPassNotes: 'PASS · 有备注',
+      toolFail: 'FAIL',
+      toolError: '失败',
+      toolFindings: '项问题',
+      toolBlocking: '项阻塞',
+      toolPromptLabel: '请求内容',
+      toolOutputLabel: 'agy 回复',
+      toolFindingsLabel: '评审问题',
+      toolNoConsole: '正在等待 agy 输出…',
+      tierQuickBadge: '快问',
+      tierPlanBadge: '规划',
+      tierReviewBadge: '审核',
     }
 
     const en = {
@@ -149,6 +198,55 @@ window.__ModuleLoader__.load({
       dashFootnote: 'Quota and tokens come from agy itself; call history is stored under ~/.dsh/agy-mode. The console is kept for this run only.',
       dashOpen: 'agy runtime dashboard',
       dashClose: 'Close',
+      delegationTitle: 'Default delegation budget',
+      delegationDesc: 'Persisted defaults apply to new tasks automatically without repeating startup questions.',
+      allowSubagents: 'Allow subagents',
+      maxChildren: 'Max concurrent',
+      maxDepth: 'Max depth',
+      behaviorTitle: 'Startup & interruption',
+      skipStartup: 'Use defaults (skip startup confirmation)',
+      skipStartupHint: 'Start work directly with saved model routes and delegation budget instead of asking upfront.',
+      interruptOnMsg: 'Abort running agy on new user message',
+      interruptOnMsgHint: 'Stop an in-flight agy process immediately when you send a new message so the agent pivots right away.',
+      quickTitle: 'Antigravity quick config',
+      quickSubagentsOn: 'subagents',
+      quickSubagentsOff: 'no subagents',
+      quickDefaultBadge: 'default',
+      quickSessionBadge: 'session',
+      quickScopeSession: 'This session only',
+      quickScopeGlobal: 'Global defaults',
+      quickAlsoDefault: 'Also save as global default',
+      quickResetSession: 'Reset to defaults',
+      quickSave: 'Save',
+      quickOpenDash: 'Dashboard',
+      cmdLabel: 'Antigravity config',
+      cmdDesc: 'Switch agy tier models, reasoning effort, delegation budget, or open the dashboard',
+      cmdSearch: 'Search agy models or actions…',
+      cmdEmpty: 'No options available',
+      cmdNoMatch: 'No matching options',
+      cmdOpenDialog: 'Open full quick config…',
+      cmdOpenDialogDetail: 'Configure plan/consult/review tiers, delegation budget & switches',
+      cmdOpenDash: 'Open agy runtime dashboard',
+      cmdOpenDashDetail: 'View live console, token totals, cache hit rate & quota',
+      cmdToggleSubagents: 'Toggle subagents',
+      cmdResetSession: 'Reset session overrides to defaults',
+      cmdGroupPlan: 'Switch plan model',
+      cmdGroupReview: 'Switch review model',
+      toolRunning: 'thinking',
+      toolInterruptHint: 'send a message to interrupt',
+      toolPass: 'PASS',
+      toolPassNotes: 'PASS · notes',
+      toolFail: 'FAIL',
+      toolError: 'failed',
+      toolFindings: 'finding(s)',
+      toolBlocking: 'blocking',
+      toolPromptLabel: 'Request',
+      toolOutputLabel: 'agy response',
+      toolFindingsLabel: 'Findings',
+      toolNoConsole: 'Waiting for agy output…',
+      tierQuickBadge: 'quick',
+      tierPlanBadge: 'plan',
+      tierReviewBadge: 'review',
     }
 
     const CSS = `
@@ -172,6 +270,9 @@ window.__ModuleLoader__.load({
 .agy-note-ok{color:var(--dsw-alias-state-success-primary,light-dark(#1a7f5a,#4cc38a))}
 .agy-note-err{color:var(--dsw-alias-state-error-primary,light-dark(#c02b45,#ef6b7e))}
 .agy-models{margin:0;padding:8px 10px;max-height:150px;overflow:auto;border:1px solid var(--dsw-alias-border-secondary,light-dark(#e3e6ec,#2c313c));border-radius:8px;background:var(--dsw-alias-bg-layer-1,light-dark(#ffffff,#12151b));font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;line-height:17px;white-space:pre-wrap;word-break:break-word}
+.agy-check{display:flex;align-items:center;gap:8px;cursor:pointer;font-size:12px}
+.agy-check input{margin:0;accent-color:var(--dsw-alias-brand-primary,#247bbf)}
+.agy-grid-2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 `
 
     /**
@@ -292,6 +393,16 @@ window.__ModuleLoader__.load({
       /** Ask the Host row to re-read `agy models`; the catalog arrives as config. */
       const refreshModels = () => save('modelProbeNonce', String(Date.now()))
 
+      const allowSubagents = value.defaultAllowSubagents !== false
+      const maxChildren = typeof value.defaultMaxChildren === 'number' && Number.isFinite(value.defaultMaxChildren)
+        ? value.defaultMaxChildren
+        : 2
+      const maxDepth = typeof value.defaultMaxDepth === 'number' && Number.isFinite(value.defaultMaxDepth)
+        ? value.defaultMaxDepth
+        : 1
+      const skipStartup = value.skipStartupQuestions !== false
+      const interruptOnMsg = value.interruptOnUserMessage !== false
+
       return h('div', { className: 'agy-card' },
         h('style', undefined, CSS),
         h('div', { className: 'agy-head' },
@@ -307,6 +418,78 @@ window.__ModuleLoader__.load({
           writable,
           save,
         })),
+        h('div', { className: 'agy-tier' },
+          h('div', { className: 'agy-row' },
+            h('span', { className: 'agy-row-label' }, t.t('delegationTitle')),
+            h('span', { className: 'agy-hint' }, t.t('delegationDesc')),
+          ),
+          h('label', { className: 'agy-check' },
+            h('input', {
+              type: 'checkbox',
+              checked: allowSubagents,
+              disabled: !writable,
+              onChange: (event) => save('defaultAllowSubagents', event.target.checked),
+            }),
+            h('span', null, t.t('allowSubagents')),
+          ),
+          h('div', { className: 'agy-grid-2' },
+            h('div', { className: 'agy-field' },
+              h('label', { className: 'agy-hint', htmlFor: 'agy-default-children' }, t.t('maxChildren')),
+              h('input', {
+                id: 'agy-default-children',
+                className: 'agy-input',
+                type: 'number',
+                min: 0,
+                max: 16,
+                disabled: !writable || !allowSubagents,
+                value: maxChildren,
+                onChange: (event) => {
+                  const parsed = Number.parseInt(event.target.value, 10)
+                  if (Number.isFinite(parsed)) void save('defaultMaxChildren', Math.max(0, Math.min(16, parsed)))
+                },
+              }),
+            ),
+            h('div', { className: 'agy-field' },
+              h('label', { className: 'agy-hint', htmlFor: 'agy-default-depth' }, t.t('maxDepth')),
+              h('input', {
+                id: 'agy-default-depth',
+                className: 'agy-input',
+                type: 'number',
+                min: 0,
+                max: 8,
+                disabled: !writable || !allowSubagents,
+                value: maxDepth,
+                onChange: (event) => {
+                  const parsed = Number.parseInt(event.target.value, 10)
+                  if (Number.isFinite(parsed)) void save('defaultMaxDepth', Math.max(0, Math.min(8, parsed)))
+                },
+              }),
+            ),
+          ),
+        ),
+        h('div', { className: 'agy-tier' },
+          h('span', { className: 'agy-row-label' }, t.t('behaviorTitle')),
+          h('label', { className: 'agy-check' },
+            h('input', {
+              type: 'checkbox',
+              checked: skipStartup,
+              disabled: !writable,
+              onChange: (event) => save('skipStartupQuestions', event.target.checked),
+            }),
+            h('span', null, t.t('skipStartup')),
+          ),
+          h('span', { className: 'agy-hint' }, t.t('skipStartupHint')),
+          h('label', { className: 'agy-check' },
+            h('input', {
+              type: 'checkbox',
+              checked: interruptOnMsg,
+              disabled: !writable,
+              onChange: (event) => save('interruptOnUserMessage', event.target.checked),
+            }),
+            h('span', null, t.t('interruptOnMsg')),
+          ),
+          h('span', { className: 'agy-hint' }, t.t('interruptOnMsgHint')),
+        ),
         h('div', { className: 'agy-actions' },
           h('button', { type: 'button', className: 'agy-btn', disabled: !writable, onClick: refreshModels }, t.t('listModels')),
           saving ? h('span', { className: 'agy-note' }, t.t('saving')) : null,
@@ -393,11 +576,12 @@ window.__ModuleLoader__.load({
 
     /**
      * Fetch one snapshot.
-     * @param query - `{ rootId, consoleCallId, consoleSince }`.
+     * @param query - `{ rootId, sessionId, consoleCallId, consoleSince }`.
      */
     async function fetchSnapshot(query = {}) {
       const params = new URLSearchParams()
       if (query.rootId !== undefined) params.set('rootId', query.rootId)
+      if (query.sessionId !== undefined) params.set('sessionId', query.sessionId)
       if (query.consoleCallId !== undefined) params.set('consoleCallId', query.consoleCallId)
       if (query.consoleSince !== undefined) params.set('consoleSince', String(query.consoleSince))
       const suffix = params.toString().length > 0 ? `?${params}` : ''
@@ -412,6 +596,31 @@ window.__ModuleLoader__.load({
     /** Ask the Host to re-read the quota. */
     async function refreshQuota() {
       const response = await fetch(`${ROUTE}/quota/refresh`, { method: 'POST', credentials: 'same-origin' })
+      if (!response.ok) throw new Error(`HTTP ${response.status}`)
+      return response.json()
+    }
+
+    /** Fetch live configuration + session preset status. */
+    async function fetchConfig(sessionId) {
+      const suffix = typeof sessionId === 'string' && sessionId.length > 0
+        ? `?sessionId=${encodeURIComponent(sessionId)}`
+        : ''
+      const response = await fetch(`${ROUTE}/config${suffix}`, {
+        credentials: 'same-origin',
+        headers: { accept: 'application/json' },
+      })
+      if (!response.ok) throw new Error(`HTTP ${response.status}`)
+      return response.json()
+    }
+
+    /** Persist global defaults or update per-session overrides. */
+    async function postConfig(payload) {
+      const response = await fetch(`${ROUTE}/config`, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'content-type': 'application/json', accept: 'application/json' },
+        body: JSON.stringify(payload),
+      })
       if (!response.ok) throw new Error(`HTTP ${response.status}`)
       return response.json()
     }
@@ -789,6 +998,48 @@ window.__ModuleLoader__.load({
 .agy-dash-modal{position:relative;width:min(880px,100%);max-height:86vh;overflow:auto;padding:18px 20px;border:1px solid var(--dsw-alias-border-secondary,light-dark(#e3e6ec,#2c313c));border-radius:14px;background:var(--dsw-alias-bg-layer-1,light-dark(#ffffff,#12151b));box-shadow:0 18px 48px light-dark(rgba(15,17,21,.18),rgba(0,0,0,.6))}
 .agy-dash-close{position:absolute;top:10px;inset-inline-end:12px;width:26px;height:26px;border:none;border-radius:6px;background:transparent;color:inherit;font-size:18px;line-height:1;cursor:pointer}
 .agy-dash-close:hover{background:var(--dsw-alias-bg-layer-2,light-dark(#f2f4f7,#1a1e26))}
+.agy-pill{display:inline-flex;align-items:center;gap:6px;height:26px;max-width:260px;padding:0 9px;border:1px solid var(--dsw-alias-border-primary,light-dark(#d7dbe3,#353b48));border-radius:999px;background:var(--dsw-alias-bg-layer-1,light-dark(#ffffff,#12151b));color:var(--dsw-alias-label-primary,light-dark(#0f1115,#f9fafb));font:inherit;font-size:11px;line-height:1;cursor:pointer;white-space:nowrap}
+.agy-pill:hover{background:var(--dsw-alias-bg-layer-2,light-dark(#f2f4f7,#1a1e26))}
+.agy-pill-tag{font-family:var(--dsw-alias-font-family-mono,ui-monospace,monospace);font-weight:600;color:var(--dsw-alias-brand-primary,#247bbf)}
+.agy-pill-model{overflow:hidden;text-overflow:ellipsis;max-width:130px}
+.agy-pill-sub{color:var(--dsw-alias-label-tertiary,light-dark(#7b8291,#8f96a5))}
+.agy-pill-dot{width:6px;height:6px;border-radius:50%;flex:none;background:var(--dsw-alias-brand-primary,#247bbf)}
+.agy-quick-modal{width:min(560px,100%);display:flex;flex-direction:column;gap:12px;font-size:12px;color:var(--dsw-alias-label-primary,light-dark(#0f1115,#f9fafb))}
+.agy-quick-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding-inline-end:28px}
+.agy-quick-title{font-size:14px;font-weight:600}
+.agy-quick-sec{display:flex;flex-direction:column;gap:8px;padding:10px 12px;border:1px solid var(--dsw-alias-border-secondary,light-dark(#e3e6ec,#2c313c));border-radius:10px;background:var(--dsw-alias-bg-layer-2,light-dark(#f7f8fa,#1a1e26))}
+.agy-quick-tier{display:grid;grid-template-columns:64px minmax(0,1fr) 104px;align-items:center;gap:8px}
+.agy-quick-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.agy-btn-primary{background:var(--dsw-alias-brand-primary,#247bbf);border-color:var(--dsw-alias-brand-primary,#247bbf);color:#fff}
+.agy-btn-primary:hover:not(:disabled){opacity:.9;background:var(--dsw-alias-brand-primary,#247bbf)}
+.agy-tool{display:flex;flex-direction:column;gap:6px;margin:2px 0;font-size:12px;line-height:18px;color:var(--dsw-alias-label-primary,light-dark(#0f1115,#f9fafb))}
+.agy-tool-head{display:flex;align-items:center;gap:8px;width:100%;padding:6px 10px;border:1px solid var(--dsw-alias-border-secondary,light-dark(#e3e6ec,#2c313c));border-radius:8px;background:var(--dsw-alias-bg-layer-2,light-dark(#f7f8fa,#1a1e26));color:inherit;font:inherit;text-align:left;cursor:pointer}
+.agy-tool-head-static{cursor:default}
+.agy-tool-head:hover:not(.agy-tool-head-static){background:var(--dsw-alias-bg-layer-3,light-dark(#eef1f6,#21262f))}
+.agy-tool-badge{display:inline-flex;align-items:center;padding:1px 6px;border-radius:4px;font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:.02em;flex:none;background:var(--dsw-alias-bg-layer-1,light-dark(#ffffff,#12151b));border:1px solid var(--dsw-alias-border-primary,light-dark(#d7dbe3,#353b48))}
+.agy-tool-badge-plan{color:var(--dsw-alias-brand-primary,#247bbf)}
+.agy-tool-badge-quick{color:var(--dsw-alias-label-secondary,light-dark(#5c6270,#a8aebc))}
+.agy-tool-badge-review{color:var(--dsw-alias-state-warning-primary,light-dark(#b45309,#d9a441))}
+.agy-tool-verdict{display:inline-flex;align-items:center;padding:1px 7px;border-radius:999px;font-size:10px;font-weight:600;flex:none}
+.agy-tool-verdict-pass{color:var(--dsw-alias-state-success-primary,light-dark(#1a7f4b,#5ac489));background:var(--dsw-alias-state-success-surface,light-dark(#e8f6ee,#12281d))}
+.agy-tool-verdict-notes{color:var(--dsw-alias-state-warning-primary,light-dark(#b45309,#d9a441));background:light-dark(#fef3c7,#2b2110)}
+.agy-tool-verdict-fail{color:var(--dsw-alias-state-danger-primary,light-dark(#b3261e,#e0736b));background:light-dark(#fdecea,#2c1517)}
+.agy-tool-title{font-family:var(--dsw-alias-font-family-mono,ui-monospace,monospace);font-weight:600;flex:none}
+.agy-tool-meta{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dsw-alias-label-secondary,light-dark(#5c6270,#a8aebc))}
+.agy-tool-timer{flex:none;font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-tertiary,light-dark(#7b8291,#8f96a5))}
+.agy-tool-live-dot{width:7px;height:7px;border-radius:50%;flex:none;background:var(--dsw-alias-state-success-primary,light-dark(#1a7f4b,#5ac489));animation:agy-pulse 1.4s ease-in-out infinite}
+@keyframes agy-pulse{0%,100%{opacity:1}50%{opacity:.35}}
+.agy-tool-console{margin:0;padding:6px 10px;border:1px solid var(--dsw-alias-border-secondary,light-dark(#e3e6ec,#2c313c));border-radius:6px;background:var(--dsw-alias-bg-layer-1,light-dark(#ffffff,#12151b));font-family:var(--dsw-alias-font-family-mono,ui-monospace,monospace);font-size:11px;line-height:16px;white-space:pre-wrap;word-break:break-word;color:var(--dsw-alias-label-secondary,light-dark(#4a5160,#c3c9d4))}
+.agy-tool-body{display:flex;flex-direction:column;gap:8px;padding:10px 12px;border:1px solid var(--dsw-alias-border-secondary,light-dark(#e3e6ec,#2c313c));border-radius:8px;background:var(--dsw-alias-bg-layer-1,light-dark(#ffffff,#12151b))}
+.agy-tool-sec{font-size:11px;font-weight:600;color:var(--dsw-alias-label-secondary,light-dark(#5c6270,#a8aebc));margin-bottom:3px}
+.agy-tool-pre{margin:0;padding:8px;max-height:260px;overflow:auto;border-radius:6px;background:var(--dsw-alias-bg-layer-2,light-dark(#f7f8fa,#1a1e26));font-family:var(--dsw-alias-font-family-mono,ui-monospace,monospace);font-size:11px;line-height:16px;white-space:pre-wrap;word-break:break-word}
+.agy-tool-finding{display:flex;flex-direction:column;gap:2px;padding:6px 8px;border-radius:6px;background:var(--dsw-alias-bg-layer-2,light-dark(#f7f8fa,#1a1e26));font-size:11px}
+.agy-tool-finding-head{display:flex;align-items:baseline;gap:6px;flex-wrap:wrap}
+.agy-tool-sev{padding:0 5px;border-radius:4px;font-size:10px;font-weight:600;text-transform:uppercase}
+.agy-tool-sev-blocker,.agy-tool-sev-major{color:var(--dsw-alias-state-danger-primary,light-dark(#b3261e,#e0736b));background:light-dark(#fdecea,#2c1517)}
+.agy-tool-sev-minor,.agy-tool-sev-nit{color:var(--dsw-alias-state-warning-primary,light-dark(#b45309,#d9a441));background:light-dark(#fef3c7,#2b2110)}
+.agy-tool-fix{color:var(--dsw-alias-label-secondary,light-dark(#5c6270,#a8aebc));padding-inline-start:6px}
+.agy-tool-chev{flex:none;transition:transform .12s;font-size:11px;color:var(--dsw-alias-label-tertiary,light-dark(#7b8291,#8f96a5))}
 `
 
     /** Locale keys the dashboard adds, layered over the card's table. */
@@ -826,10 +1077,155 @@ window.__ModuleLoader__.load({
       }
     }
 
+    /** Parse text content out of a finished DSH tool-result block. */
+    function parseToolResultText(block) {
+      if (!block || !Array.isArray(block.content)) return ''
+      return block.content
+        .map(part => (part?.type === 'text' ? String(part.text ?? '') : ''))
+        .filter(Boolean)
+        .join('\n')
+    }
+
+    /** Parse `agy_review`'s rendered text back into verdict, summary, findings, and footer. */
+    function parseReviewText(rawText) {
+      const lines = String(rawText ?? '').split(/\r?\n/)
+      const head = lines[0] ?? ''
+      let verdictKind = 'unknown'
+      if (/^agy review:\s*PASS with notes/i.test(head)) verdictKind = 'notes'
+      else if (/^agy review:\s*PASS\b/i.test(head)) verdictKind = 'pass'
+      else if (/^agy review:\s*FAIL\b/i.test(head)) verdictKind = 'fail'
+
+      const findings = []
+      const summaryLines = []
+      let foot = ''
+      let current = undefined
+      let seenFinding = false
+      for (let i = 1; i < lines.length; i += 1) {
+        const line = lines[i]
+        const findingMatch = line.match(/^- \[(blocker|major|minor|nit)\]\s+(.+)$/i)
+        if (findingMatch !== null) {
+          seenFinding = true
+          current = { severity: findingMatch[1].toLowerCase(), problem: findingMatch[2], fix: undefined }
+          findings.push(current)
+          continue
+        }
+        const fixMatch = line.match(/^\s+fix:\s+(.+)$/i)
+        if (fixMatch !== null && current !== undefined) {
+          current.fix = fixMatch[1]
+          continue
+        }
+        if (/^scope:\s+/i.test(line)) {
+          foot = line
+          continue
+        }
+        if (/^Fix every blocker and major/i.test(line)) continue
+        if (!seenFinding && line.trim().length > 0) summaryLines.push(line.trim())
+      }
+      return {
+        verdictKind,
+        head,
+        summary: summaryLines.join(' '),
+        findings,
+        foot,
+      }
+    }
+
+    /** Shared client store for agy config, session preset state, and modal hosts. */
+    function createConfigStore() {
+      const cache = new Map()
+      const inflight = new Map()
+      const listeners = new Set()
+      let dialogState = { open: false, sessionId: undefined, hostId: undefined }
+      let dashState = { open: false }
+      let version = 0
+
+      const notify = () => {
+        version += 1
+        for (const fn of listeners) {
+          try { fn() } catch {}
+        }
+      }
+
+      const keyOf = sid => (typeof sid === 'string' && sid.length > 0 ? sid : '__global__')
+
+      const load = async (sessionId, force = false) => {
+        const key = keyOf(sessionId)
+        if (!force && cache.has(key)) return cache.get(key)
+        if (!force && inflight.has(key)) return inflight.get(key)
+        const pending = fetchConfig(sessionId).then((data) => {
+          cache.set(key, data)
+          notify()
+          return data
+        }).catch(() => cache.get(key)).finally(() => {
+          inflight.delete(key)
+        })
+        inflight.set(key, pending)
+        return pending
+      }
+
+      const save = async (payload) => {
+        const data = await postConfig(payload)
+        const key = keyOf(payload?.sessionId)
+        cache.set(key, data)
+        if (payload?.scope === 'global' || payload?.alsoSaveDefault === true) {
+          for (const [k, existing] of cache.entries()) {
+            if (k === key) continue
+            cache.set(k, {
+              ...existing,
+              defaults: data.defaults,
+              catalog: data.catalog,
+              catalogAt: data.catalogAt,
+            })
+          }
+        }
+        notify()
+        return data
+      }
+
+      return {
+        subscribe(fn) {
+          listeners.add(fn)
+          return () => listeners.delete(fn)
+        },
+        getVersion: () => version,
+        peek: (sessionId) => cache.get(keyOf(sessionId)),
+        isActive: (sessionId) => cache.get(keyOf(sessionId))?.active === true,
+        load,
+        save,
+        openDialog(sessionId, hostId) {
+          dialogState = { open: true, sessionId, hostId }
+          void load(sessionId, true)
+          notify()
+        },
+        closeDialog() {
+          if (!dialogState.open) return
+          dialogState = { open: false, sessionId: undefined, hostId: undefined }
+          notify()
+        },
+        getDialog: () => dialogState,
+        openDashboard() {
+          dashState = { open: true }
+          notify()
+        },
+        closeDashboard() {
+          if (!dashState.open) return
+          dashState = { open: false }
+          notify()
+        },
+        getDashboard: () => dashState,
+      }
+    }
+
+    /** Short model display label for compact pills. */
+    function shortModel(model) {
+      if (typeof model !== 'string' || model.length === 0) return 'CLI'
+      return model.replace(/^gemini-/, 'g-')
+    }
+
     return {
       name: 'dsh-agy-mode',
-      // `configForms` is the only data path: the model catalog arrives as a
-      // config field this bundle's Host row fills in, so no remote is needed.
+      // `configForms` is the only data path for the Plugins page; the quick UI
+      // and live tool cards also use the Host `/api/agy-dashboard` endpoints.
       inject: ['slots', 'locale', 'configForms'],
 
       apply(ctx) {
@@ -837,6 +1233,17 @@ window.__ModuleLoader__.load({
         const t = ctx.locale.bind(NS)
 
         const form = ctx.configForms.get(ENTRY_ID)
+        const configStore = createConfigStore()
+
+        // React immediately when the user switches agent presets in the hero or session.
+        try {
+          const remote = ctx.get?.('remote')
+          if (remote?.$on) {
+            ctx.effect(() => remote.$on('agent-preset/selected', (sessionId) => {
+              void configStore.load(sessionId, true)
+            }), 'agy-mode:preset-listener')
+          }
+        } catch {}
 
         ctx.slots.inject('plugins.bundle.config', () => ctx.slots.register({
           name: 'plugins.bundle.config',
@@ -848,10 +1255,456 @@ window.__ModuleLoader__.load({
         // it is something to glance at while working, not a setting.
         const { DashboardPanel } = createDashboardView(React, dashStrings(t))
 
+        function useStoreVersion(store) {
+          const [ver, setVer] = useState(() => store.getVersion())
+          useEffect(() => store.subscribe(() => setVer(store.getVersion())), [store])
+          return ver
+        }
+
+        function useConfigState(sessionId) {
+          useStoreVersion(configStore)
+          useEffect(() => {
+            void configStore.load(sessionId, false)
+          }, [sessionId])
+          return configStore.peek(sessionId)
+        }
+
+        /** Compact status/config pill rendered in hero options and session header. */
+        function QuickConfigPill({ sessionId, placement }) {
+          const state = useConfigState(sessionId)
+          if (state?.active !== true) return null
+          const plan = state.effective?.tiers?.plan ?? {}
+          const del = state.effective?.delegation ?? { allow: true, maxChildren: 2 }
+          const hasOverride = !state.isBlank && (state.session?.hasRoutes || state.session?.hasBudget)
+          const subText = del.allow
+            ? `${t('quickSubagentsOn')}×${del.maxChildren ?? 2}`
+            : t('quickSubagentsOff')
+          return h('button', {
+            type: 'button',
+            className: 'agy-pill',
+            title: t('quickTitle'),
+            onClick: () => configStore.openDialog(sessionId, `${placement}:${sessionId ?? ''}`),
+          },
+            hasOverride ? h('span', { className: 'agy-pill-dot', 'aria-hidden': true }) : null,
+            h('span', { className: 'agy-pill-tag' }, 'agy'),
+            h('span', { className: 'agy-pill-model' }, shortModel(plan.model)),
+            h('span', { className: 'agy-pill-sub' }, `· ${subText}`),
+          )
+        }
+
+        /** Quick configuration dialog for routes, delegation budget, and behavior switches. */
+        function QuickConfigDialogHost({ hostId }) {
+          const ReactDOM = require('react-dom')
+          useStoreVersion(configStore)
+          const dialog = configStore.getDialog()
+          const isOwner = dialog.open && (dialog.hostId === hostId || (dialog.hostId === undefined && hostId === 'sidebar-global'))
+          const state = isOwner ? configStore.peek(dialog.sessionId) : undefined
+
+          const [draft, setDraft] = useState(undefined)
+          const [alsoDefault, setAlsoDefault] = useState(false)
+          const [saving, setSaving] = useState(false)
+          const [err, setErr] = useState(undefined)
+
+          useEffect(() => {
+            if (!isOwner || state === undefined) return
+            setDraft({
+              planModel: state.effective?.tiers?.plan?.model ?? '',
+              planEffort: state.effective?.tiers?.plan?.effort ?? '',
+              consultModel: state.effective?.tiers?.consult?.model ?? '',
+              consultEffort: state.effective?.tiers?.consult?.effort ?? '',
+              reviewModel: state.effective?.tiers?.review?.model ?? '',
+              reviewEffort: state.effective?.tiers?.review?.effort ?? '',
+              allow: state.effective?.delegation?.allow !== false,
+              maxChildren: state.effective?.delegation?.maxChildren ?? 2,
+              maxDepth: state.effective?.delegation?.maxDepth ?? 1,
+              skipStartupQuestions: state.effective?.behavior?.skipStartupQuestions !== false,
+              interruptOnUserMessage: state.effective?.behavior?.interruptOnUserMessage !== false,
+            })
+            setAlsoDefault(false)
+            setErr(undefined)
+          }, [isOwner, state?.rootId, state?.isBlank])
+
+          if (!isOwner || state === undefined || draft === undefined) return null
+          const isSessionScope = state.isBlank !== true && state.rootId !== undefined
+          const catalog = Array.isArray(state.catalog) ? state.catalog : []
+          const hasOverride = isSessionScope && (state.session?.hasRoutes || state.session?.hasBudget)
+
+          const onSave = async () => {
+            setSaving(true)
+            setErr(undefined)
+            try {
+              await configStore.save({
+                sessionId: dialog.sessionId,
+                scope: isSessionScope ? 'session' : 'global',
+                alsoSaveDefault: isSessionScope ? alsoDefault : true,
+                tiers: {
+                  plan: { model: draft.planModel, effort: draft.planEffort },
+                  consult: { model: draft.consultModel, effort: draft.consultEffort },
+                  review: { model: draft.reviewModel, effort: draft.reviewEffort },
+                },
+                delegation: {
+                  allow: draft.allow,
+                  maxChildren: draft.maxChildren,
+                  maxDepth: draft.maxDepth,
+                },
+                behavior: {
+                  skipStartupQuestions: draft.skipStartupQuestions,
+                  interruptOnUserMessage: draft.interruptOnUserMessage,
+                },
+              })
+              configStore.closeDialog()
+            } catch {
+              setErr(t('saveFailed'))
+            } finally {
+              setSaving(false)
+            }
+          }
+
+          const onReset = async () => {
+            setSaving(true)
+            setErr(undefined)
+            try {
+              await configStore.save({ sessionId: dialog.sessionId, scope: 'session', clearSession: true })
+              configStore.closeDialog()
+            } catch {
+              setErr(t('saveFailed'))
+            } finally {
+              setSaving(false)
+            }
+          }
+
+          const onRefreshModels = async () => {
+            setSaving(true)
+            try {
+              await configStore.save({ sessionId: dialog.sessionId, refreshModels: true })
+            } catch {
+              setErr(t('saveFailed'))
+            } finally {
+              setSaving(false)
+            }
+          }
+
+          return ReactDOM.createPortal(
+            h('div', {
+              className: 'agy-dash-overlay',
+              role: 'dialog',
+              'aria-modal': 'true',
+              onClick: (event) => { if (event.target === event.currentTarget) configStore.closeDialog() },
+            },
+              h('div', { className: 'agy-dash-modal agy-quick-modal' },
+                h('button', {
+                  type: 'button',
+                  className: 'agy-dash-close',
+                  'aria-label': t('dashClose'),
+                  onClick: () => configStore.closeDialog(),
+                }, '×'),
+                h('div', { className: 'agy-quick-head' },
+                  h('span', { className: 'agy-quick-title' }, t('quickTitle')),
+                  h('span', { className: 'agy-dash-pill' }, isSessionScope ? t('quickScopeSession') : t('quickScopeGlobal')),
+                ),
+                h('div', { className: 'agy-quick-sec' },
+                  ...TIERS.map(tier => {
+                    const listId = `agy-quick-models-${tier.id}`
+                    return h('div', { key: tier.id, className: 'agy-quick-tier' },
+                      h('span', { className: 'agy-row-label' }, t(tier.labelKey)),
+                      h('div', null,
+                        h('input', {
+                          className: 'agy-input',
+                          type: 'text',
+                          list: catalog.length > 0 ? listId : undefined,
+                          placeholder: t('modelPlaceholder'),
+                          value: draft[`${tier.id}Model`],
+                          onChange: (event) => setDraft(prev => ({ ...prev, [`${tier.id}Model`]: event.target.value })),
+                        }),
+                        catalog.length > 0
+                          ? h('datalist', { id: listId }, ...catalog.map(id => h('option', { key: id, value: id })))
+                          : null,
+                      ),
+                      h('select', {
+                        className: 'agy-select',
+                        value: draft[`${tier.id}Effort`],
+                        onChange: (event) => setDraft(prev => ({ ...prev, [`${tier.id}Effort`]: event.target.value })),
+                      },
+                        h('option', { value: '' }, t('effortDefault')),
+                        ...EFFORTS.map(level => h('option', { key: level, value: level }, level)),
+                      ),
+                    )
+                  }),
+                  h('div', { className: 'agy-actions' },
+                    h('button', { type: 'button', className: 'agy-btn', disabled: saving, onClick: onRefreshModels }, t('listModels')),
+                    h('button', {
+                      type: 'button',
+                      className: 'agy-btn',
+                      onClick: () => { configStore.closeDialog(); configStore.openDashboard() },
+                    }, t('quickOpenDash')),
+                  ),
+                ),
+                h('div', { className: 'agy-quick-sec' },
+                  h('label', { className: 'agy-check' },
+                    h('input', {
+                      type: 'checkbox',
+                      checked: draft.allow,
+                      onChange: (event) => setDraft(prev => ({ ...prev, allow: event.target.checked })),
+                    }),
+                    h('span', null, t('allowSubagents')),
+                  ),
+                  h('div', { className: 'agy-grid-2' },
+                    h('div', { className: 'agy-field' },
+                      h('span', { className: 'agy-hint' }, t('maxChildren')),
+                      h('input', {
+                        className: 'agy-input',
+                        type: 'number',
+                        min: 0,
+                        max: 16,
+                        disabled: !draft.allow,
+                        value: draft.maxChildren,
+                        onChange: (event) => {
+                          const v = Number.parseInt(event.target.value, 10)
+                          if (Number.isFinite(v)) setDraft(prev => ({ ...prev, maxChildren: Math.max(0, Math.min(16, v)) }))
+                        },
+                      }),
+                    ),
+                    h('div', { className: 'agy-field' },
+                      h('span', { className: 'agy-hint' }, t('maxDepth')),
+                      h('input', {
+                        className: 'agy-input',
+                        type: 'number',
+                        min: 0,
+                        max: 8,
+                        disabled: !draft.allow,
+                        value: draft.maxDepth,
+                        onChange: (event) => {
+                          const v = Number.parseInt(event.target.value, 10)
+                          if (Number.isFinite(v)) setDraft(prev => ({ ...prev, maxDepth: Math.max(0, Math.min(8, v)) }))
+                        },
+                      }),
+                    ),
+                  ),
+                ),
+                h('div', { className: 'agy-quick-sec' },
+                  h('label', { className: 'agy-check' },
+                    h('input', {
+                      type: 'checkbox',
+                      checked: draft.skipStartupQuestions,
+                      onChange: (event) => setDraft(prev => ({ ...prev, skipStartupQuestions: event.target.checked })),
+                    }),
+                    h('span', null, t('skipStartup')),
+                  ),
+                  h('label', { className: 'agy-check' },
+                    h('input', {
+                      type: 'checkbox',
+                      checked: draft.interruptOnUserMessage,
+                      onChange: (event) => setDraft(prev => ({ ...prev, interruptOnUserMessage: event.target.checked })),
+                    }),
+                    h('span', null, t('interruptOnMsg')),
+                  ),
+                ),
+                err ? h('div', { className: 'agy-note agy-note-err' }, err) : null,
+                h('div', { className: 'agy-quick-foot' },
+                  isSessionScope
+                    ? h('label', { className: 'agy-check' },
+                      h('input', {
+                        type: 'checkbox',
+                        checked: alsoDefault,
+                        onChange: (event) => setAlsoDefault(event.target.checked),
+                      }),
+                      h('span', null, t('quickAlsoDefault')),
+                    )
+                    : h('span', { className: 'agy-hint' }, t('quickScopeGlobal')),
+                  h('div', { className: 'agy-actions' },
+                    hasOverride
+                      ? h('button', { type: 'button', className: 'agy-btn', disabled: saving, onClick: onReset }, t('quickResetSession'))
+                      : null,
+                    h('button', { type: 'button', className: 'agy-btn agy-btn-primary', disabled: saving, onClick: onSave }, saving ? t('saving') : t('quickSave')),
+                  ),
+                ),
+              ),
+            ),
+            document.body,
+          )
+        }
+
+        /** Inline chat tool card for `agy_consult` and `agy_review` (live progress + collapsible verdict). */
+        function AgyToolView({ toolName, sessionId, block, useDisclosure }) {
+          const disclosure = typeof useDisclosure === 'function' ? useDisclosure() : { expanded: false, toggle: () => {} }
+          const done = block !== undefined && block !== null && 'kind' in block
+          const running = !done
+          const startedAtRef = useRef(Date.now())
+          const [now, setNow] = useState(() => Date.now())
+          const [live, setLive] = useState(undefined)
+
+          const parsedArgs = (() => {
+            if (!done) {
+              const readArg = name => (typeof block?.args?.text === 'function' ? block.args.text(name) : undefined)
+              return {
+                mode: readArg('mode'),
+                prompt: readArg('prompt') ?? readArg('work') ?? readArg('requirements') ?? '',
+                model: readArg('model'),
+                effort: readArg('effort'),
+              }
+            }
+            try {
+              const obj = JSON.parse(block?.call?.argsRaw ?? '{}')
+              return {
+                mode: typeof obj.mode === 'string' ? obj.mode : undefined,
+                prompt: obj.prompt ?? obj.work ?? obj.requirements ?? '',
+                model: typeof obj.model === 'string' ? obj.model : undefined,
+                effort: typeof obj.effort === 'string' ? obj.effort : undefined,
+              }
+            } catch {
+              return { mode: undefined, prompt: '', model: undefined, effort: undefined }
+            }
+          })()
+
+          const tier = toolName === 'agy_review'
+            ? 'review'
+            : (parsedArgs.mode === 'quick' ? 'quick' : (parsedArgs.mode === 'review' ? 'review' : 'plan'))
+          const tierLabel = tier === 'quick' ? t('tierQuickBadge') : (tier === 'review' ? t('tierReviewBadge') : t('tierPlanBadge'))
+
+          useEffect(() => {
+            if (!running) return
+            const tick = setInterval(() => setNow(Date.now()), 1000)
+            return () => clearInterval(tick)
+          }, [running])
+
+          useEffect(() => {
+            if (!running) return
+            let cancelled = false
+            let timer
+            const poll = async () => {
+              if (cancelled) return
+              try {
+                const snap = await fetchSnapshot({ sessionId })
+                if (cancelled) return
+                const calls = Array.isArray(snap?.activeCalls) ? snap.activeCalls : []
+                const match = calls.find(c => c.tool === toolName) ?? calls[0]
+                if (match !== undefined) {
+                  let lines = Array.isArray(snap?.console?.lines) && snap.console.callId === match.id
+                    ? snap.console.lines
+                    : []
+                  if (lines.length === 0 && match.id !== undefined) {
+                    const detail = await fetchSnapshot({ sessionId, consoleCallId: match.id })
+                    if (!cancelled && Array.isArray(detail?.console?.lines)) lines = detail.console.lines
+                  }
+                  if (!cancelled) setLive({ call: match, lines: lines.slice(-3) })
+                }
+              } catch {
+                // Keep quiet on transient poll failures.
+              }
+              if (!cancelled) timer = setTimeout(poll, 800)
+            }
+            timer = setTimeout(poll, 150)
+            return () => { cancelled = true; if (timer !== undefined) clearTimeout(timer) }
+          }, [running, sessionId, toolName])
+
+          if (running) {
+            const startedAt = typeof live?.call?.startedAt === 'number' ? live.call.startedAt : startedAtRef.current
+            const elapsedMs = Math.max(0, now - startedAt)
+            const secs = Math.floor(elapsedMs / 1000)
+            const modelText = [live?.call?.model ?? parsedArgs.model, live?.call?.effort ?? parsedArgs.effort].filter(Boolean).join(' / ')
+            const metaParts = [modelText, t('toolRunning')]
+            if (secs >= 15) metaParts.push(t('toolInterruptHint'))
+            const previewLines = Array.isArray(live?.lines) && live.lines.length > 0 ? live.lines : []
+            return h('div', { className: 'agy-tool' },
+              h('div', { className: 'agy-tool-head agy-tool-head-static', role: 'status' },
+                h('span', { className: 'agy-tool-live-dot', 'aria-hidden': true }),
+                h('span', { className: `agy-tool-badge agy-tool-badge-${tier}` }, tierLabel),
+                h('span', { className: 'agy-tool-title' }, toolName),
+                h('span', { className: 'agy-tool-meta' }, metaParts.filter(Boolean).join(' · ')),
+                h('span', { className: 'agy-tool-timer' }, duration(Math.max(1000, elapsedMs))),
+              ),
+              previewLines.length > 0
+                ? h('pre', { className: 'agy-tool-console' }, previewLines.join('\n'))
+                : null,
+            )
+          }
+
+          const rawOut = parseToolResultText(block)
+          const isError = block?.isError === true || block?.kind === 'error'
+          const isReview = toolName === 'agy_review' && !isError
+          const parsedReview = isReview ? parseReviewText(rawOut) : undefined
+
+          let verdictBadge = null
+          if (isError) {
+            verdictBadge = h('span', { className: 'agy-tool-verdict agy-tool-verdict-fail' }, t('toolError'))
+          } else if (parsedReview !== undefined) {
+            if (parsedReview.verdictKind === 'pass') {
+              verdictBadge = h('span', { className: 'agy-tool-verdict agy-tool-verdict-pass' }, t('toolPass'))
+            } else if (parsedReview.verdictKind === 'notes') {
+              verdictBadge = h('span', { className: 'agy-tool-verdict agy-tool-verdict-notes' }, t('toolPassNotes'))
+            } else if (parsedReview.verdictKind === 'fail') {
+              verdictBadge = h('span', { className: 'agy-tool-verdict agy-tool-verdict-fail' }, t('toolFail'))
+            }
+          }
+
+          const metaSummary = (() => {
+            if (isError) return rawOut.split(/\r?\n/)[0] ?? ''
+            if (parsedReview !== undefined) {
+              const count = parsedReview.findings.length
+              const countStr = count > 0 ? `${count} ${t('toolFindings')}` : ''
+              return [countStr, parsedReview.summary || parsedReview.head].filter(Boolean).join(' · ')
+            }
+            const firstPrompt = String(parsedArgs.prompt ?? '').replace(/\s+/g, ' ').trim()
+            return [parsedArgs.model, firstPrompt].filter(Boolean).join(' · ')
+          })()
+
+          return h('div', { className: 'agy-tool' },
+            h('button', {
+              type: 'button',
+              className: 'agy-tool-head',
+              'aria-expanded': disclosure.expanded === true,
+              onClick: () => disclosure.toggle?.(),
+            },
+              h('span', { className: `agy-tool-badge agy-tool-badge-${tier}` }, tierLabel),
+              h('span', { className: 'agy-tool-title' }, toolName),
+              verdictBadge,
+              h('span', { className: 'agy-tool-meta' }, metaSummary),
+              h('span', {
+                className: 'agy-tool-chev',
+                style: { transform: disclosure.expanded ? 'rotate(90deg)' : 'none' },
+              }, '▸'),
+            ),
+            disclosure.expanded
+              ? h('div', { className: 'agy-tool-body' },
+                parsedReview !== undefined && parsedReview.findings.length > 0
+                  ? h('div', null,
+                    h('div', { className: 'agy-tool-sec' }, `${t('toolFindingsLabel')} (${parsedReview.findings.length})`),
+                    ...parsedReview.findings.map((item, idx) => h('div', { key: idx, className: 'agy-tool-finding' },
+                      h('div', { className: 'agy-tool-finding-head' },
+                        h('span', { className: `agy-tool-sev agy-tool-sev-${item.severity}` }, item.severity),
+                        h('span', null, item.problem),
+                      ),
+                      item.fix ? h('div', { className: 'agy-tool-fix' }, `fix: ${item.fix}`) : null,
+                    )),
+                  )
+                  : null,
+                parsedArgs.prompt
+                  ? h('div', null,
+                    h('div', { className: 'agy-tool-sec' }, t('toolPromptLabel')),
+                    h('pre', { className: 'agy-tool-pre' }, String(parsedArgs.prompt)),
+                  )
+                  : null,
+                rawOut
+                  ? h('div', null,
+                    h('div', { className: 'agy-tool-sec' }, t('toolOutputLabel')),
+                    h('pre', { className: 'agy-tool-pre' }, rawOut),
+                  )
+                  : null,
+              )
+              : null,
+          )
+        }
+
         /** The sidebar entry, closed over the bound `t` and the built panel. */
         function DashboardTrigger(props) {
           const ReactDOM = require('react-dom')
-          const [open, setOpen] = useState(false)
+          const [localOpen, setLocalOpen] = useState(false)
+          useStoreVersion(configStore)
+          const open = localOpen || configStore.getDashboard().open === true
+          const close = () => {
+            setLocalOpen(false)
+            configStore.closeDashboard()
+          }
           const wide = props?.wide === true
           const say = props?.t ?? t
           const Panel = props?.Panel ?? DashboardPanel
@@ -861,24 +1714,25 @@ window.__ModuleLoader__.load({
               className: 'agy-dash-trigger',
               title: say('dashOpen'),
               'aria-label': say('dashOpen'),
-              onClick: () => setOpen(value => !value),
+              onClick: () => setLocalOpen(value => !value),
             },
               h('span', { className: wide ? 'agy-dash-trigger-label' : 'agy-dash-trigger-glyph' }, 'agy'),
             ),
+            h(QuickConfigDialogHost, { hostId: 'sidebar-global' }),
             open
               ? ReactDOM.createPortal(
                 h('div', {
                   className: 'agy-dash-overlay',
                   role: 'dialog',
                   'aria-modal': 'true',
-                  onClick: (event) => { if (event.target === event.currentTarget) setOpen(false) },
+                  onClick: (event) => { if (event.target === event.currentTarget) close() },
                 },
                   h('div', { className: 'agy-dash-modal' },
                     h('button', {
                       type: 'button',
                       className: 'agy-dash-close',
                       'aria-label': say('dashClose'),
-                      onClick: () => setOpen(false),
+                      onClick: close,
                     }, '×'),
                     h(Panel, {}),
                   ),
@@ -906,6 +1760,166 @@ window.__ModuleLoader__.load({
           order: 20,
           locale: NS,
         }, (props) => DashboardTrigger({ ...props, t, Panel: DashboardPanel })))
+
+        // Pre-conversation quick config pill beside the mode selector on home / blank sessions.
+        ctx.slots.inject('conversation.hero.options', () => ctx.slots.register({
+          name: 'conversation.hero.options',
+          id: 'agy-hero-config',
+          order: 10,
+          locale: NS,
+          inject: sessionId => ({ sessionId }),
+        }, (props) => h(React.Fragment, null,
+          h(QuickConfigPill, { sessionId: props?.sessionId, placement: 'hero' }),
+          h(QuickConfigDialogHost, { hostId: `hero:${props?.sessionId ?? ''}` }),
+        )))
+
+        // Mid-conversation quick config pill in the session header.
+        ctx.slots.inject('conversation.session.header.actions', () => ctx.slots.register({
+          name: 'conversation.session.header.actions',
+          id: 'agy-header-config',
+          order: -15,
+          locale: NS,
+          inject: sessionId => ({ sessionId }),
+        }, (props) => h(React.Fragment, null,
+          h(QuickConfigPill, { sessionId: props?.sessionId, placement: 'header' }),
+          h(QuickConfigDialogHost, { hostId: `header:${props?.sessionId ?? ''}` }),
+        )))
+
+        // Inline real-time tool cards for `agy_consult` and `agy_review` inside chat transcripts.
+        ctx.slots.inject('tool.call.toolview', () => ctx.slots.register({
+          name: 'tool.call.toolview',
+          key: 'agy_consult',
+          locale: NS,
+          inject: sessionId => ({ sessionId }),
+        }, (props) => h(AgyToolView, {
+          toolName: 'agy_consult',
+          sessionId: props?.sessionId,
+          block: props?.block,
+          useDisclosure: props?.useDisclosure,
+        })))
+
+        ctx.slots.inject('tool.call.toolview', () => ctx.slots.register({
+          name: 'tool.call.toolview',
+          key: 'agy_review',
+          locale: NS,
+          inject: sessionId => ({ sessionId }),
+        }, (props) => h(AgyToolView, {
+          toolName: 'agy_review',
+          sessionId: props?.sessionId,
+          block: props?.block,
+          useDisclosure: props?.useDisclosure,
+        })))
+
+        // `/agy` slash command (works both before and during a conversation).
+        ctx.inject?.(['commandUi'], (scope) => {
+          const commandUi = scope.get('commandUi')
+          if (commandUi === undefined) return
+          scope.effect(() => commandUi.register({
+            name: 'agy',
+            label: () => t('cmdLabel'),
+            description: () => t('cmdDesc'),
+            available: (session) => configStore.isActive(session?.sessionId),
+            ui: {
+              kind: 'popupSelect',
+              searchMode: 'fuzzy-label',
+              searchLabels: () => ({
+                placeholder: t('cmdSearch'),
+                empty: t('cmdEmpty'),
+                noResults: t('cmdNoMatch'),
+              }),
+              options: async (session) => {
+                const sid = session?.sessionId
+                const st = await configStore.load(sid, false)
+                const del = st?.effective?.delegation ?? { allow: true, maxChildren: 2, maxDepth: 1 }
+                const planCur = st?.effective?.tiers?.plan?.model
+                const reviewCur = st?.effective?.tiers?.review?.model
+                const rows = [
+                  {
+                    id: '__open_dialog__',
+                    label: t('cmdOpenDialog'),
+                    detail: t('cmdOpenDialogDetail'),
+                  },
+                  {
+                    id: '__open_dashboard__',
+                    label: t('cmdOpenDash'),
+                    detail: t('cmdOpenDashDetail'),
+                  },
+                  {
+                    id: '__toggle_subagents__',
+                    label: `${t('cmdToggleSubagents')} (${del.allow ? `${t('quickSubagentsOn')}×${del.maxChildren}` : t('quickSubagentsOff')})`,
+                  },
+                ]
+                if (st?.isBlank !== true && (st?.session?.hasRoutes || st?.session?.hasBudget)) {
+                  rows.push({ id: '__reset_session__', label: t('cmdResetSession') })
+                }
+                const catalog = Array.isArray(st?.catalog) ? st.catalog : []
+                for (const id of catalog) {
+                  rows.push({
+                    id: `plan:${id}`,
+                    label: id,
+                    group: { name: 'plan', label: t('cmdGroupPlan') },
+                    ...planCur === id ? { active: true } : {},
+                  })
+                }
+                for (const id of catalog) {
+                  rows.push({
+                    id: `review:${id}`,
+                    label: id,
+                    group: { name: 'review', label: t('cmdGroupReview') },
+                    ...reviewCur === id ? { active: true } : {},
+                  })
+                }
+                return rows
+              },
+              onSelect: async (option, session) => {
+                const sid = session?.sessionId
+                if (option.id === '__open_dialog__') {
+                  configStore.openDialog(sid, undefined)
+                  return
+                }
+                if (option.id === '__open_dashboard__') {
+                  configStore.openDashboard()
+                  return
+                }
+                const st = configStore.peek(sid)
+                const scopeKind = st?.isBlank === false ? 'session' : 'global'
+                if (option.id === '__reset_session__') {
+                  await configStore.save({ sessionId: sid, scope: 'session', clearSession: true })
+                  return
+                }
+                if (option.id === '__toggle_subagents__') {
+                  const cur = st?.effective?.delegation ?? { allow: true, maxChildren: 2, maxDepth: 1 }
+                  const nextAllow = !cur.allow
+                  await configStore.save({
+                    sessionId: sid,
+                    scope: scopeKind,
+                    delegation: {
+                      allow: nextAllow,
+                      maxChildren: nextAllow ? Math.max(1, cur.maxChildren || 2) : 0,
+                      maxDepth: nextAllow ? Math.max(1, cur.maxDepth || 1) : 0,
+                    },
+                  })
+                  return
+                }
+                if (option.id.startsWith('plan:')) {
+                  await configStore.save({
+                    sessionId: sid,
+                    scope: scopeKind,
+                    tiers: { plan: { model: option.id.slice(5) } },
+                  })
+                  return
+                }
+                if (option.id.startsWith('review:')) {
+                  await configStore.save({
+                    sessionId: sid,
+                    scope: scopeKind,
+                    tiers: { review: { model: option.id.slice(7) } },
+                  })
+                }
+              },
+            },
+          }), 'agy-mode: /agy command')
+        })
       },
     }
   },

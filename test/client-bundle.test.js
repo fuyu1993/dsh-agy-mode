@@ -58,17 +58,26 @@ test('the client bundle loads through a loader require that only knows platform 
   }
 })
 
-test('the factory runs and registers both slots without a relative require', () => {
+test('the factory runs and registers all UI slots and /agy command without a relative require', () => {
   const { definition, seedRequire } = loadBundle()
   const registered = []
+  const commands = []
   const effects = []
   const ctx = {
     effect(fn) { const d = fn(); if (typeof d === 'function') effects.push(d); return d },
+    inject(services, fn) {
+      if (services.includes('commandUi')) {
+        fn({
+          get: name => (name === 'commandUi' ? { register: cmd => { commands.push(cmd); return () => {} } } : undefined),
+          effect: fn => fn(),
+        })
+      }
+    },
     locale: { register: () => {}, bind: () => (key => key) },
     configForms: { get: () => ({ getSnapshot: () => ({}), subscribe: () => () => {} }) },
     slots: {
       inject: (_name, fn) => fn(),
-      register: (config) => { registered.push(config); return () => {} },
+      register: (config, component) => { registered.push({ ...config, component }); return () => {} },
     },
   }
   const exportsObject = definition.factory(seedRequire, ctx)
@@ -77,6 +86,12 @@ test('the factory runs and registers both slots without a relative require', () 
   const names = registered.map(entry => entry.name)
   assert.ok(names.includes('plugins.bundle.config'), names.join(','))
   assert.ok(names.includes('sidebar.footer.action'), names.join(','))
+  assert.ok(names.includes('conversation.hero.options'), names.join(','))
+  assert.ok(names.includes('conversation.session.header.actions'), names.join(','))
+  const toolViews = registered.filter(entry => entry.name === 'tool.call.toolview').map(entry => entry.key)
+  assert.deepEqual(toolViews.sort(), ['agy_consult', 'agy_review'])
+  assert.equal(commands.length, 1)
+  assert.equal(commands[0].name, 'agy')
 })
 
 test('the dashboard stylesheet is injected globally, not only on the Plugins page', () => {
@@ -100,9 +115,52 @@ test('the dashboard stylesheet is injected globally, not only on the Plugins pag
   sandboxDocument.head = { appendChild: () => {} }
   exportsObject.apply(ctx)
   const css = injected.map(node => node.textContent).join('\n')
-  for (const rule of ['.agy-dash-trigger{', '.agy-dash-overlay{', '.agy-dash-modal{', '.agy-dash-close{']) {
+  for (const rule of ['.agy-dash-trigger{', '.agy-dash-overlay{', '.agy-dash-modal{', '.agy-dash-close{', '.agy-pill{', '.agy-tool{', '.agy-quick-modal{']) {
     assert.ok(css.includes(rule), `${rule} must be in the global sheet`)
   }
+})
+
+test('registered agy_review and agy_consult tool views render both running and finished states cleanly', () => {
+  const { definition, seedRequire } = loadBundle()
+  const registered = []
+  const ctx = {
+    effect(fn) { fn(); return () => {} },
+    locale: { register: () => {}, bind: () => (key => key) },
+    configForms: { get: () => ({ getSnapshot: () => ({}), subscribe: () => () => {} }) },
+    slots: { inject: (_n, fn) => fn(), register: (config, component) => { registered.push({ ...config, component }); return () => {} } },
+  }
+  const exportsObject = definition.factory(seedRequire, ctx)
+  exportsObject.apply(ctx)
+
+  const reviewEntry = registered.find(item => item.name === 'tool.call.toolview' && item.key === 'agy_review')
+  const consultEntry = registered.find(item => item.name === 'tool.call.toolview' && item.key === 'agy_consult')
+  assert.ok(reviewEntry && consultEntry)
+
+  // Render finished agy_review with findings (expanded).
+  const finishedReview = reviewEntry.component({
+    sessionId: 'sess-1',
+    block: {
+      kind: 'result',
+      isError: false,
+      call: { argsRaw: JSON.stringify({ requirements: 'Check visual layout' }) },
+      content: [{
+        type: 'text',
+        text: 'agy review: FAIL — 1 blocking finding(s) remain (round 1)\nMissing null guard.\n- [major] Null crash (src/app.js:12)\n   fix: Add guard\n\nscope: diff · agy so far: 1 call(s)',
+      }],
+    },
+    useDisclosure: () => ({ expanded: true, toggle: () => {} }),
+  })
+  assert.ok(finishedReview !== null && finishedReview !== undefined)
+
+  // Render running agy_consult (no `kind` property on block).
+  const runningConsult = consultEntry.component({
+    sessionId: 'sess-1',
+    block: {
+      args: { text: key => (key === 'mode' ? 'quick' : (key === 'prompt' ? 'Where is main?' : undefined)) },
+    },
+    useDisclosure: () => ({ expanded: false, toggle: () => {} }),
+  })
+  assert.ok(runningConsult !== null && runningConsult !== undefined)
 })
 
 test('the registered sidebar component renders without a ReferenceError', () => {

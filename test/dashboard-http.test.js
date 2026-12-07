@@ -21,7 +21,8 @@ async function withServer(fn, options = {}) {
   await store.load()
   const ctx = options.ctx ?? { get: () => undefined }
   const quota = options.quota
-  const { handler, route } = createDashboardHandler({ ctx, store, quota })
+  const configBridge = options.configBridge
+  const { handler, route } = createDashboardHandler({ ctx, store, quota, configBridge })
   const server = createServer((req, res) => { void handler(req, res) })
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
   const { port } = server.address()
@@ -254,4 +255,97 @@ test('two different tasks at the same version do not share an ETag', async () =>
     const body = await second.json()
     assert.equal(body.rootId, 'root-b')
   })
+})
+
+test('GET/POST /config reads session preset status and writes global or per-session overrides', async () => {
+  const { createRuntimeState } = await import('../config-runtime.js')
+  const { readAllConfig } = await import('../config-model.js')
+  const config = {
+    planModel: 'gemini-4-hydrogen',
+    planEffort: 'high',
+    consultModel: 'gemini-3.8-flash',
+    consultEffort: 'low',
+    reviewModel: 'gemini-4-hydrogen',
+    reviewEffort: 'high',
+    defaultAllowSubagents: true,
+    defaultMaxChildren: 2,
+    defaultMaxDepth: 1,
+    skipStartupQuestions: true,
+    interruptOnUserMessage: true,
+    modelCatalog: 'gemini-4-neon-high\ngemini-4-hydrogen-high',
+    modelCatalogAt: '2026-12-07T00:00:00Z',
+  }
+  const runtimeState = createRuntimeState()
+  const sessions = new Map([
+    ['sess-active', {
+      header: { id: 'sess-active', agentPreset: 'agy' },
+      snapshotEvents: () => [{ type: 'user/message' }],
+    }],
+    ['sess-blank', {
+      header: { id: 'sess-blank', agentPreset: 'standard' },
+      snapshotEvents: () => [{ type: 'agent-preset/selected', data: { agentPreset: 'agy' } }],
+    }],
+  ])
+  const ctx = { get: name => (name === 'sessions' ? sessions : undefined) }
+  const configBridge = {
+    read: () => readAllConfig(config),
+    writable: () => true,
+    updateGlobal: async (patch) => { Object.assign(config, patch); return true },
+    refreshModels: async () => true,
+    runtimeState,
+  }
+
+  await withServer(async ({ base }) => {
+    const blank = await (await fetch(`${base}/config?sessionId=sess-blank`)).json()
+    assert.equal(blank.active, true)
+    assert.equal(blank.isBlank, true)
+    assert.equal(blank.effective.tiers.plan.model, 'gemini-4-hydrogen')
+    assert.deepEqual(blank.catalog, ['gemini-4-neon-high', 'gemini-4-hydrogen-high'])
+
+    // Session-scoped override must NOT mutate global defaults.
+    const sessSave = await fetch(`${base}/config`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        sessionId: 'sess-active',
+        scope: 'session',
+        tiers: { plan: { model: 'gemini-4-neon-high', effort: '' } },
+        delegation: { allow: false, maxChildren: 0, maxDepth: 0 },
+      }),
+    })
+    assert.equal(sessSave.status, 200)
+    const afterSess = await sessSave.json()
+    assert.equal(afterSess.session.hasRoutes, true)
+    assert.equal(afterSess.session.hasBudget, true)
+    assert.equal(afterSess.effective.tiers.plan.model, 'gemini-4-neon-high')
+    assert.equal(afterSess.effective.delegation.allow, false)
+    assert.equal(config.planModel, 'gemini-4-hydrogen')
+
+    // Global write persists into config and clears session override when requested.
+    const globSave = await fetch(`${base}/config`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        sessionId: 'sess-active',
+        scope: 'global',
+        clearSession: true,
+        tiers: { review: { model: 'gemini-4-neon-high' } },
+        behavior: { skipStartupQuestions: false, interruptOnUserMessage: false },
+      }),
+    })
+    assert.equal(globSave.status, 200)
+    const afterGlob = await globSave.json()
+    assert.equal(afterGlob.session.hasRoutes, false)
+    assert.equal(config.reviewModel, 'gemini-4-neon-high')
+    assert.equal(config.skipStartupQuestions, false)
+    assert.equal(config.interruptOnUserMessage, false)
+
+    // Cross-site POST must be rejected.
+    const crossSite = await fetch(`${base}/config`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'sec-fetch-site': 'cross-site' },
+      body: JSON.stringify({ scope: 'global', behavior: { skipStartupQuestions: true } }),
+    })
+    assert.equal(crossSite.status, 403)
+  }, { ctx, configBridge })
 })

@@ -13,7 +13,7 @@
  * @module dsh-agy-mode/config-runtime
  */
 
-import { createReader, parseModelCatalog, unwrap } from './config-model.js'
+import { createReader, parseModelCatalog, readAllConfig, unwrap } from './config-model.js'
 import { createDashboardStore } from './dashboard-store.js'
 import { createDashboardHandler, ROUTE_PREFIX } from './dashboard-http.js'
 import { parseQuota } from './stream-parser.js'
@@ -26,6 +26,52 @@ export const DEFAULTS_SERVICE = 'agyModeDefaults'
 
 /** The telemetry service the preset-child row writes its calls into. */
 export const DASHBOARD_SERVICE = 'agyDashboard'
+
+/** Shared per-task runtime overrides (routes & delegation budgets) across Host UI and preset tools. */
+export const RUNTIME_STATE_SERVICE = 'agyRuntimeState'
+
+/** Maximum tracked task roots in the shared runtime state. */
+const MAX_RUNTIME_ROOTS = 200
+
+function boundedSet(map, key, value, maxEntries = MAX_RUNTIME_ROOTS) {
+  if (map.has(key)) map.delete(key)
+  map.set(key, value)
+  while (map.size > maxEntries) {
+    const oldest = map.keys().next().value
+    if (oldest === undefined) break
+    map.delete(oldest)
+  }
+}
+
+/**
+ * Create the shared Host-level per-task override store.
+ *
+ * `index.js` (inside the `agy` preset) and `dashboard-http.js` (on Host) both
+ * read and write here so a choice made via the quick UI pill, `/agy`, or the
+ * `agy_routes` / `agy_delegation_budget` tools stays synchronized immediately.
+ */
+export function createRuntimeState() {
+  const routes = new Map()
+  const budgets = new Map()
+  return {
+    routes,
+    budgets,
+    getRoutes: rootId => (rootId === undefined ? undefined : routes.get(rootId)),
+    setRoutes: (rootId, value) => {
+      if (rootId === undefined) return
+      if (value === undefined || value === null) routes.delete(rootId)
+      else boundedSet(routes, rootId, value)
+    },
+    clearRoutes: (rootId) => { if (rootId !== undefined) routes.delete(rootId) },
+    getBudget: rootId => (rootId === undefined ? undefined : budgets.get(rootId)),
+    setBudget: (rootId, value) => {
+      if (rootId === undefined) return
+      if (value === undefined || value === null) budgets.delete(rootId)
+      else boundedSet(budgets, rootId, value)
+    },
+    clearBudget: (rootId) => { if (rootId !== undefined) budgets.delete(rootId) },
+  }
+}
 
 /** How long a quota reading is reused before another probe is worth doing. */
 const QUOTA_TTL_MS = 60_000
@@ -101,16 +147,18 @@ export function mountConfig(ctx, config = {}, options = {}) {
   })
 
   /**
-   * Write one field into this entry.
+   * Write a partial patch of fields into this entry in one settings update.
    *
    * A refused write is retried briefly rather than dropped: the page may have
    * edited the entry between the read and the write, and a silent failure looks
    * exactly like a working control with nothing to show.
-   * @param field - config field name.
-   * @param value - the string to store.
-   * @returns whether the entry now carries the value.
+   * @param patch - map of config field names to values.
+   * @returns whether the entry now carries every field in the patch.
    */
-  const publish = async (field, value) => {
+  const publishPatch = async (patch) => {
+    const entries = Object.entries(patch ?? {}).filter(([, value]) => value !== undefined)
+    if (entries.length === 0) return true
+    const cleanPatch = Object.fromEntries(entries)
     for (let attempt = 0; attempt < PUBLISH_ATTEMPTS; attempt += 1) {
       if (disposed) return false
       const settings = settingsService ?? ctx.get('settings')
@@ -130,9 +178,9 @@ export function mountConfig(ctx, config = {}, options = {}) {
         await sleep(PUBLISH_RETRY_MS * (attempt + 1))
         continue
       }
-      if (row.value !== undefined && row.value[field] === value) return true
+      if (row.value !== undefined && entries.every(([field, value]) => row.value[field] === value)) return true
       try {
-        await settings.update(ENTRY_ID, { [field]: value }, row.revision)
+        await settings.update(ENTRY_ID, cleanPatch, row.revision)
         return true
       } catch {
         await sleep(PUBLISH_RETRY_MS * (attempt + 1))
@@ -140,6 +188,14 @@ export function mountConfig(ctx, config = {}, options = {}) {
     }
     return false
   }
+
+  /**
+   * Write one field into this entry.
+   * @param field - config field name.
+   * @param value - the value to store.
+   * @returns whether the entry now carries the value.
+   */
+  const publish = async (field, value) => publishPatch({ [field]: value })
 
   /**
    * Run `agy models` once and store the ids.
@@ -180,11 +236,14 @@ export function mountConfig(ctx, config = {}, options = {}) {
     }
   }
 
+  const runtimeState = options.runtimeState ?? createRuntimeState()
+
   // Resolve the service before any probe can run, so a reader is available even
   // if the CLI is missing. A caller that supplies no reader still gets the
   // config-derived one: registering `undefined` would leave the preset row
   // calling `undefined(name)` on every agy tool.
   ctx.provide(DEFAULTS_SERVICE, options.reader ?? createReader(config))
+  ctx.provide(RUNTIME_STATE_SERVICE, runtimeState)
 
   // One probe per mount, so the first visit to the page already has a catalog.
   // The settings service answers only after the Loader settles, so the first
@@ -300,10 +359,20 @@ export function mountConfig(ctx, config = {}, options = {}) {
   // The HTTP surface is optional: a profile without a web server must still load
   // this row, so `webServer` is injected rather than required.
   const quota = { read: query => probeQuota(query) }
+  const configBridge = {
+    read: () => readAllConfig(config),
+    writable: () => {
+      const settings = settingsService ?? ctx.get('settings')
+      return settings !== undefined && settings.writable === true
+    },
+    updateGlobal: patch => publishPatch(patch),
+    refreshModels: () => probeModels(),
+    runtimeState,
+  }
   ctx.inject(['webServer'], (webCtx) => {
     const webServer = webCtx.get('webServer')
     if (webServer === undefined || typeof webServer.register !== 'function') return
-    const { route } = createDashboardHandler({ ctx, store, quota })
+    const { route } = createDashboardHandler({ ctx, store, quota, configBridge })
     track(() => webServer.register(route), 'agy-mode.dashboard-route')
   })
 
@@ -315,5 +384,5 @@ export function mountConfig(ctx, config = {}, options = {}) {
   }, 'agy-mode.quota-probe')
 
   // Exposed so a test can drive one probe without waiting on a timer.
-  return { probeModels, publish, probeQuota, store, routePrefix: ROUTE_PREFIX }
+  return { probeModels, publish, publishPatch, probeQuota, store, runtimeState, routePrefix: ROUTE_PREFIX }
 }

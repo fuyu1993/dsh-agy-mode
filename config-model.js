@@ -49,20 +49,96 @@ export function readTier(config, tier) {
 }
 
 /**
+ * Clamp one numeric delegation limit to a safe non-negative integer.
+ * @param value - raw volatile or plain value.
+ * @param fallback - default when missing or invalid.
+ * @param max - upper safety bound.
+ */
+function clampInt(value, fallback, max) {
+  const raw = unwrap(value)
+  if (typeof raw !== 'number' || !Number.isFinite(raw)) return fallback
+  return Math.max(0, Math.min(max, Math.trunc(raw)))
+}
+
+/**
+ * Publish the persisted default delegation budget.
+ *
+ * Returns `undefined` when the row does not configure any delegation field
+ * (e.g., an older config row or a bare test fixture), so callers can tell
+ * "no persisted default exists" from "subagents explicitly disabled".
+ * @param config - this row's config, whose fields may be volatile references.
+ */
+export function readDelegationDefaults(config) {
+  if (config === undefined || config === null) return undefined
+  const rawAllow = unwrap(config.defaultAllowSubagents)
+  const rawChildren = unwrap(config.defaultMaxChildren)
+  const rawDepth = unwrap(config.defaultMaxDepth)
+  if (rawAllow === undefined && rawChildren === undefined && rawDepth === undefined) return undefined
+  const maxChildren = clampInt(rawChildren, 2, 16)
+  const maxDepth = clampInt(rawDepth, 1, 8)
+  const allow = (typeof rawAllow === 'boolean' ? rawAllow : true) && maxChildren > 0 && maxDepth > 0
+  return { allow, maxChildren, maxDepth }
+}
+
+/**
+ * Publish the persisted interactive behaviour switches.
+ * @param config - this row's config, whose fields may be volatile references.
+ */
+export function readBehaviorDefaults(config) {
+  const rawSkip = unwrap(config?.skipStartupQuestions)
+  const rawInterrupt = unwrap(config?.interruptOnUserMessage)
+  return {
+    skipStartupQuestions: typeof rawSkip === 'boolean' ? rawSkip : true,
+    interruptOnUserMessage: typeof rawInterrupt === 'boolean' ? rawInterrupt : true,
+  }
+}
+
+/**
+ * Read a complete plain snapshot of the configuration row.
+ * @param config - this row's config, whose fields may be volatile references.
+ */
+export function readAllConfig(config) {
+  const catalogRaw = unwrap(config?.modelCatalog)
+  const catalogAtRaw = unwrap(config?.modelCatalogAt)
+  return {
+    tiers: {
+      plan: readTier(config, 'plan'),
+      consult: readTier(config, 'consult'),
+      review: readTier(config, 'review'),
+    },
+    delegation: readDelegationDefaults(config) ?? { allow: true, maxChildren: 2, maxDepth: 1 },
+    behavior: readBehaviorDefaults(config),
+    catalog: typeof catalogRaw === 'string' && catalogRaw.length > 0
+      ? catalogRaw.split('\n').filter(id => id.length > 0)
+      : [],
+    catalogAt: typeof catalogAtRaw === 'string' ? catalogAtRaw : '',
+  }
+}
+
+/**
  * The value published on the Host context as `agyModeDefaults`.
  *
  * The answer carries `present: true` so the caller can tell "the page says this
  * tier is unset, use the CLI default" from "this row is not mounted at all".
  * Without that distinction a cleared field silently fell back to the row's own
  * default, which is exactly what the user was trying to clear.
+ *
+ * Helper methods on the function expose the persisted delegation budget and
+ * behaviour switches without breaking callers that invoke it directly as a
+ * function `agyModeDefaults(tier)`.
  * @param config - this row's config.
- * @returns a function returning one tier's live choices.
+ * @returns a function returning one tier's live choices, with `.delegation()`,
+ *   `.behavior()` and `.all()` accessors attached.
  */
 export function createReader(config) {
-  return function agyModeDefaults(tier) {
+  function agyModeDefaults(tier) {
     if (typeof tier !== 'string' || !TIERS.includes(tier)) return {}
     return { present: true, ...readTier(config, tier) }
   }
+  agyModeDefaults.delegation = () => readDelegationDefaults(config)
+  agyModeDefaults.behavior = () => readBehaviorDefaults(config)
+  agyModeDefaults.all = () => readAllConfig(config)
+  return agyModeDefaults
 }
 
 /**

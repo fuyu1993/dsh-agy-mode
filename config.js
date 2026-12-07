@@ -30,7 +30,16 @@ import { AGY_EFFORTS, createReader } from './config-model.js'
 import { mountConfig } from './config-runtime.js'
 
 // Re-exported so the Host row and its tests share one definition.
-export { AGY_EFFORTS, TIERS, createReader, parseModelCatalog, readTier } from './config-model.js'
+export {
+  AGY_EFFORTS,
+  TIERS,
+  createReader,
+  parseModelCatalog,
+  readAllConfig,
+  readBehaviorDefaults,
+  readDelegationDefaults,
+  readTier,
+} from './config-model.js'
 
 export const name = 'agy-planner-config'
 
@@ -69,6 +78,19 @@ export const Config = z.object({
   consultEffort: effort('low'),
   reviewModel: model('gemini-4-hydrogen', 'Review'),
   reviewEffort: effort('high'),
+  /** Default subagent delegation switches, persisted so new tasks need not re-ask. */
+  defaultAllowSubagents: z.boolean().default(true).volatile()
+    .description('Allow subagents by default for new Antigravity planner tasks.'),
+  defaultMaxChildren: z.number().default(2).volatile()
+    .description('Default maximum concurrent subagents per task.'),
+  defaultMaxDepth: z.number().default(1).volatile()
+    .description('Default maximum subagent recursion depth.'),
+  /** Skip the startup confirmation questionnaire when defaults are configured. */
+  skipStartupQuestions: z.boolean().default(true).volatile()
+    .description('Use persisted defaults directly instead of asking startup configuration questions.'),
+  /** Abort an in-flight agy subprocess when the user sends a new message. */
+  interruptOnUserMessage: z.boolean().default(true).volatile()
+    .description('Abort a running agy call when the user sends a new message so the agent responds immediately.'),
   /** Newline-joined ids from the last successful `agy models`; empty until it runs. */
   modelCatalog: z.string().default('').volatile(),
   /** When the catalog was read, so the page can say how fresh it is. */

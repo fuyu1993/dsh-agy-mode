@@ -21,6 +21,7 @@ import {
   resolveVerdict,
   summarise,
   transientHint,
+  workspaceSnapshot,
 } from '../index.js'
 
 function makeAgent({ id = 'root-1', parentSession = undefined, depth = 0, cwd = process.cwd() } = {}) {
@@ -160,7 +161,13 @@ function makeMockCtx({ spawnHandler, liveAgents = [], executors = {} } = {}) {
     }
   }
 
-  return { ctx, tools, guards, sessions, spawned, callTool, stopTurn, dashboards }
+  async function emit(event, payload) {
+    for (const fn of listeners.get(event) ?? []) {
+      await fn(payload)
+    }
+  }
+
+  return { ctx, tools, guards, listeners, sessions, spawned, callTool, stopTurn, emit, dashboards }
 }
 
 /** Subprocess wrapper that executes real `git` commands when spawned, and mocks `agy`. */
@@ -406,6 +413,13 @@ test('review gate: subagent edits mark root dirty, empty fail locks gate, and ed
   }
 })
 
+/** Extract the prompt passed to a spawned `agy` process (stdin first, else `--print` argv). */
+function promptFromSpawn(opts) {
+  if (typeof opts?.stdio?.stdin?.data === 'string') return opts.stdio.stdin.data
+  const idx = opts?.argv?.indexOf('--print') ?? -1
+  return idx >= 0 ? opts.argv[idx + 1] : ''
+}
+
 test('collectDiff includes untracked files, skips binaries, and captures mid-task commits', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'dsh-agy-diff-'))
   try {
@@ -420,7 +434,7 @@ test('collectDiff includes untracked files, skips binaries, and captures mid-tas
     const root = makeAgent({ id: 'root-1', depth: 0, cwd: dir })
     const { ctx, callTool } = makeMockCtx({
       spawnHandler: withRealGit((opts) => {
-        lastPrompt = opts.argv[opts.argv.indexOf('--print') + 1]
+        lastPrompt = promptFromSpawn(opts)
         return {
           exitCode: 0,
           stdout: JSON.stringify({
@@ -769,7 +783,7 @@ test('a review prompt keeps the rubric and requirement when the diff is huge', a
     let prompt
     const { ctx, sessions, callTool } = makeMockCtx({
       spawnHandler: withRealGit((opts) => {
-        prompt = opts.argv[opts.argv.indexOf('--print') + 1]
+        prompt = promptFromSpawn(opts)
         return {
           exitCode: 0,
           stdout: JSON.stringify({
@@ -781,7 +795,7 @@ test('a review prompt keeps the rubric and requirement when the diff is huge', a
       }),
     })
     sessions.set('root-1', root.agent.session)
-    apply(ctx, {})
+    apply(ctx, { useStdin: false })
 
     await callTool('agy_review', {
       requirements: 'The value must be the string "中" repeated.',
@@ -817,7 +831,7 @@ test('editor state does not enter the review diff', async () => {
     let prompt
     const { ctx, sessions, callTool } = makeMockCtx({
       spawnHandler: withRealGit((opts) => {
-        prompt = opts.argv[opts.argv.indexOf('--print') + 1]
+        prompt = promptFromSpawn(opts)
         return {
           exitCode: 0,
           stdout: JSON.stringify({
@@ -829,7 +843,7 @@ test('editor state does not enter the review diff', async () => {
       }),
     })
     sessions.set('root-1', root.agent.session)
-    apply(ctx, {})
+    apply(ctx, { useStdin: false })
 
     await callTool('agy_review', {}, root.agent)
     assert.match(prompt, /feature\.js/)
@@ -1138,7 +1152,7 @@ test('collectDiff skips an untracked symlink instead of quoting its target', asy
     const root = makeAgent({ id: 'root-1', depth: 0, cwd: dir })
     const { ctx, callTool } = makeMockCtx({
       spawnHandler: withRealGit((opts) => {
-        lastPrompt = opts.argv[opts.argv.indexOf('--print') + 1]
+        lastPrompt = promptFromSpawn(opts)
         return {
           exitCode: 0,
           stdout: JSON.stringify({
@@ -1636,5 +1650,286 @@ test('the quota snapshot carries Beijing reset times end to end', async () => {
     assert.equal(fiveHour.beijing, undefined)
   } finally {
     rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('turn-stopping emits a DSH v4 folded plugin:agy-mode notice instead of a user bubble', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-agy-notice-'))
+  try {
+    const root = makeAgent({ id: 'root-notice', depth: 0, cwd: dir })
+    const { ctx, callTool, emit } = makeMockCtx()
+    apply(ctx)
+
+    await callTool('edit', { path: 'a.js' }, root.agent)
+    await emit('agent/turn-stopping', { agent: root.agent, turn: 1 })
+
+    assert.equal(root.steered.length, 1)
+    assert.deepEqual(root.steered[0].source, {
+      kind: 'plugin:agy-mode',
+      form: 'notice',
+      summary: '质量闸门提醒：工作区变更尚未通过 agy_review 验收',
+    })
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('persisted default delegation budget applies without agy_delegation_budget and can be overridden per task', async () => {
+  const { createReader } = await import('../config-model.js')
+  const root = makeAgent({ id: 'root-def', depth: 0 })
+  const child = makeAgent({ id: 'child-def', parentSession: 'root-def', depth: 1 })
+  const reader = createReader({
+    defaultAllowSubagents: { get: () => true },
+    defaultMaxChildren: { get: () => 2 },
+    defaultMaxDepth: { get: () => 1 },
+  })
+
+  const { ctx, callTool, guards } = makeMockCtx()
+  const baseGet = ctx.get
+  ctx.get = name => (name === 'agyModeDefaults' ? reader : baseGet(name))
+  apply(ctx)
+
+  const checkGuard = exec => {
+    for (const guard of guards) {
+      const denied = guard(exec)
+      if (denied !== undefined) return denied
+    }
+    return undefined
+  }
+
+  // Persisted defaults immediately allow depth-1 delegation without asking first.
+  assert.equal(checkGuard({ name: 'subagent', agent: root.agent }), undefined)
+  // Depth limit (1) is still enforced from persisted defaults.
+  assert.match(checkGuard({ name: 'subagent', agent: child.agent }), /1 delegation level/)
+
+  // Per-task override wins over persisted defaults.
+  await callTool('agy_delegation_budget', { allow: false, maxChildren: 0, maxDepth: 0 }, root.agent)
+  assert.match(checkGuard({ name: 'subagent', agent: root.agent }), /no subagents/)
+})
+
+test('dynamic startup policy respects skipStartupQuestions toggle', async () => {
+  const { createReader } = await import('../config-model.js')
+  let skip = true
+  const reader = createReader({
+    planModel: { get: () => 'gemini-4-neon' },
+    planEffort: { get: () => 'high' },
+    defaultAllowSubagents: { get: () => true },
+    defaultMaxChildren: { get: () => 2 },
+    defaultMaxDepth: { get: () => 1 },
+    skipStartupQuestions: { get: () => skip },
+  })
+  const vars = new Map()
+  const contexts = []
+  const systemPrompt = {
+    variable: (name, fn) => { vars.set(name, fn); return () => vars.delete(name) },
+    context: (entry) => { contexts.push(entry); return () => {} },
+  }
+  const { ctx } = makeMockCtx()
+  const baseGet = ctx.get
+  ctx.get = name => (name === 'agyModeDefaults' ? reader : (name === 'systemPrompt' ? systemPrompt : baseGet(name)))
+  apply(ctx)
+
+  assert.equal(contexts.some(c => c.text === '{{agy_startup_policy}}'), true)
+  const provider = vars.get('agy_startup_policy')
+  assert.equal(typeof provider, 'function')
+  assert.match(provider(), /Do NOT ask the user to confirm models/)
+  skip = false
+  assert.match(provider(), /Startup confirmation is enabled/)
+})
+
+test('agy_consult(mode: "review") routes to the review tier while recording tool agy_consult', async () => {
+  const root = makeAgent({ id: 'root-rev-route', depth: 0 })
+  const seenArgv = []
+  const recorded = []
+  const { ctx, callTool } = makeMockCtx({
+    spawnHandler: (opts) => {
+      seenArgv.push(opts.argv)
+      return {
+        exitCode: 0,
+        stdout: JSON.stringify({ status: 'SUCCESS', conversation_id: 'c-rev', num_turns: 1, response: 'looks good' }),
+        stderr: '',
+      }
+    },
+  })
+  const baseGet = ctx.get
+  ctx.get = name => (name === 'agyDashboard' ? {
+    startCall: info => { recorded.push(info); return 'call-rev-1' },
+    pushConsole: () => {},
+    markAttempt: () => {},
+    previewUsage: () => {},
+    finishCall: () => {},
+    annotateCall: () => {},
+  } : baseGet(name))
+
+  apply(ctx, {
+    planModel: 'model-plan',
+    planEffort: 'medium',
+    consultModel: 'model-quick',
+    consultEffort: 'low',
+    reviewModel: 'model-review',
+    reviewEffort: 'xhigh',
+  })
+
+  await callTool('agy_consult', { prompt: 'Critique this', mode: 'review' }, root.agent)
+  assert.equal(seenArgv.length, 1)
+  assert.equal(seenArgv[0][seenArgv[0].indexOf('--model') + 1], 'model-review')
+  assert.equal(seenArgv[0][seenArgv[0].indexOf('--effort') + 1], 'xhigh')
+  assert.equal(recorded[0].tool, 'agy_consult')
+  assert.equal(recorded[0].tier, 'review')
+})
+
+test('runAgy sends prompt over stdin by default and falls back once to --print argv for older CLIs', async () => {
+  const root = makeAgent({ id: 'root-stdin', depth: 0 })
+  const calls = []
+  const { ctx, callTool } = makeMockCtx({
+    spawnHandler: (opts) => {
+      calls.push({ argv: [...opts.argv], stdin: opts.stdio?.stdin })
+      if (calls.length === 1) {
+        // Simulate an older CLI that rejects --input-format / stdin without --print.
+        return {
+          exitCode: 1,
+          stdout: '',
+          stderr: 'error: flag provided but not defined: -input-format',
+        }
+      }
+      return {
+        exitCode: 0,
+        stdout: JSON.stringify({ status: 'SUCCESS', conversation_id: 'c-s', num_turns: 1, response: 'ok' }),
+        stderr: '',
+      }
+    },
+  })
+  apply(ctx)
+
+  const first = await callTool('agy_consult', { prompt: 'hello stdin' }, root.agent)
+  assert.equal(first.value.text, 'ok')
+  // First attempt tried stdin without --print.
+  assert.equal(calls[0].argv.includes('--print'), false)
+  assert.equal(calls[0].argv.includes('--input-format'), true)
+  assert.equal(calls[0].stdin?.data, 'hello stdin')
+  // Second attempt fell back to --print argv with stdin ignored.
+  assert.equal(calls[1].argv[calls[1].argv.indexOf('--print') + 1], 'hello stdin')
+  assert.equal(calls[1].stdin, 'ignore')
+
+  // Subsequent calls remember the fallback and go directly to argv.
+  await callTool('agy_consult', { prompt: 'second call' }, root.agent)
+  assert.equal(calls.length, 3)
+  assert.equal(calls[2].argv[calls[2].argv.indexOf('--print') + 1], 'second call')
+})
+
+test('agent/inbox/inserted interrupts an in-flight agy call on user messages and ignores plugin notices', async () => {
+  const root = makeAgent({ id: 'root-int', depth: 0 })
+  let capturedSignal
+  const { ctx, callTool, emit } = makeMockCtx({
+    spawnHandler: (opts) => {
+      capturedSignal = opts.signal
+      return new Promise((resolve) => {
+        opts.signal?.addEventListener('abort', () => resolve({ exitCode: 143, stdout: '', stderr: '' }), { once: true })
+      })
+    },
+  })
+  apply(ctx)
+
+  const pending = callTool('agy_consult', { prompt: 'slow task' }, root.agent)
+  await new Promise(resolve => setTimeout(resolve, 20))
+  assert.equal(capturedSignal.aborted, false)
+
+  // Plugin notice must NOT interrupt the running call.
+  await emit('agent/inbox/inserted', {
+    agent: root.agent,
+    message: { role: 'user', source: { kind: 'plugin:agy-mode', form: 'notice', summary: 'hi' } },
+  })
+  assert.equal(capturedSignal.aborted, false)
+
+  // Real user message MUST abort the running call immediately.
+  await emit('agent/inbox/inserted', {
+    agent: root.agent,
+    message: { role: 'user', source: { kind: 'user' } },
+  })
+  assert.equal(capturedSignal.aborted, true)
+  await assert.rejects(pending, /interrupted because the user sent a new message/)
+})
+
+test('non-Git workspaces use snapshot fallback for fingerprint and agy_review diff', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-agy-nongit-'))
+  try {
+    writeFileSync(join(dir, 'index.html'), '<h1>v1</h1>\n')
+    mkdirSync(join(dir, 'node_modules'), { recursive: true })
+    writeFileSync(join(dir, 'node_modules', 'ignored.js'), 'noise\n')
+
+    const snap = await workspaceSnapshot(dir)
+    assert.deepEqual(snap.entries.map(e => e.relPath), ['index.html'])
+    assert.equal(snap.skippedNoise, 1)
+
+    let lastPrompt = ''
+    const root = makeAgent({ id: 'root-nongit', depth: 0, cwd: dir })
+    const { ctx, callTool, emit } = makeMockCtx({
+      spawnHandler: withRealGit((opts) => {
+        lastPrompt = promptFromSpawn(opts)
+        return {
+          exitCode: 0,
+          stdout: JSON.stringify({
+            status: 'SUCCESS',
+            conversation_id: 'c-ng',
+            num_turns: 1,
+            response: '',
+            structured_output: { verdict: 'pass', summary: 'clean prototype', findings: [] },
+          }),
+          stderr: '',
+        }
+      }),
+    })
+    apply(ctx)
+
+    // Read-only shell in a non-Git folder must NOT dirty the review gate.
+    await callTool('bash', { command: 'ls' }, root.agent)
+    await emit('agent/turn-stopping', { agent: root.agent, turn: 1 })
+    assert.equal(root.steered.length, 0)
+
+    // Real file creation marks dirty and feeds into agy_review under scope "diff".
+    await callTool('write', { path: 'app.svg' }, root.agent)
+    writeFileSync(join(dir, 'app.svg'), '<svg viewBox="0 0 100 100"></svg>\n')
+    const shotPath = join(dir, 'render.png')
+    writeFileSync(shotPath, Buffer.from([137, 80, 78, 71]))
+
+    const review = await callTool('agy_review', {
+      requirements: 'Render a crisp SVG',
+      screenshots: ['render.png'],
+      artifacts: ['app.svg'],
+    }, root.agent)
+    assert.equal(review.value.scope, 'diff')
+    assert.equal(review.value.verdict, 'pass')
+    assert.match(lastPrompt, /non-git workspace/)
+    assert.match(lastPrompt, /<svg viewBox="0 0 100 100"><\/svg>/)
+    assert.match(lastPrompt, /Visual screenshots to inspect/)
+    assert.match(lastPrompt, /render\.png/)
+    assert.match(lastPrompt, /Generated deliverables \/ artifacts to inspect/)
+    assert.doesNotMatch(lastPrompt, /node_modules/)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('agy_review rejects screenshot paths outside the workspace', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-agy-shot-in-'))
+  const outside = mkdtempSync(join(tmpdir(), 'dsh-agy-shot-out-'))
+  try {
+    const externalShot = join(outside, 'secret.png')
+    writeFileSync(externalShot, Buffer.from([137, 80, 78, 71]))
+    const root = makeAgent({ id: 'root-shot', depth: 0, cwd: dir })
+    const { ctx, sessions, callTool } = makeMockCtx()
+    sessions.set('root-shot', root.agent.session)
+    apply(ctx)
+
+    await assert.rejects(
+      callTool('agy_review', {
+        work: 'visual check',
+        screenshots: [externalShot],
+      }, root.agent),
+      /outside the allowed workspace roots/,
+    )
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+    rmSync(outside, { recursive: true, force: true })
   }
 })

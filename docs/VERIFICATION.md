@@ -16,6 +16,52 @@ Run `npm test` (or `node --test`) to execute `test/index.test.js`, which verifie
 
 30 tests in total as of 0.4.6.
 
+### 0.6.0
+
+`npm test` is now 99 tests across five files, and `npm run check:drift` runs the
+preset comparison against the installed DSH.
+
+New behaviour covered:
+
+- **Folded notices.** `agent/turn-stopping` steers with
+  `source: { kind: 'plugin:agy-mode', form: 'notice', summary }`, so the review
+  reminder no longer renders as a user bubble.
+- **Persisted defaults.** With a reader carrying `defaultAllowSubagents` /
+  `defaultMaxChildren` / `defaultMaxDepth`, the guard allows depth-1 delegation
+  without `agy_delegation_budget`, still enforces the depth cap, and lets a
+  per-task answer override the default.
+- **Startup policy.** The injected `agy_startup_policy` variable tells DSH not to
+  ask when defaults exist, and reverts to the questionnaire wording when
+  `skipStartupQuestions` is off.
+- **Tier routing.** `agy_consult` with `mode: "review"` reaches the review tier
+  while the dashboard still records `tool: 'agy_consult'`.
+- **stdin prompts.** The first attempt omits `--print`, sends the prompt as
+  `stdio.stdin.data`, and falls back to `--print` argv once when the CLI rejects
+  `--input-format`; later calls stay on the fallback.
+- **Interruption.** A `source.kind === 'user'` message aborts the in-flight
+  subprocess and rejects with an interruption message, while a
+  `plugin:agy-mode` notice leaves it running.
+- **Non-git workspaces.** `workspaceSnapshot` filters noise and skips symlinks;
+  a read-only shell call does not dirty the gate, a created file does, and the
+  review prompt is built from the snapshot (with screenshots and artifacts
+  listed) instead of forcing a cold start.
+- **Screenshot scope.** A screenshot path outside the allowed roots is refused
+  before any prompt is built.
+- **Quick config route.** `GET/POST /api/agy-dashboard/config` reports preset and
+  blank-session state, writes per-session overrides without touching defaults,
+  persists global defaults, clears overrides, and rejects a cross-site POST.
+- **Client slots.** The bundle registers the hero pill, the header pill, both
+  `tool.call.toolview` keys and the `/agy` command; a finished review and a
+  running consult tool view both render.
+- **Preset drift.** The parser handles nested groups and YAML block scalars; the
+  live comparison against the installed `preset-standard` passes.
+
+Verified by hand on this machine (agy 1.5.18): the CLI accepts a prompt on stdin
+with no `--print` (`--input-format text`, `--output-format stream-json`,
+`--conversation`, `--json-schema` all accepted alongside it), and returns a
+normal result event. `--print -` and `--print ""` do not work, which is why the
+stdin path omits `--print` entirely.
+
 ### 0.4.5
 
 Two defects found by an audit, both reachable in ordinary use.

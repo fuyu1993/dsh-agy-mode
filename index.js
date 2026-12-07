@@ -30,7 +30,7 @@
 
 import { homedir, tmpdir } from 'node:os'
 import { createHash, randomUUID } from 'node:crypto'
-import { lstat, readFile, realpath, stat, unlink } from 'node:fs/promises'
+import { lstat, readdir, readFile, realpath, stat, unlink } from 'node:fs/promises'
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { createStreamParser, normaliseResult } from './stream-parser.js'
 
@@ -84,6 +84,20 @@ export const PROMPT_LIMIT_BYTES = process.platform === 'linux'
   : process.platform === 'win32'
     ? 26_000
     : 500_000
+
+/**
+ * Byte ceiling when the prompt is delivered over stdin instead of argv.
+ *
+ * Stdin bypasses OS argv limits (26KB on Windows, 120KB on Linux) and keeps
+ * code/diff text out of process listings (`ps`), while still bounding memory.
+ */
+export const STDIN_PROMPT_LIMIT_BYTES = 1_000_000
+
+/** Maximum files walked during a lightweight non-Git workspace snapshot. */
+const NON_GIT_MAX_FILES = 200
+
+/** Maximum directory nesting depth for a non-Git workspace snapshot. */
+const NON_GIT_MAX_DEPTH = 6
 
 /** Schema agy fills for one review, so the verdict is machine-readable. */
 const REVIEW_SCHEMA = {
@@ -336,6 +350,66 @@ export function isUntrackedNoise(relPath) {
 }
 
 /**
+ * Lightweight, symlink-safe snapshot of a non-Git directory.
+ *
+ * Walks `cwd` up to `maxDepth` / `maxFiles`, skipping `.git`, symlinks, and
+ * `UNTRACKED_NOISE_RE` directories so prototype folders (HTML/SVG/scripts)
+ * support both read-only shell detection and diff-first reviews.
+ * @param cwd - workspace root directory.
+ * @param options - `{ maxFiles, maxDepth }`.
+ * @returns `{ entries: Array<{ relPath, size, mtimeMs }>, skippedNoise: number, truncated: boolean }`.
+ */
+export async function workspaceSnapshot(cwd, { maxFiles = NON_GIT_MAX_FILES, maxDepth = NON_GIT_MAX_DEPTH } = {}) {
+  const root = resolve(cwd)
+  const entries = []
+  let skippedNoise = 0
+  let truncated = false
+
+  async function walk(dir, prefix, depth) {
+    if (entries.length >= maxFiles) {
+      truncated = true
+      return
+    }
+    let items
+    try {
+      items = await readdir(dir, { withFileTypes: true })
+    } catch {
+      return
+    }
+    items.sort((a, b) => a.name.localeCompare(b.name))
+    for (const item of items) {
+      if (entries.length >= maxFiles) {
+        truncated = true
+        return
+      }
+      if (item.name === '.git') continue
+      const relPath = prefix === '' ? item.name : `${prefix}/${item.name}`
+      if (isUntrackedNoise(relPath)) {
+        skippedNoise += 1
+        continue
+      }
+      if (item.isSymbolicLink()) continue
+      const absPath = join(dir, item.name)
+      if (item.isDirectory()) {
+        if (depth < maxDepth) await walk(absPath, relPath, depth + 1)
+        continue
+      }
+      if (!item.isFile()) continue
+      try {
+        const info = await lstat(absPath)
+        if (info.isSymbolicLink() || !info.isFile()) continue
+        entries.push({ relPath, size: info.size, mtimeMs: Math.trunc(info.mtimeMs) })
+      } catch {
+        // File vanished mid-walk; ignore.
+      }
+    }
+  }
+
+  await walk(root, '', 0)
+  return { entries, skippedNoise, truncated }
+}
+
+/**
  * Format untracked non-binary text files into synthetic diff blocks within a
  * unit budget. Editor state directories are skipped before they consume any.
  * @param cwd - repository root.
@@ -501,12 +575,17 @@ export function apply(ctx, config = {}) {
   const maxReviewRounds = config.maxReviewRounds ?? 3
   /**
    * Total prompt budget in `promptUnits` (bytes on POSIX, UTF-16 units on
-   * win32). `maxPromptBytes` is the honest name; `maxPromptChars` is still read
-   * so an existing row keeps its intent instead of reverting to the default.
+   * win32). `argvPromptLimit` bounds the legacy `--print` argv path; when
+   * delivering prompts over stdin, `stdinPromptLimit` removes the OS argv cap.
    */
-  const promptLimit = Math.min(
-    config.maxPromptBytes ?? config.maxPromptChars ?? PROMPT_LIMIT_BYTES,
+  const configuredPromptCap = config.maxPromptBytes ?? config.maxPromptChars
+  const argvPromptLimit = Math.min(
+    configuredPromptCap ?? PROMPT_LIMIT_BYTES,
     PROMPT_LIMIT_BYTES,
+  )
+  const stdinPromptLimit = Math.min(
+    configuredPromptCap ?? STDIN_PROMPT_LIMIT_BYTES,
+    STDIN_PROMPT_LIMIT_BYTES,
   )
   /**
    * Ceiling for the diff on its own. The review prompt is budgeted from the
@@ -515,17 +594,25 @@ export function apply(ctx, config = {}) {
    */
   const diffBudgetUnits = Math.min(
     config.diffMaxBytes ?? config.diffMaxChars ?? 48_000,
-    promptLimit,
+    stdinPromptLimit,
   )
   /** Extra attempts for a transient gateway or throttle failure. */
   const retries = config.retries ?? 1
 
   /**
-   * The user's delegation answer, keyed by the root Session it belongs to so
-   * every descendant inherits one budget. Not durable by design: a new task
-   * asks again.
+   * Shared per-task state hosted on `agy-planner-config` when mounted, so
+   * quick UI / `/agy` edits and `agy_routes` / `agy_delegation_budget` tools
+   * observe the exact same overrides. Falls back to local maps in standalone
+   * tests.
    */
-  const budgets = new Map()
+  const sharedRuntimeState = ctx.get('agyRuntimeState')
+
+  /**
+   * Per-task delegation override, keyed by root Session id so every descendant
+   * inherits one budget. Falls back to the persisted defaults on
+   * `agy-planner-config` when no per-task override has been set.
+   */
+  const budgets = sharedRuntimeState?.budgets ?? new Map()
 
   /**
    * Whether agy may be pointed outside the session workspace.
@@ -541,10 +628,10 @@ export function apply(ctx, config = {}) {
 
   /**
    * User-chosen model/effort overrides per task root (`plan`, `consult`, `review`),
-   * recorded via `agy_routes` so subagents and compacted turns do not drift back
-   * to static defaults.
+   * recorded via `agy_routes` or the quick UI so subagents and compacted turns
+   * do not drift back to static defaults.
    */
-  const routes = new Map()
+  const routes = sharedRuntimeState?.routes ?? new Map()
 
   /**
    * agy conversations, keyed by the task root, so a follow-up resumes instead of
@@ -564,6 +651,16 @@ export function apply(ctx, config = {}) {
    */
   let streamJsonSupported = true
 
+  /**
+   * Whether this `agy` build accepts the prompt on stdin (`--input-format text`
+   * without `--print`). Discovered once: an older CLI that requires `--print`
+   * falls back to argv automatically and stays there.
+   */
+  let stdinPromptSupported = config.useStdin !== false
+
+  /** Active per-root abort controllers so a new user message can interrupt in-flight agy calls. */
+  const activeControllers = new Map()
+
   /** Per-task-root mutex so parallel calls do not race on the same agy conversation. */
   const conversationLocks = new Map()
 
@@ -572,6 +669,9 @@ export function apply(ctx, config = {}) {
 
   /** Base commit SHA captured before first mutation for `(rootId, cwd)`, so mid-task commits stay reviewable. */
   const baseHeads = new Map()
+
+  /** Baseline file snapshot captured before first mutation for non-Git `(rootId, cwd)` directories. */
+  const baseSnapshots = new Map()
 
   /**
    * Per-task-root review gate state:
@@ -734,7 +834,7 @@ export function apply(ctx, config = {}) {
     return { exitCode, stdout: textOf(handle.collected.stdout), stderr: textOf(handle.collected.stderr) }
   }
 
-  /** Capture the initial HEAD commit for `(rootId, cwd)` if not yet recorded. */
+  /** Capture the initial HEAD commit (or non-Git file snapshot) before first mutation. */
   async function ensureBaseHead(rootId, cwd, signal) {
     if (rootId === undefined || cwd === undefined) return undefined
     const key = `${rootId}\0${cwd}`
@@ -748,17 +848,32 @@ export function apply(ctx, config = {}) {
           return sha
         }
       }
+      const inGit = await runCommand(['git', 'rev-parse', '--is-inside-work-tree'], cwd, signal, 1024)
+      if (inGit.exitCode === 0) return undefined
     } catch {
-      // Not a git repo or unborn HEAD; ignore.
+      // Not a git repo or git unavailable; fall through to non-Git snapshot.
+    }
+    if (!baseSnapshots.has(key)) {
+      const snap = await workspaceSnapshot(cwd)
+      const map = new Map(snap.entries.map(item => [item.relPath, { size: item.size, mtimeMs: item.mtimeMs }]))
+      boundedSet(baseSnapshots, key, map)
     }
     return undefined
   }
 
-  /** Compute a lightweight working-tree + HEAD fingerprint for shell-only dirty checks. */
+  /** Compute a lightweight working-tree + HEAD fingerprint (with non-Git snapshot fallback). */
   async function repoFingerprint(cwd, signal) {
     try {
       const status = await runCommand(['git', 'status', '--porcelain', '-uall'], cwd, signal, 512 * 1024)
-      if (status.exitCode !== 0) return undefined
+      if (status.exitCode !== 0) {
+        const snap = await workspaceSnapshot(cwd)
+        const hash = createHash('sha256')
+        hash.update('NON_GIT')
+        for (const item of snap.entries) {
+          hash.update(`\0${item.relPath}:${item.size}:${item.mtimeMs}`)
+        }
+        return hash.digest('hex')
+      }
       const head = await runCommand(['git', 'rev-parse', '--verify', 'HEAD'], cwd, signal, 4096)
       let diff = head.exitCode === 0
         ? await runCommand(['git', '--no-pager', 'diff', 'HEAD'], cwd, signal, 4 * 1024 * 1024)
@@ -800,7 +915,17 @@ export function apply(ctx, config = {}) {
       }
       return hash.digest('hex')
     } catch {
-      return undefined
+      try {
+        const snap = await workspaceSnapshot(cwd)
+        const hash = createHash('sha256')
+        hash.update('NON_GIT')
+        for (const item of snap.entries) {
+          hash.update(`\0${item.relPath}:${item.size}:${item.mtimeMs}`)
+        }
+        return hash.digest('hex')
+      } catch {
+        return undefined
+      }
     }
   }
 
@@ -900,28 +1025,163 @@ export function apply(ctx, config = {}) {
     }
   }
 
-  // Enforce the user's answer on every delegated start. A guard is monotonic:
+  /**
+   * Resolve and validate a file path (screenshot or deliverable artifact) for
+   * `agy_review` so callers cannot point agy outside allowed workspace roots.
+   */
+  async function assertAllowedFile(rawPath, cwd, exec) {
+    const resolved = isAbsolute(rawPath) ? rawPath : resolve(cwd, rawPath)
+    let target
+    try {
+      target = await realpath(resolved)
+    } catch {
+      return { requested: rawPath, missing: true }
+    }
+    try {
+      const info = await stat(target)
+      if (!info.isFile()) return { requested: rawPath, missing: true }
+    } catch {
+      return { requested: rawPath, missing: true }
+    }
+    if (!allowExternalCwd) {
+      const session = exec?.agent?.session
+      const workingDirectory = ctx.get('workingDirectory')
+      let workspace
+      if (workingDirectory !== undefined && session !== undefined) {
+        try { workspace = workingDirectory.get(session) } catch {}
+      }
+      workspace ??= session?.header.cwd ?? cwd
+      const roots = []
+      for (const candidate of [workspace, cwd, ...allowedRoots]) {
+        if (candidate === undefined) continue
+        try { roots.push(await realpath(candidate)) } catch {}
+      }
+      const inside = roots.some((root) => {
+        const rel = relative(root, target)
+        return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel))
+      })
+      if (!inside) {
+        throw new Error(`review file ${rawPath} is outside the allowed workspace roots.`)
+      }
+    }
+    return { requested: rawPath, path: target, missing: false }
+  }
+
+  /** Whether a new user message should abort in-flight agy calls for that task. */
+  function shouldInterruptOnUserMessage() {
+    const hosted = ctx.get('agyModeDefaults')?.behavior?.()
+    if (typeof hosted?.interruptOnUserMessage === 'boolean') return hosted.interruptOnUserMessage
+    return config.interruptOnUserMessage ?? true
+  }
+
+  /** Whether startup confirmation questions should be skipped in favour of persisted defaults. */
+  function shouldSkipStartupQuestions() {
+    const hosted = ctx.get('agyModeDefaults')?.behavior?.()
+    if (typeof hosted?.skipStartupQuestions === 'boolean') return hosted.skipStartupQuestions
+    return config.skipStartupQuestions ?? true
+  }
+
+  /** Abort every in-flight agy call belonging to `rootId`. */
+  function interruptActiveCalls(rootId) {
+    const active = activeControllers.get(rootId)
+    if (active === undefined || active.size === 0) return 0
+    let count = 0
+    for (const entry of active) {
+      if (entry.interrupted) continue
+      entry.interrupted = true
+      count += 1
+      try {
+        entry.controller.abort(new Error('Interrupted by a new user message'))
+      } catch {
+        // Already aborted.
+      }
+    }
+    return count
+  }
+
+  /** Read the effective delegation budget for a task root (per-task override, else persisted default). */
+  function effectiveDelegationBudget(rootId) {
+    const override = rootId === undefined ? undefined : budgets.get(rootId)
+    if (override !== undefined) return override
+    const hosted = ctx.get('agyModeDefaults')?.delegation?.()
+    if (hosted !== undefined) return hosted
+    return undefined
+  }
+
+  // Enforce the delegation budget on every delegated start. A guard is monotonic:
   // once it denies a call, no later listener can turn that call back on.
   ctx.effect(() => ctx.tools.guard((execution) => {
     if (!DELEGATION_TOOLS.has(execution.name) || execution.agent === undefined) return undefined
     const rootId = rootIdOf(execution.agent)
-    const budget = budgets.get(rootId)
+    const budget = effectiveDelegationBudget(rootId)
     if (budget === undefined) {
       return 'No delegation budget has been set for this task. Ask the user (subagents allowed? how many at once? how deep?), then call `agy_delegation_budget`.'
     }
     if (!budget.allow) {
-      return 'The user allowed no subagents for this task. Carry the work out directly.'
+      return 'The task allows no subagents. Carry the work out directly (or enable subagents via `/agy` or `agy_delegation_budget`).'
     }
     const depth = depthOf(execution.agent)
     if (depth + 1 > budget.maxDepth) {
-      return `The user allowed ${budget.maxDepth} delegation level(s); this agent is already at depth ${depth}. Carry the work out directly.`
+      return `Only ${budget.maxDepth} delegation level(s) are allowed; this agent is already at depth ${depth}. Carry the work out directly.`
     }
     const live = liveDescendants(rootId)
     if (live >= budget.maxChildren) {
-      return `The user allowed ${budget.maxChildren} running subagent(s) and ${live} are running. Wait for one to finish, or carry the work out directly.`
+      return `Only ${budget.maxChildren} running subagent(s) are allowed and ${live} are running. Wait for one to finish, or carry the work out directly.`
     }
     return undefined
   }), 'agy-mode.delegation-guard')
+
+  // Dynamic startup policy injected into the system prompt so toggling
+  // `skipStartupQuestions` on the Plugins page or quick UI takes effect at once.
+  ctx.effect(() => {
+    const systemPrompt = ctx.get('systemPrompt')
+    if (systemPrompt === undefined || typeof systemPrompt.variable !== 'function' || typeof systemPrompt.context !== 'function') {
+      return () => {}
+    }
+    const disposeVar = systemPrompt.variable('agy_startup_policy', () => {
+      const plan = resolveTierRoute(undefined, 'plan')
+      const consult = resolveTierRoute(undefined, 'consult')
+      const review = resolveTierRoute(undefined, 'review')
+      const fmt = tier => `${tier.model ?? '(cli default)'} / ${tier.effort ?? '(model default)'}`
+      const budget = ctx.get('agyModeDefaults')?.delegation?.()
+      const budgetLine = budget === undefined
+        ? 'not configured yet'
+        : (budget.allow ? `allowed (max ${budget.maxChildren} concurrent, depth ${budget.maxDepth})` : 'disabled')
+      if (shouldSkipStartupQuestions() && budget !== undefined) {
+        return [
+          'Active Antigravity defaults are already configured and persisted:',
+          `- agy routes: plan=${fmt(plan)}, consult=${fmt(consult)}, review=${fmt(review)}`,
+          `- delegation budget: ${budgetLine}`,
+          'Do NOT ask the user to confirm models, reasoning efforts, or delegation budget before starting work — proceed directly to inspecting the workspace and calling `agy_consult`. Only call `ask_user_question` when the task itself has material ambiguity or user-owned product choices you cannot discover by inspection. The user can change models or budgets at any time via the header/hero control, `/agy`, or by asking you.',
+        ].join('\n')
+      }
+      return [
+        'Startup confirmation is enabled (or defaults are incomplete). Before the first piece of real work in a session, call `agy_models` and ask the user once with `ask_user_question` (putting active defaults as the first `(Recommended)` option) to confirm:',
+        '1. agy model & reasoning effort,',
+        '2. subagent delegation budget (allowed, max concurrent, max depth),',
+        '3. any task requirements or ambiguities you cannot discover by inspection.',
+        'Then call `agy_routes` (if changed) and `agy_delegation_budget` with their answers.',
+      ].join('\n')
+    })
+    const disposeCtx = systemPrompt.context({
+      name: 'agy-mode-startup-policy',
+      order: 125,
+      text: '{{agy_startup_policy}}',
+    })
+    return () => {
+      disposeCtx?.()
+      disposeVar?.()
+    }
+  }, 'agy-mode.startup-policy')
+
+  // Cancel any in-flight agy call immediately when the user sends a new message,
+  // unless the user disabled interruption in settings.
+  ctx.effect(() => ctx.on('agent/inbox/inserted', ({ agent, message }) => {
+    if (agent === undefined) return
+    if (message?.role !== 'user' || message?.source?.kind !== 'user') return
+    if (!shouldInterruptOnUserMessage()) return
+    interruptActiveCalls(rootIdOf(agent))
+  }), 'agy-mode.user-interrupt')
 
   // Track whether the task root changed anything since its last review, and what
   // the last review left unresolved. Keyed by rootId so subagent edits mark
@@ -1060,8 +1320,8 @@ export function apply(ctx, config = {}) {
 
   /**
    * A turn must not close on unreviewed — or reviewed-but-unfixed — changes.
-   * Steering adds one instruction to the closing turn; it never blocks the turn
-   * outright, so a user who declines the review can always end the task.
+   * Steering adds one instruction to the closing turn as a DSH v4 folded
+   * `plugin:agy-mode` notice so it never masquerades as a user chat bubble.
    */
   if (requireReview) {
     ctx.effect(() => ctx.on('agent/turn-stopping', async ({ agent, turn }) => {
@@ -1075,28 +1335,102 @@ export function apply(ctx, config = {}) {
       if (body === undefined) return
       gate.nudgedTurn = turn
       if (gate.unresolved !== undefined && gate.rounds >= maxReviewRounds) gate.stalled = true
+      const summary = gate.unresolved !== undefined
+        ? (gate.rounds >= maxReviewRounds
+          ? `质量闸门提醒：agy_review 已连续 ${gate.rounds} 轮未通过，请向用户汇报分歧`
+          : `质量闸门提醒：agy_review 仍有 ${gate.unresolved.length} 项阻塞问题未修复`)
+        : '质量闸门提醒：工作区变更尚未通过 agy_review 验收'
       agent.steer({
-        // A steered message carries the same required fields as any user
-        // message: identity, role, content, and its producer tag.
         id: randomUUID(),
         role: 'user',
-        source: { kind: 'user' },
+        source: {
+          kind: 'plugin:agy-mode',
+          form: 'notice',
+          summary,
+        },
         content: [{ type: 'text', text: body }],
       })
     }), 'agy-mode.review-reminder')
   }
 
   /**
+   * Lightweight non-Git change collector so prototype folders (HTML/SVG/scripts)
+   * still get diff-first reviews instead of forcing a cold-start `scope: "repo"`.
+   */
+  async function collectNonGitDiff(cwd, baseSnapshot, budgetUnits) {
+    const snap = await workspaceSnapshot(cwd)
+    const changed = []
+    const files = []
+    const currentSet = new Set()
+
+    for (const item of snap.entries) {
+      currentSet.add(item.relPath)
+      const prev = baseSnapshot?.get(item.relPath)
+      if (baseSnapshot === undefined) {
+        changed.push(item.relPath)
+        files.push(`A ${item.relPath}`)
+      } else if (prev === undefined) {
+        changed.push(item.relPath)
+        files.push(`A ${item.relPath}`)
+      } else if (prev.size !== item.size || prev.mtimeMs !== item.mtimeMs) {
+        changed.push(item.relPath)
+        files.push(`M ${item.relPath}`)
+      }
+    }
+    if (baseSnapshot !== undefined) {
+      for (const relPath of baseSnapshot.keys()) {
+        if (!currentSet.has(relPath)) files.push(`D ${relPath}`)
+      }
+    }
+
+    if (files.length === 0) {
+      return {
+        empty: true,
+        files: [],
+        untracked: [],
+        omittedUntracked: [],
+        skippedNoise: snap.skippedNoise,
+        diff: '',
+        stat: '',
+        commits: '',
+        baseLabel: 'non-git workspace snapshot',
+      }
+    }
+
+    const collected = await collectUntrackedDiffs(cwd, changed, budgetUnits)
+    return {
+      empty: false,
+      files,
+      untracked: changed,
+      omittedUntracked: collected.omitted,
+      skippedNoise: snap.skippedNoise + collected.skippedNoise,
+      diff: collected.text.trimEnd(),
+      stat: snap.truncated ? `Workspace snapshot capped at ${NON_GIT_MAX_FILES} files.` : '',
+      commits: '',
+      baseLabel: baseSnapshot === undefined
+        ? 'non-git workspace files'
+        : 'non-git workspace changes since task start',
+    }
+  }
+
+  /**
    * Collect what actually changed in the repository (working tree + any commits
-   * created since the task's base HEAD + non-binary untracked files).
-   * @param cwd - repository root.
+   * created since the task's base HEAD + non-binary untracked files), or fall
+   * back to a lightweight directory snapshot when `cwd` is not a Git checkout.
+   * @param cwd - repository or workspace root.
    * @param exec - tool run context.
    * @param baseHead - HEAD captured before the task's first mutation.
    * @param budgetUnits - cap for the diff body, in `promptUnits`.
+   * @param baseSnapshot - non-Git baseline snapshot, if captured.
    */
-  async function collectDiff(cwd, exec, baseHead, budgetUnits = diffBudgetUnits) {
-    const status = await runCommand(['git', 'status', '--porcelain', '-uall'], cwd, exec.signal)
-    if (status.exitCode !== 0) return undefined
+  async function collectDiff(cwd, exec, baseHead, budgetUnits = diffBudgetUnits, baseSnapshot = undefined) {
+    let status
+    try {
+      status = await runCommand(['git', 'status', '--porcelain', '-uall'], cwd, exec.signal)
+    } catch {
+      return collectNonGitDiff(cwd, baseSnapshot, budgetUnits)
+    }
+    if (status.exitCode !== 0) return collectNonGitDiff(cwd, baseSnapshot, budgetUnits)
 
     let diffRef = 'HEAD'
     let commits = ''
@@ -1180,9 +1514,14 @@ export function apply(ctx, config = {}) {
     if (override === undefined) return tierBase
     const specific = override[purpose]
     const fallback = purpose === 'review' ? override.plan : undefined
+    const pick = (field) => {
+      if (specific !== undefined && specific[field] !== undefined) return specific[field] || undefined
+      if (fallback !== undefined && fallback[field] !== undefined) return fallback[field] || undefined
+      return tierBase[field]
+    }
     return {
-      model: specific?.model ?? fallback?.model ?? tierBase.model,
-      effort: specific?.effort ?? fallback?.effort ?? tierBase.effort,
+      model: pick('model'),
+      effort: pick('effort'),
     }
   }
 
@@ -1191,15 +1530,16 @@ export function apply(ctx, config = {}) {
    * @param args the tool arguments.
    * @param exec the tool run context.
    * @param options.purpose which tier and conversation this call belongs to.
+   * @param options.tool explicit tool name for dashboard telemetry.
    * @param options.schema a JSON Schema agy must satisfy, for structured output.
    * @param options.prompt the prompt text to send.
    */
-  async function runAgy(args, exec, { purpose, schema, prompt }) {
+  async function runAgy(args, exec, { purpose, tool, schema, prompt }) {
     /**
-     * The tool name a reader sees, which is not the tier: `review` runs
-     * `agy_review`, `quick` and `plan` both run `agy_consult`.
+     * The tool name a reader sees, which is not the tier: `agy_review` or
+     * `agy_consult` (including `agy_consult(mode: "review")`).
      */
-    const toolName = purpose === 'review' ? 'agy_review' : 'agy_consult'
+    const toolName = tool ?? (purpose === 'review' ? 'agy_review' : 'agy_consult')
     if (args.effort !== undefined && !AGY_EFFORTS.includes(args.effort)) {
       throw new Error(`unknown reasoning effort ${JSON.stringify(args.effort)}; use one of ${AGY_EFFORTS.join(', ')}`)
     }
@@ -1215,10 +1555,10 @@ export function apply(ctx, config = {}) {
     // A model id that already carries the effort wins over the tier's effort.
     const { model, effort } = reconcileEffort(args.model ?? tier.model, args.effort ?? tier.effort)
 
-    // Guard argv against the platform's per-string limit, measured in bytes on
-    // POSIX rather than characters: a CJK prompt occupies three bytes per
-    // character, so a character count is not a limit at all.
-    const boundedPrompt = clipToUnits(prompt, promptLimit, `\n…[prompt truncated at ${promptLimit} units to fit the CLI argv limit]`)
+    // Pre-bound prompts for both transports: stdin allows large diffs and keeps
+    // code out of `ps`; argv enforces the strict platform per-argument ceiling.
+    const stdinBoundedPrompt = clipToUnits(prompt, stdinPromptLimit, `\n…[prompt truncated at ${stdinPromptLimit} units]`)
+    const argvBoundedPrompt = clipToUnits(prompt, argvPromptLimit, `\n…[prompt truncated at ${argvPromptLimit} units to fit the CLI argv limit]`)
 
     const executable = await ctx.subprocess.resolveExecutable(command, undefined, exec.signal)
 
@@ -1233,7 +1573,7 @@ export function apply(ctx, config = {}) {
         rootId,
         sessionId: typeof sessionId === 'string' ? sessionId : undefined,
         cwd,
-        // `purpose` is the tier (plan/review/quick); the tool name is what a
+        // `purpose` is the tier (plan/review/consult); the tool name is what a
         // reader recognises in the call list.
         tool: toolName,
         tier: purpose,
@@ -1254,6 +1594,25 @@ export function apply(ctx, config = {}) {
       }
       /** Mark the call as accounted for, so the catch below does not settle twice. */
       const markSettled = () => { settled = true }
+
+      // Link a per-call AbortController to exec.signal so a new user message can
+      // interrupt just this agy subprocess without cancelling the whole turn.
+      const callController = new AbortController()
+      const controllerEntry = { controller: callController, interrupted: false }
+      const onParentAbort = () => {
+        try { callController.abort(exec.signal?.reason) } catch {}
+      }
+      if (exec.signal?.aborted) onParentAbort()
+      else exec.signal?.addEventListener('abort', onParentAbort, { once: true })
+      if (rootId !== undefined) {
+        let bucket = activeControllers.get(rootId)
+        if (bucket === undefined) {
+          bucket = new Set()
+          activeControllers.set(rootId, bucket)
+        }
+        bucket.add(controllerEntry)
+      }
+
       try {
       const logFile = join(tmpdir(), `dsh-agy-${process.pid}-${randomUUID().slice(0, 8)}.log`)
 
@@ -1266,15 +1625,19 @@ export function apply(ctx, config = {}) {
        * `nextOffset` cannot be polled (an older provider, or a test double), so
        * that case falls back to the single post-exit read this code always did.
        */
-      const attempt = async (resume, useStream) => {
-        const argv = [
-          executable,
-          '--print', boundedPrompt,
+      const attempt = async (resume, useStream, useStdin) => {
+        const argv = [executable]
+        if (useStdin) {
+          argv.push('--input-format', 'text')
+        } else {
+          argv.push('--print', argvBoundedPrompt)
+        }
+        argv.push(
           '--dangerously-skip-permissions',
           '--output-format', useStream ? 'stream-json' : 'json',
           // The CLI's own plan mode is read-only: it may inspect, never modify.
           '--mode', 'plan',
-        ]
+        )
         if (model !== undefined) argv.push('--model', model)
         if (effort !== undefined) argv.push('--effort', effort)
         if (timeoutSeconds > 0) argv.push('--print-timeout', `${timeoutSeconds}s`)
@@ -1288,12 +1651,12 @@ export function apply(ctx, config = {}) {
           argv,
           cwd,
           stdio: {
-            stdin: 'ignore',
+            stdin: useStdin ? { data: stdinBoundedPrompt } : 'ignore',
             stdout: { maxBytes: 4 * 1024 * 1024 },
             stderr: { maxBytes: 256 * 1024 },
           },
           graceMs: 5000,
-          signal: exec.signal,
+          signal: callController.signal,
         })
 
         const parser = createStreamParser({
@@ -1353,17 +1716,45 @@ export function apply(ctx, config = {}) {
       let resume = known !== undefined && known.cwd === cwd && known.turns < maxConversationTurns ? known.id : undefined
       if (key !== undefined && resume === undefined) conversations.delete(key)
 
-      // Stream-json is what makes live progress possible, but an older CLI may
-      // not accept it. One rejection turns it off for the rest of the process
-      // rather than retrying it on every call.
+      // Stream-json is what makes live progress possible, and stdin avoids argv
+      // length caps and process-table leakage. Either one falls back cleanly
+      // once if an older CLI build does not accept it.
       let useStream = streamJsonSupported
+      let useStdin = stdinPromptSupported
       let output
       let transientAttempts = 0
       try {
         for (; ;) {
-          output = await attempt(resume, useStream)
+          try {
+            output = await attempt(resume, useStream, useStdin)
+          } catch (spawnError) {
+            if (controllerEntry.interrupted) {
+              markSettled()
+              if (callId !== undefined) dashboard?.finishCall(callId, { status: 'error', error: 'interrupted by new user message' })
+              throw new Error('agy call was interrupted because the user sent a new message. Read and address the user\'s latest message first, then call agy again if still needed.')
+            }
+            if (useStdin && !callController.signal.aborted && /stdin/i.test(String(spawnError?.message ?? spawnError))) {
+              useStdin = false
+              stdinPromptSupported = false
+              if (callId !== undefined) dashboard?.pushConsole(callId, '[fallback] subprocess provider rejected stdin payload; using --print argv')
+              continue
+            }
+            throw spawnError
+          }
+          if (controllerEntry.interrupted) {
+            markSettled()
+            if (callId !== undefined) dashboard?.finishCall(callId, { status: 'error', error: 'interrupted by new user message' })
+            throw new Error('agy call was interrupted because the user sent a new message. Read and address the user\'s latest message first, then call agy again if still needed.')
+          }
           if (output.exitCode === 0) break
           const haystack = `${output.stream?.raw ?? ''}\n${output.stderr}`
+          // An older CLI that rejects stdin / --input-format must fall back to --print argv.
+          if (useStdin && /(?:empty prompt|no prompt|usage:.*--print|requires.*--print|(?:unknown|unrecognized|invalid|unsupported|not defined).*(?:input-format))/i.test(haystack)) {
+            useStdin = false
+            stdinPromptSupported = false
+            if (callId !== undefined) dashboard?.pushConsole(callId, '[fallback] this agy build does not accept stdin prompts; using --print argv')
+            continue
+          }
           // An older CLI that does not know the format must not fail the task.
           if (useStream && /(?:invalid|unknown|unsupported|unrecognized).*(?:stream-json|output-format)|(?:stream-json).*(?:invalid|unknown|unsupported)/i.test(haystack)) {
             useStream = false
@@ -1378,7 +1769,7 @@ export function apply(ctx, config = {}) {
             if (callId !== undefined) dashboard?.markAttempt(callId, 'conversation could not be resumed; starting cold')
             continue
           }
-          if (transientAttempts < retries && transientHint(haystack) && !exec.signal?.aborted) {
+          if (transientAttempts < retries && transientHint(haystack) && !callController.signal.aborted) {
             transientAttempts += 1
             if (callId !== undefined) dashboard?.markAttempt(callId, `transient failure, attempt ${transientAttempts}`)
             await new Promise(resolve => setTimeout(resolve, 400 * transientAttempts))
@@ -1485,6 +1876,15 @@ export function apply(ctx, config = {}) {
       } catch (error) {
         settleOnFailure(error)
         throw error
+      } finally {
+        exec.signal?.removeEventListener('abort', onParentAbort)
+        if (rootId !== undefined) {
+          const bucket = activeControllers.get(rootId)
+          if (bucket !== undefined) {
+            bucket.delete(controllerEntry)
+            if (bucket.size === 0) activeControllers.delete(rootId)
+          }
+        }
       }
     }).then(value => (value === undefined ? value : { ...value, callId }))
   }
@@ -1529,10 +1929,11 @@ export function apply(ctx, config = {}) {
     timeoutMs: 60 * 60 * 1000,
     async execute(args, exec) {
       const mode = args.mode ?? 'plan'
+      const purpose = mode === 'quick' ? 'consult' : (mode === 'review' ? 'review' : 'plan')
       const prompt = mode === 'review'
         ? `Review the work described below as a skeptical senior engineer. Report concrete defects, risks and missing tests with file paths and line numbers. Do not modify any file.\n\n${args.prompt}`
         : args.prompt
-      const result = await runAgy(args, exec, { purpose: mode === 'quick' ? 'consult' : 'plan', prompt })
+      const result = await runAgy(args, exec, { purpose, tool: 'agy_consult', prompt })
       return {
         text: result.plain,
         ...result.model === undefined ? {} : { model: result.model },
@@ -1567,7 +1968,17 @@ export function apply(ctx, config = {}) {
       focus: {
         type: 'array',
         items: { type: 'string' },
-        description: 'Optional aspects to weigh hardest, such as "correctness", "error handling", "tests", "performance", "security", "API compatibility".',
+        description: 'Optional aspects to weigh hardest, such as "correctness", "error handling", "tests", "performance", "security", "API compatibility", "visual layout".',
+      },
+      screenshots: {
+        type: 'array',
+        items: { type: 'string' },
+        description: 'Optional paths (workspace-relative or inside allowed roots) to rendered screenshots/images that agy should open and inspect for visual quality.',
+      },
+      artifacts: {
+        type: 'array',
+        items: { type: 'string' },
+        description: 'Optional paths to generated deliverables (HTML, SVG, PDF, logs, reports) for agy to inspect alongside the diff.',
       },
       model: {
         type: 'string',
@@ -1626,20 +2037,53 @@ export function apply(ctx, config = {}) {
       const rootId = exec.agent === undefined ? undefined : rootIdOf(exec.agent)
       const gate = rootId === undefined ? undefined : gateOf(rootId)
       const baseHead = rootId === undefined ? undefined : baseHeads.get(`${rootId}\0${cwd}`)
+      const baseSnapshot = rootId === undefined ? undefined : baseSnapshots.get(`${rootId}\0${cwd}`)
+
+      // Validate optional screenshot & artifact paths before collecting anything.
+      const resolvedScreenshots = []
+      for (const rawPath of Array.isArray(args.screenshots) ? args.screenshots : []) {
+        if (typeof rawPath === 'string' && rawPath.trim().length > 0) {
+          resolvedScreenshots.push(await assertAllowedFile(rawPath.trim(), cwd, exec))
+        }
+      }
+      const resolvedArtifacts = []
+      for (const rawPath of Array.isArray(args.artifacts) ? args.artifacts : []) {
+        if (typeof rawPath === 'string' && rawPath.trim().length > 0) {
+          resolvedArtifacts.push(await assertAllowedFile(rawPath.trim(), cwd, exec))
+        }
+      }
 
       const focus = args.focus === undefined || args.focus.length === 0
         ? 'correctness, error handling, tests, and whether the work actually satisfies the requirement'
         : args.focus.join(', ')
 
-      // The tail carries the requirement, the evidence and the grading rules —
-      // the three things agy cannot infer from a diff. It is assembled before
-      // the diff so the budget can be taken from what is left, because the
-      // prompt is truncated at its END: a full-size diff used to silently drop
-      // the requirement and the pass/fail rubric instead of shrinking itself.
+      const visualLines = []
+      if (resolvedScreenshots.length > 0) {
+        visualLines.push('Visual screenshots to inspect (open each image file directly with your file viewer to verify rendered layout, alignment, legibility, clipping, and visual polish):')
+        for (const item of resolvedScreenshots) {
+          visualLines.push(item.missing
+            ? `  - ${item.requested} (missing on disk — flag if visual verification was claimed)`
+            : `  - ${item.path}`)
+        }
+      }
+      if (resolvedArtifacts.length > 0) {
+        visualLines.push('Generated deliverables / artifacts to inspect:')
+        for (const item of resolvedArtifacts) {
+          visualLines.push(item.missing
+            ? `  - ${item.requested} (missing on disk)`
+            : `  - ${item.path}`)
+        }
+      }
+
+      // The tail carries the requirement, the evidence, visual files and the grading rules —
+      // things agy cannot infer from a diff. It is assembled before the diff so
+      // the budget can be taken from what is left, because any truncation clips
+      // the end.
       const tail = [
         args.work === undefined ? undefined : `What the author says they did: ${args.work}`,
         args.requirements === undefined ? undefined : `Must satisfy: ${args.requirements}`,
         args.evidence === undefined ? undefined : `How they verified it: ${args.evidence}`,
+        visualLines.length > 0 ? visualLines.join('\n') : undefined,
         // Incremental review: re-litigating findings already reported wastes a
         // full call. Ask about what remains instead.
         gate?.findings !== undefined && gate.rounds > 0
@@ -1676,18 +2120,18 @@ export function apply(ctx, config = {}) {
         tail,
       ].join('\n')
       const nonDiffUnits = promptUnits(nonDiffProbe) - promptUnits('DIFF')
-      // `promptLimit` is the configured ceiling; the platform cap is the hard
-      // floor. Whichever is smaller is what the assembled prompt must fit.
-      const budgetCeiling = Math.min(promptLimit, PROMPT_LIMIT_BYTES)
+      // When stdin prompt transport is active, we can carry much larger diffs;
+      // when falling back to argv, respect the platform argv ceiling.
+      const budgetCeiling = stdinPromptSupported ? stdinPromptLimit : argvPromptLimit
       const diffBudget = Math.max(1024, budgetCeiling - nonDiffUnits - 512)
 
       // A diff is ground truth; a description is not. Collect one unless the
       // caller explicitly asks agy to explore the checkout instead.
       const wanted = args.scope ?? 'diff'
-      const collected = wanted === 'diff' ? await collectDiff(cwd, exec, baseHead, diffBudget) : undefined
+      const collected = wanted === 'diff' ? await collectDiff(cwd, exec, baseHead, diffBudget, baseSnapshot) : undefined
       const scope = collected !== undefined && !collected.empty ? 'diff' : 'repo'
 
-      if (scope === 'repo' && args.work === undefined) {
+      if (scope === 'repo' && args.work === undefined && resolvedScreenshots.length === 0 && resolvedArtifacts.length === 0) {
         throw new Error('No working-tree diff was found and no `work` description was given. Describe what changed, or set scope "repo" to let agy explore.')
       }
 
@@ -1732,7 +2176,7 @@ export function apply(ctx, config = {}) {
       }
       lines.push(tail)
 
-      const result = await runAgy(args, exec, { purpose: 'review', schema: REVIEW_SCHEMA, prompt: lines.join('\n') })
+      const result = await runAgy(args, exec, { purpose: 'review', tool: 'agy_review', schema: REVIEW_SCHEMA, prompt: lines.join('\n') })
       if (result.structured === undefined) {
         // Without a structured answer there is no verdict to trust: report the
         // prose so the caller can judge, and say the gate did not run.

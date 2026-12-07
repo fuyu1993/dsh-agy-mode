@@ -13,15 +13,16 @@ opinion of its work.
 | Edits, commands, tests, commits | DSH | DSH |
 | Quality sign-off | DSH | `agy_review` structured verdict |
 | Closing a turn without review | allowed | steered back to review |
-| Model and effort chosen up front | no | yes, both sides |
-| Delegation budget | Host settings | per task, enforced |
+| Model and effort | no | three agy tiers, persisted, editable any time |
+| Delegation budget | Host settings | persisted default plus per-task override, enforced |
+| Live agy progress | n/a | inline tool card plus sidebar dashboard |
 
 The bundle inserts two rows. `preset-agy` declares the same 23 plugin rows as
 Standard and adds `agy-planner`, which registers all five tools inside the
 preset, so no other mode gains them. The second row, `agy-planner-config`, sits
-at Host level and holds only the model and effort choices, which is what lets
-the plugin page edit them: the settings service projects profile patch entries,
-and a preset's `plugins` list is not one.
+at Host level and holds only the choices, which is what lets the plugin page
+edit them: the settings service projects profile patch entries, and a preset's
+`plugins` list is not one.
 
 ## Mode name and language
 
@@ -45,18 +46,49 @@ broke on 0.2.2-rc.5.
 description, which follow
 DSH's own locale mechanism.
 
-## The start-of-task conversation
+## Start of a task: defaults first, questions only when needed
 
-Before the first real work of a session, the mode asks four things with
-`ask_user_question`:
+The three agy tiers and the delegation budget are persisted on the
+`agy-planner-config` row, so a new task starts from them instead of from a
+questionnaire. The mode publishes that state as a system-prompt variable
+(`agy_startup_policy`) which tells DSH to begin work directly and reserve
+`ask_user_question` for genuine ambiguity.
 
-1. the agy model and reasoning effort (`agy_models` supplies the ids),
-2. DSH's own model and reasoning effort,
-3. whether subagents are allowed, how many at once, how deep they may recurse,
-4. whatever the plan needs that DSH cannot discover itself.
+Turning **Use defaults (skip startup confirmation)** off restores the older
+flow: pull `agy_models`, ask once with `ask_user_question` about the agy route,
+the delegation budget and anything the plan cannot discover, then record the
+answers through `agy_routes` / `agy_delegation_budget`.
 
-Question 3 is then recorded through `agy_delegation_budget`, which installs a
-guard on `subagent`, `subagent_fork` and `workflow`.
+The delegation guard always runs: a per-task answer wins, otherwise it uses the
+persisted default, and it still checks live descendant count and caller depth.
+
+## Configuring without opening the plugin page
+
+Three surfaces write through the same Host route (`GET/POST
+/api/agy-dashboard/config`), so they cannot disagree:
+
+- a compact `agy` pill beside the mode selector on the home screen
+  (`conversation.hero.options`);
+- the same pill in the session header (`conversation.session.header.actions`);
+- the `/agy` slash command, which searches models and toggles the budget.
+
+Before a conversation has started the write lands in the global defaults; during
+a conversation it becomes a per-session override, with an option to also store it
+as the default. A session override is shown with a dot on the pill and can be
+cleared back to the defaults.
+
+## Live progress and interruption
+
+`agy_consult` and `agy_review` register a `tool.call.toolview`, so the chat row
+itself shows the tier badge, model, elapsed time and the last few console lines
+while a call runs, then the verdict (`PASS`, `PASS with notes`, `FAIL`) and a
+collapsible findings list. The sidebar dashboard remains for quota and history.
+
+When a real user message arrives while a call is in flight, `agent/inbox/inserted`
+aborts that agy subprocess and returns an interruption notice, so DSH answers the
+new message instead of finishing a stale one. Folding notices
+(`source.kind === 'plugin:agy-mode'`) never trigger it, and the behaviour has a
+switch on the plugin page.
 
 ## Workflow
 
@@ -158,8 +190,13 @@ to use an unsuffixed id.
 - `agy` always runs with `--mode plan`, so it cannot modify the repository even
   with `--dangerously-skip-permissions` (verified empirically).
 - agy does not share the conversation; prompts must be self-contained.
-- Delegation budgets live in memory per task root and are not durable, so a
-  new task asks again. That is intentional.
+- Prompts travel over stdin (`--input-format text`) when the CLI accepts it,
+  which lifts the argv ceiling; a build that rejects it falls back to `--print`
+  once and stays there.
+- Non-git workspaces are reviewed from a bounded file snapshot (200 files, depth
+  6), with the same editor/build noise filter the git path uses.
+- The persisted budget is the default; a per-task answer lives in memory, so a
+  restarted Host falls back to the default rather than a stale number.
 - Each consultation costs time and quota; review large changes in batches.
 
 ## Verification
@@ -177,11 +214,15 @@ row, so the plugin page can change them without a restart:
 | `consult` | `agy_consult` with `mode: quick` | `gemini-3.8-flash` / `low` |
 | `review` | `agy_review` | `gemini-4-hydrogen` / `high` |
 
+`agy_consult` with `mode: "review"` runs on the `review` tier (it used to fall
+through to `plan`, which ignored a separate review route), while still being
+recorded under the `agy_consult` tool name.
+
 The fields are `volatile`, so a saved edit reaches the next call rather than the
 next session. Precedence, highest first: the call's own `model`/`effort`
 argument, the task's `agy_routes` choice, the plugin page, then built-in
-defaults. The recommendation offered during question 1 comes from the same
-place, so it follows whatever the page currently says.
+defaults. The startup policy text and the quick-config pill read the same
+resolved values, so all three agree.
 
 ## Page-editable configuration
 
@@ -196,6 +237,21 @@ Because a volatile field is a stable reference the Loader updates in place, the
 reader unwraps it at call time. Capturing the values in `apply` would freeze
 whatever was there at activation, which is exactly the value the page is meant
 to change.
+
+The reader also carries `.delegation()`, `.behavior()` and `.all()` accessors, so
+the budget switches and the persisted catalog arrive through the same object
+without changing the `agyModeDefaults(tier)` call shape older callers use.
+
+## Preset inventory drift
+
+`cordis.patch.yml` mirrors the Standard preset's plugin list, so a DSH release
+that adds or renames a built-in plugin would otherwise leave this bundle quietly
+behind. `npm run check:drift` (and a test) parses both files, groups nested
+`cordis:group` children under their parent id, and fails on a missing entry, an
+unexpected extra, or a changed package name. Only `agy-planner` is allowed on
+top. The check locates `@deepseek-ai/dsh-web-app/presets/standard.patch.yml` by
+module resolution, by `DSH_STANDARD_PRESET_PATH`, or from the packaged desktop
+app.
 
 ### Why the root entry is the configuration row
 

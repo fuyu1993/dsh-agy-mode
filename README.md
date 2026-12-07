@@ -1,6 +1,6 @@
 # Antigravity 规划模式 / Antigravity planner mode
 
-给 DSH（DeepSeek Harness）加一个模式：判断交给本机 **Antigravity CLI（`agy`）**，干活交给 **DSH**。开工前由你选两边的模型和思考强度，子任务开不开、同时几个、递归几层也由你定。
+给 DSH（DeepSeek Harness）加一个模式：判断交给本机 **Antigravity CLI（`agy`）**，干活交给 **DSH**。三档 agy 模型与子任务预算**持久化保存**，新任务直接沿用；对话前、对话中都能用快捷配置随时改。
 
 **最要紧的一条**：dsh 干完的活质量不由 dsh 自己说了算 —— 交付前必须过 `agy_review`，agy 给结构化判定（pass / fail）和按严重度排的具体问题。有 blocker 或 major，这活就不算完。
 
@@ -9,22 +9,20 @@
 | 工具 | 作用 |
 |---|---|
 | `agy_consult` | 让 `agy` 只读地跑一轮：`mode: plan` 出实现方案（规划档），`mode: quick` 便宜快答，`mode: review` 出文字批评。 |
-| `agy_review` | 质量闸门：默认自己收集工作区 diff（含新增未跟踪文件及任务内提交）直送 agy，返回结构化 `verdict` 和 findings（blocker / major / minor / nit）。 |
+| `agy_review` | 质量闸门：默认自己收集工作区 diff（含新增未跟踪文件、任务内提交，非 Git 目录自动改用文件快照）直送 agy，返回结构化 `verdict` 和 findings（blocker / major / minor / nit）。可选 `screenshots` / `artifacts` 让 agy 当面看渲染图与产物。 |
 | `agy_models` | 列出本机 `agy` 认的模型 id、思考强度档位与当前默认路由。 |
 | `agy_routes` | 记录你在开工时选定的本任务 `agy` 模型与强度覆盖，供后续轮次与子任务自动继承。 |
-| `agy_delegation_budget` | 记录你关于子任务的决定：开不开、同时几个、递归几层。没记录前，`subagent` / `subagent_fork` / `workflow` 一律被拦。 |
+| `agy_delegation_budget` | 记录你关于子任务的决定：开不开、同时几个、递归几层。不记录时沿用插件里的默认预算。 |
 
 两道强制：
 
 1. **质量闸门**（`agy_review`）—— 改过东西的回合不能直接结束，没有审核就收尾会被塞一条指令要求先审；agy 判 fail 之后闸门不打开，除非后续审核通过。
-2. **子任务预算**（`agy_delegation_budget`）—— 派活前实时按存活子任务数与调用者深度校验。
+2. **子任务预算**（默认预算或 `agy_delegation_budget`）—— 派活前实时按存活子任务数与调用者深度校验。
 
 ```
-┌─ 你 ──────────────────────────────────────────────┐
-│ 1. agy 用哪个模型、多高的强度？                     │
-│ 2. dsh 自己用哪个模型、多高的强度？                 │
-│ 3. 子任务开不开？同时几个？递归几层？               │
-└───────────────┬───────────────────────────────────┘
+┌─ 你（随时可改：标题栏 agy 胶囊 / `/agy` / 插件页）──┐
+│ agy 三档模型与强度、子任务预算，默认已保存好          │
+└───────────────┬─────────────────────────────────────┘
                 ▼
    agy 规划（只读）──► dsh 实现 ──► agy_review ──► 汇报
                                       │
@@ -40,7 +38,7 @@
 - [安装](#安装)
 - [配置](#配置)
 - [质量闸门怎么判定](#质量闸门怎么判定)
-- [开工前的四个问题](#开工前的四个问题)
+- [开工配置：默认沿用，随时可改](#开工配置默认沿用随时可改)
 - [边界与限制](#边界与限制)
 - [验证情况](#验证情况)
 - [许可证](#许可证)
@@ -90,13 +88,25 @@ dsh plugin --profile <profile> add /绝对路径/dsh-agy-mode
 
 ## 配置
 
-### 在插件页改模型与思考强度（推荐）
+### 在插件页改模型、子代理预算与行为开关
 
 **插件 → dsh-agy-mode** 页面顶部有一张「agy 模型与思考强度」卡片：规划、快问、审核三档各有一个模型输入框和强度下拉框。改完立即保存，**下一次 agy 调用就生效**，不用新建任务、不用重启。
 
 模型是输入框而非下拉，因为 `agy models` 是按账号和 CLI 版本返回的（本机 27 个，且会变）；卡片上有「列出本机可用模型」按钮，点一下就能看到当前可用的 id。
 
-页面写的是 `agy-planner-config` 这个 Host 行，它只存模型与强度，不注册任何工具，所以其它模式拿不到 agy 工具。
+同一页还有「默认子代理预算」（是否允许子代理、最大并发、最大深度）与「启动与打断行为」（沿用默认配置跳过开场确认、发新消息时中止运行中的 agy）。
+
+页面写的是 `agy-planner-config` 这个 Host 行，它只存这些选项，不注册任何工具，所以其它模式拿不到 agy 工具。
+
+### 对话前 / 对话中的快捷配置
+
+三处入口，改的都是同一份运行态，改完下一次 agy 调用即生效：
+
+- **首页模式选择器旁**（`conversation.hero.options`）的 `agy` 胶囊 —— 对话开始前设置；
+- **会话标题栏**（`conversation.session.header.actions`）的同款胶囊 —— 对话中随时改；
+- **`/agy` 斜杠命令** —— 对话前后都能用，可搜索并直接切换某一档模型、一键开关子代理、打开运行看板。
+
+未开始对话时改动写入**全局默认**；已开始对话时改动默认只作用于**本次会话**（弹窗里可勾选「同时存为全局默认」），也可以「恢复全局默认」清掉本会话覆盖。
 
 ### `cordis.patch.yml` 里的其它设置
 
@@ -110,20 +120,19 @@ dsh plugin --profile <profile> add /绝对路径/dsh-agy-mode
 | `maxConversationTurns` | `12` | 会话累积到这么多轮就换新的（太长反而更贵）。 |
 | `maxReviewRounds` | `3` | 连续审核失败几次后停下，不再自动重试。 |
 | `diffMaxBytes` | `48000` | 送审 diff 的长度上限（旧名 `diffMaxChars` 仍可读）。 |
-| `maxPromptBytes` | Linux `120000` / macOS `500000` / Windows `26000` | 单次通过 CLI 参数传递的提示词上限，按平台计（旧名 `maxPromptChars` 仍可读）。 |
+| `maxPromptBytes` | Linux `120000` / macOS `500000` / Windows `26000` | 提示词上限，按平台计（旧名 `maxPromptChars` 仍可读）。走 stdin 传输时实际上限提升到 1,000,000。 |
+| `useStdin` | `true` | 提示词优先经 stdin 管道传给 `agy`（不受 argv 长度限制、代码不进进程表）；旧版 CLI 拒绝时自动一次性回退到 `--print` 参数。 |
 | `allowExternalCwd` | `false` | 是否允许 `cwd` 指向会话工作区之外。 |
 | `allowedRoots` | `[]` | 额外允许 `cwd` 指向的目录。 |
 | `extraArgs` | `[]` | 额外透传给 `agy` 的命令行参数列表。 |
 | `retries` | `1` | 网关/限流这类瞬时失败的重试次数。 |
 | `requireReview` | `true` | 改成 `false` 关掉「改了东西就必须审核」的收尾拦截（`agy_review` 工具仍在）。 |
 
-`agy-planner-config` 行（Host 层）存 `planModel` / `planEffort` / `consultModel` / `consultEffort` / `reviewModel` / `reviewEffort`，也就是插件页编辑的那六个字段。优先级：单次调用参数 > 本任务 `agy_routes` > 插件页 > 内置默认。
+`agy-planner-config` 行（Host 层）存插件页编辑的那批字段：`planModel` / `planEffort` / `consultModel` / `consultEffort` / `reviewModel` / `reviewEffort`，以及 `defaultAllowSubagents` / `defaultMaxChildren` / `defaultMaxDepth`、`skipStartupQuestions`、`interruptOnUserMessage`。优先级：单次调用参数 > 本任务 `agy_routes` / `agy_delegation_budget` > 插件页默认 > 内置默认。
 
 **`cwd` 校验**：agy 带 `--dangerously-skip-permissions` 只读运行，能读任何被指向的目录，而会话的沙箱策略不随之生效。所以 `cwd` 默认必须落在会话工作区内（`realpath` + `relative` 判定，兼容 `/tmp` → `/private/tmp` 软链与 Windows 盘符），越界会明确报错，要放行就配上面两项。
 
 **模型 id 自带强度**：agy 的模型名带后缀（`gemini-4-hydrogen-high`），此时再传 `--effort` 会被 agy 判为冲突并报错。插件会自动处理 —— 带后缀的 id 优先，不再额外传 effort；要让某一档真正换强度，就用不带后缀的 id（如 `gemini-4-hydrogen`）。
-
-插件页与配置文件只影响默认值，模式本身仍会在开工前问你。
 
 ## 质量闸门怎么判定
 
@@ -160,16 +169,13 @@ agy 若没返回结构化结果，插件**报错而不是猜**：拿不到判定
 
 `scope: "repo"` 才让 agy 自己探索仓库，适合需要跨文件追踪调用方的改动，代价是一次冷启动。
 
-## 开工前的四个问题
+## 开工配置：默认沿用，随时可改
 
-第一次真正动手之前，模式要求 DSH 用 `ask_user_question` 一次问完：
+默认（`skipStartupQuestions: true`）**不再**开场四连问：三档模型与子任务预算已在插件页存好，模式直接把这份默认值作为系统提示的一部分注入，要求 DSH 立即开工，只在任务本身有真正的歧义时才问你。
 
-1. **agy** 的模型与思考强度（先用 `agy_models` 拉清单）；
-2. **DSH 自己**的模型与思考强度（输入框旁边的模型控件随时也能换）；
-3. 子任务：开不开、同时几个、递归几层；
-4. 还有哪些信息光靠读代码拿不到。
+需要回到旧的确认流程，就把「沿用默认配置（跳过开场确认）」关掉 —— 此时模式会先拉 `agy_models`，再用 `ask_user_question` 一次问清 agy 模型与强度、子任务预算、以及读代码拿不到的信息，并把答案通过 `agy_routes` / `agy_delegation_budget` 落账。
 
-第 3 条由 `agy_delegation_budget` 落账，之后每次派活都按**当前存活子任务数**和**调用者深度**实时校验。没问过就派活，会被直接拒绝并提示先问你。
+子任务派活始终按**当前存活子任务数**和**调用者深度**实时校验；有本任务覆盖就用覆盖，否则用插件页的默认预算。
 
 ## 边界与限制
 
@@ -183,7 +189,11 @@ agy 若没返回结构化结果，插件**报错而不是猜**：拿不到判定
 - `.idea/`、`.vscode/`、`node_modules/`、`dist/` 这类编辑器与构建产物不进送审 diff（只报一个跳过数量），既省 token 也不会被误当成改动。
 - 网页渲染、浏览器操作这类 agy 自带工具对编程任务没用，但会在每次调用的固定开销里；目前没法裁剪。
 - 审核要花一次 agy 调用的时间与额度；大改动建议一次审完，不要一句一改一审核。
-- 子任务预算按任务记在内存里，**不落盘**：新任务会重新问，这是有意为之。
+- 子任务预算有两层：插件页的是**持久默认**，`agy_delegation_budget` 或快捷配置改的是**本任务覆盖**（内存态，不落盘，随 DSH 重启清空）。
+- 非 Git 目录（新建原型、临时文件夹）走文件快照：容量 200 个文件、深度 6 层；超出部分会在提示词里说明被截断。
+- 单次咨询的提示词默认经 **stdin 管道**传入，因此不受命令行参数长度限制（Linux 120KB / Windows 26KB 那道上限只影响回退路径），代码片段也不会出现在系统进程表里。
+- 等待 agy 期间如果你发了新消息，运行中的 agy 子进程会被中止并回一条打断说明（可在插件页关掉）。
+- 对话流里的 `agy_consult` / `agy_review` 有专属工具卡片：运行中显示档位、模型、秒表与最近几行输出，结束后显示 PASS / PASS with notes / FAIL 与可折叠的问题列表。
 - 本模式不改变 profile 的权限策略；沙箱与审批设置仍然决定 DSH 自己能做什么。
 - 每次咨询受 `timeoutSeconds` 与一小时工具超时双重限制。
 - 每次调用的 token 花费会累计并在结果里回报（`agy so far: N call(s), X in (Y% cached), Z out`）。
@@ -192,7 +202,9 @@ agy 若没返回结构化结果，插件**报错而不是猜**：拿不到判定
 
 见 [docs/VERIFICATION.md](docs/VERIFICATION.md)：记录了本机实测过什么、哪些还没验。
 
-简要：质量闸门用故意写错的代码测出 `fail` + blocker，用正确代码测出 `pass`；收尾拦截在「改过东西」时触发一次、同回合不重复、审核后不再触发、失败的工具调用不会误触发；五个工具与子任务预算的四种判定路径全部通过。0.4.6 起 `npm test` 共 30 项，覆盖 shell 指纹、审核期间并发改动、`cwd` 白名单、超大中文 diff 的字节截断、编辑器目录过滤、未跟踪符号链接的跳过、审核期间 shell 改动的拦截，以及配置行的服务注册（`provide` 契约）、模型目录读取与卸载清理。
+简要：质量闸门用故意写错的代码测出 `fail` + blocker，用正确代码测出 `pass`；收尾拦截在「改过东西」时触发一次、同回合不重复、审核后不再触发、失败的工具调用不会误触发；五个工具与子任务预算的判定路径全部通过。0.6.0 起 `npm test` 共 **99 项**，覆盖 shell 指纹、审核期间并发改动、`cwd` 白名单、超大中文 diff 的字节截断、编辑器目录过滤、未跟踪符号链接的跳过、非 Git 工作区快照与截图路径校验、stdin 提示词与 `--print` 回退、用户新消息打断、折叠 `notice` 形态、快捷配置接口（含跨站写入拒绝）、`/agy` 命令与两个 toolview 的注册，以及配置行的服务注册（`provide` 契约）、模型目录读取与卸载清理。
+
+预设漂移检测：`npm run check:drift` 会把本包 `cordis.patch.yml` 的插件清单与已安装 DSH 的 `preset-standard` 逐条比对（含分组子项），出现缺失、多余或改名的插件即报错退出非零。
 
 ## 许可证
 

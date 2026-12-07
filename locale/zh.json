@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Antigravity 规划模式",
-    "description": "继承标准模式的 Agent 模式：Antigravity CLI 负责规划、审核与质量把关，DSH 负责具体执行；开工前由你选择双方的模型、思考强度和子任务预算。三档 agy 模型与思考强度可在插件页随时改，改完下一次调用即生效。模式名固定显示 Antigravity planner，不随界面语言变化。",
+    "description": "继承标准模式的 Agent 模式：Antigravity CLI 负责规划、审核与质量把关，DSH 负责具体执行。三档 agy 模型与默认子代理预算持久化生效，跳过机械开场询问；对话前与对话中均可通过快捷配置按钮、/agy 命令或插件页随时切换。",
     "detail": "docs/DETAIL.md"
   }
 }
