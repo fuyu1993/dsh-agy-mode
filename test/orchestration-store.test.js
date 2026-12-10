@@ -1,0 +1,254 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+
+import {
+  MAX_CALLS,
+  MAX_REVIEWS,
+  createOrchestrationStore,
+  normalizeFindings,
+  snapshotGate,
+} from '../orchestration-store.js'
+import { createRuntimeState } from '../config-runtime.js'
+
+test('beginCall marks the task running and endCall closes exactly one call', () => {
+  let clock = 1_000
+  const store = createOrchestrationStore({ now: () => clock, nextId: () => 'call-1' })
+  const id = store.beginCall('root-1', { tier: 'plan', mode: 'plan', model: 'gemini-4-hydrogen', effort: 'high' })
+
+  assert.equal(id, 'call-1')
+  let record = store.getRecord('root-1')
+  assert.equal(record.sessionId, 'root-1')
+  assert.equal(record.calls.length, 1)
+  assert.equal(record.calls[0].state, 'running')
+  assert.equal(record.calls[0].model, 'gemini-4-hydrogen')
+  assert.equal(record.live.status, 'running')
+  assert.equal(record.live.tier, 'plan')
+
+  clock = 5_500
+  store.endCall('root-1', id, { ok: true, tokens: { input: 10, output: 2 }, conversationTurns: 1 })
+  record = store.getRecord('root-1')
+  assert.equal(record.calls[0].state, 'done')
+  assert.equal(record.calls[0].ms, 4_500)
+  assert.deepEqual(record.calls[0].tokens, { input: 10, output: 2 })
+  assert.equal(record.live.status, 'idle')
+  assert.equal(record.live.callId, 'call-1')
+})
+
+test('a failing call is recorded with its error and still clears the live marker', () => {
+  const store = createOrchestrationStore({ now: () => 10, nextId: () => 'call-x' })
+  const id = store.beginCall('root-1', { tier: 'review', mode: 'review' })
+  store.endCall('root-1', id, { ok: false, error: 'agy exited with code 2\n  detail line' })
+
+  const record = store.getRecord('root-1')
+  assert.equal(record.calls[0].state, 'error')
+  assert.match(record.calls[0].error, /^agy exited with code 2 detail line$/)
+  assert.equal(record.live.status, 'idle')
+})
+
+test('a finishing call never reports a queued sibling as idle', () => {
+  const store = createOrchestrationStore({ nextId: (() => { let n = 0; return () => `c${++n}` })() })
+  const first = store.beginCall('root-1', { tier: 'plan', mode: 'plan' })
+  const second = store.beginCall('root-1', { tier: 'review', mode: 'review' })
+  store.endCall('root-1', first, { ok: true })
+
+  // The second call still owns the live marker, so the task is still running.
+  assert.equal(store.getRecord('root-1').live.status, 'running')
+  store.endCall('root-1', second, { ok: true })
+  assert.equal(store.getRecord('root-1').live.status, 'idle')
+})
+
+test('recordPlan keeps the newest text and drops an empty answer', () => {
+  const store = createOrchestrationStore()
+  store.recordPlan('root-1', { text: '   ' })
+  assert.equal(store.getRecord('root-1'), undefined)
+
+  store.recordPlan('root-1', { text: 'Step 1\nStep 2', model: 'gemini-4-hydrogen' })
+  const plan = store.getRecord('root-1').plan
+  assert.equal(plan.text, 'Step 1\nStep 2')
+  assert.equal(plan.model, 'gemini-4-hydrogen')
+
+  const long = 'x'.repeat(20_000)
+  store.recordPlan('root-1', { text: long })
+  const clipped = store.getRecord('root-1').plan.text
+  assert.ok(clipped.length < long.length)
+  assert.match(clipped, /\[truncated\]$/)
+})
+
+test('recordReview normalizes findings and keeps the newest rounds', () => {
+  const store = createOrchestrationStore({ maxReviews: 3 })
+  for (let round = 1; round <= 5; round += 1) {
+    store.recordReview('root-1', {
+      verdict: round === 5 ? 'pass' : 'fail',
+      summary: `round ${round}`,
+      findings: [
+        { severity: 'blocker', problem: 'boom', file: 'src/a.js', line: 3, fix: 'guard it' },
+        { severity: 'not-a-severity', problem: 'odd' },
+        { problem: '' },
+      ],
+      round,
+    })
+  }
+  const reviews = store.getRecord('root-1').reviews
+  assert.equal(reviews.length, 3)
+  assert.equal(reviews[2].round, 5)
+  assert.equal(reviews[2].verdict, 'pass')
+  assert.equal(reviews[0].findings.length, 2)
+  assert.equal(reviews[0].findings[0].severity, 'blocker')
+  // A severity outside the vocabulary degrades to `major` rather than leaking.
+  assert.equal(reviews[0].findings[1].severity, 'major')
+})
+
+test('a pass with notes keeps the notes flag, a clean pass does not', () => {
+  const store = createOrchestrationStore()
+  store.recordReview('root-1', { verdict: 'pass', notes: true, summary: 'ok', findings: [{ severity: 'minor', problem: 'nudge' }] })
+  store.recordReview('root-1', { verdict: 'pass', summary: 'clean', findings: [] })
+  const reviews = store.getRecord('root-1').reviews
+  assert.equal(reviews[0].notes, true)
+  assert.equal('notes' in reviews[1], false)
+})
+
+test('the call trail is capped while the newest entries survive', () => {
+  const store = createOrchestrationStore({ maxCalls: 3 })
+  for (let index = 1; index <= MAX_CALLS; index += 1) {
+    const id = store.beginCall('root-1', { tier: 'consult', mode: 'quick' })
+    store.endCall('root-1', id, { ok: true })
+  }
+  const calls = store.getRecord('root-1').calls
+  assert.equal(calls.length, 3)
+  assert.equal(calls[2].state, 'done')
+})
+
+test('a cap of one keeps exactly one entry', () => {
+  const store = createOrchestrationStore({ maxCalls: 1 })
+  const first = store.beginCall('root-1', { tier: 'plan', mode: 'plan' })
+  store.endCall('root-1', first, { ok: true })
+  const second = store.beginCall('root-1', { tier: 'review', mode: 'review' })
+  store.endCall('root-1', second, { ok: true })
+  assert.equal(store.getRecord('root-1').calls.length, 1)
+  assert.equal(store.getRecord('root-1').calls[0].id, second)
+})
+
+test('review history is capped independently of the call cap', () => {
+  const store = createOrchestrationStore()
+  const reviews = []
+  for (let index = 0; index < MAX_REVIEWS + 5; index += 1) {
+    store.recordReview('root-1', { verdict: 'pass', summary: `r${index}`, findings: [] })
+    reviews.push(index)
+  }
+  assert.equal(store.getRecord('root-1').reviews.length, MAX_REVIEWS)
+  assert.match(store.getRecord('root-1').reviews.at(-1).summary, /r28$/)
+})
+
+test('task roots are bounded: the oldest record is evicted', () => {
+  const store = createOrchestrationStore({ maxRoots: 2 })
+  store.patchRecord('a', { usage: { calls: 1 } })
+  store.patchRecord('b', { usage: { calls: 1 } })
+  store.patchRecord('c', { usage: { calls: 1 } })
+  assert.equal(store.getRecord('a'), undefined)
+  assert.ok(store.getRecord('b'))
+  assert.ok(store.getRecord('c'))
+})
+
+test('syncRoot copies only the fields it owns and leaves the rest alone', () => {
+  const store = createOrchestrationStore()
+  store.syncRoot('root-1', {
+    gate: { state: 'dirty', dirty: 1 },
+    usage: { calls: 2, input: 10 },
+    budget: { allow: false, maxChildren: 0, maxDepth: 0 },
+    maxRounds: 3,
+    requireReview: false,
+    unexpected: 'ignored',
+  })
+  const record = store.getRecord('root-1')
+  assert.equal(record.gate.state, 'dirty')
+  assert.equal(record.usage.calls, 2)
+  assert.equal(record.budget.allow, false)
+  assert.equal(record.maxRounds, 3)
+  assert.equal(record.requireReview, false)
+  assert.equal('unexpected' in record, false)
+})
+
+test('mutating a returned record never leaks into the stored one', () => {
+  const store = createOrchestrationStore()
+  store.patchRecord('root-1', { usage: { calls: 1 } })
+  const record = store.getRecord('root-1')
+  record.usage.calls = 99
+  record.calls = [{ hijacked: true }]
+  assert.equal(store.getRecord('root-1').usage.calls, 1)
+  assert.equal(store.getRecord('root-1').calls, undefined)
+})
+
+test('an unknown or empty task id is a no-op instead of a throw', () => {
+  const store = createOrchestrationStore()
+  assert.equal(store.getRecord(''), undefined)
+  assert.equal(store.getRecord(undefined), undefined)
+  assert.equal(store.patchRecord(undefined, { usage: {} }), undefined)
+  store.endCall('missing', 'nope', { ok: true })
+  store.recordReview('', { verdict: 'pass' })
+  store.recordPlan(undefined, { text: 'x' })
+  store.clearRecord('')
+  assert.equal(store.getRecord('missing'), undefined)
+})
+
+test('snapshotGate summarizes each gate state', () => {
+  const dirtyGate = () => ({
+    dirtyCwds: new Map([['/repo', { epoch: 2, reason: 'edit' }]]),
+    epoch: 2,
+    unresolved: undefined,
+    rounds: 0,
+    nudgedTurn: undefined,
+    stalled: false,
+    findings: undefined,
+    reviews: 0,
+  })
+
+  assert.equal(snapshotGate(dirtyGate(), { maxRounds: 3, requireReview: true }).state, 'dirty')
+  assert.equal(snapshotGate({ ...dirtyGate(), dirtyCwds: new Map() }).state, 'clean')
+
+  const reviewing = snapshotGate({ ...dirtyGate(), dirtyCwds: new Map(), reviews: 1 })
+  assert.equal(reviewing.state, 'reviewing')
+  assert.equal(reviewing.reviewing, 1)
+
+  const failing = snapshotGate({
+    ...dirtyGate(),
+    unresolved: [{ severity: 'blocker', problem: 'bad' }],
+    rounds: 2,
+  }, { maxRounds: 3 })
+  assert.equal(failing.state, 'fail')
+  assert.equal(failing.rounds, 2)
+  assert.equal(failing.maxRounds, 3)
+  assert.equal(failing.unresolved.length, 1)
+
+  const stalled = snapshotGate({ ...dirtyGate(), stalled: true, unresolved: [{ severity: 'major', problem: 'x' }] })
+  assert.equal(stalled.state, 'stalled')
+
+  assert.equal(snapshotGate(undefined), undefined)
+})
+
+test('normalizeFindings drops malformed entries and caps the list', () => {
+  const findings = normalizeFindings([
+    null,
+    { severity: 'major', problem: 'kept' },
+    { severity: 'minor', problem: 'x'.repeat(2_000) },
+    ...Array.from({ length: 20 }, () => ({ severity: 'nit', problem: 'noise' })),
+  ], 4)
+  assert.equal(findings.length, 4)
+  assert.equal(findings[0].problem, 'kept')
+  assert.ok(findings[1].problem.length <= 401)
+  assert.deepEqual(normalizeFindings(undefined), [])
+})
+
+test('two stores are independent, and createRuntimeState exposes the API', () => {
+  const one = createOrchestrationStore()
+  const two = createOrchestrationStore()
+  one.patchRecord('root-1', { usage: { calls: 1 } })
+  assert.equal(two.getRecord('root-1'), undefined)
+
+  const runtime = createRuntimeState()
+  for (const name of ['beginCall', 'endCall', 'recordPlan', 'recordReview', 'syncRoot', 'getRecord', 'clearRecord']) {
+    assert.equal(typeof runtime[name], 'function', name)
+  }
+  // The route/budget overrides keep their own surface beside the record.
+  runtime.setRoutes('root-1', { plan: { model: 'm' } })
+  assert.deepEqual(runtime.getRoutes('root-1'), { plan: { model: 'm' } })
+})

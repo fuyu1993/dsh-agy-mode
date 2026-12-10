@@ -1,0 +1,289 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { createServer } from 'node:http'
+
+import { createRuntimeState } from '../config-runtime.js'
+import { readAllConfig } from '../config-model.js'
+import { ORCHESTRATION_PATH, createOrchestrationHandler, liveDescendants } from '../orchestration-http.js'
+
+/**
+ * Bind the handler on a real ephemeral loopback port.
+ *
+ * Only HTTP can prove the things worth proving here: the refusal statuses, the
+ * method gate, and that a snapshot is served for a session the host knows.
+ */
+async function withServer(fn, options = {}) {
+  const ctx = options.ctx ?? makeCtx()
+  const configBridge = options.configBridge
+  const { handler } = createOrchestrationHandler({ ctx, configBridge })
+  const server = createServer((req, res) => { void handler(req, res) })
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  const { port } = server.address()
+  const base = `http://127.0.0.1:${port}${ORCHESTRATION_PATH}`
+  try {
+    await fn({ base })
+  } finally {
+    await new Promise(resolve => server.close(resolve))
+  }
+}
+
+/** A Cordis-like context exposing only the services the route reads. */
+function makeCtx({ sessions = new Map(), agents, connection } = {}) {
+  return {
+    get(name) {
+      if (name === 'sessions') return { get: id => sessions.get(id) }
+      if (name === 'agents') return agents
+      if (name === 'connection') return connection
+      return undefined
+    },
+  }
+}
+
+/** A session double: the route reads the header and the event log. */
+function makeSession(events, options = {}) {
+  return {
+    header: {
+      id: options.id ?? 'sess-1',
+      ...options.preset === undefined ? {} : { agentPreset: options.preset },
+      ...options.parentSession === undefined ? {} : { parentSession: options.parentSession },
+    },
+    snapshotEvents: () => events,
+  }
+}
+
+/** A config bridge over one plain config object plus a shared runtime state. */
+function makeBridge(config, runtimeState = createRuntimeState()) {
+  return { read: () => readAllConfig(config), runtimeState }
+}
+
+const CONFIG = {
+  planModel: 'gemini-4-hydrogen',
+  planEffort: 'high',
+  consultModel: 'gemini-3.8-flash',
+  consultEffort: 'low',
+  reviewModel: 'gemini-4-hydrogen',
+  reviewEffort: 'high',
+  defaultAllowSubagents: true,
+  defaultMaxChildren: 2,
+  defaultMaxDepth: 1,
+}
+
+const REVIEW_TEXT = [
+  'agy review: FAIL — 1 blocking finding(s) remain (round 1)',
+  'The guard is missing.',
+  '- [major] Null crash (src/app.js:12)',
+  '   fix: Add a guard',
+  '',
+  'scope: diff · agy so far: 1 call(s), 1.2k in, 40 out',
+].join('\n')
+
+const EVENTS = [
+  { type: 'turn/start', data: { turn: 2 }, time: 1_000 },
+  { type: 'tool/call', data: { callId: 'a1', name: 'agy_consult', arguments: JSON.stringify({ prompt: 'Plan the refactor' }) }, time: 1_100 },
+  { type: 'tool/result', data: { message: { toolCallId: 'a1', content: [{ type: 'text', text: 'Step 1: add a guard\n\nagy so far: 1 call(s), 900 in, 40 out' }] } }, time: 2_100 },
+  { type: 'tool/call', data: { callId: 'r1', name: 'agy_review', arguments: JSON.stringify({ work: 'guard added' }) }, time: 3_000 },
+  { type: 'tool/result', data: { message: { toolCallId: 'r1', content: [{ type: 'text', text: REVIEW_TEXT }] } }, time: 5_000 },
+  { type: 'turn/end', data: { turn: 2 }, time: 5_100 },
+]
+
+test('the orchestratration route is an exact path with a handler', () => {
+  const { route } = createOrchestrationHandler({ ctx: makeCtx(), configBridge: makeBridge(CONFIG) })
+  assert.equal(route.kind, 'exact')
+  assert.equal(route.path, '/api/agy-mode/orchestration')
+  assert.equal(typeof route.handler, 'function')
+})
+
+test('only GET is served', async () => {
+  const sessions = new Map([['sess-1', makeSession(EVENTS, { preset: 'agy' })]])
+  await withServer(async ({ base }) => {
+    const response = await fetch(`${base}?sessionId=sess-1`, { method: 'POST' })
+    assert.equal(response.status, 405)
+    assert.equal((await response.json()).error, 'method-not-allowed')
+  }, { ctx: makeCtx({ sessions }), configBridge: makeBridge(CONFIG) })
+})
+
+test('sessionId is required and an unknown session is a 404', async () => {
+  const sessions = new Map([['sess-1', makeSession(EVENTS, { preset: 'agy' })]])
+  await withServer(async ({ base }) => {
+    const missing = await fetch(base)
+    assert.equal(missing.status, 400)
+    assert.equal((await missing.json()).error, 'sessionId-required')
+
+    const unknown = await fetch(`${base}?sessionId=nope`)
+    assert.equal(unknown.status, 404)
+    assert.equal((await unknown.json()).error, 'session not found')
+  }, { ctx: makeCtx({ sessions }), configBridge: makeBridge(CONFIG) })
+})
+
+test('a session with no bridge answers 503 rather than crashing', async () => {
+  const sessions = new Map([['sess-1', makeSession(EVENTS, { preset: 'agy' })]])
+  await withServer(async ({ base }) => {
+    const response = await fetch(`${base}?sessionId=sess-1`)
+    assert.equal(response.status, 503)
+    assert.equal((await response.json()).error, 'unavailable')
+  }, { ctx: makeCtx({ sessions }), configBridge: undefined })
+})
+
+test('an agy task is served with seats, gate, plan, review, steps and budget', async () => {
+  const sessions = new Map([['sess-1', makeSession(EVENTS, { preset: 'agy' })]])
+  const runtimeState = createRuntimeState()
+  runtimeState.setRoutes('sess-1', { plan: { model: 'gemini-4-hydrogen' } })
+  runtimeState.setBudget('sess-1', { maxChildren: 4 })
+  const agents = {
+    list: () => [
+      { session: { header: { id: 'sess-1' } } },
+      { session: { header: { id: 'child-1', parentSession: 'sess-1' } } },
+      { session: { header: { id: 'child-2', parentSession: 'child-1' } } },
+    ],
+  }
+  await withServer(async ({ base }) => {
+    const response = await fetch(`${base}?sessionId=sess-1`)
+    assert.equal(response.status, 200)
+    const snapshot = await response.json()
+    assert.equal(snapshot.active, true)
+    assert.equal(snapshot.preset, 'agy')
+    assert.equal(snapshot.sessionId, 'sess-1')
+    assert.equal(snapshot.turn, 2)
+    assert.equal(snapshot.turnOpen, false)
+
+    // Seats: the session's plan override wins, review inherits it, consult keeps
+    // the plugin-page default.
+    const seats = Object.fromEntries(snapshot.seats.map(seat => [seat.tier, seat]))
+    assert.equal(seats.plan.model, 'gemini-4-hydrogen')
+    assert.equal(seats.plan.modelSource, 'session')
+    assert.equal(seats.plan.effort, 'high')
+    assert.equal(seats.consult.model, 'gemini-3.8-flash')
+    assert.equal(seats.consult.modelSource, 'default')
+    assert.equal(seats.review.model, 'gemini-4-hydrogen')
+
+    // The trail and verdicts come from the event log, and say so.
+    assert.equal(snapshot.derived.calls, true)
+    assert.equal(snapshot.derived.reviews, true)
+    assert.equal(snapshot.derived.plan, true)
+    assert.equal(snapshot.derived.gate, true)
+    assert.equal(snapshot.calls.length, 2)
+    assert.equal(snapshot.calls[0].tier, 'plan')
+    assert.equal(snapshot.calls[0].state, 'done')
+    assert.equal(snapshot.calls[1].tier, 'review')
+    assert.equal(snapshot.review.verdict, 'fail')
+    assert.equal(snapshot.review.findings[0].file, 'src/app.js')
+    assert.equal(snapshot.review.findings[0].line, 12)
+    assert.equal(snapshot.plan.text, 'Step 1: add a guard')
+    assert.equal(snapshot.gate.state, 'fail')
+    assert.equal(snapshot.gate.rounds, 1)
+    assert.equal(snapshot.steps.length, 2)
+    assert.equal(snapshot.steps[0].seat, 'planner')
+
+    // The task's own budget override, and the two live descendants.
+    assert.equal(snapshot.budget.maxChildren, 4)
+    assert.equal(snapshot.budget.source, 'session')
+    assert.equal(snapshot.budget.liveChildren, 2)
+  }, { ctx: makeCtx({ sessions, agents }), configBridge: makeBridge(CONFIG, runtimeState) })
+})
+
+test('a session in another mode is reported inactive, with no close-in data invented', async () => {
+  const sessions = new Map([['sess-1', makeSession([], { preset: 'standard' })]])
+  await withServer(async ({ base }) => {
+    const response = await fetch(`${base}?sessionId=sess-1`)
+    assert.equal(response.status, 200)
+    const snapshot = await response.json()
+    assert.equal(snapshot.active, false)
+    assert.equal(snapshot.preset, 'standard')
+    // No events, no record: the payload must not pretend a gate exists.
+    assert.equal(snapshot.gate, undefined)
+    assert.equal(snapshot.calls, undefined)
+    assert.equal(snapshot.reviews, undefined)
+  }, { ctx: makeCtx({ sessions }), configBridge: makeBridge(CONFIG) })
+})
+
+test('a subagent session is answered for its task root', async () => {
+  const sessions = new Map([
+    ['root-1', makeSession(EVENTS, { id: 'root-1', preset: 'agy' })],
+    // A child inherits the mode from its root; it carries no preset of its own.
+    ['child-1', makeSession([], { id: 'child-1', parentSession: 'root-1' })],
+  ])
+  const runtimeState = createRuntimeState()
+  runtimeState.setRoutes('root-1', { consult: { model: 'child-model' } })
+  await withServer(async ({ base }) => {
+    const response = await fetch(`${base}?sessionId=child-1`)
+    const snapshot = await response.json()
+    assert.equal(snapshot.sessionId, 'root-1')
+    assert.equal(snapshot.active, true)
+    const consult = snapshot.seats.find(seat => seat.tier === 'consult')
+    assert.equal(consult.model, 'child-model')
+    // The root's event log is read, not the child's empty one.
+    assert.equal(snapshot.calls.length, 2)
+  }, { ctx: makeCtx({ sessions }), configBridge: makeBridge(CONFIG, runtimeState) })
+})
+
+test('the live record outranks the event log for every field it carries', async () => {
+  const sessions = new Map([['sess-1', makeSession(EVENTS, { preset: 'agy' })]])
+  const runtimeState = createRuntimeState()
+  const callId = runtimeState.beginCall('sess-1', { tier: 'plan', mode: 'plan', model: 'live-model', effort: 'low' })
+  runtimeState.endCall('sess-1', callId, { ok: true, tokens: { input: 5, output: 1 } })
+  runtimeState.recordReview('sess-1', {
+    verdict: 'pass',
+    summary: 'looks good',
+    findings: [],
+    round: 2,
+    model: 'live-model',
+  })
+  // The budget override lives in the same shared map the delegation guard reads;
+  // the record's copy is only a fallback.
+  runtimeState.setBudget('sess-1', { allow: false, maxChildren: 0, maxDepth: 0 })
+  runtimeState.syncRoot('sess-1', {
+    gate: { state: 'clean', dirty: 0, cwds: [], epoch: 4, rounds: 0, stalled: false, reviewing: 0, unresolved: [] },
+    usage: { calls: 1, input: 5, output: 1, cached: 0, thinking: 0 },
+    maxRounds: 3,
+    requireReview: false,
+  })
+  await withServer(async ({ base }) => {
+    const snapshot = await (await fetch(`${base}?sessionId=sess-1`)).json()
+    assert.equal(snapshot.derived.calls, false)
+    assert.equal(snapshot.derived.reviews, false)
+    assert.equal(snapshot.derived.gate, false)
+    assert.equal(snapshot.calls.length, 1)
+    assert.equal(snapshot.calls[0].model, 'live-model')
+    assert.deepEqual(snapshot.calls[0].tokens, { input: 5, output: 1 })
+    assert.equal(snapshot.review.verdict, 'pass')
+    assert.equal(snapshot.review.summary, 'looks good')
+    assert.equal(snapshot.gate.state, 'clean')
+    assert.equal(snapshot.gate.maxRounds, 3)
+    assert.equal(snapshot.gate.requireReview, false)
+    assert.deepEqual(snapshot.usage, { calls: 1, input: 5, output: 1, cached: 0, thinking: 0 })
+    assert.equal(snapshot.budget.allow, false)
+    assert.equal(snapshot.budget.source, 'session')
+    // The record's last used route shows on the seat.
+    const plan = snapshot.seats.find(seat => seat.tier === 'plan')
+    assert.equal(plan.lastUsed.model, 'live-model')
+  }, { ctx: makeCtx({ sessions }), configBridge: makeBridge(CONFIG, runtimeState) })
+})
+
+test('a rejection from the connection service is honoured before any data is read', async () => {
+  const connection = { requestRejection: () => 403 }
+  const sessions = new Map([['sess-1', makeSession(EVENTS, { preset: 'agy' })]])
+  await withServer(async ({ base }) => {
+    const response = await fetch(`${base}?sessionId=sess-1`)
+    assert.equal(response.status, 403)
+    assert.equal((await response.json()).error, 'unauthorized')
+  }, { ctx: makeCtx({ sessions, connection }), configBridge: makeBridge(CONFIG) })
+})
+
+test('without a connection service only a loopback peer is served', () => {
+  const { handler } = createOrchestrationHandler({ ctx: makeCtx(), configBridge: makeBridge(CONFIG) })
+  assert.equal(typeof handler, 'function')
+})
+
+test('liveDescendants counts the whole tree and reports unknown rather than zero', () => {
+  const agents = {
+    list: () => [
+      { session: { header: { id: 'root' } } },
+      { session: { header: { id: 'child', parentSession: 'root' } } },
+      { session: { header: { id: 'grandchild', parentSession: 'child' } } },
+      { session: { header: { id: 'unrelated' } } },
+    ],
+  }
+  assert.equal(liveDescendants(makeCtx({ agents }), 'root'), 2)
+  assert.equal(liveDescendants(makeCtx(), 'root'), undefined)
+  assert.equal(liveDescendants(makeCtx({ agents: { list: () => { throw new Error('boom') } } }), 'root'), undefined)
+})

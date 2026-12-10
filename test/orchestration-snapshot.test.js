@@ -1,0 +1,277 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+
+import {
+  briefOfArguments,
+  buildOrchestrationSnapshot,
+  buildSeats,
+  buildSteps,
+  callsFromEvents,
+  gateFromEvents,
+  latestTurnWindow,
+  parseReviewText,
+  planFromEvents,
+  resolveDelegation,
+  reviewsFromEvents,
+  todosFromEvents,
+} from '../orchestration-snapshot.js'
+
+/** One review as `renderReview` prints it, findings strongest first. */
+const REVIEW_FAIL = [
+  'agy review: FAIL — 2 blocking finding(s) remain (round 2)',
+  'The guard is missing and the retry is unbounded.',
+  '- [blocker] Crash on null input (src/app.js:12)',
+  '   fix: Add a guard',
+  '- [major] Retry loop never stops (src/retry.js:4)',
+  '',
+  'Fix every blocker and major, then call agy_review again.',
+  'scope: diff · agy so far: 2 call(s), 1.2k in, 40 out',
+].join('\n')
+
+const EVENTS = [
+  { type: 'turn/start', data: { turn: 4 }, time: 1_000 },
+  { type: 'tool/call', data: { callId: 'c1', name: 'agy_consult', arguments: JSON.stringify({ prompt: 'Plan it' }) }, time: 1_100 },
+  { type: 'tool/result', data: { message: { toolCallId: 'c1', content: [{ type: 'text', text: 'Step 1\n\nagy so far: 1 call(s), 900 in, 40 out' }] } }, time: 2_100 },
+  { type: 'tool/call', data: { callId: 'c2', name: 'agy_consult', arguments: JSON.stringify({ prompt: 'Quick one', mode: 'quick' }) }, time: 2_200 },
+  { type: 'tool/result', data: { message: { toolCallId: 'c2', content: [{ type: 'text', text: 'Answer' }] } }, time: 2_400 },
+  { type: 'tool/call', data: { callId: 'w1', name: 'write', arguments: JSON.stringify({ file_path: 'src/app.js' }) }, time: 2_500 },
+  { type: 'tool/result', data: { message: { toolCallId: 'w1', isError: true, content: [{ type: 'text', text: 'EACCES: permission denied' }] } }, time: 2_600 },
+  { type: 'tool/call', data: { callId: 'r1', name: 'agy_review', arguments: JSON.stringify({ work: 'guard added', scope: 'diff' }) }, time: 3_000 },
+  { type: 'tool/result', data: { message: { toolCallId: 'r1', content: [{ type: 'text', text: REVIEW_FAIL }] } }, time: 5_000 },
+  { type: 'todo/write', data: { todos: [{ content: 'Inspect the repo', status: 'completed' }, { content: 'Add the guard', status: 'in_progress' }, { content: 'Run tests', status: 'pending' }, { content: '   ' }] }, time: 5_100 },
+  { type: 'turn/end', data: { turn: 4 }, time: 5_200 },
+]
+
+test('latestTurnWindow isolates the newest turn and reports whether it is open', () => {
+  const closed = latestTurnWindow(EVENTS)
+  assert.equal(closed.turn, 4)
+  assert.equal(closed.open, false)
+  assert.equal(closed.ended, true)
+  assert.ok(closed.events.length > 0)
+
+  const open = latestTurnWindow(EVENTS.slice(0, -1))
+  assert.equal(open.open, true)
+
+  const noTurns = latestTurnWindow([{ type: 'tool/call', data: {} }])
+  assert.equal(noTurns.turn, undefined)
+  assert.equal(noTurns.open, false)
+})
+
+test('buildSteps marks states, seats and one-line briefs', () => {
+  const window = latestTurnWindow(EVENTS)
+  const steps = buildSteps(window.events, { turnEnded: window.ended })
+  assert.equal(steps.length, 4)
+
+  const [consult, quick, write, review] = steps
+  assert.equal(consult.seat, 'planner')
+  assert.equal(consult.state, 'DONE')
+  assert.equal(consult.brief, 'Plan it')
+  assert.equal(quick.brief, 'Quick one')
+  assert.equal(write.seat, 'executor')
+  assert.equal(write.state, 'ERROR')
+  assert.match(write.detail, /EACCES/)
+  assert.equal(review.state, 'DONE')
+  assert.equal(review.brief, 'guard added')
+
+  // A call without a result is ACTIVE in an open turn, CANCELED afterwards.
+  const running = buildSteps([{ type: 'tool/call', data: { callId: 'x', name: 'bash', arguments: '{"command":"npm test"}' }, time: 1 }], { turnEnded: false })
+  assert.equal(running[0].state, 'ACTIVE')
+  assert.equal(running[0].brief, 'npm test')
+  const canceled = buildSteps([{ type: 'tool/call', data: { callId: 'x', name: 'bash', arguments: '{}' }, time: 1 }], { turnEnded: true })
+  assert.equal(canceled[0].state, 'CANCELED')
+})
+
+test('parseReviewText recovers the verdict, round, summary, findings and their locations', () => {
+  const parsed = parseReviewText(REVIEW_FAIL)
+  assert.equal(parsed.verdict, 'fail')
+  assert.equal(parsed.round, 2)
+  assert.match(parsed.summary, /guard is missing/)
+  assert.equal(parsed.findings.length, 2)
+  assert.deepEqual(parsed.findings[0], {
+    severity: 'blocker',
+    problem: 'Crash on null input',
+    fix: 'Add a guard',
+    file: 'src/app.js',
+    line: 12,
+  })
+  assert.match(parsed.foot, /^scope: diff/)
+
+  const notes = parseReviewText('agy review: PASS with notes\nOne nit.\n- [nit] typo (README.md:3)\n\nscope: repo')
+  assert.equal(notes.verdict, 'pass_with_notes')
+  assert.equal(notes.findings[0].file, 'README.md')
+
+  assert.equal(parseReviewText('not a review').verdict, undefined)
+})
+
+test('callsFromEvents keeps the tier, mode and brief of each agy call', () => {
+  const calls = callsFromEvents(EVENTS, { turnOpen: false })
+  assert.equal(calls.length, 3)
+  assert.deepEqual(calls.map(call => [call.tier, call.mode, call.state]), [
+    ['plan', 'plan', 'done'],
+    ['consult', 'quick', 'done'],
+    ['review', 'review', 'done'],
+  ])
+  assert.equal(calls[0].brief, 'Plan it')
+  assert.equal(calls[0].derived, true)
+  assert.equal(calls[2].verdict, 'fail')
+
+  // A call with no result outside an open turn was canceled, not still running.
+  const running = callsFromEvents([{ type: 'tool/call', data: { callId: 'x', name: 'agy_consult', arguments: '{"prompt":"p"}' }, time: 1 }], { turnOpen: true })
+  assert.equal(running[0].state, 'running')
+  const canceled = callsFromEvents([{ type: 'tool/call', data: { callId: 'x', name: 'agy_consult', arguments: '{}' }, time: 1 }], { turnOpen: false })
+  assert.equal(canceled[0].state, 'canceled')
+})
+
+test('reviewsFromEvents derives rounds and skips failed review calls', () => {
+  const reviews = reviewsFromEvents(EVENTS)
+  assert.equal(reviews.length, 1)
+  assert.equal(reviews[0].verdict, 'fail')
+  assert.equal(reviews[0].round, 2)
+  assert.equal(reviews[0].scope, 'diff')
+  assert.equal(reviews[0].derived, true)
+
+  const withFailure = reviewsFromEvents([
+    { type: 'tool/call', data: { callId: 'r', name: 'agy_review', arguments: '{}' }, time: 1 },
+    { type: 'tool/result', data: { message: { toolCallId: 'r', isError: true, content: [{ type: 'text', text: 'agy review: FAIL' }] } }, time: 2 },
+  ])
+  assert.deepEqual(withFailure, [])
+})
+
+test('planFromEvents keeps only a plan-mode answer and drops the cost footer', () => {
+  const plan = planFromEvents(EVENTS)
+  assert.equal(plan.text, 'Step 1')
+  assert.equal(plan.derived, true)
+
+  // A quick answer is not the task's plan.
+  const quickOnly = planFromEvents([
+    { type: 'tool/call', data: { callId: 'q', name: 'agy_consult', arguments: JSON.stringify({ prompt: 'q', mode: 'quick' }) }, time: 1 },
+    { type: 'tool/result', data: { message: { toolCallId: 'q', content: [{ type: 'text', text: 'answer' }] } }, time: 2 },
+  ])
+  assert.equal(quickOnly, undefined)
+})
+
+test('todosFromEvents keeps the newest checklist and normalizes it', () => {
+  const todos = todosFromEvents(EVENTS)
+  assert.deepEqual(todos, [
+    { content: 'Inspect the repo', status: 'completed' },
+    { content: 'Add the guard', status: 'in_progress' },
+    { content: 'Run tests', status: 'pending' },
+  ])
+  assert.equal(todosFromEvents([]), undefined)
+  assert.equal(todosFromEvents([{ type: 'todo/write', data: { todos: [] } }]), undefined)
+})
+
+test('gateFromEvents derives a failing gate, then a stale dirty one after a new edit', () => {
+  const failing = gateFromEvents(EVENTS)
+  assert.equal(failing.state, 'fail')
+  assert.equal(failing.rounds, 1)
+  assert.equal(failing.unresolved.length, 2)
+  assert.equal(failing.unresolved[0].severity, 'blocker')
+  assert.equal(failing.derived, true)
+
+  const editedAfter = gateFromEvents([
+    ...EVENTS,
+    { type: 'tool/call', data: { callId: 'w2', name: 'edit', arguments: '{}' }, time: 9_000 },
+  ])
+  assert.equal(editedAfter.state, 'fail')
+
+  // A task with neither a review nor a change has no gate to show at all.
+  assert.equal(gateFromEvents([{ type: 'turn/start', data: { turn: 1 } }]), undefined)
+})
+
+test('buildSeats resolves the three tiers and says where each field came from', () => {
+  const defaults = {
+    tiers: {
+      plan: { model: 'gemini-4-hydrogen', effort: 'high' },
+      consult: { model: 'gemini-3.8-flash', effort: 'low' },
+      review: { model: 'gemini-4-hydrogen', effort: 'high' },
+    },
+  }
+  const seats = buildSeats({
+    defaults,
+    routes: { consult: { model: '' }, review: { model: 'review-model' } },
+    calls: [{ tier: 'plan', model: 'gemini-4-hydrogen', effort: 'high', state: 'done', startedAt: 10 }],
+    live: { status: 'running', tier: 'plan' },
+  })
+  const byTier = Object.fromEntries(seats.map(seat => [seat.tier, seat]))
+  // An empty override means "CLI default", which is a session-level choice.
+  assert.equal(byTier.consult.model, undefined)
+  assert.equal(byTier.consult.modelSource, 'session')
+  assert.equal(byTier.review.model, 'review-model')
+  assert.equal(byTier.review.effort, 'high')
+  assert.equal(byTier.review.effortSource, 'default')
+  assert.equal(byTier.plan.live, true)
+  assert.equal(byTier.plan.lastUsed.model, 'gemini-4-hydrogen')
+})
+
+test('resolveDelegation prefers the task override and treats null as no override', () => {
+  const defaults = { allow: true, maxChildren: 2, maxDepth: 1 }
+  assert.deepEqual(resolveDelegation({ defaults }), {
+    allow: true,
+    maxChildren: 2,
+    maxDepth: 1,
+    source: 'default',
+  })
+  assert.deepEqual(resolveDelegation({ defaults, override: null }).source, 'default')
+  const override = resolveDelegation({ defaults, override: { allow: false, maxChildren: 0, maxDepth: 0 }, liveChildren: 3 })
+  assert.equal(override.allow, false)
+  assert.equal(override.maxChildren, 0)
+  assert.equal(override.liveChildren, 3)
+  assert.equal(override.source, 'session')
+})
+
+test('buildOrchestrationSnapshot prefers the record and flags what it derived', () => {
+  const defaults = {
+    tiers: { plan: { model: 'p' }, consult: { model: 'c' }, review: { model: 'r' } },
+    delegation: { allow: true, maxChildren: 2, maxDepth: 1 },
+  }
+  const derivedOnly = buildOrchestrationSnapshot({ sessionId: 's', preset: 'agy', events: EVENTS, defaults })
+  assert.equal(derivedOnly.active, true)
+  assert.equal(derivedOnly.derived.calls, true)
+  assert.equal(derivedOnly.derived.reviews, true)
+  assert.equal(derivedOnly.derived.plan, true)
+  assert.equal(derivedOnly.derived.gate, true)
+  assert.equal(derivedOnly.calls.length, 3)
+  assert.equal(derivedOnly.todos.length, 3)
+  assert.equal(derivedOnly.reviewHistory.length, 1)
+
+  const record = {
+    calls: [{ id: 'x', tier: 'plan', state: 'done', model: 'live', startedAt: 1 }],
+    reviews: [{ verdict: 'pass', summary: 'ok', at: 2 }],
+    plan: { text: 'live plan', at: 3 },
+    gate: { state: 'clean', dirty: 0, cwds: [], rounds: 0 },
+    live: { status: 'idle' },
+    usage: { calls: 1, input: 2, output: 3 },
+    maxRounds: 3,
+    requireReview: false,
+  }
+  const withRecord = buildOrchestrationSnapshot({
+    sessionId: 's',
+    preset: 'agy',
+    events: EVENTS,
+    record,
+    defaults,
+    maxRounds: record.maxRounds,
+    requireReview: record.requireReview,
+  })
+  assert.deepEqual(withRecord.derived, { calls: false, reviews: false, plan: false, gate: false })
+  assert.equal(withRecord.plan.text, 'live plan')
+  assert.equal(withRecord.review.summary, 'ok')
+  assert.equal(withRecord.gate.state, 'clean')
+  assert.equal(withRecord.gate.maxRounds, 3)
+  assert.equal(withRecord.gate.requireReview, false)
+  assert.deepEqual(withRecord.usage, { calls: 1, input: 2, output: 3 })
+
+  // A session in another mode is reported inactive even with events.
+  const inactive = buildOrchestrationSnapshot({ sessionId: 's', preset: 'standard', events: EVENTS, defaults })
+  assert.equal(inactive.active, false)
+})
+
+test('briefOfArguments prefers the review-specific fields', () => {
+  assert.equal(briefOfArguments('agy_review', { work: 'w', requirements: 'r' }), 'w')
+  assert.equal(briefOfArguments('agy_review', { requirements: 'r' }), 'r')
+  assert.equal(briefOfArguments('bash', { command: 'npm test' }), 'npm test')
+  assert.equal(briefOfArguments('write', { file_path: 'a.js' }), 'a.js')
+  assert.equal(briefOfArguments('bash', {}), '')
+  assert.equal(briefOfArguments('bash', undefined), '')
+})

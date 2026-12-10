@@ -4,7 +4,7 @@
 
 ## 自动化测试
 
-运行 `npm test`（或 `node --test`）会执行 `test/` 下的五个文件，覆盖：
+运行 `npm test`（或 `node --test`）会执行 `test/` 下的八个文件，覆盖：
 
 - 纯函数：`reconcileEffort`、`resolveVerdict`（含 `fail` 但无问题也锁闸门）、`parsePorcelainStatus`、`prioritizeAndClipDiff`（源码优先于锁文件）、`renderReview`、`authHint`、`transientHint`、`summarise`、`boundedSet`、`promptUnits`、`clipToUnits`（按字节预算且不切断字符）、`isUntrackedNoise`。
 - 子任务守卫的全部分支，以及 `agy_routes` 在子会话与档位之间的继承。
@@ -17,6 +17,25 @@
 - 审核通过后基线前移：多阶段任务再审第二段时，不会重复发送已通过的旧 diff。
 - 干净仓库的指纹：`git status --porcelain` 为空时不执行任何 `git diff`；未跟踪条目用 `lstat` 读取，符号链接无法把仓外文件带进哈希。
 - 排队中的 agy 调用：控制器在 root 锁之前注册，新用户消息可以打断它，且它不会再 spawn 进程。
+- 编排记录：调用开始/结束（含失败、排队兄弟不误清 live）、计划裁剪、评审轮次与问题规范化、各项上限与 LRU、深拷贝隔离、空 id 不抛错。
+- 闸门快照：`clean` / `dirty` / `reviewing` / `fail` / `stalled` 五态，以及空 fail 合成一条 major。
+- 快照组装：从事件日志还原调用、评审（含 `(file:line)` 解析）、计划（只认 plan 档、去掉 `agy so far` 账单行）、清单（最新一版 `todo/write`）与闸门；内存记录存在时优先于日志，并在 `derived` 里逐项标记。
+- 编排路由：只接受 `GET`、缺参数 400、未知会话 404、无 bridge 503、`connection` 拒绝透传、子会话归到根任务、预算取共享覆盖而非记录副本、`liveDescendants` 逐层计数并在服务缺失时返回"未知"。
+- 运行时发布：一次 `agy_consult` 之后记录里有 done 调用、token 与计划；`agy_review` 之后有评审条目与 `clean` 闸门；失败的调用记录为 `error` 且不再是 running。
+- 客户端编排页：Tab 以 `dsh-agy-mode/orchestration` 注册且**不带 guide 条目**、body 与 title 两个 slot 注册、`preview` 能从一个快照渲染出席位/闸门/裁定/计划/清单/调用/预算/步骤八个区块，插件页入口只在右侧栏可用时出现。
+
+### 0.8.0
+
+新增右侧边栏的**编排面板**（只读视图），以及支撑它的共享记录、快照组装与 Host 路由。`npm test` 从 73 项增至 **117 项**，`npm run check:drift` 仍逐条一致。
+
+- **共享记录。** `orchestration-store.js` 挂在 `agyRuntimeState` 上（与 `agy_routes` / `agy_delegation_budget` 同一对象）：运行中的调用、计划、评审、闸门、花费与预算。记录有上限（40 次调用 / 24 轮评审 / 200 个任务根），读出去的是深拷贝，测试覆盖上限淘汰、兄弟调用不清 `live`、失败调用收尾。
+- **快照。** `orchestration-snapshot.js` 是纯函数：内存记录优先，否则从会话事件日志还原调用、评审、计划与闸门，并在 `derived` 里逐项标注来源。日志路径的三个细节有测试：评分行里的 `(file:line)` 解析、只把 plan 档答复当计划、去掉 `agy so far` 账单行。
+- **路由。** `GET /api/agy-mode/orchestration?sessionId=…`：沿用 config 路由的鉴权与 loopback 规则，只接受 `GET`，子会话归到任务根，参数/会话/bridge 的错误各有确定状态码。
+- **运行时发布。** `runAgy` 在调用开始/结束写记录，plan 档答复另存为计划，`agy_review` 写评审条目，闸门与花费在 `tools/execute`、`turn-stopping` 的转换点同步。失败（非零退出、空答复、被打断）也会收尾，面板不会留下一个永远转圈的调用。
+- **客户端。** Tab `kind` 为 `agy-mode/orchestration`，注册 body 与 title 两个 slot，**不注册 guide 条目**（guide 是全局的，会把它广告到每个模式）；入口是标题栏 `◈ 编排`、`/agy` 首项与插件页底部，均以 `active` 门控；已知预设不是 `agy` 时页面停止轮询，快照返回 `active: false` 时自动关闭标签页。
+- **顺带修复。** `/agy` 的「打开完整快捷配置」此前把弹窗交给 `undefined` 宿主，没有宿主认领，弹窗不会出现；现在显式指向标题栏宿主。
+
+本次**没有**在真实 GUI 里跑过面板的视觉效果：本机开发时插件以副本装在 profile 里，改这份 checkout 不会热更新到正在运行的 DSH。面板的结构、注册与七个小节的渲染用 `client.js` 的 `Body.preview` 在 vm 里验证；轮询、自动关闭与真实样式需要在把本版本装进 profile 并重启 DSH 之后确认。
 
 ### 0.7.1
 

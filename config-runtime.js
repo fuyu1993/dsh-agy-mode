@@ -15,6 +15,8 @@
 
 import { createReader, parseModelCatalog, readAllConfig } from './config-model.js'
 import { createConfigHandler, ROUTE_PREFIX } from './config-http.js'
+import { createOrchestrationStore } from './orchestration-store.js'
+import { createOrchestrationHandler } from './orchestration-http.js'
 
 /** Profile entry id; also the settings namespace the page reads. */
 export const ENTRY_ID = 'agy-planner-config'
@@ -51,6 +53,10 @@ export function createRuntimeState() {
   return {
     routes,
     budgets,
+    // The orchestration record rides along with the route/budget overrides: the
+    // preset runtime writes calls and gate state here, and the Host panel route
+    // reads the same object. One registry, so the two halves cannot disagree.
+    ...createOrchestrationStore(),
     getRoutes: rootId => (rootId === undefined ? undefined : routes.get(rootId)),
     setRoutes: (rootId, value) => {
       if (rootId === undefined) return
@@ -258,6 +264,11 @@ export function mountConfig(ctx, config = {}, options = {}) {
     if (webServer === undefined || typeof webServer.register !== 'function') return
     const { route } = createConfigHandler({ ctx, configBridge })
     track(() => webServer.register(route), 'agy-mode.config-route')
+    // The panel's snapshot route. Registered next to the config route because it
+    // reads the same bridge — and independently, so a host without one of the
+    // two features still serves the other.
+    const orchestration = createOrchestrationHandler({ ctx, configBridge })
+    track(() => webServer.register(orchestration.route), 'agy-mode.orchestration-route')
   })
 
   // Exposed so a test can drive one probe without waiting on a timer.

@@ -27,6 +27,9 @@ function loadBundle({ strict = true } = {}) {
         useEffect: () => {},
         useCallback: fn => fn,
         useRef: () => ({ current: undefined }),
+        // The settings card reads its config form through this hook; without it
+        // a test that renders the card throws inside React's API surface.
+        useSyncExternalStore: (subscribe, getSnapshot) => getSnapshot(),
       }
     }
     if (specifier === 'react-dom') return { createPortal: () => null }
@@ -116,7 +119,19 @@ test('the stylesheet is injected globally, not only on the Plugins page', () => 
   sandboxDocument.head = { appendChild: () => {} }
   exportsObject.apply(ctx)
   const css = injected.map(node => node.textContent).join('\n')
-  for (const rule of ['.agy-card{', '.agy-overlay{', '.agy-modal{', '.agy-close{', '.agy-pill{', '.agy-tool{', '.agy-quick-modal{']) {
+  for (const rule of [
+    '.agy-card{',
+    '.agy-overlay{',
+    '.agy-modal{',
+    '.agy-close{',
+    '.agy-pill{',
+    '.agy-tool{',
+    '.agy-quick-modal{',
+    '.agy-orch{',
+    '.agy-orch-seat{',
+    '.agy-orch-gate{',
+    '.agy-orch-pill{',
+  ]) {
     assert.ok(css.includes(rule), `${rule} must be in the global sheet`)
   }
 })
@@ -162,4 +177,203 @@ test('registered agy_review and agy_consult tool views render both running and f
     useDisclosure: () => ({ expanded: false, toggle: () => {} }),
   })
   assert.ok(runningConsult !== null && runningConsult !== undefined)
+})
+
+/** A Cordis-like ctx that also offers a right-sidebar service, so the tab installs. */
+function makeCtxWithSidebar({ registered, tabs }) {
+  return {
+    effect(fn) { const d = fn(); return typeof d === 'function' ? d : () => {} },
+    inject(services, fn) {
+      if (services.includes('commandUi')) {
+        fn({ get: () => undefined, effect: f => f() })
+      }
+    },
+    get(name) {
+      if (name === 'sidebarRightTabs') {
+        return {
+          register(definition) {
+            tabs.push(definition)
+            return () => {}
+          },
+        }
+      }
+      if (name === 'sidebarRight') {
+        return {
+          openTab() {},
+          openTabIn() {},
+        }
+      }
+      return undefined
+    },
+    locale: { register: () => {}, bind: () => (key => key) },
+    configForms: { get: () => ({ getSnapshot: () => ({}), subscribe: () => () => {} }) },
+    slots: {
+      inject: (_name, fn) => fn(),
+      register: (config, component) => { registered.push({ ...config, component }); return () => {} },
+    },
+  }
+}
+
+/** Execute a stubbed element tree, collecting class names and text. */
+function renderTree(node, out) {
+  if (node === null || node === undefined || node === false || node === true) return
+  if (Array.isArray(node)) {
+    for (const child of node) renderTree(child, out)
+    return
+  }
+  if (typeof node === 'string' || typeof node === 'number') {
+    out.texts.push(String(node))
+    return
+  }
+  if (typeof node !== 'object') return
+  if (typeof node.type === 'function') {
+    renderTree(node.type({ ...node.props }), out)
+    return
+  }
+  if (typeof node.props?.className === 'string') out.classes.push(node.props.className)
+  renderTree(node.children, out)
+}
+
+test('the orchestration tab registers under its own id and never lists a global guide entry', () => {
+  const { definition, seedRequire } = loadBundle()
+  const registered = []
+  const tabs = []
+  const ctx = makeCtxWithSidebar({ registered, tabs })
+  const exportsObject = definition.factory(seedRequire, ctx)
+  exportsObject.apply(ctx)
+
+  assert.equal(tabs.length, 1)
+  assert.equal(tabs[0].id, 'dsh-agy-mode/orchestration')
+  assert.equal(tabs[0].kind, 'agy-mode/orchestration')
+  // The right-sidebar guide is global, not per session: a guide entry here would
+  // advertise the panel in modes that cannot use it.
+  assert.equal('guide' in tabs[0], false)
+
+  const body = registered.find(entry => entry.name === 'sidebar.right.pane.tab')
+  const title = registered.find(entry => entry.name === 'sidebar.right.pane.tab.title')
+  assert.ok(body, 'the panel body must be registered')
+  assert.ok(title, 'the tab title must be registered')
+  assert.equal(body.key, 'dsh-agy-mode/orchestration')
+  assert.equal(title.key, 'dsh-agy-mode/orchestration')
+  assert.equal(typeof body.component.preview, 'function', 'the body must expose a deterministic preview')
+})
+
+test('the orchestration panel renders every section from one snapshot', () => {
+  const { definition, seedRequire } = loadBundle()
+  const registered = []
+  const tabs = []
+  const ctx = makeCtxWithSidebar({ registered, tabs })
+  const exportsObject = definition.factory(seedRequire, ctx)
+  exportsObject.apply(ctx)
+
+  const body = registered.find(entry => entry.name === 'sidebar.right.pane.tab')
+  const snapshot = {
+    sessionId: 'session-1',
+    active: true,
+    preset: 'agy',
+    turn: 3,
+    turnOpen: false,
+    seats: [
+      { tier: 'plan', model: 'gemini-4-hydrogen', effort: 'high', modelSource: 'session', effortSource: 'default' },
+      { tier: 'consult', model: 'gemini-3.8-flash', effort: 'low', modelSource: 'default', effortSource: 'default' },
+      { tier: 'review', model: 'gemini-4-hydrogen', effort: 'high', modelSource: 'default', effortSource: 'default', lastUsed: { model: 'gemini-4-hydrogen', effort: 'high' } },
+    ],
+    gate: {
+      state: 'fail',
+      dirty: 1,
+      cwds: ['/repo'],
+      epoch: 2,
+      rounds: 1,
+      maxRounds: 3,
+      stalled: false,
+      reviewing: 0,
+      unresolved: [{ severity: 'major', problem: 'Null crash', file: 'src/app.js', line: 12 }],
+      requireReview: true,
+    },
+    plan: { text: 'Step 1\nStep 2', model: 'gemini-4-hydrogen' },
+    todos: [
+      { content: 'Inspect the repo', status: 'completed' },
+      { content: 'Add the guard', status: 'in_progress' },
+    ],
+    review: { verdict: 'fail', summary: 'Missing guard', findings: [{ severity: 'major', problem: 'Null crash' }], round: 1, scope: 'diff' },
+    reviewHistory: [
+      { verdict: 'fail', summary: 'Missing guard', findings: [], round: 1 },
+      { verdict: 'pass', summary: 'Ok now', findings: [], round: 2, notes: true },
+    ],
+    calls: [
+      { id: 'c1', tier: 'plan', mode: 'plan', model: 'gemini-4-hydrogen', effort: 'high', state: 'done', ms: 4_000, tokens: { input: 1_200, output: 40 } },
+      { id: 'c2', tier: 'review', mode: 'review', state: 'error', ms: 900, error: 'agy exited with code 2' },
+    ],
+    budget: { allow: true, maxChildren: 2, maxDepth: 1, source: 'default', liveChildren: 1 },
+    usage: { calls: 2, input: 1_500, output: 60, cached: 0, thinking: 0 },
+    steps: [
+      { id: 's1', seat: 'planner', tool: 'agy_consult', brief: 'plan it', state: 'DONE', startedAt: 0, endedAt: 1_000 },
+      { id: 's2', seat: 'executor', tool: 'write', brief: 'src/app.js', state: 'ACTIVE', startedAt: 2_000 },
+    ],
+    derived: { calls: false, reviews: false, plan: false, gate: false },
+    updatedAt: 1,
+  }
+  const element = body.component.preview(snapshot)
+  const out = { classes: [], texts: [] }
+  renderTree(element, out)
+  const classes = out.classes.join(' ')
+
+  for (const klass of [
+    'agy-orch',
+    'agy-orch-seat',
+    'agy-orch-gate',
+    'agy-orch-verdict',
+    'agy-orch-plan-text',
+    'agy-orch-todo',
+    'agy-orch-call',
+    'agy-orch-step',
+    'agy-orch-budget',
+  ]) {
+    assert.ok(out.classes.includes(klass), `${klass} must render from the snapshot`)
+  }
+  assert.match(classes, /agy-orch-verdict/)
+  // The failure verdict and the failing gate state are what the fixture says.
+  const verdicts = []
+  const collect = (node) => {
+    if (node === null || node === undefined) return
+    if (Array.isArray(node)) { node.forEach(collect); return }
+    if (typeof node !== 'object') return
+    if (typeof node.type === 'function') { collect(node.type({ ...node.props })); return }
+    if (node.props?.['data-verdict'] !== undefined) verdicts.push(node.props['data-verdict'])
+    collect(node.children)
+  }
+  collect(element)
+  assert.ok(verdicts.includes('fail'))
+  assert.ok(verdicts.includes('notes'))
+})
+
+test('the Plugins page footer only offers the panel when the sidebar is available', () => {
+  const { definition, seedRequire } = loadBundle()
+
+  // Without a right sidebar there is nothing to open, so the footer is absent.
+  const withoutSidebar = []
+  const plainCtx = {
+    effect(fn) { fn(); return () => {} },
+    inject: () => {},
+    locale: { register: () => {}, bind: () => (key => key) },
+    configForms: { get: () => ({ getSnapshot: () => ({}), subscribe: () => () => {} }) },
+    slots: { inject: (_n, fn) => fn(), register: (config, component) => { withoutSidebar.push({ ...config, component }); return () => {} } },
+  }
+  const plainBundle = definition.factory(seedRequire, plainCtx)
+  plainBundle.apply(plainCtx)
+  const plainCard = withoutSidebar.find(entry => entry.name === 'plugins.bundle.config')
+  const plainOut = { classes: [], texts: [] }
+  renderTree(plainCard.component({}), plainOut)
+  assert.equal(plainOut.classes.includes('agy-orch-settings'), false)
+
+  // With one, the footer appears next to the card.
+  const registered = []
+  const tabs = []
+  const ctx = makeCtxWithSidebar({ registered, tabs })
+  const exportsObject = definition.factory(seedRequire, ctx)
+  exportsObject.apply(ctx)
+  const card = registered.find(entry => entry.name === 'plugins.bundle.config')
+  const out = { classes: [], texts: [] }
+  renderTree(card.component({}), out)
+  assert.ok(out.classes.includes('agy-orch-settings'))
 })

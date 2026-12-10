@@ -33,6 +33,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { lstat, realpath, stat, unlink } from 'node:fs/promises'
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { createStreamParser, normaliseResult } from './stream-parser.js'
+import { snapshotGate } from './orchestration-store.js'
 
 import {
   NON_GIT_MAX_FILES,
@@ -167,6 +168,27 @@ export function summarise(text, limit = 24000) {
   return value.length > limit ? `${value.slice(0, limit)}\n…[truncated ${value.length - limit} chars]` : value
 }
 
+/**
+ * Normalize one usage payload for the panel's call trail.
+ *
+ * The CLI reports token counts under `*_tokens`; the panel wants four numbers it
+ * can render without knowing the CLI's field names. An all-zero payload is
+ * dropped rather than shown as `0 in / 0 out`, which would read as a free call.
+ *
+ * @param usage - agy's usage object, if it reported one.
+ * @returns `{ input, output, cached, thinking }` or undefined.
+ */
+export function tokenSummary(usage) {
+  if (usage === null || typeof usage !== 'object') return undefined
+  const number = value => (typeof value === 'number' && Number.isFinite(value) ? value : 0)
+  const input = number(usage.input_tokens)
+  const output = number(usage.output_tokens)
+  const cached = number(usage.cache_read_tokens)
+  const thinking = number(usage.thinking_tokens)
+  if (input === 0 && output === 0 && cached === 0 && thinking === 0) return undefined
+  return { input, output, cached, thinking }
+}
+
 
 /** The launcher reports a signed-out CLI only on stderr; surface it as advice. */
 export function authHint(stderr) {
@@ -289,6 +311,15 @@ export function apply(ctx, config = {}) {
    * tests.
    */
   const sharedRuntimeState = ctx.get('agyRuntimeState')
+
+  /**
+   * Whether the shared record can carry orchestration facts.
+   *
+   * Checked once rather than at every call site: a bare test double and an older
+   * Host row both lack the methods, and a call must still reach agy without them.
+   */
+  const orchestrationReady = typeof sharedRuntimeState?.beginCall === 'function'
+    && typeof sharedRuntimeState?.syncRoot === 'function'
 
   /**
    * Per-task delegation override, keyed by root Session id so every descendant
@@ -832,6 +863,28 @@ export function apply(ctx, config = {}) {
     return undefined
   }
 
+  /**
+   * Publish this task's gate, spend and budget to the shared record the sidebar
+   * panel reads.
+   *
+   * Deliberately a whole-state write rather than a diff: the record is capped
+   * and small, and two fibers merging partial diffs into one record is how a
+   * panel ends up showing a gate from one turn beside budget from another.
+   * Called on the transitions that matter (a change, a verdict, a nudge), not on
+   * every tool call.
+   */
+  function syncOrchestration(rootId) {
+    if (!orchestrationReady || rootId === undefined) return
+    const spend = spends.get(rootId)
+    sharedRuntimeState.syncRoot(rootId, {
+      gate: snapshotGate(gateOf(rootId), { maxRounds: maxReviewRounds, requireReview }),
+      ...spend === undefined ? {} : { usage: { ...spend } },
+      budget: effectiveDelegationBudget(rootId),
+      maxRounds: maxReviewRounds,
+      requireReview,
+    })
+  }
+
   // Enforce the delegation budget on every delegated start. A guard is monotonic:
   // once it denies a call, no later listener can turn that call back on.
   ctx.effect(() => ctx.tools.guard((execution) => {
@@ -998,6 +1051,10 @@ export function apply(ctx, config = {}) {
         gate.rounds += 1
         gate.findings = findings
       }
+      // The panel's gate row is this middleware's verdict, not a recomputation:
+      // a client that re-derived it from the diff would disagree the moment a
+      // subagent edited another checkout.
+      syncOrchestration(rootId)
       return result
     }
 
@@ -1026,6 +1083,7 @@ export function apply(ctx, config = {}) {
         gate.stalled = false
         gate.rounds = 0
       }
+      syncOrchestration(rootId)
     }
     return result
   }), 'agy-mode.review-gate')
@@ -1062,6 +1120,7 @@ export function apply(ctx, config = {}) {
       if (body === undefined) return
       gate.nudgedTurn = turn
       if (gate.unresolved !== undefined && gate.rounds >= maxReviewRounds) gate.stalled = true
+      syncOrchestration(rootIdOf(agent))
       const summary = gate.unresolved !== undefined
         ? (gate.rounds >= maxReviewRounds
           ? `质量闸门提醒：agy_review 已连续 ${gate.rounds} 轮未通过，请向用户汇报分歧`
@@ -1269,7 +1328,7 @@ export function apply(ctx, config = {}) {
    * @param options.schema a JSON Schema agy must satisfy, for structured output.
    * @param options.prompt the prompt text to send.
    */
-  async function runAgy(args, exec, { purpose, schema, prompt }) {
+  async function runAgy(args, exec, { purpose, mode, schema, prompt }) {
     if (args.effort !== undefined && !AGY_EFFORTS.includes(args.effort)) {
       throw new Error(`unknown reasoning effort ${JSON.stringify(args.effort)}; use one of ${AGY_EFFORTS.join(', ')}`)
     }
@@ -1284,6 +1343,19 @@ export function apply(ctx, config = {}) {
     const tier = resolveTierRoute(rootId, purpose)
     // A model id that already carries the effort wins over the tier's effort.
     const { model, effort } = reconcileEffort(args.model ?? tier.model, args.effort ?? tier.effort)
+
+    // The panel's call trail starts here rather than at the tool: a call that
+    // waits on the per-root lock is already a fact the user should see.
+    const callId = orchestrationReady && rootId !== undefined
+      ? sharedRuntimeState.beginCall(rootId, { tier: purpose, mode: mode ?? purpose, model, effort, cwd })
+      : undefined
+    /** Finish the recorded call exactly once, whichever way this attempt ends. */
+    let callFinished = false
+    const finishCall = (result) => {
+      if (callFinished || callId === undefined) return
+      callFinished = true
+      sharedRuntimeState.endCall(rootId, callId, result)
+    }
 
     // Pre-bound prompts for both transports: stdin allows large diffs and keeps
     // code out of `ps`; argv enforces the strict platform per-argument ceiling.
@@ -1472,6 +1544,7 @@ export function apply(ctx, config = {}) {
               const hint = authHint(output.stderr)
               throw new Error(`agy returned an empty answer.${hint === undefined ? ` stderr: ${summarise(output.stderr, 2000)}` : ` ${hint}`}`)
             }
+            finishCall({ ok: true })
             return { plain, model, effort, cost: rootId === undefined ? undefined : costLine(rootId) }
           }
           return finishFromResult(normaliseResult(legacy, legacy.conversation_id), raw)
@@ -1512,12 +1585,28 @@ export function apply(ctx, config = {}) {
             const hint = authHint(output.stderr)
             throw new Error(`agy returned no structured output and an empty answer.${hint === undefined ? '' : ` ${hint}`}`)
           }
+          finishCall({
+            ok: true,
+            tokens: tokenSummary(result.usage),
+            conversationTurns: result.numTurns,
+          })
+          // A plan is the one answer the panel keeps as its own section: it is
+          // what the agent was told to implement, and it is the only agy output
+          // a later reader needs verbatim.
+          if (purpose === 'plan' && result.structured === undefined) {
+            sharedRuntimeState?.recordPlan?.(rootId, { text: plain, model, effort })
+          }
           if (result.structured === undefined) return { plain, model, effort, usage, cost }
           return { structured: result.structured, plain, model, effort, usage, cost }
         }
       } finally {
         releaseController()
       }
+    // A rejected attempt is one recorded call that errored, so the panel never
+    // leaves it spinning; the success paths close their own entry.
+    }).catch((error) => {
+      finishCall({ ok: false, error: String(error?.message ?? error) })
+      throw error
     })
   }
 
@@ -1565,7 +1654,7 @@ export function apply(ctx, config = {}) {
       const prompt = mode === 'review'
         ? `Review the work described below as a skeptical senior engineer. Report concrete defects, risks and missing tests with file paths and line numbers. Do not modify any file.\n\n${args.prompt}`
         : args.prompt
-      const result = await runAgy(args, exec, { purpose, prompt })
+      const result = await runAgy(args, exec, { purpose, mode, prompt })
       return {
         text: result.plain,
         ...result.model === undefined ? {} : { model: result.model },
@@ -1810,7 +1899,7 @@ export function apply(ctx, config = {}) {
       }
       lines.push(tail)
 
-      const result = await runAgy(args, exec, { purpose: 'review', schema: REVIEW_SCHEMA, prompt: lines.join('\n') })
+      const result = await runAgy(args, exec, { purpose: 'review', mode: 'review', schema: REVIEW_SCHEMA, prompt: lines.join('\n') })
       if (result.structured === undefined) {
         // Without a structured answer there is no verdict to trust: report the
         // prose so the caller can judge, and say the gate did not run.
@@ -1828,6 +1917,22 @@ export function apply(ctx, config = {}) {
       // knows whether anything landed while this review was in flight.
       // Clearing the dirty set here would be a decision taken from the review's
       // own point of view, with no way to see a concurrent edit.
+
+      // The panel's review trail. Kept beside the gate rather than inside it:
+      // the gate is current state, this is history, and only one of the two is
+      // reset by a passing review.
+      sharedRuntimeState?.recordReview?.(rootId, {
+        verdict,
+        // A pass that still carries notes (minor findings) reads differently in
+        // the panel than a clean pass, exactly as `renderReview` distinguishes them.
+        notes: findings.length > 0,
+        summary,
+        findings,
+        round,
+        scope,
+        model: result.model,
+        effort: result.effort,
+      })
 
       return {
         verdict,

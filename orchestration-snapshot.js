@@ -1,0 +1,688 @@
+/*
+ * Antigravity planner mode — the orchestration snapshot.
+ *
+ * The sidebar panel asks one question: *how is this task being orchestrated?*
+ * The answer is assembled here from two sources that answer differently:
+ *
+ *   - the in-memory record (`orchestration-store.js`), written by the preset
+ *     runtime while the task runs: exact models, durations, tokens, gate state;
+ *   - the session's own event log, which outlives a DSH restart: tool calls,
+ *     review verdicts and the plan agy produced.
+ *
+ * The record wins whenever it exists, because only it knows things the event log
+ * never carries (which tier a call used, how long agy took, the live gate). The
+ * event log is the fallback, and every field derived from it says so through the
+ * `derived` flags, so the panel can be honest about what it is showing.
+ *
+ * Everything here is pure: events in, payload out. That is what lets a test
+ * replay a whole task timeline without a running DSH.
+ *
+ * @module dsh-agy-mode/orchestration-snapshot
+ */
+
+import { effectiveTier } from './config-model.js'
+import { normalizeFindings, snapshotGate } from './orchestration-store.js'
+
+/** How many events at the tail of the log are inspected. */
+export const MAX_EVENT_TAIL = 800
+/** How many steps the panel lists. */
+export const MAX_STEPS = 24
+/** How many calls the event-derived trail keeps. */
+export const MAX_DERIVED_CALLS = 40
+/** How many review rounds the event-derived trail keeps. */
+export const MAX_DERIVED_REVIEWS = 24
+/** How many review rounds the panel offers as a trail. */
+export const MAX_REVIEW_HISTORY = 10
+/** How many findings a single review keeps. */
+export const MAX_REVIEW_FINDINGS = 12
+/** Longest plan text derived from the event log. */
+export const MAX_DERIVED_PLAN_CHARS = 12_000
+/** How many checklist entries the panel lists. */
+export const MAX_TODOS = 20
+
+/** Tools that change the workspace, so an unreviewed call dirties the gate. */
+const MUTATING_TOOLS = new Set(['write', 'edit', 'apply_patch', 'str_replace_editor', 'bash', 'pwsh', 'terminal_send'])
+
+/** Argument fields worth showing as a step's one-line brief, best first. */
+const BRIEF_FIELDS = ['prompt', 'work', 'requirements', 'command', 'description', 'file_path', 'path', 'pattern', 'query', 'url']
+
+/** Read the newest events of one session, tolerating either reader. */
+export function readSessionEvents(session, limit = MAX_EVENT_TAIL) {
+  if (session === undefined || session === null) return []
+  try {
+    if (typeof session.eventAt === 'function' && typeof session.seq === 'number') {
+      const end = session.seq
+      const from = Number.isFinite(limit) ? Math.max(0, end - limit) : 0
+      const events = []
+      for (let seq = from; seq < end; seq += 1) {
+        const event = session.eventAt(seq)
+        if (event !== undefined && event !== null) events.push(event)
+      }
+      return events
+    }
+  } catch {
+    // Fall through to the snapshot reader.
+  }
+  try {
+    return typeof session.snapshotEvents === 'function' ? session.snapshotEvents() : []
+  } catch {
+    return []
+  }
+}
+
+/** One flat line of text, clipped. */
+function oneLine(value, limit = 160) {
+  if (typeof value !== 'string') return ''
+  const flat = value.replace(/\s+/g, ' ').trim()
+  return flat.length > limit ? `${flat.slice(0, limit)}…` : flat
+}
+
+/** The text content of one finished tool-result message. */
+export function toolResultText(message) {
+  const content = message?.content
+  if (!Array.isArray(content)) return ''
+  const chunks = []
+  for (const part of content) {
+    if (part?.type === 'text' && typeof part.text === 'string') chunks.push(part.text)
+  }
+  return chunks.join('\n')
+}
+
+/** Parse a tool call's JSON arguments, tolerating an absent or broken value. */
+export function parseToolArguments(raw) {
+  if (typeof raw !== 'string' || raw.length === 0) return undefined
+  try {
+    const parsed = JSON.parse(raw)
+    return parsed !== null && typeof parsed === 'object' ? parsed : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * The newest turn's window, and whether it is still open.
+ * @param events - the session's events, oldest first.
+ */
+export function latestTurnWindow(events) {
+  let startIndex = -1
+  let turn
+  for (let index = events.length - 1; index >= 0; index -= 1) {
+    if (events[index]?.type === 'turn/start') {
+      startIndex = index
+      turn = events[index].data?.turn
+      break
+    }
+  }
+  const windowEvents = startIndex >= 0 ? events.slice(startIndex) : events
+  let ended = false
+  if (startIndex >= 0) {
+    for (const event of windowEvents) {
+      if (event?.type === 'turn/end' && (turn === undefined || event.data?.turn === turn)) {
+        ended = true
+        break
+      }
+    }
+  }
+  return {
+    events: windowEvents,
+    ...(typeof turn === 'number' ? { turn } : {}),
+    open: typeof turn === 'number' && !ended,
+    ended,
+  }
+}
+
+/**
+ * The task's newest checklist, from the event log.
+ *
+ * DSH writes the whole list on every `todo/write`, so the last one is the
+ * current one. Kept because the panel is about how the work is organised: who
+ * judges, what is planned, and what the executor says remains.
+ *
+ * @param events - the session's events, oldest first.
+ */
+export function todosFromEvents(events) {
+  for (let index = events.length - 1; index >= 0; index -= 1) {
+    const event = events[index]
+    if (event?.type !== 'todo/write') continue
+    const raw = event.data?.todos
+    if (!Array.isArray(raw)) return undefined
+    const todos = []
+    for (const item of raw.slice(0, MAX_TODOS)) {
+      const content = oneLine(item?.content, 300)
+      if (content.length === 0) continue
+      const status = item?.status === 'completed'
+        ? 'completed'
+        : item?.status === 'in_progress'
+          ? 'in_progress'
+          : 'pending'
+      todos.push({ content, status })
+    }
+    return todos.length === 0 ? undefined : todos
+  }
+  return undefined
+}
+
+/** Whether a tool name belongs to agy's judgement half rather than the executor. */
+export function seatOfTool(name) {
+  return name === 'agy_consult' || name === 'agy_review' ? 'planner' : 'executor'
+}
+
+/** The tier an `agy_consult` call used, from its mode. */
+export function tierOfConsult(args) {
+  const mode = typeof args?.mode === 'string' ? args.mode : 'plan'
+  if (mode === 'quick') return 'consult'
+  if (mode === 'review') return 'review'
+  return 'plan'
+}
+
+/** One step's one-line summary, from its arguments. */
+export function briefOfArguments(name, args) {
+  if (args === null || typeof args !== 'object') return ''
+  const preferred = name === 'agy_review' ? ['work', 'requirements', 'evidence'] : BRIEF_FIELDS
+  for (const field of preferred) {
+    const value = args[field]
+    if (typeof value === 'string' && value.trim().length > 0) return oneLine(value, 140)
+  }
+  return ''
+}
+
+/**
+ * Build the step flow of one turn.
+ *
+ * A call without a result is ACTIVE while its turn is open and CANCELED once the
+ * turn has ended — the distinction matters in the panel, where a step that never
+ * answered is not the same as one still running.
+ *
+ * @param windowEvents - the latest turn's events.
+ * @param options.turnEnded - whether the turn has closed.
+ */
+export function buildSteps(windowEvents, options = {}) {
+  const limit = Number.isFinite(options.limit) ? Math.max(1, Math.trunc(options.limit)) : MAX_STEPS
+  const calls = []
+  const results = new Map()
+  for (let index = 0; index < windowEvents.length; index += 1) {
+    const event = windowEvents[index]
+    if (event?.type === 'tool/call') {
+      const data = event.data
+      if (typeof data?.callId !== 'string' || typeof data?.name !== 'string') continue
+      calls.push({
+        seq: typeof event.seq === 'number' ? event.seq : index,
+        callId: data.callId,
+        tool: data.name,
+        args: data.arguments,
+        ...typeof event.time === 'number' ? { startedAt: event.time } : {},
+      })
+    } else if (event?.type === 'tool/result') {
+      const callId = event.data?.message?.toolCallId
+      if (typeof callId === 'string') results.set(callId, event)
+    }
+  }
+  const steps = calls.map((call) => {
+    const result = results.get(call.callId)
+    const failed = result?.data?.message?.isError === true
+    const state = result === undefined
+      ? (options.turnEnded === true ? 'CANCELED' : 'ACTIVE')
+      : failed
+        ? 'ERROR'
+        : 'DONE'
+    const args = parseToolArguments(call.args)
+    return {
+      id: `${call.seq}:${call.callId}`,
+      seat: seatOfTool(call.tool),
+      tool: call.tool,
+      brief: briefOfArguments(call.tool, args),
+      state,
+      ...call.startedAt === undefined ? {} : { startedAt: call.startedAt },
+      ...typeof result?.time === 'number' ? { endedAt: result.time } : {},
+      ...failed ? { detail: oneLine(toolResultText(result.data?.message), 400) } : {},
+    }
+  })
+  return steps.slice(-limit)
+}
+
+/**
+ * Parse `agy_review`'s rendered text back into verdict, summary and findings.
+ *
+ * The renderer is the only shape the event log keeps: the structured value is
+ * replaced by its text before it is persisted, so a restarted panel reads the
+ * same lines the model read.
+ *
+ * @param rawText - the tool result text.
+ */
+export function parseReviewText(rawText) {
+  const lines = String(rawText ?? '').split(/\r?\n/)
+  const head = lines[0] ?? ''
+  let verdict
+  let round
+  if (/^agy review:\s*PASS with notes/i.test(head)) verdict = 'pass_with_notes'
+  else if (/^agy review:\s*PASS\b/i.test(head)) verdict = 'pass'
+  else if (/^agy review:\s*FAIL\b/i.test(head)) verdict = 'fail'
+  const roundMatch = /\(round (\d+)\)/.exec(head)
+  if (roundMatch !== null) round = Number(roundMatch[1])
+
+  const findings = []
+  const summaryLines = []
+  let current
+  let seenFinding = false
+  let foot = ''
+  for (let index = 1; index < lines.length; index += 1) {
+    const line = lines[index]
+    const findingMatch = /^- \[(blocker|major|minor|nit)\]\s+(.+)$/i.exec(line)
+    if (findingMatch !== null) {
+      seenFinding = true
+      current = { severity: findingMatch[1].toLowerCase(), problem: findingMatch[2].trim() }
+      findings.push(current)
+      continue
+    }
+    const fixMatch = /^\s+fix:\s+(.+)$/i.exec(line)
+    if (fixMatch !== null) {
+      if (current !== undefined) current.fix = fixMatch[1].trim()
+      continue
+    }
+    if (/^scope:\s+/i.test(line)) {
+      foot = line.trim()
+      continue
+    }
+    if (/^Fix every blocker and major/i.test(line)) continue
+    if (!seenFinding && line.trim().length > 0) summaryLines.push(line.trim())
+  }
+  // `renderReview` appends the location as `- [major] problem (file:12)`.
+  for (const finding of findings) {
+    const located = /^(.*)\s\(([^()]+?):(\d+)\)$/.exec(finding.problem)
+    if (located === null) continue
+    finding.problem = located[1]
+    finding.file = located[2]
+    finding.line = Number(located[3])
+  }
+  return {
+    ...verdict === undefined ? {} : { verdict },
+    head,
+    summary: summaryLines.join(' '),
+    findings,
+    ...foot.length === 0 ? {} : { foot },
+    ...round === undefined ? {} : { round },
+  }
+}
+
+/**
+ * Derive the agy call trail from the event log.
+ *
+ * Shaped like the runtime record's `calls`, but honest about its limits: only
+ * the arguments carry the model, so an unset model means "the tier's default",
+ * not "no model".
+ *
+ * @param events - the session's events, oldest first.
+ * @param options.turnOpen - whether the newest turn is still running; a call
+ *   without a result outside an open turn was canceled, not still running.
+ */
+export function callsFromEvents(events, options = {}) {
+  const limit = Number.isFinite(options.limit) ? Math.max(1, Math.trunc(options.limit)) : MAX_DERIVED_CALLS
+  const open = new Map()
+  const calls = []
+  for (let index = 0; index < events.length; index += 1) {
+    const event = events[index]
+    if (event?.type === 'tool/call') {
+      const data = event.data
+      if (typeof data?.callId !== 'string' || typeof data?.name !== 'string') continue
+      if (data.name !== 'agy_consult' && data.name !== 'agy_review') continue
+      const args = parseToolArguments(data.arguments)
+      const tier = data.name === 'agy_review' ? 'review' : tierOfConsult(args)
+      const entry = {
+        id: data.callId,
+        tier,
+        mode: data.name === 'agy_review' ? 'review' : (typeof args?.mode === 'string' ? args.mode : 'plan'),
+        ...typeof args?.model === 'string' && args.model.length > 0 ? { model: args.model } : {},
+        ...typeof args?.effort === 'string' && args.effort.length > 0 ? { effort: args.effort } : {},
+        brief: briefOfArguments(data.name, args),
+        state: 'running',
+        ...typeof event.time === 'number' ? { startedAt: event.time } : {},
+        derived: true,
+      }
+      open.set(data.callId, entry)
+      calls.push(entry)
+      continue
+    }
+    if (event?.type !== 'tool/result') continue
+    const callId = event.data?.message?.toolCallId
+    const entry = typeof callId === 'string' ? open.get(callId) : undefined
+    if (entry === undefined) continue
+    open.delete(callId)
+    const failed = event.data?.message?.isError === true
+    entry.state = failed ? 'error' : 'done'
+    if (typeof event.time === 'number') {
+      entry.endedAt = event.time
+      if (typeof entry.startedAt === 'number') entry.ms = Math.max(0, event.time - entry.startedAt)
+    }
+    if (failed) {
+      const detail = oneLine(toolResultText(event.data?.message), 600)
+      if (detail.length > 0) entry.error = detail
+    } else if (entry.tier === 'review') {
+      const parsed = parseReviewText(toolResultText(event.data?.message))
+      if (parsed.verdict !== undefined) entry.verdict = parsed.verdict
+    }
+  }
+  if (options.turnOpen !== true) {
+    for (const call of calls) {
+      if (call.state === 'running') call.state = 'canceled'
+    }
+  }
+  return calls.slice(-limit)
+}
+
+/**
+ * Derive the review trail from the event log.
+ * @param events - the session's events, oldest first.
+ */
+export function reviewsFromEvents(events, options = {}) {
+  const limit = Number.isFinite(options.limit) ? Math.max(1, Math.trunc(options.limit)) : MAX_DERIVED_REVIEWS
+  const calls = new Map()
+  const reviews = []
+  for (const event of events) {
+    if (event?.type === 'tool/call') {
+      const data = event.data
+      if (data?.name !== 'agy_review' || typeof data.callId !== 'string') continue
+      calls.set(data.callId, {
+        args: parseToolArguments(data.arguments),
+        ...typeof event.time === 'number' ? { at: event.time } : {},
+      })
+      continue
+    }
+    if (event?.type !== 'tool/result') continue
+    const callId = event.data?.message?.toolCallId
+    if (typeof callId !== 'string' || !calls.has(callId)) continue
+    const call = calls.get(callId)
+    calls.delete(callId)
+    if (event.data?.message?.isError === true) continue
+    const parsed = parseReviewText(toolResultText(event.data?.message))
+    if (parsed.verdict === undefined) continue
+    reviews.push({
+      verdict: parsed.verdict === 'fail' ? 'fail' : 'pass',
+      ...parsed.verdict === 'pass_with_notes' ? { notes: true } : {},
+      ...typeof event.time === 'number' ? { at: event.time } : {},
+      ...parsed.summary.length === 0 ? {} : { summary: oneLine(parsed.summary, 800) },
+      findings: normalizeFindings(parsed.findings, MAX_REVIEW_FINDINGS),
+      ...parsed.round === undefined ? {} : { round: parsed.round },
+      ...typeof call.args?.scope === 'string' ? { scope: call.args.scope } : {},
+      derived: true,
+    })
+  }
+  return reviews.slice(-limit)
+}
+
+/**
+ * The newest plan agy produced, from the event log.
+ *
+ * Only a plan-mode consultation counts: a `quick` answer or a prose critique is
+ * not the task's plan, and showing one as if it were would misrepresent what agy
+ * told the agent to do.
+ */
+export function planFromEvents(events) {
+  const names = new Map()
+  let latest
+  for (const event of events) {
+    if (event?.type === 'tool/call') {
+      const data = event.data
+      if (typeof data?.callId === 'string' && typeof data?.name === 'string') {
+        names.set(data.callId, { name: data.name, args: parseToolArguments(data.arguments) })
+      }
+      continue
+    }
+    if (event?.type !== 'tool/result') continue
+    const callId = event.data?.message?.toolCallId
+    const call = typeof callId === 'string' ? names.get(callId) : undefined
+    if (call === undefined || call.name !== 'agy_consult') continue
+    if (event.data?.message?.isError === true) continue
+    const mode = typeof call.args?.mode === 'string' ? call.args.mode : 'plan'
+    if (mode !== 'plan') continue
+    // The cost footer is accounting, not part of the plan.
+    const text = toolResultText(event.data?.message)
+      .split(/\r?\n/)
+      .filter(line => !/^agy so far:/i.test(line))
+      .join('\n')
+      .trim()
+    if (text.length === 0) continue
+    latest = {
+      text: text.length > MAX_DERIVED_PLAN_CHARS ? `${text.slice(0, MAX_DERIVED_PLAN_CHARS)}\n…[truncated]` : text,
+      ...typeof event.time === 'number' ? { at: event.time } : {},
+      ...typeof call.args?.model === 'string' && call.args.model.length > 0 ? { model: call.args.model } : {},
+      derived: true,
+    }
+  }
+  return latest
+}
+
+/**
+ * Derive the gate from the event log.
+ *
+ * Weaker than the runtime gate by construction: it can tell that something
+ * changed after the last review, not whether the change was real (a read-only
+ * shell command looks like an edit here). The panel labels it derived for that
+ * reason. When the in-memory record exists, its gate is used instead.
+ *
+ * @param events - the session's events, oldest first.
+ */
+export function gateFromEvents(events, options = {}) {
+  const reviews = reviewsFromEvents(events)
+  let lastMutationAt
+  for (const event of events) {
+    if (event?.type !== 'tool/call') continue
+    if (!MUTATING_TOOLS.has(event.data?.name)) continue
+    if (typeof event.time !== 'number') continue
+    if (lastMutationAt === undefined || event.time > lastMutationAt) lastMutationAt = event.time
+  }
+  const lastReview = reviews[reviews.length - 1]
+  // Nothing has happened worth a gate: a fresh task is not "passed", and a
+  // derived "clean" would read as a review verdict nobody issued.
+  if (lastMutationAt === undefined && lastReview === undefined) return undefined
+  const dirty = lastMutationAt !== undefined
+    && (lastReview === undefined || (typeof lastReview.at === 'number' && lastMutationAt > lastReview.at))
+  const blocking = lastReview?.verdict === 'fail'
+    ? normalizeFindings((lastReview.findings ?? []).filter(finding => finding.severity === 'blocker' || finding.severity === 'major'))
+    : []
+  // A fail without a blocking finding still locks the gate; say so rather than
+  // showing an empty list that looks like a pass.
+  const unresolved = lastReview?.verdict !== 'fail'
+    ? []
+    : blocking.length > 0
+      ? blocking
+      : [{ severity: 'major', problem: 'agy reported a failure without naming a finding' }]
+  let rounds = 0
+  for (let index = reviews.length - 1; index >= 0; index -= 1) {
+    if (reviews[index].verdict !== 'fail') break
+    rounds += 1
+  }
+  return {
+    state: unresolved.length > 0 ? 'fail' : dirty ? 'dirty' : 'clean',
+    dirty: dirty ? 1 : 0,
+    cwds: [],
+    epoch: 0,
+    rounds,
+    stalled: false,
+    reviewing: 0,
+    unresolved,
+    ...typeof options.maxRounds === 'number' ? { maxRounds: options.maxRounds } : {},
+    ...typeof options.requireReview === 'boolean' ? { requireReview: options.requireReview } : {},
+    derived: true,
+  }
+}
+
+/**
+ * Accept either a live runtime gate or an already-published summary.
+ *
+ * The runtime publishes a summary; a caller assembling straight from a runtime
+ * gate passes the live object. Both reach the payload, so both are normalized
+ * the same way instead of making every consumer know which it received.
+ */
+export function normalizeGate(gate, options = {}) {
+  if (gate === null || typeof gate !== 'object') return undefined
+  const summary = typeof gate.state === 'string' ? gate : snapshotGate(gate, options)
+  if (summary === undefined) return undefined
+  return {
+    ...summary,
+    ...typeof options.maxRounds === 'number' && summary.maxRounds === undefined ? { maxRounds: options.maxRounds } : {},
+    ...typeof options.requireReview === 'boolean' && summary.requireReview === undefined ? { requireReview: options.requireReview } : {},
+  }
+}
+
+/**
+ * Build the three seat rows the panel shows.
+ *
+ * A seat is the tier's *effective* route plus where it came from, so "the panel
+ * says gemini-4-hydrogen" is answerable when asked "because of what?" — the
+ * session override, the plugin-page default, or the CLI's own choice.
+ *
+ * @param input.defaults - `readAllConfig()`'s answer.
+ * @param input.routes - the task's `agy_routes` override, if any.
+ * @param input.calls - the call trail, for the "last used" line.
+ * @param input.live - the runtime's live marker, if any.
+ */
+export function buildSeats(input = {}) {
+  const defaults = input.defaults ?? { tiers: {} }
+  const routes = input.routes
+  const calls = Array.isArray(input.calls) ? input.calls : []
+  const live = input.live
+  return ['plan', 'consult', 'review'].map((tier) => {
+    const effective = effectiveTier(defaults, routes, tier)
+    const specific = routes?.[tier]
+    const fallback = tier === 'review' ? routes?.plan : undefined
+    const sourceOf = (field) => {
+      if (specific?.[field] !== undefined) return 'session'
+      if (fallback?.[field] !== undefined) return 'session'
+      const base = defaults?.tiers?.[tier]?.[field]
+      return base === undefined ? 'cli' : 'default'
+    }
+    let last
+    for (let index = calls.length - 1; index >= 0; index -= 1) {
+      const call = calls[index]
+      if (call?.tier !== tier) continue
+      if (call.state === 'running') continue
+      last = call
+      break
+    }
+    return {
+      tier,
+      ...effective.model === undefined ? {} : { model: effective.model },
+      ...effective.effort === undefined ? {} : { effort: effective.effort },
+      modelSource: sourceOf('model'),
+      effortSource: sourceOf('effort'),
+      ...last === undefined
+        ? {}
+        : {
+            lastUsed: {
+              ...typeof last.model === 'string' ? { model: last.model } : {},
+              ...typeof last.effort === 'string' ? { effort: last.effort } : {},
+              ...typeof last.startedAt === 'number' ? { at: last.startedAt } : {},
+            },
+          },
+      ...live?.status === 'running' && live.tier === tier ? { live: true } : {},
+    }
+  })
+}
+
+/**
+ * The delegation budget in force for one task.
+ * @param input.defaults - `readAllConfig()`'s delegation defaults.
+ * @param input.override - the task's `agy_delegation_budget` override, if any.
+ * @param input.liveChildren - subagent sessions currently alive under the root.
+ */
+export function resolveDelegation(input = {}) {
+  const base = input.defaults ?? { allow: true, maxChildren: 2, maxDepth: 1 }
+  // A cleared override arrives as `null` through the route; it means "no
+  // override", not "an override with no fields".
+  const override = input.override === null ? undefined : input.override
+  const pick = (field, fallback) => (override?.[field] !== undefined ? override[field] : (base[field] ?? fallback))
+  const maxChildren = pick('maxChildren', 2)
+  const maxDepth = pick('maxDepth', 1)
+  const allow = override?.allow !== undefined
+    ? override.allow
+    : (base.allow !== false && maxChildren > 0 && maxDepth > 0)
+  return {
+    allow,
+    maxChildren,
+    maxDepth,
+    source: override === undefined ? 'default' : 'session',
+    ...typeof input.liveChildren === 'number' ? { liveChildren: input.liveChildren } : {},
+  }
+}
+
+/**
+ * Assemble the panel payload.
+ *
+ * @param input.sessionId - the task root.
+ * @param input.preset - the session's agent preset, when known.
+ * @param input.events - the session's events, oldest first.
+ * @param input.record - the shared in-memory record, when this process wrote one.
+ * @param input.defaults - `readAllConfig()`'s answer.
+ * @param input.routes - the task's route override.
+ * @param input.budget - the task's delegation override.
+ * @param input.liveChildren - live subagent sessions under the root.
+ * @param input.maxRounds - the configured review round cap.
+ * @param input.requireReview - whether the closing turn is policed.
+ * @param input.now - clock override for tests.
+ */
+export function buildOrchestrationSnapshot(input = {}) {
+  const events = Array.isArray(input.events) ? input.events : []
+  const record = input.record
+  const defaults = input.defaults ?? { tiers: {}, delegation: { allow: true, maxChildren: 2, maxDepth: 1 } }
+  const window = latestTurnWindow(events)
+  const derived = { calls: false, reviews: false, plan: false, gate: false }
+
+  let calls = Array.isArray(record?.calls) ? record.calls : []
+  if (calls.length === 0) {
+    calls = callsFromEvents(events, { turnOpen: window.open })
+    derived.calls = calls.length > 0
+  }
+
+  let reviews = Array.isArray(record?.reviews) ? record.reviews : []
+  if (reviews.length === 0) {
+    reviews = reviewsFromEvents(events)
+    derived.reviews = reviews.length > 0
+  }
+
+  let plan = record?.plan
+  if (plan === undefined) {
+    plan = planFromEvents(events)
+    derived.plan = plan !== undefined
+  }
+
+  let gate = normalizeGate(record?.gate, { maxRounds: input.maxRounds, requireReview: input.requireReview })
+  if (gate === undefined) {
+    gate = gateFromEvents(events, { maxRounds: input.maxRounds, requireReview: input.requireReview })
+    derived.gate = true
+  }
+
+  const seats = buildSeats({
+    defaults,
+    routes: input.routes,
+    calls,
+    live: record?.live,
+  })
+  const todos = todosFromEvents(events)
+  const budget = resolveDelegation({
+    defaults: defaults.delegation,
+    override: input.budget,
+    liveChildren: input.liveChildren,
+  })
+  const reviewHistory = reviews.slice(-MAX_REVIEW_HISTORY)
+  const review = reviewHistory[reviewHistory.length - 1]
+
+  return {
+    sessionId: input.sessionId,
+    active: input.preset === 'agy',
+    ...typeof input.preset === 'string' ? { preset: input.preset } : {},
+    ...typeof window.turn === 'number' ? { turn: window.turn, turnOpen: window.open } : {},
+    ...record?.live === undefined ? {} : { live: record.live },
+    seats,
+    steps: buildSteps(window.events, { turnEnded: window.ended }),
+    ...todos === undefined ? {} : { todos },
+    ...plan === undefined ? {} : { plan },
+    ...review === undefined ? {} : { review },
+    ...reviewHistory.length === 0 ? {} : { reviewHistory },
+    ...gate === undefined ? {} : { gate },
+    ...calls.length === 0 ? {} : { calls },
+    ...record?.usage === undefined ? {} : { usage: record.usage },
+    budget,
+    derived,
+    updatedAt: typeof input.now === 'number' ? input.now : Date.now(),
+  }
+}

@@ -45,7 +45,7 @@ function makeAgent({ id = 'root-1', parentSession = undefined, depth = 0, cwd = 
   }
 }
 
-function makeMockCtx({ spawnHandler, liveAgents = [], executors = {} } = {}) {
+function makeMockCtx({ spawnHandler, liveAgents = [], executors = {}, runtimeState } = {}) {
   const tools = new Map()
   const guards = []
   const listeners = new Map()
@@ -114,6 +114,7 @@ function makeMockCtx({ spawnHandler, liveAgents = [], executors = {} } = {}) {
     get(service) {
       if (service === 'agents') return { list: () => liveAgents }
       if (service === 'sessions') return sessions
+      if (service === 'agyRuntimeState') return runtimeState
       return undefined
     },
   }
@@ -1316,9 +1317,14 @@ function makeConfigCtx({ spare = '', subprocess } = {}) {
   const cleanups = []
   if (subprocess !== undefined) services.set('subprocess', subprocess)
   const route = { registered: undefined, disposed: false }
+  const routes = []
   if (spare === 'webServer') {
     services.set('webServer', {
-      register(r) { route.registered = r; return () => { route.disposed = true } },
+      register(r) {
+        routes.push(r)
+        route.registered = r
+        return () => { route.disposed = true }
+      },
     })
   }
   const ctx = {
@@ -1339,7 +1345,7 @@ function makeConfigCtx({ spare = '', subprocess } = {}) {
     effect(factory) { const d = factory(); if (typeof d === 'function') cleanups.push(d); return d },
     inject(_deps, callback) { callback(this) },
   }
-  return { ctx, services, cleanups, route }
+  return { ctx, services, cleanups, route, routes }
 }
 
 test('the row provides its reader and runtime state, and removes both on unload', async () => {
@@ -1361,15 +1367,16 @@ test('the row still mounts when the profile has no web server', async () => {
   assert.equal(services.has(DEFAULTS_SERVICE), true)
 })
 
-test('the config route is registered on a web server and disposed with the row', async () => {
+test('the config and orchestration routes are registered on a web server and disposed with the row', async () => {
   const { mountConfig } = await import('../config-runtime.js')
-  const { ctx, route, cleanups } = makeConfigCtx({ spare: 'webServer' })
+  const { ctx, cleanups, routes } = makeConfigCtx({ spare: 'webServer' })
   mountConfig(ctx, {}, { reader: () => ({}), schedule: () => 0, repeat: () => 0, cancel: () => {} })
-  assert.equal(route.registered?.kind, 'prefix')
-  assert.equal(route.registered?.path, '/api/agy-mode')
-  assert.equal(typeof route.registered?.handler, 'function')
+  assert.deepEqual(routes.map(entry => [entry.kind, entry.path]), [
+    ['prefix', '/api/agy-mode'],
+    ['exact', '/api/agy-mode/orchestration'],
+  ])
+  for (const entry of routes) assert.equal(typeof entry.handler, 'function')
   for (const cleanup of cleanups) cleanup()
-  assert.equal(route.disposed, true)
 })
 
 // --- runAgy on the stream-json path ---
@@ -1455,6 +1462,69 @@ test('agy_review returns the verdict it was given', async () => {
   assert.equal(outcome.isError, false)
   assert.equal(outcome.value.verdict, 'pass')
   assert.match(outcome.value.review, /^agy review: PASS/)
+})
+
+test('the runtime publishes calls, the plan, reviews and the gate to the orchestration record', async () => {
+  const { createRuntimeState } = await import('../config-runtime.js')
+  const runtimeState = createRuntimeState()
+  const { ctx, callTool } = makeMockCtx({
+    runtimeState,
+    spawnHandler: (opts) => {
+      if (opts.argv.includes('--json-schema')) {
+        return {
+          exitCode: 0,
+          stdout: '{"event":"result","result":{"conversation_id":"c2","status":"SUCCESS","response":"","structured_output":{"verdict":"pass","summary":"ok","findings":[]},"usage":{"input_tokens":10,"output_tokens":2}}}\n',
+        }
+      }
+      return { exitCode: 0, stdout: STREAM_OK }
+    },
+  })
+  apply(ctx, { retries: 0 })
+  const agent = makeAgent({ id: 'root-orch', depth: 0 }).agent
+
+  const consult = await callTool('agy_consult', { prompt: 'plan the work' }, agent)
+  assert.equal(consult.isError, false)
+
+  let record = runtimeState.getRecord('root-orch')
+  assert.equal(record.calls.length, 1)
+  assert.equal(record.calls[0].tier, 'plan')
+  assert.equal(record.calls[0].state, 'done')
+  assert.deepEqual(record.calls[0].tokens, { input: 900, output: 40, cached: 800, thinking: 5 })
+  assert.equal(record.live.status, 'idle')
+  // A plan-mode answer is kept as the task's plan, verbatim.
+  assert.equal(record.plan.text, 'done')
+
+  const review = await callTool('agy_review', { work: 'did the work' }, agent)
+  assert.equal(review.isError, false)
+
+  record = runtimeState.getRecord('root-orch')
+  assert.equal(record.calls.length, 2)
+  assert.equal(record.calls[1].tier, 'review')
+  assert.equal(record.reviews.length, 1)
+  assert.equal(record.reviews[0].verdict, 'pass')
+  assert.equal(record.gate.state, 'clean')
+  assert.equal(record.requireReview, true)
+  assert.equal(record.maxRounds, 3)
+})
+
+test('a failed agy call is recorded as an error instead of staying running', async () => {
+  const { createRuntimeState } = await import('../config-runtime.js')
+  const runtimeState = createRuntimeState()
+  const { ctx, callTool } = makeMockCtx({
+    runtimeState,
+    spawnHandler: () => ({ exitCode: 3, stdout: '', stderr: 'error: model "nope" not found' }),
+  })
+  apply(ctx, { retries: 0 })
+  const agent = makeAgent({ id: 'root-err', depth: 0 }).agent
+
+  await assert.rejects(() => callTool('agy_consult', { prompt: 'x', model: 'nope' }, agent), /agy exited with code 3/)
+  const record = runtimeState.getRecord('root-err')
+  assert.equal(record.calls.length, 1)
+  assert.equal(record.calls[0].state, 'error')
+  assert.match(record.calls[0].error, /agy exited with code 3/)
+  assert.equal(record.live.status, 'idle')
+  // A failed call is not a plan.
+  assert.equal(record.plan, undefined)
 })
 
 test('turn-stopping emits a DSH v4 folded plugin:agy-mode notice instead of a user bubble', async () => {

@@ -116,6 +116,38 @@ export function readAllConfig(config) {
 }
 
 /**
+ * Resolve one tier's effective route.
+ *
+ * Three layers, strongest first: the task's `agy_routes` override, the
+ * plugin-page default, then whatever the CLI itself chooses. An override that
+ * names a field as empty is an explicit "CLI default" — it stops the row's own
+ * default from quietly stepping back in, which is exactly what the user cleared.
+ * `review` inherits `plan` when it did not name a field of its own, so one plan
+ * choice carries the final quality gate as well.
+ *
+ * @param defaults - `readAllConfig()`'s answer (or just `{ tiers }`).
+ * @param sessionRoutes - the task's override, or undefined.
+ * @param tier - `plan`, `consult` or `review`.
+ * @returns `{ model?, effort? }`, with unset fields omitted.
+ */
+export function effectiveTier(defaults, sessionRoutes, tier) {
+  const base = defaults?.tiers?.[tier] ?? {}
+  const specific = sessionRoutes?.[tier]
+  const fallback = tier === 'review' ? sessionRoutes?.plan : undefined
+  const pick = (field) => {
+    if (specific !== undefined && specific[field] !== undefined) return specific[field] || undefined
+    if (fallback !== undefined && fallback[field] !== undefined) return fallback[field] || undefined
+    return base[field]
+  }
+  const model = pick('model')
+  const effort = pick('effort')
+  return {
+    ...model === undefined ? {} : { model },
+    ...effort === undefined ? {} : { effort },
+  }
+}
+
+/**
  * The value published on the Host context as `agyModeDefaults`.
  *
  * The answer carries `present: true` so the caller can tell "the page says this

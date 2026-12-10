@@ -18,7 +18,7 @@
  * @module dsh-agy-mode/config-http
  */
 
-import { AGY_EFFORTS, TIERS } from './config-model.js'
+import { AGY_EFFORTS, TIERS, effectiveTier } from './config-model.js'
 
 /** Route prefix; the client and the tests share this constant. */
 export const ROUTE_PREFIX = '/api/agy-mode'
@@ -27,7 +27,7 @@ export const ROUTE_PREFIX = '/api/agy-mode'
 const MAX_BODY_BYTES = 16 * 1024
 
 /** Write a JSON response with the headers a browser poll needs. */
-function sendJson(res, status, value) {
+export function sendJson(res, status, value) {
   const body = JSON.stringify(value)
   res.writeHead(status, {
     'content-type': 'application/json; charset=utf-8',
@@ -129,7 +129,7 @@ async function readJsonBody(req) {
 }
 
 /** Walk `parentSession` links so subagents resolve to their task root. */
-function rootSessionIdOf(ctx, session) {
+export function rootSessionIdOf(ctx, session) {
   if (session === undefined) return undefined
   let header = session.header
   if (header === undefined) return undefined
@@ -153,7 +153,7 @@ function rootSessionIdOf(ctx, session) {
  * Inspect one DSH session to determine its active agent preset and whether it
  * is still blank (before the first user message / turn).
  */
-function inspectSession(ctx, sessionId) {
+export function inspectSession(ctx, sessionId) {
   if (typeof sessionId !== 'string' || sessionId.length === 0) {
     return { preset: undefined, isBlank: true, rootId: undefined }
   }
@@ -220,19 +220,7 @@ function buildConfigPayload(ctx, configBridge, sessionId) {
   const sessionBudget = rootId === undefined ? undefined : configBridge.runtimeState?.getBudget(rootId)
   const effectiveTiers = {}
   for (const tier of TIERS) {
-    const base = defaults.tiers[tier] ?? {}
-    const specific = sessionRoutes?.[tier]
-    const fallback = tier === 'review' ? sessionRoutes?.plan : undefined
-    const model = specific?.model !== undefined
-      ? (specific.model || undefined)
-      : (fallback?.model !== undefined ? (fallback.model || undefined) : base.model)
-    const effort = specific?.effort !== undefined
-      ? (specific.effort || undefined)
-      : (fallback?.effort !== undefined ? (fallback.effort || undefined) : base.effort)
-    effectiveTiers[tier] = {
-      ...model === undefined ? {} : { model },
-      ...effort === undefined ? {} : { effort },
-    }
+    effectiveTiers[tier] = effectiveTier(defaults, sessionRoutes, tier)
   }
   return {
     ok: true,

@@ -1,8 +1,8 @@
 {
   "name": "dsh-agy-mode",
-  "version": "0.7.1",
+  "version": "0.8.0",
   "type": "module",
-  "description": "反重力规划模式：本机反重力 CLI（agy）负责规划、评审与质量签收，DSH 负责执行。三档模型与子代理预算持久化，对话前后可用快捷配置或 /agy 调整，内置 diff 优先的 agy_review 质量闸门。",
+  "description": "反重力规划模式：本机反重力 CLI（agy）负责规划、评审与质量签收，DSH 负责执行。三档模型与子代理预算持久化，对话前后可用快捷配置或 /agy 调整，内置 diff 优先的 agy_review 质量闸门与右侧栏编排面板。",
   "license": "MIT",
   "author": "fuyu1993",
   "homepage": "https://github.com/fuyu1993/dsh-agy-mode#readme",
@@ -16,7 +16,8 @@
     "gemini",
     "quality-gate",
     "review",
-    "i18n"
+    "i18n",
+    "orchestration"
   ],
   "repository": {
     "type": "git",
@@ -41,6 +42,9 @@
     "./config-http": "./config-http.js",
     "./config-model": "./config-model.js",
     "./config-runtime": "./config-runtime.js",
+    "./orchestration-store": "./orchestration-store.js",
+    "./orchestration-snapshot": "./orchestration-snapshot.js",
+    "./orchestration-http": "./orchestration-http.js",
     "./icon": "./icon.svg",
     "./locale/*.json": "./locale/*.json",
     "./package.json": "./package.json",
@@ -58,6 +62,9 @@
     "stream-parser.js",
     "config-http.js",
     "config-runtime.js",
+    "orchestration-store.js",
+    "orchestration-snapshot.js",
+    "orchestration-http.js",
     "client.js",
     "cordis.patch.yml",
     "locale/*.json",

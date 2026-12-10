@@ -43,6 +43,17 @@ window.__ModuleLoader__.load({
       { id: 'review', labelKey: 'tierReview', hintKey: 'tierReviewHint' },
     ]
 
+    /** Right-sidebar page identity for the orchestration panel. */
+    const ORCH_TAB_ID = 'dsh-agy-mode/orchestration'
+    const ORCH_TAB_KIND = 'agy-mode/orchestration'
+    /** The sidebar service may arrive after this bundle; retry briefly, then give up. */
+    const ORCH_TAB_RETRY_MS = 250
+    const ORCH_TAB_MAX_RETRIES = 120
+    /** Poll cadence: fast while agy is working, slow when the task is idle. */
+    const ORCH_POLL_LIVE_MS = 2_000
+    const ORCH_POLL_IDLE_MS = 6_000
+    const ORCH_POLL_ERROR_MS = 15_000
+
     const zh = {
       title: '反重力模型与思考强度',
       description: '规划、快问、审核三档分别使用哪个 agy 模型和多高的思考强度。保存后下一次 agy 调用即生效，不必新建任务。',
@@ -116,6 +127,73 @@ window.__ModuleLoader__.load({
       tierQuickBadge: '快问',
       tierPlanBadge: '规划',
       tierReviewBadge: '审核',
+      orchTab: '编排',
+      orchOpen: '编排',
+      orchOpenTitle: '打开编排面板：agy 席位、质量闸门、调用轨迹与步骤流',
+      orchLoading: '正在读取编排状态…',
+      orchEmpty: '本次任务还没有 agy 编排记录。',
+      orchEmptyHint: '发起一次 agy_consult 或 agy_review 后，这里会显示席位、闸门与调用轨迹。',
+      orchUnavailable: '读不到编排状态：这台 Host 没有提供编排路由。通常是插件已更新但 DSH 还跑着旧的 Host —— 重启 DSH 再试。',
+      orchRetry: '重试',
+      orchInactiveMode: '编排面板仅在反重力规划模式可用。',
+      orchNoSession: '没有会话：请先打开一个任务。',
+      orchSeats: '席位',
+      orchSeatsHint: '点击任一席位打开快捷配置',
+      orchGate: '质量闸门',
+      orchPlan: 'agy 计划',
+      orchNoPlan: 'agy 还没给出计划。',
+      orchReview: '评审',
+      orchNoReview: '还没有评审。',
+      orchCalls: 'agy 调用',
+      orchNoCalls: '还没有 agy 调用。',
+      orchBudget: '子代理预算',
+      orchSteps: '步骤',
+      orchNoSteps: '本回合还没有步骤。',
+      orchDerived: '来自会话日志',
+      orchLive: '运行中',
+      orchSourceSession: '本任务',
+      orchSourceDefault: '默认',
+      orchSourceCli: 'CLI 默认',
+      orchLastUsed: '上次',
+      orchGateClean: '已通过',
+      orchGateDirty: '待审核',
+      orchGateFail: '未通过',
+      orchGateReviewing: '审核中',
+      orchGateStalled: '已停下',
+      orchGateRounds: '轮',
+      orchGateDirtyDirs: '个目录有未审改动',
+      orchGateRequire: '收尾拦截开',
+      orchGateNoRequire: '收尾拦截关',
+      orchGateUnresolved: '未解决的阻塞项',
+      orchGateSettled: '没有未解决项',
+      orchReviewPass: 'PASS',
+      orchReviewNotes: 'PASS · 备注',
+      orchReviewFail: 'FAIL',
+      orchPlanExpand: '展开计划',
+      orchPlanCollapse: '收起计划',
+      orchBudgetAllow: '允许子代理',
+      orchBudgetDeny: '禁止子代理',
+      orchBudgetChildren: '并发',
+      orchBudgetDepth: '深度',
+      orchBudgetLive: '在跑',
+      orchUsage: '本次任务',
+      orchCallsUnit: '次调用',
+      orchTokens: 'tokens',
+      orchSession: '任务',
+      orchStepActive: '进行中',
+      orchStepError: '失败',
+      orchStepCanceled: '已取消',
+      orchStepDone: '完成',
+      orchNoModel: 'CLI 默认',
+      orchCallError: '错误',
+      orchTodos: '清单',
+      orchTodoPending: '待办',
+      orchTodoActive: '进行中',
+      orchTodoDone: '完成',
+      orchSettingsTitle: '编排面板',
+      orchSettingsHint: '在反重力规划模式的任务里，从会话标题栏的「编排」入口打开：席位、质量闸门、agy 计划、评审、调用轨迹与步骤流都在那一页。',
+      cmdOpenPanel: '打开编排面板',
+      cmdOpenPanelDetail: '查看 agy 席位、质量闸门、调用轨迹与步骤流',
     }
 
     const en = {
@@ -191,6 +269,73 @@ window.__ModuleLoader__.load({
       tierQuickBadge: 'quick',
       tierPlanBadge: 'plan',
       tierReviewBadge: 'review',
+      orchTab: 'Orchestration',
+      orchOpen: 'Orchestrate',
+      orchOpenTitle: 'Open the orchestration panel: agy seats, quality gate, call trail and step flow',
+      orchLoading: 'Reading orchestration state…',
+      orchEmpty: 'No agy orchestration in this task yet.',
+      orchEmptyHint: 'Once an agy_consult or agy_review runs, this panel shows the seats, the gate and the call trail.',
+      orchUnavailable: 'Could not read orchestration state: this host does not serve the orchestration route. This usually means the plugin was updated while DSH is still running an older host build; restart DSH and retry.',
+      orchRetry: 'Retry',
+      orchInactiveMode: 'The orchestration panel is only available in Antigravity planner mode.',
+      orchNoSession: 'No session yet: open a task first.',
+      orchSeats: 'Seats',
+      orchSeatsHint: 'Click a seat to open quick config',
+      orchGate: 'Quality gate',
+      orchPlan: 'agy plan',
+      orchNoPlan: 'agy has not produced a plan yet.',
+      orchReview: 'Review',
+      orchNoReview: 'No review yet.',
+      orchCalls: 'agy calls',
+      orchNoCalls: 'No agy call yet.',
+      orchBudget: 'Subagent budget',
+      orchSteps: 'Steps',
+      orchNoSteps: 'No step in this turn yet.',
+      orchDerived: 'from the session log',
+      orchLive: 'running',
+      orchSourceSession: 'session',
+      orchSourceDefault: 'default',
+      orchSourceCli: 'CLI default',
+      orchLastUsed: 'last',
+      orchGateClean: 'passed',
+      orchGateDirty: 'needs review',
+      orchGateFail: 'failing',
+      orchGateReviewing: 'reviewing',
+      orchGateStalled: 'stopped',
+      orchGateRounds: 'round(s)',
+      orchGateDirtyDirs: 'unreviewed dir(s)',
+      orchGateRequire: 'closing gate on',
+      orchGateNoRequire: 'closing gate off',
+      orchGateUnresolved: 'Unresolved blockers',
+      orchGateSettled: 'Nothing unresolved',
+      orchReviewPass: 'PASS',
+      orchReviewNotes: 'PASS · notes',
+      orchReviewFail: 'FAIL',
+      orchPlanExpand: 'Expand plan',
+      orchPlanCollapse: 'Collapse plan',
+      orchBudgetAllow: 'subagents allowed',
+      orchBudgetDeny: 'subagents off',
+      orchBudgetChildren: 'concurrent',
+      orchBudgetDepth: 'depth',
+      orchBudgetLive: 'live',
+      orchUsage: 'This task',
+      orchCallsUnit: 'call(s)',
+      orchTokens: 'tokens',
+      orchSession: 'task',
+      orchStepActive: 'running',
+      orchStepError: 'failed',
+      orchStepCanceled: 'canceled',
+      orchStepDone: 'done',
+      orchNoModel: 'CLI default',
+      orchCallError: 'error',
+      orchTodos: 'Checklist',
+      orchTodoPending: 'pending',
+      orchTodoActive: 'in progress',
+      orchTodoDone: 'done',
+      orchSettingsTitle: 'Orchestration panel',
+      orchSettingsHint: 'In an Antigravity planner task, open it from the "Orchestrate" entry in the session header: seats, quality gate, agy plan, reviews, call trail and step flow live there.',
+      cmdOpenPanel: 'Open orchestration panel',
+      cmdOpenPanelDetail: 'See agy seats, quality gate, call trail and step flow',
     }
 
 
@@ -571,6 +716,105 @@ window.__ModuleLoader__.load({
 .agy-tool-sev-minor,.agy-tool-sev-nit{color:var(--dsw-alias-state-warning-primary,light-dark(#b45309,#d9a441));background:light-dark(#fef3c7,#2b2110)}
 .agy-tool-fix{color:var(--dsw-alias-label-secondary,light-dark(#5c6270,#a8aebc));padding-inline-start:6px}
 .agy-tool-chev{flex:none;transition:transform .12s;font-size:11px;color:var(--dsw-alias-label-tertiary,light-dark(#7b8291,#8f96a5))}
+.agy-orch{display:flex;flex-direction:column;gap:12px;padding:12px 14px 16px;font-size:12px;line-height:18px;color:var(--dsw-alias-label-primary,light-dark(#0f1115,#f9fafb))}
+.agy-orch-status{display:flex;flex-direction:column;padding:18px 16px;font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary,light-dark(#5c6270,#a8aebc))}
+.agy-orch-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.agy-orch-title{font-size:13px;font-weight:600}
+.agy-orch-mode{padding:0 6px;border-radius:4px;font-size:10px;font-weight:600;font-family:var(--dsw-alias-font-family-mono,ui-monospace,monospace);color:var(--dsw-alias-brand-primary,#247bbf);background:var(--dsw-alias-bg-layer-2,light-dark(#f7f8fa,#1a1e26));border:1px solid var(--dsw-alias-border-secondary,light-dark(#e3e6ec,#2c313c))}
+.agy-orch-live{width:7px;height:7px;border-radius:50%;flex:none;background:var(--dsw-alias-border-primary,light-dark(#d7dbe3,#353b48))}
+.agy-orch-live[data-live="true"]{background:var(--dsw-alias-state-success-primary,light-dark(#1a7f4b,#5ac489));animation:agy-pulse 1.4s ease-in-out infinite}
+.agy-orch-meta{font-size:11px;color:var(--dsw-alias-label-tertiary,light-dark(#7b8291,#8f96a5))}
+.agy-orch-derived{font-size:10px;color:var(--dsw-alias-label-tertiary,light-dark(#7b8291,#8f96a5));border:1px dashed var(--dsw-alias-border-primary,light-dark(#d7dbe3,#353b48));border-radius:999px;padding:0 6px}
+.agy-orch-sec{display:flex;flex-direction:column;gap:6px}
+.agy-orch-sec-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+.agy-orch-sec-title{font-size:11px;font-weight:600;letter-spacing:.02em;text-transform:uppercase;color:var(--dsw-alias-label-secondary,light-dark(#5c6270,#a8aebc))}
+.agy-orch-sec-hint{font-size:10px;color:var(--dsw-alias-label-tertiary,light-dark(#7b8291,#8f96a5))}
+.agy-orch-sub{font-size:11px;line-height:16px;color:var(--dsw-alias-label-tertiary,light-dark(#7b8291,#8f96a5))}
+.agy-orch-seats{display:flex;flex-direction:column;gap:4px}
+.agy-orch-seat{display:flex;align-items:center;gap:8px;width:100%;padding:5px 8px;border:1px solid var(--dsw-alias-border-secondary,light-dark(#e3e6ec,#2c313c));border-radius:7px;background:var(--dsw-alias-bg-layer-2,light-dark(#f7f8fa,#1a1e26));color:inherit;font:inherit;font-size:11px;text-align:left;cursor:pointer}
+.agy-orch-seat:hover{background:var(--dsw-alias-bg-layer-3,light-dark(#eef1f6,#21262f))}
+.agy-orch-seat[data-live="true"]{border-color:var(--dsw-alias-state-success-primary,light-dark(#1a7f4b,#5ac489))}
+.agy-orch-seat-label{flex:none;width:34px;font-weight:600;color:var(--dsw-alias-label-secondary,light-dark(#5c6270,#a8aebc))}
+.agy-orch-seat-model{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--dsw-alias-font-family-mono,ui-monospace,monospace)}
+.agy-orch-effort{flex:none;padding:0 5px;border-radius:4px;font-size:10px;border:1px solid var(--dsw-alias-border-primary,light-dark(#d7dbe3,#353b48));color:var(--dsw-alias-label-secondary,light-dark(#5c6270,#a8aebc))}
+.agy-orch-src{flex:none;font-size:10px;color:var(--dsw-alias-label-tertiary,light-dark(#7b8291,#8f96a5))}
+.agy-orch-src[data-src="session"]{color:var(--dsw-alias-brand-primary,#247bbf)}
+.agy-orch-gate{display:flex;flex-direction:column;gap:6px;padding:8px 10px;border:1px solid var(--dsw-alias-border-secondary,light-dark(#e3e6ec,#2c313c));border-radius:8px;background:var(--dsw-alias-bg-layer-2,light-dark(#f7f8fa,#1a1e26))}
+.agy-orch-gate[data-state="fail"]{border-color:var(--dsw-alias-state-danger-primary,light-dark(#b3261e,#e0736b))}
+.agy-orch-gate[data-state="reviewing"]{border-color:var(--dsw-alias-brand-primary,#247bbf)}
+.agy-orch-gate[data-state="stalled"]{border-color:var(--dsw-alias-state-warning-primary,light-dark(#b45309,#d9a441))}
+.agy-orch-gate-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.agy-orch-gate-state{font-weight:600;font-size:12px}
+.agy-orch-gate[data-state="clean"] .agy-orch-gate-state{color:var(--dsw-alias-state-success-primary,light-dark(#1a7f4b,#5ac489))}
+.agy-orch-gate[data-state="fail"] .agy-orch-gate-state{color:var(--dsw-alias-state-danger-primary,light-dark(#b3261e,#e0736b))}
+.agy-orch-gate[data-state="dirty"] .agy-orch-gate-state,.agy-orch-gate[data-state="stalled"] .agy-orch-gate-state{color:var(--dsw-alias-state-warning-primary,light-dark(#b45309,#d9a441))}
+.agy-orch-fact{font-size:10px;padding:0 6px;border-radius:999px;border:1px solid var(--dsw-alias-border-primary,light-dark(#d7dbe3,#353b48));color:var(--dsw-alias-label-secondary,light-dark(#5c6270,#a8aebc))}
+.agy-orch-finding{display:flex;gap:6px;padding:4px 6px;border-radius:6px;background:var(--dsw-alias-bg-layer-1,light-dark(#ffffff,#12151b));font-size:11px;line-height:16px}
+.agy-orch-sev{flex:none;align-self:flex-start;padding:0 4px;border-radius:4px;font-size:9px;font-weight:600;text-transform:uppercase}
+.agy-orch-sev[data-sev="blocker"],.agy-orch-sev[data-sev="major"]{color:var(--dsw-alias-state-danger-primary,light-dark(#b3261e,#e0736b));background:light-dark(#fdecea,#2c1517)}
+.agy-orch-sev[data-sev="minor"],.agy-orch-sev[data-sev="nit"]{color:var(--dsw-alias-state-warning-primary,light-dark(#b45309,#d9a441));background:light-dark(#fef3c7,#2b2110)}
+.agy-orch-finding-text{flex:1 1 auto;min-width:0;word-break:break-word}
+.agy-orch-finding-loc{font-family:var(--dsw-alias-font-family-mono,ui-monospace,monospace);color:var(--dsw-alias-label-tertiary,light-dark(#7b8291,#8f96a5))}
+.agy-orch-review{display:flex;flex-direction:column;gap:6px}
+.agy-orch-review-head{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.agy-orch-verdict{padding:0 7px;border-radius:999px;font-size:10px;font-weight:600}
+.agy-orch-verdict[data-verdict="pass"]{color:var(--dsw-alias-state-success-primary,light-dark(#1a7f4b,#5ac489));background:light-dark(#e8f6ee,#12281d)}
+.agy-orch-verdict[data-verdict="notes"]{color:var(--dsw-alias-state-warning-primary,light-dark(#b45309,#d9a441));background:light-dark(#fef3c7,#2b2110)}
+.agy-orch-verdict[data-verdict="fail"]{color:var(--dsw-alias-state-danger-primary,light-dark(#b3261e,#e0736b));background:light-dark(#fdecea,#2c1517)}
+.agy-orch-summary{font-size:11px;line-height:16px;color:var(--dsw-alias-label-secondary,light-dark(#5c6270,#a8aebc))}
+.agy-orch-trail{display:flex;gap:4px;flex-wrap:wrap}
+.agy-orch-trail-chip{padding:0 6px;border-radius:5px;border:1px solid var(--dsw-alias-border-primary,light-dark(#d7dbe3,#353b48));background:transparent;color:inherit;font:inherit;font-size:10px;cursor:pointer}
+.agy-orch-trail-chip[data-active="true"]{border-color:var(--dsw-alias-brand-primary,#247bbf);color:var(--dsw-alias-brand-primary,#247bbf)}
+.agy-orch-trail-chip[data-verdict="fail"]{border-color:light-dark(#e7b4ae,#6b3330)}
+.agy-orch-plan{display:flex;flex-direction:column;gap:6px}
+.agy-orch-plan-meta{font-size:10px;color:var(--dsw-alias-label-tertiary,light-dark(#7b8291,#8f96a5))}
+.agy-orch-plan-text{margin:0;padding:8px;max-height:180px;overflow:auto;border-radius:7px;background:var(--dsw-alias-bg-layer-2,light-dark(#f7f8fa,#1a1e26));border:1px solid var(--dsw-alias-border-secondary,light-dark(#e3e6ec,#2c313c));font-family:var(--dsw-alias-font-family-mono,ui-monospace,monospace);font-size:11px;line-height:16px;white-space:pre-wrap;word-break:break-word}
+.agy-orch-plan[data-open="true"] .agy-orch-plan-text{max-height:60vh}
+.agy-orch-link{align-self:flex-start;padding:0;border:none;background:transparent;color:var(--dsw-alias-brand-primary,#247bbf);font:inherit;font-size:11px;cursor:pointer}
+.agy-orch-calls{display:flex;flex-direction:column;gap:3px}
+.agy-orch-call{display:flex;flex-direction:column;border-radius:6px}
+.agy-orch-call-head{display:flex;align-items:center;gap:6px;padding:4px 6px;border-radius:6px;font-size:11px}
+.agy-orch-call[data-state="running"] .agy-orch-call-head{background:var(--dsw-alias-bg-layer-2,light-dark(#f7f8fa,#1a1e26))}
+.agy-orch-call[data-state="error"] .agy-orch-call-head{cursor:pointer}
+.agy-orch-call-tier{flex:none;font-weight:600;font-size:10px;color:var(--dsw-alias-label-secondary,light-dark(#5c6270,#a8aebc))}
+.agy-orch-call-tier[data-tier="plan"]{color:var(--dsw-alias-brand-primary,#247bbf)}
+.agy-orch-call-tier[data-tier="review"]{color:var(--dsw-alias-state-warning-primary,light-dark(#b45309,#d9a441))}
+.agy-orch-call-model{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--dsw-alias-font-family-mono,ui-monospace,monospace);font-size:10px;color:var(--dsw-alias-label-tertiary,light-dark(#7b8291,#8f96a5))}
+.agy-orch-call-ms,.agy-orch-call-tokens{flex:none;font-size:10px;font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-tertiary,light-dark(#7b8291,#8f96a5))}
+.agy-orch-call-state{flex:none;width:12px;text-align:center;font-size:10px}
+.agy-orch-call-state[data-state="error"]{color:var(--dsw-alias-state-danger-primary,light-dark(#b3261e,#e0736b))}
+.agy-orch-call-state[data-state="done"]{color:var(--dsw-alias-state-success-primary,light-dark(#1a7f4b,#5ac489))}
+.agy-orch-call-error{margin:0 0 4px 18px;padding:6px 8px;max-height:180px;overflow:auto;border-radius:6px;background:light-dark(#fdecea,#2c1517);color:var(--dsw-alias-state-danger-primary,light-dark(#b3261e,#e0736b));font-family:var(--dsw-alias-font-family-mono,ui-monospace,monospace);font-size:10px;line-height:15px;white-space:pre-wrap;word-break:break-word}
+.agy-orch-budget{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.agy-orch-todos{display:flex;flex-direction:column;gap:2px}
+.agy-orch-todo{display:flex;align-items:flex-start;gap:6px;padding:2px 4px;border-radius:5px;font-size:11px;line-height:16px}
+.agy-orch-todo-glyph{flex:none;width:12px;text-align:center;font-size:10px;color:var(--dsw-alias-label-tertiary,light-dark(#7b8291,#8f96a5))}
+.agy-orch-todo[data-state="in_progress"] .agy-orch-todo-glyph{color:var(--dsw-alias-brand-primary,#247bbf)}
+.agy-orch-todo[data-state="completed"] .agy-orch-todo-glyph{color:var(--dsw-alias-state-success-primary,light-dark(#1a7f4b,#5ac489))}
+.agy-orch-todo[data-state="completed"] .agy-orch-todo-text{color:var(--dsw-alias-label-tertiary,light-dark(#7b8291,#8f96a5));text-decoration:line-through}
+.agy-orch-todo-text{flex:1 1 auto;min-width:0;word-break:break-word}
+.agy-orch-steps{display:flex;flex-direction:column;gap:2px}
+.agy-orch-step{display:flex;align-items:center;flex-wrap:wrap;gap:6px;padding:3px 6px;border-radius:6px;font-size:11px}
+.agy-orch-step:hover{background:var(--dsw-alias-bg-layer-2,light-dark(#f7f8fa,#1a1e26))}
+.agy-orch-step[data-seat="planner"]{background:light-dark(#f2f8fe,#101a24)}
+.agy-orch-step-dot{flex:none;width:12px;text-align:center;font-size:10px}
+.agy-orch-step[data-state="DONE"] .agy-orch-step-dot{color:var(--dsw-alias-state-success-primary,light-dark(#1a7f4b,#5ac489))}
+.agy-orch-step[data-state="ACTIVE"] .agy-orch-step-dot{color:var(--dsw-alias-brand-primary,#247bbf);animation:agy-pulse 1.4s ease-in-out infinite}
+.agy-orch-step[data-state="ERROR"] .agy-orch-step-dot{color:var(--dsw-alias-state-danger-primary,light-dark(#b3261e,#e0736b))}
+.agy-orch-step[data-state="CANCELED"] .agy-orch-step-dot{color:var(--dsw-alias-label-tertiary,light-dark(#7b8291,#8f96a5))}
+.agy-orch-step-tool{flex:none;max-width:96px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--dsw-alias-font-family-mono,ui-monospace,monospace);font-weight:600;font-size:10px}
+.agy-orch-step-brief{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dsw-alias-label-secondary,light-dark(#5c6270,#a8aebc));font-size:10px}
+.agy-orch-step-ms{flex:none;font-size:10px;font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-tertiary,light-dark(#7b8291,#8f96a5))}
+.agy-orch-step-detail{flex-basis:100%;padding:4px 6px 4px 18px;font-size:10px;line-height:15px;color:var(--dsw-alias-state-danger-primary,light-dark(#b3261e,#e0736b));word-break:break-word}
+.agy-orch-empty{display:flex;flex-direction:column;gap:2px;padding:10px 12px;border:1px dashed var(--dsw-alias-border-secondary,light-dark(#e3e6ec,#2c313c));border-radius:8px;font-size:11px;color:var(--dsw-alias-label-secondary,light-dark(#5c6270,#a8aebc))}
+.agy-orch-foot{display:flex;flex-direction:column;gap:2px;padding-top:10px;border-top:1px solid var(--dsw-alias-border-secondary,light-dark(#e3e6ec,#2c313c));font-size:10px;color:var(--dsw-alias-label-tertiary,light-dark(#7b8291,#8f96a5))}
+.agy-orch-foot-meta{font-family:var(--dsw-alias-font-family-mono,ui-monospace,monospace)}
+.agy-orch-pill{display:inline-flex;align-items:center;gap:5px;height:26px;padding:0 9px;border:1px solid var(--dsw-alias-border-primary,light-dark(#d7dbe3,#353b48));border-radius:999px;background:var(--dsw-alias-bg-layer-1,light-dark(#ffffff,#12151b));color:inherit;font:inherit;font-size:11px;line-height:1;cursor:pointer;white-space:nowrap}
+.agy-orch-pill:hover{background:var(--dsw-alias-bg-layer-2,light-dark(#f2f4f7,#1a1e26))}
+.agy-orch-glyph{font-size:11px;color:var(--dsw-alias-brand-primary,#247bbf)}
+.agy-orch-tab-chip{display:inline-flex;align-items:center;gap:4px;font-size:11px}
+.agy-orch-settings{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:12px;padding:12px;border:1px solid var(--dsw-alias-border-secondary,light-dark(#e3e6ec,#2c313c));border-radius:10px;background:var(--dsw-alias-bg-layer-2,light-dark(#f7f8fa,#1a1e26))}
+.agy-orch-settings-text{display:flex;flex-direction:column;gap:2px;min-width:0}
 `
 
     /** Parse text content out of a finished DSH tool-result block. */
@@ -626,12 +870,43 @@ window.__ModuleLoader__.load({
       }
     }
 
+    /** Read a Cordis service without letting an absent registry throw during load. */
+    function serviceOf(target, name) {
+      try {
+        return target?.get?.(name)
+      } catch {
+        return undefined
+      }
+    }
+
+    /** Browser timers when present, so one helper serves the bundle and the vm tests. */
+    function later(callback, delay) {
+      const handle = (typeof window !== 'undefined' && typeof window.setTimeout === 'function')
+        ? window.setTimeout(callback, delay)
+        : setTimeout(callback, delay)
+      // A Node timer must not hold the process open; a browser handle is a number.
+      try { handle?.unref?.() } catch {}
+      return handle
+    }
+
+    function cancelLater(handle) {
+      if (handle === undefined) return
+      try {
+        if (typeof window !== 'undefined' && typeof window.clearTimeout === 'function') {
+          window.clearTimeout(handle)
+          return
+        }
+      } catch {}
+      clearTimeout(handle)
+    }
+
     /** Shared client store for agy config, session preset state, and modal hosts. */
-    function createConfigStore() {
+    function createConfigStore(ctx) {
       const cache = new Map()
       const inflight = new Map()
       const listeners = new Set()
       let dialogState = { open: false, sessionId: undefined, hostId: undefined }
+      let sidebarReady = false
       let version = 0
 
       const notify = () => {
@@ -696,6 +971,41 @@ window.__ModuleLoader__.load({
           notify()
         },
         getDialog: () => dialogState,
+        /** Whether the right-sidebar tab could be registered on this host. */
+        sidebarReady: () => sidebarReady,
+        markSidebarReady(value) {
+          const next = value === true
+          if (next === sidebarReady) return
+          sidebarReady = next
+          notify()
+        },
+        /**
+         * Open the orchestration panel for one session.
+         *
+         * `openTab` targets the session the sidebar is showing; when that is not
+         * this session (the panel is per-session, so this matters), the explicitly
+         * scoped opener is used instead. Returns whether anything was asked of the
+         * sidebar, so a control can stay quiet rather than look broken.
+         */
+        openPanel(sessionId) {
+          const sidebar = serviceOf(ctx, 'sidebarRight')
+          if (sidebar === undefined) return false
+          try {
+            if (typeof sidebar.openTab === 'function') {
+              sidebar.openTab(ORCH_TAB_KIND)
+              return true
+            }
+          } catch {
+            // Fall through to the explicitly-session-scoped opener.
+          }
+          try {
+            if (typeof sidebar.openTabIn === 'function' && typeof sessionId === 'string' && sessionId.length > 0) {
+              sidebar.openTabIn(sessionId, ORCH_TAB_KIND)
+              return true
+            }
+          } catch {}
+          return false
+        },
       }
     }
 
@@ -716,7 +1026,7 @@ window.__ModuleLoader__.load({
         const t = ctx.locale.bind(NS)
 
         const form = ctx.configForms.get(ENTRY_ID)
-        const configStore = createConfigStore()
+        const configStore = createConfigStore(ctx)
 
         // React immediately when the user switches agent presets in the hero or session.
         try {
@@ -728,11 +1038,18 @@ window.__ModuleLoader__.load({
           }
         } catch {}
 
+        // The orchestration tab lives in the right Sidebar. Registration is
+        // retried because that service may arrive after this bundle.
+        ctx.effect(() => installOrchestrationTab(configStore), 'agy-mode: orchestration tab')
+
         ctx.slots.inject('plugins.bundle.config', () => ctx.slots.register({
           name: 'plugins.bundle.config',
           key: 'dsh-agy-mode',
           locale: NS,
-        }, (props) => h(SettingsCard, { ...props, t: { ...t, t, form } })))
+        }, (props) => h(React.Fragment, null,
+          h(SettingsCard, { ...props, t: { ...t, t, form } }),
+          h(OrchestrationSettingsFooter),
+        )))
 
         function useStoreVersion(store) {
           const [ver, setVer] = useState(() => store.getVersion())
@@ -1149,6 +1466,744 @@ window.__ModuleLoader__.load({
           )
         }
 
+        // -------------------------------------------------------------------------
+        // Right-sidebar orchestration panel: seats, gate, plan, reviews, calls, steps
+        // -------------------------------------------------------------------------
+
+        /** Compact number formatting for token counts and round counts. */
+        function formatCount(value) {
+          if (typeof value !== 'number' || !Number.isFinite(value)) return '0'
+          if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1)}M`
+          if (value >= 1_000) return `${(value / 1_000).toFixed(1)}k`
+          return String(Math.round(value))
+        }
+
+        /** Human label for where a seat's route came from. */
+        function seatSourceLabel(source) {
+          if (source === 'session') return t('orchSourceSession')
+          if (source === 'default') return t('orchSourceDefault')
+          return t('orchSourceCli')
+        }
+
+        /** Human label for one gate state. */
+        function gateStateLabel(state) {
+          if (state === 'clean') return t('orchGateClean')
+          if (state === 'dirty') return t('orchGateDirty')
+          if (state === 'reviewing') return t('orchGateReviewing')
+          if (state === 'stalled') return t('orchGateStalled')
+          if (state === 'fail') return t('orchGateFail')
+          return t('orchGateDirty')
+        }
+
+        /** The chip one review's verdict is shown with. */
+        function verdictChip(review) {
+          if (review?.verdict === 'fail') {
+            return h('span', { className: 'agy-orch-verdict', 'data-verdict': 'fail' }, t('orchReviewFail'))
+          }
+          if (review?.notes === true) {
+            return h('span', { className: 'agy-orch-verdict', 'data-verdict': 'notes' }, t('orchReviewNotes'))
+          }
+          return h('span', { className: 'agy-orch-verdict', 'data-verdict': 'pass' }, t('orchReviewPass'))
+        }
+
+        /** One finding row: severity, optional location, problem text. */
+        function FindingRow({ finding }) {
+          const severity = typeof finding?.severity === 'string' && finding.severity.length > 0
+            ? finding.severity
+            : 'major'
+          const location = typeof finding?.file === 'string' && finding.file.length > 0
+            ? `${finding.file}${typeof finding.line === 'number' ? `:${finding.line}` : ''}`
+            : undefined
+          return h('div', { className: 'agy-orch-finding' }, [
+            h('span', { className: 'agy-orch-sev', key: 'sev', 'data-sev': severity }, severity),
+            h('span', { className: 'agy-orch-finding-text', key: 'text' }, [
+              location === undefined ? null : h('span', { className: 'agy-orch-finding-loc', key: 'loc' }, `${location} `),
+              h('span', { key: 'p' }, typeof finding?.problem === 'string' ? finding.problem : ''),
+            ]),
+          ])
+        }
+
+        /**
+         * One seat: the tier's effective route and where it came from.
+         *
+         * A seat is a button, not a row of text: every field it shows is editable
+         * in the quick-config dialog, and clicking it is the shortest path there.
+         */
+        function SeatRow({ seat, onOpen }) {
+          const tier = seat?.tier
+          const label = tier === 'plan' ? t('tierPlanBadge') : (tier === 'consult' ? t('tierQuickBadge') : t('tierReviewBadge'))
+          const model = typeof seat?.model === 'string' && seat.model.length > 0 ? seat.model : t('orchNoModel')
+          const effort = typeof seat?.effort === 'string' ? seat.effort : undefined
+          const last = seat?.lastUsed
+          const lastText = last === undefined
+            ? undefined
+            : [last.model, last.effort].filter(Boolean).join(' · ')
+          return h('button', {
+            type: 'button',
+            className: 'agy-orch-seat',
+            'data-tier': tier ?? 'consult',
+            'data-live': seat?.live === true,
+            title: [model, effort, lastText === undefined ? undefined : `${t('orchLastUsed')} ${lastText}`]
+              .filter(Boolean).join(' · '),
+            onClick: onOpen,
+          }, [
+            h('span', { className: 'agy-orch-seat-label', key: 'label' }, label),
+            h('span', { className: 'agy-orch-seat-model', key: 'model' }, model),
+            effort === undefined ? null : h('span', { className: 'agy-orch-effort', key: 'effort' }, effort),
+            h('span', {
+              className: 'agy-orch-src',
+              key: 'src',
+              'data-src': seat?.modelSource ?? 'cli',
+            }, seatSourceLabel(seat?.modelSource)),
+          ])
+        }
+
+        /** The quality gate: current state, its facts, and what is still unresolved. */
+        function GateSection({ gate }) {
+          if (gate === undefined || gate === null) return null
+          const state = typeof gate.state === 'string' ? gate.state : 'dirty'
+          const unresolved = Array.isArray(gate.unresolved) ? gate.unresolved : []
+          const facts = []
+          if (typeof gate.rounds === 'number' && gate.rounds > 0) {
+            facts.push(`${gate.rounds}/${typeof gate.maxRounds === 'number' ? gate.maxRounds : '?'} ${t('orchGateRounds')}`)
+          }
+          if (typeof gate.reviewing === 'number' && gate.reviewing > 0) facts.push(t('orchGateReviewing'))
+          if (typeof gate.dirty === 'number' && gate.dirty > 0) facts.push(`${gate.dirty} ${t('orchGateDirtyDirs')}`)
+          if (gate.requireReview === true) facts.push(t('orchGateRequire'))
+          if (gate.requireReview === false) facts.push(t('orchGateNoRequire'))
+          return h('div', { className: 'agy-orch-gate', 'data-state': state }, [
+            h('div', { className: 'agy-orch-gate-head', key: 'head' }, [
+              h('span', { className: 'agy-orch-gate-state', key: 'state' }, gateStateLabel(state)),
+              ...facts.map((fact, index) => h('span', { className: 'agy-orch-fact', key: `f${index}` }, fact)),
+              gate.derived === true ? h('span', { className: 'agy-orch-derived', key: 'derived' }, t('orchDerived')) : null,
+            ]),
+            unresolved.length === 0
+              ? h('div', { className: 'agy-orch-sub', key: 'settled' }, t('orchGateSettled'))
+              : h('div', { key: 'unresolved' }, [
+                  h('div', { className: 'agy-orch-sub', key: 'title' }, `${t('orchGateUnresolved')} (${unresolved.length})`),
+                  ...unresolved.map((finding, index) => h(FindingRow, { key: `u${index}`, finding })),
+                ]),
+          ])
+        }
+
+        /** The newest review, with a clickable trail of earlier rounds. */
+        function ReviewSection({ history, selected, onSelect }) {
+          const list = Array.isArray(history) ? history : []
+          const index = typeof selected === 'number' ? selected : list.length - 1
+          const active = list[index]
+          if (active === undefined || active === null) return null
+          const findings = Array.isArray(active.findings) ? active.findings : []
+          const meta = [
+            typeof active.model === 'string' ? active.model : undefined,
+            typeof active.ms === 'number' ? duration(active.ms) : undefined,
+            typeof active.round === 'number' ? `#${active.round}` : undefined,
+            typeof active.scope === 'string' ? active.scope : undefined,
+          ].filter(Boolean)
+          return h('div', { className: 'agy-orch-review' }, [
+            h('div', { className: 'agy-orch-review-head', key: 'head' }, [
+              verdictChip(active),
+              ...meta.map((part, metaIndex) => h('span', { className: 'agy-orch-meta', key: `m${metaIndex}` }, part)),
+              active.derived === true ? h('span', { className: 'agy-orch-derived', key: 'derived' }, t('orchDerived')) : null,
+            ]),
+            typeof active.summary === 'string' && active.summary.length > 0
+              ? h('div', { className: 'agy-orch-summary', key: 'summary' }, active.summary)
+              : null,
+            findings.length === 0
+              ? null
+              : h('div', { key: 'findings' }, findings.map((finding, findingIndex) => h(FindingRow, {
+                  key: `f${findingIndex}`,
+                  finding,
+                }))),
+            list.length > 1
+              ? h('div', { className: 'agy-orch-trail', key: 'trail' }, list.map((entry, trailIndex) => h('button', {
+                  key: `t${trailIndex}`,
+                  type: 'button',
+                  className: 'agy-orch-trail-chip',
+                  'data-active': trailIndex === index,
+                  'data-verdict': entry?.verdict === 'fail' ? 'fail' : (entry?.notes === true ? 'notes' : 'pass'),
+                  title: [typeof entry?.round === 'number' ? `#${entry.round}` : undefined, entry?.summary]
+                    .filter(Boolean).join(' '),
+                  onClick: () => onSelect(trailIndex),
+                }, typeof entry?.round === 'number' ? `#${entry.round}` : String(trailIndex + 1))))
+              : null,
+          ])
+        }
+
+        /** One checklist entry the executor is working through. */
+        function TodoRow({ todo }) {
+          const state = todo?.status === 'completed'
+            ? 'completed'
+            : todo?.status === 'in_progress'
+              ? 'in_progress'
+              : 'pending'
+          const title = state === 'completed' ? t('orchTodoDone') : state === 'in_progress' ? t('orchTodoActive') : t('orchTodoPending')
+          return h('div', { className: 'agy-orch-todo', 'data-state': state }, [
+            h('span', { className: 'agy-orch-todo-glyph', key: 'glyph', title }, state === 'completed' ? '✓' : state === 'in_progress' ? '◐' : '○'),
+            h('span', { className: 'agy-orch-todo-text', key: 'text' }, String(todo?.content ?? '')),
+          ])
+        }
+
+        /** agy's newest plan, clamped until the reader asks for all of it. */
+        function PlanBlock({ plan }) {
+          const [open, setOpen] = useState(false)
+          const text = typeof plan?.text === 'string' ? plan.text : ''
+          if (text.length === 0) return null
+          const lines = text.split(/\r?\n/)
+          const expandable = lines.length > 8 || text.length > 600
+          const meta = [
+            typeof plan?.model === 'string' ? plan.model : undefined,
+            plan?.derived === true ? t('orchDerived') : undefined,
+          ].filter(Boolean)
+          return h('div', { className: 'agy-orch-plan', 'data-open': open }, [
+            meta.length === 0 ? null : h('div', { className: 'agy-orch-plan-meta', key: 'meta' }, meta.join(' · ')),
+            h('pre', { className: 'agy-orch-plan-text', key: 'text' }, text),
+            expandable
+              ? h('button', {
+                  type: 'button',
+                  className: 'agy-orch-link',
+                  key: 'toggle',
+                  onClick: () => setOpen(value => !value),
+                }, open ? t('orchPlanCollapse') : t('orchPlanExpand'))
+              : null,
+          ])
+        }
+
+        /** One agy call; a failed call expands to the error the CLI produced. */
+        function CallRow({ call }) {
+          const [open, setOpen] = useState(false)
+          const tier = call?.tier === 'plan' ? t('tierPlanBadge') : (call?.tier === 'consult' ? t('tierQuickBadge') : t('tierReviewBadge'))
+          const model = [call?.model, call?.effort].filter(Boolean).join(' · ')
+          const tokens = call?.tokens
+          const tokenBits = tokens === undefined || tokens === null
+            ? []
+            : [`${formatCount(tokens.input)} in`, `${formatCount(tokens.output)} out`]
+          const error = typeof call?.error === 'string' && call.error.length > 0 ? call.error : undefined
+          const state = call?.state === 'error'
+            ? 'error'
+            : call?.state === 'running'
+              ? 'running'
+              : call?.state === 'canceled'
+                ? 'canceled'
+                : 'done'
+          return h('div', { className: 'agy-orch-call', 'data-state': state }, [
+            h('div', {
+              className: 'agy-orch-call-head',
+              key: 'head',
+              ...(error === undefined
+                ? {}
+                : {
+                    role: 'button',
+                    tabIndex: 0,
+                    'aria-expanded': open,
+                    onClick: () => setOpen(value => !value),
+                  }),
+            }, [
+              h('span', { className: 'agy-orch-call-tier', key: 'tier', 'data-tier': call?.tier ?? 'consult' }, tier),
+              model.length === 0 ? null : h('span', { className: 'agy-orch-call-model', key: 'model' }, model),
+              typeof call?.ms === 'number' ? h('span', { className: 'agy-orch-call-ms', key: 'ms' }, duration(call.ms)) : null,
+              ...tokenBits.map((bit, tokenIndex) => h('span', { className: 'agy-orch-call-tokens', key: `k${tokenIndex}` }, bit)),
+              h('span', {
+                className: 'agy-orch-call-state',
+                key: 'state',
+                'data-state': state,
+                title: state === 'error' ? t('orchCallError') : state === 'running' ? t('orchLive') : '',
+              }, state === 'error' ? '✗' : state === 'running' ? '◌' : state === 'canceled' ? '–' : '✓'),
+            ]),
+            error !== undefined && open ? h('pre', { className: 'agy-orch-call-error', key: 'error' }, error) : null,
+          ])
+        }
+
+        /** The deliberate delegation budget, plus how many children run right now. */
+        function BudgetSection({ budget }) {
+          if (budget === undefined || budget === null) return null
+          const facts = [
+            budget.allow === false ? t('orchBudgetDeny') : t('orchBudgetAllow'),
+            `${t('orchBudgetChildren')} ${formatCount(budget.maxChildren)}`,
+            `${t('orchBudgetDepth')} ${formatCount(budget.maxDepth)}`,
+          ]
+          return h('div', { className: 'agy-orch-budget' }, [
+            ...facts.map((fact, index) => h('span', { className: 'agy-orch-fact', key: `f${index}` }, fact)),
+            typeof budget.liveChildren === 'number'
+              ? h('span', { className: 'agy-orch-fact', key: 'live' }, `${t('orchBudgetLive')} ${budget.liveChildren}`)
+              : null,
+            h('span', {
+              className: 'agy-orch-src',
+              key: 'src',
+              'data-src': budget.source ?? 'default',
+            }, seatSourceLabel(budget.source)),
+          ])
+        }
+
+        /** One tool step of the newest turn; a failed step expands to its error. */
+        function StepRow({ step, now }) {
+          const [open, setOpen] = useState(false)
+          const state = step?.state === 'ACTIVE' || step?.state === 'ERROR' || step?.state === 'CANCELED'
+            ? step.state
+            : 'DONE'
+          const endedAt = typeof step?.endedAt === 'number'
+            ? step.endedAt
+            : state === 'ACTIVE'
+              ? now
+              : undefined
+          const ms = typeof step?.startedAt === 'number' && typeof endedAt === 'number'
+            ? Math.max(0, endedAt - step.startedAt)
+            : undefined
+          const detail = typeof step?.detail === 'string' && step.detail.length > 0 ? step.detail : undefined
+          return h('div', {
+            className: 'agy-orch-step',
+            'data-seat': step?.seat === 'planner' ? 'planner' : 'executor',
+            'data-state': state,
+            ...(detail === undefined
+              ? {}
+              : {
+                  role: 'button',
+                  tabIndex: 0,
+                  'aria-expanded': open,
+                  onClick: () => setOpen(value => !value),
+                }),
+          }, [
+            h('span', {
+              className: 'agy-orch-step-dot',
+              key: 'dot',
+              title: state === 'ACTIVE' ? t('orchStepActive') : state === 'ERROR' ? t('orchStepError') : state === 'CANCELED' ? t('orchStepCanceled') : t('orchStepDone'),
+            }, state === 'DONE' ? '✓' : state === 'ACTIVE' ? '◌' : state === 'ERROR' ? '✗' : '–'),
+            h('span', { className: 'agy-orch-step-tool', key: 'tool', title: String(step?.tool ?? '') }, String(step?.tool ?? '')),
+            h('span', { className: 'agy-orch-step-brief', key: 'brief', title: String(step?.brief ?? '') }, String(step?.brief ?? '')),
+            ms === undefined
+              ? null
+              : h('span', { className: 'agy-orch-step-ms', key: 'ms', 'data-live': state === 'ACTIVE' }, duration(Math.max(1000, ms))),
+            open && detail !== undefined
+              ? h('div', { className: 'agy-orch-step-detail', key: 'detail' }, detail)
+              : null,
+          ])
+        }
+
+        /**
+         * The panel body.
+         *
+         * Pure over one snapshot: no fetching, no session lookups. That keeps the
+         * whole rendering testable from a fixture and keeps the polling hook the
+         * only stateful part.
+         */
+        function OrchestrationPanelView({ snapshot, now, onOpenSettings, reviewIndex }) {
+          const seats = Array.isArray(snapshot?.seats) ? snapshot.seats : []
+          const steps = Array.isArray(snapshot?.steps) ? snapshot.steps : []
+          const calls = Array.isArray(snapshot?.calls) ? snapshot.calls : []
+          const history = Array.isArray(snapshot?.reviewHistory) && snapshot.reviewHistory.length > 0
+            ? snapshot.reviewHistory
+            : (snapshot?.review === undefined || snapshot?.review === null ? [] : [snapshot.review])
+          const [selectedRound, setSelectedRound] = useState(undefined)
+          const index = typeof reviewIndex === 'number'
+            ? reviewIndex
+            : (typeof selectedRound === 'number' ? selectedRound : history.length - 1)
+          const usage = snapshot?.usage
+          const live = snapshot?.live?.status === 'running'
+          const derived = snapshot?.derived
+          const derivedAny = derived !== undefined && derived !== null
+            && (derived.calls === true || derived.reviews === true || derived.plan === true || derived.gate === true)
+          const empty = calls.length === 0 && history.length === 0
+            && (snapshot?.plan === undefined || snapshot?.plan === null)
+            && steps.length === 0
+          const usageBits = usage === undefined || usage === null
+            ? []
+            : [
+                `${formatCount(usage.calls)} ${t('orchCallsUnit')}`,
+                `${formatCount(usage.input)} in`,
+                `${formatCount(usage.output)} out`,
+              ]
+          return h('div', { className: 'agy-orch' }, [
+            h('div', { className: 'agy-orch-head', key: 'head' }, [
+              h('span', { className: 'agy-orch-live', key: 'live', 'data-live': live, 'aria-hidden': true }),
+              h('span', { className: 'agy-orch-title', key: 'title' }, t('orchTab')),
+              h('span', { className: 'agy-orch-mode', key: 'mode' }, 'agy'),
+              typeof snapshot?.turn === 'number'
+                ? h('span', { className: 'agy-orch-meta', key: 'turn' }, `#${snapshot.turn}`)
+                : null,
+              derivedAny ? h('span', { className: 'agy-orch-derived', key: 'derived' }, t('orchDerived')) : null,
+            ]),
+            h('div', { className: 'agy-orch-sec', key: 'seats' }, [
+              h('div', { className: 'agy-orch-sec-head', key: 'head' }, [
+                h('span', { className: 'agy-orch-sec-title', key: 'title' }, t('orchSeats')),
+                h('span', { className: 'agy-orch-sec-hint', key: 'hint' }, t('orchSeatsHint')),
+              ]),
+              h('div', { className: 'agy-orch-seats', key: 'rows' }, seats.map(seat => h(SeatRow, {
+                key: seat?.tier ?? 'seat',
+                seat,
+                onOpen: onOpenSettings,
+              }))),
+            ]),
+            snapshot?.gate === undefined || snapshot?.gate === null
+              ? null
+              : h('div', { className: 'agy-orch-sec', key: 'gate' }, [
+                  h('div', { className: 'agy-orch-sec-head', key: 'head' }, [
+                    h('span', { className: 'agy-orch-sec-title', key: 'title' }, t('orchGate')),
+                  ]),
+                  h(GateSection, { key: 'body', gate: snapshot.gate }),
+                ]),
+            snapshot?.plan === undefined || snapshot?.plan === null
+            || typeof snapshot?.plan?.text !== 'string' || snapshot.plan.text.length === 0
+              ? null
+              : h('div', { className: 'agy-orch-sec', key: 'plan' }, [
+                  h('div', { className: 'agy-orch-sec-head', key: 'head' }, [
+                    h('span', { className: 'agy-orch-sec-title', key: 'title' }, t('orchPlan')),
+                  ]),
+                  h(PlanBlock, { key: 'body', plan: snapshot.plan }),
+                ]),
+            history.length === 0
+              ? null
+              : h('div', { className: 'agy-orch-sec', key: 'review' }, [
+                  h('div', { className: 'agy-orch-sec-head', key: 'head' }, [
+                    h('span', { className: 'agy-orch-sec-title', key: 'title' }, t('orchReview')),
+                  ]),
+                  h(ReviewSection, {
+                    key: 'body',
+                    history,
+                    selected: index,
+                    onSelect: setSelectedRound,
+                  }),
+                ]),
+            !Array.isArray(snapshot?.todos) || snapshot.todos.length === 0
+              ? null
+              : h('div', { className: 'agy-orch-sec', key: 'todos' }, [
+                  h('div', { className: 'agy-orch-sec-head', key: 'head' }, [
+                    h('span', { className: 'agy-orch-sec-title', key: 'title' }, t('orchTodos')),
+                  ]),
+                  h('div', { className: 'agy-orch-todos', key: 'rows' },
+                    snapshot.todos.map((todo, todoIndex) => h(TodoRow, {
+                      key: `todo${todoIndex}`,
+                      todo,
+                    }))),
+                ]),
+            empty
+              ? null
+              : h('div', { className: 'agy-orch-sec', key: 'calls' }, [
+                  h('div', { className: 'agy-orch-sec-head', key: 'head' }, [
+                    h('span', { className: 'agy-orch-sec-title', key: 'title' }, t('orchCalls')),
+                  ]),
+                  calls.length === 0
+                    ? h('div', { className: 'agy-orch-sub', key: 'empty' }, t('orchNoCalls'))
+                    : h('div', { className: 'agy-orch-calls', key: 'rows' }, calls.map((call, callIndex) => h(CallRow, {
+                        key: call?.id ?? `call${callIndex}`,
+                        call,
+                      }))),
+                ]),
+            h('div', { className: 'agy-orch-sec', key: 'budget' }, [
+              h('div', { className: 'agy-orch-sec-head', key: 'head' }, [
+                h('span', { className: 'agy-orch-sec-title', key: 'title' }, t('orchBudget')),
+              ]),
+              h(BudgetSection, { key: 'body', budget: snapshot?.budget }),
+            ]),
+            empty
+              ? null
+              : h('div', { className: 'agy-orch-sec', key: 'steps' }, [
+                  h('div', { className: 'agy-orch-sec-head', key: 'head' }, [
+                    h('span', { className: 'agy-orch-sec-title', key: 'title' }, t('orchSteps')),
+                  ]),
+                  steps.length === 0
+                    ? h('div', { className: 'agy-orch-sub', key: 'empty' }, t('orchNoSteps'))
+                    : h('div', { className: 'agy-orch-steps', key: 'rows' }, steps.map((step, stepIndex) => h(StepRow, {
+                        key: step?.id ?? `step${stepIndex}`,
+                        step,
+                        now,
+                      }))),
+                ]),
+            empty
+              ? h('div', { className: 'agy-orch-empty', key: 'empty' }, [
+                  h('div', { key: 'title' }, t('orchEmpty')),
+                  h('div', { className: 'agy-orch-sub', key: 'hint' }, t('orchEmptyHint')),
+                ])
+              : null,
+            h('div', { className: 'agy-orch-foot', key: 'foot' }, [
+              usageBits.length === 0
+                ? null
+                : h('div', { key: 'usage' }, `${t('orchUsage')}: ${usageBits.join(' · ')}`),
+              h('div', { className: 'agy-orch-foot-meta', key: 'session' },
+                `${t('orchSession')} ${String(snapshot?.sessionId ?? '').slice(0, 8)}`),
+            ]),
+          ])
+        }
+
+        /** Poll one session's snapshot; pause while the tab is hidden. */
+        function useOrchestrationSnapshot(sessionId, visible) {
+          const [data, setData] = useState({
+            loaded: false,
+            forSession: undefined,
+            snapshot: undefined,
+            unavailable: false,
+          })
+          const [refreshToken, setRefreshToken] = useState(0)
+
+          useEffect(() => {
+            if (typeof sessionId !== 'string' || sessionId.length === 0) {
+              setData({ loaded: true, forSession: undefined, snapshot: null, unavailable: false })
+              return () => {}
+            }
+            if (visible === false) return () => {}
+            if (typeof fetch !== 'function') {
+              setData({ loaded: true, forSession: sessionId, snapshot: null, unavailable: true })
+              return () => {}
+            }
+            let cancelled = false
+            let timer
+            setData(previous => previous.forSession === sessionId && previous.loaded
+              ? { ...previous, unavailable: false }
+              : { loaded: false, forSession: sessionId, snapshot: undefined, unavailable: false })
+
+            function schedule(delay) {
+              if (cancelled) return
+              if (timer !== undefined) cancelLater(timer)
+              timer = later(() => { void load() }, delay)
+            }
+
+            async function load() {
+              try {
+                const response = await fetch(`/api/agy-mode/orchestration?sessionId=${encodeURIComponent(sessionId)}`, {
+                  cache: 'no-store',
+                  credentials: 'same-origin',
+                })
+                if (cancelled) return
+                if (response.status === 404) {
+                  // A session the host does not know yet: keep polling quietly
+                  // rather than claiming the panel is broken.
+                  setData({ loaded: true, forSession: sessionId, snapshot: null, unavailable: false })
+                  schedule(ORCH_POLL_IDLE_MS)
+                  return
+                }
+                if (!response.ok) throw new Error(`HTTP ${response.status}`)
+                const snapshot = await response.json()
+                if (cancelled) return
+                const live = snapshot?.live?.status === 'running' || snapshot?.turnOpen === true
+                setData({ loaded: true, forSession: sessionId, snapshot, unavailable: false })
+                schedule(live ? ORCH_POLL_LIVE_MS : ORCH_POLL_IDLE_MS)
+              } catch {
+                if (cancelled) return
+                setData({ loaded: true, forSession: sessionId, snapshot: null, unavailable: true })
+                schedule(ORCH_POLL_ERROR_MS)
+              }
+            }
+
+            const onVisibility = () => {
+              if (typeof document !== 'undefined' && document.visibilityState === 'visible') schedule(0)
+            }
+            void load()
+            if (typeof document !== 'undefined') document.addEventListener?.('visibilitychange', onVisibility)
+            return () => {
+              cancelled = true
+              if (timer !== undefined) cancelLater(timer)
+              if (typeof document !== 'undefined') document.removeEventListener?.('visibilitychange', onVisibility)
+            }
+          }, [sessionId, refreshToken, visible])
+
+          const state = data ?? {}
+          return {
+            loaded: state.loaded === true,
+            forSession: state.forSession,
+            snapshot: state.snapshot,
+            unavailable: state.unavailable === true,
+            current: state.forSession === sessionId,
+            retry: () => setRefreshToken(token => token + 1),
+          }
+        }
+
+        /**
+         * The tab body.
+         *
+         * The panel is an Antigravity-mode surface: a session whose preset is
+         * known to be something else never polls, and a tab left behind by a mode
+         * switch closes itself instead of showing another mode's task as its own.
+         */
+        function OrchestrationPage({ store, sessionId, visible, tab }) {
+          // The preset answer from the config route is the cheapest way to know
+          // the mode; the snapshot carries the same answer, but only after a
+          // round trip. A known switch away stops the poll immediately.
+          useStoreVersion(store)
+          useEffect(() => {
+            if (typeof sessionId !== 'string' || sessionId.length === 0) return
+            void store.load(sessionId, false)
+          }, [store, sessionId])
+          const cachedActive = store.peek(sessionId)?.active
+          const knownInactive = cachedActive === false
+            && typeof sessionId === 'string' && sessionId.length > 0
+          const data = useOrchestrationSnapshot(sessionId, knownInactive ? false : visible)
+          const snapshot = data.current ? data.snapshot : undefined
+          const snapshotInactive = data.loaded === true && data.current === true
+            && snapshot !== null && snapshot !== undefined && snapshot.active === false
+          const inactive = knownInactive || snapshotInactive
+          const live = snapshot?.live?.status === 'running'
+          const activeSteps = Array.isArray(snapshot?.steps) && snapshot.steps.some(step => step?.state === 'ACTIVE')
+          const [now, setNow] = useState(() => Date.now())
+          const closedRef = useRef(false)
+
+          useEffect(() => {
+            if (!live && !activeSteps) return () => {}
+            if (typeof setInterval !== 'function') return () => {}
+            const timer = setInterval(() => setNow(Date.now()), 1000)
+            return () => clearInterval(timer)
+          }, [live, activeSteps])
+
+          useEffect(() => {
+            if (!inactive || closedRef.current) return () => {}
+            closedRef.current = true
+            const close = tab?.actions?.close
+            if (typeof close === 'function') close()
+            return () => {}
+          }, [inactive, tab])
+
+          if (inactive) return h('div', { className: 'agy-orch-status' }, t('orchInactiveMode'))
+          if (typeof sessionId !== 'string' || sessionId.length === 0) {
+            return h('div', { className: 'agy-orch-status' }, t('orchNoSession'))
+          }
+          if (!data.loaded || !data.current) {
+            return h('div', { className: 'agy-orch-status' }, t('orchLoading'))
+          }
+          if (data.unavailable) {
+            return h('div', { className: 'agy-orch-status' }, [
+              h('div', { key: 'message' }, t('orchUnavailable')),
+              h('div', { key: 'retry', style: { marginTop: '10px' } },
+                h('button', {
+                  type: 'button',
+                  className: 'agy-btn',
+                  onClick: () => data.retry(),
+                }, t('orchRetry'))),
+            ])
+          }
+          if (snapshot === null || snapshot === undefined) {
+            return h('div', { className: 'agy-orch-status' }, [
+              h('div', { key: 'title' }, t('orchEmpty')),
+              h('div', { className: 'agy-orch-sub', key: 'hint', style: { marginTop: '4px' } }, t('orchEmptyHint')),
+            ])
+          }
+          const hostId = `orchestration:${sessionId}`
+          return h(React.Fragment, null,
+            h(OrchestrationPanelView, {
+              snapshot,
+              now,
+              onOpenSettings: () => store.openDialog(sessionId, hostId),
+            }),
+            h(QuickConfigDialogHost, { hostId }),
+          )
+        }
+
+        /** The tab chip: a glyph plus the panel's name, matching the other agy surfaces. */
+        function OrchestrationTabTitle() {
+          return h('span', { className: 'agy-orch-tab-chip' },
+            h('span', { className: 'agy-orch-glyph', key: 'glyph', 'aria-hidden': true }, '◈'),
+            h('span', { key: 'label' }, t('orchTab')),
+          )
+        }
+
+        /** The header entry that opens the panel; only in an agy task with a sidebar. */
+        function OrchestrationEntryButton({ store, sessionId }) {
+          const state = useConfigState(sessionId)
+          if (state?.active !== true || !store.sidebarReady()) return null
+          return h('button', {
+            type: 'button',
+            className: 'agy-orch-pill',
+            title: t('orchOpenTitle'),
+            onClick: () => store.openPanel(sessionId),
+          }, [
+            h('span', { className: 'agy-orch-glyph', key: 'glyph', 'aria-hidden': true }, '◈'),
+            h('span', { key: 'label' }, t('orchOpen')),
+          ])
+        }
+
+        /**
+         * Register the orchestration page in the right Sidebar.
+         *
+         * The sidebar's services may not exist yet when this bundle loads (and may
+         * not exist at all in a host without the right sidebar), so registration
+         * retries briefly and degrades to a no-op: the pill, the settings footer
+         * and `/agy` all keep working without the panel.
+         */
+        function installOrchestrationTab(store) {
+          let disposed = false
+          let timer
+          let retries = 0
+          let teardown = []
+
+          function install() {
+            if (disposed) return
+            const tabs = serviceOf(ctx, 'sidebarRightTabs')
+            if (tabs === undefined || typeof tabs.register !== 'function') {
+              if (retries >= ORCH_TAB_MAX_RETRIES) return
+              retries += 1
+              timer = later(install, ORCH_TAB_RETRY_MS)
+              return
+            }
+            try {
+              teardown = []
+              teardown.push(tabs.register({
+                id: ORCH_TAB_ID,
+                kind: ORCH_TAB_KIND,
+                title: () => t('orchTab'),
+                // No guide entry: the right-sidebar guide is global, so listing
+                // the panel there would advertise it in every mode. The header
+                // pill, the settings footer and `/agy` open it instead.
+              }))
+              const Body = (props) => h(OrchestrationPage, {
+                store,
+                sessionId: props?.sessionId,
+                visible: props?.tab?.visible !== false,
+                tab: props?.tab,
+              })
+              // A deterministic render for tests and debugging without a live host.
+              Body.preview = (snapshot, options) => h(OrchestrationPanelView, {
+                snapshot,
+                now: Date.now(),
+                onOpenSettings: options?.onOpenSettings,
+                reviewIndex: options?.reviewIndex,
+              })
+              const offBody = ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({
+                name: 'sidebar.right.pane.tab',
+                key: ORCH_TAB_ID,
+                inject: sessionId => ({ sessionId }),
+              }, Body))
+              if (typeof offBody === 'function') teardown.push(offBody)
+              const offTitle = ctx.slots.inject('sidebar.right.pane.tab.title', () => ctx.slots.register({
+                name: 'sidebar.right.pane.tab.title',
+                key: ORCH_TAB_ID,
+              }, OrchestrationTabTitle))
+              if (typeof offTitle === 'function') teardown.push(offTitle)
+              store.markSidebarReady(true)
+            } catch {
+              for (const dispose of teardown) {
+                try { dispose() } catch {}
+              }
+              teardown = []
+            }
+          }
+
+          install()
+          return () => {
+            disposed = true
+            cancelLater(timer)
+            timer = undefined
+            for (const dispose of teardown) {
+              try { dispose() } catch {}
+            }
+            teardown = []
+            store.markSidebarReady(false)
+          }
+        }
+
+        /** Plugins-page footer that opens the panel when this host has a sidebar. */
+        function OrchestrationSettingsFooter() {
+          useStoreVersion(configStore)
+          if (!configStore.sidebarReady()) return null
+          return h('div', { className: 'agy-orch-settings' }, [
+            h('div', { className: 'agy-orch-settings-text', key: 'text' }, [
+              h('div', { className: 'agy-title', key: 'title' }, t('orchSettingsTitle')),
+              h('div', { className: 'agy-desc', key: 'desc' }, t('orchSettingsHint')),
+            ]),
+            h('button', {
+              type: 'button',
+              key: 'button',
+              className: 'agy-btn agy-btn-primary',
+              onClick: () => configStore.openPanel(),
+            }, t('cmdOpenPanel')),
+          ])
+        }
+
         ctx.effect(() => {
           const style = document.createElement('style')
           style.setAttribute('data-agy-mode', '')
@@ -1178,6 +2233,10 @@ window.__ModuleLoader__.load({
           inject: sessionId => ({ sessionId }),
         }, (props) => h(React.Fragment, null,
           h(QuickConfigPill, { sessionId: props?.sessionId, placement: 'header' }),
+          // The mode-scoped entry to the orchestration panel. Both the pill and
+          // this button hide themselves outside Antigravity mode, so no other
+          // mode grows a control for a panel it cannot use.
+          h(OrchestrationEntryButton, { store: configStore, sessionId: props?.sessionId }),
           h(QuickConfigDialogHost, { hostId: `header:${props?.sessionId ?? ''}` }),
         )))
 
@@ -1226,7 +2285,18 @@ window.__ModuleLoader__.load({
                 const planCur = st?.effective?.tiers?.plan?.model
                 const consultCur = st?.effective?.tiers?.consult?.model
                 const reviewCur = st?.effective?.tiers?.review?.model
-                const rows = [
+                const rows = []
+                // The panel entry only appears when this host actually has a
+                // sidebar to open it in; a command that cannot do anything is
+                // worse than one that is absent.
+                if (configStore.sidebarReady()) {
+                  rows.push({
+                    id: '__open_panel__',
+                    label: t('cmdOpenPanel'),
+                    detail: t('cmdOpenPanelDetail'),
+                  })
+                }
+                rows.push(
                   {
                     id: '__open_dialog__',
                     label: t('cmdOpenDialog'),
@@ -1236,7 +2306,7 @@ window.__ModuleLoader__.load({
                     id: '__toggle_subagents__',
                     label: `${t('cmdToggleSubagents')} (${del.allow ? `${t('quickSubagentsOn')}×${del.maxChildren}` : t('quickSubagentsOff')})`,
                   },
-                ]
+                )
                 if (st?.isBlank !== true && (st?.session?.hasRoutes || st?.session?.hasBudget)) {
                   rows.push({ id: '__reset_session__', label: t('cmdResetSession') })
                 }
@@ -1269,8 +2339,15 @@ window.__ModuleLoader__.load({
               },
               onSelect: async (option, session) => {
                 const sid = session?.sessionId
+                if (option.id === '__open_panel__') {
+                  configStore.openPanel(sid)
+                  return
+                }
                 if (option.id === '__open_dialog__') {
-                  configStore.openDialog(sid, undefined)
+                  // The dialog is rendered by the host that owns it. Without an
+                  // owner it never appears, so name the header host explicitly:
+                  // that is the one mounted wherever `/agy` is available.
+                  configStore.openDialog(sid, typeof sid === 'string' && sid.length > 0 ? `header:${sid}` : undefined)
                   return
                 }
                 const st = configStore.peek(sid)
