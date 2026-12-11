@@ -132,6 +132,29 @@ export const Config = z.object({
     .description('agy_review 送审前在 cwd 执行的本地预检命令（如 pnpm test）。退出码非 0 时不调用 agy，直接把日志尾部退回修复；留空则跳过。'),
   preflightTimeoutSeconds: z.number().default(180).volatile()
     .description('预检命令的超时秒数，超时按失败处理且不消耗 agy 额度。'),
+  /** Trust a preflight command declared by the repository's `.dsh-agy.json`. */
+  allowRepoPreflight: z.boolean().default(false).volatile()
+    .description('是否允许仓库内 .dsh-agy.json 声明预检命令。默认关闭：该文件可能被本任务改过，执行其中的 shell 命令需要你先信任这个仓库。'),
+  /** Whether the repository config file is read at all. */
+  allowRepoConfig: z.boolean().default(true).volatile()
+    .description('是否读取仓库根目录的 .dsh-agy.json（追加评审红线、默认 focus、忽略/降权 glob）。'),
+  /** Extra directories the CLI may read, newline separated. */
+  allowedRoots: z.string().default('').volatile()
+    .description('额外允许 agy 读取的目录，每行一个（绝对路径或相对会话工作区）。会以 --add-dir 透传给 CLI。'),
+  passAllowedRootsToCli: z.boolean().default(true).volatile()
+    .description('是否把 allowedRoots 以 --add-dir 透传给 agy；旧版 CLI 会自动回退。'),
+  disableSlashCommands: z.boolean().default(true).volatile()
+    .description('提示词里透传 --disable-slash-commands，避免 diff 或 prompt 内容误触发 agy 的斜杠命令与 skill 展开。'),
+  /** Adaptive review routing for tiny/doc-only changes. */
+  adaptiveReview: z.boolean().default(false).volatile()
+    .description('允许仅文档或极小改动自动走快问档（Flash）评审，仍使用同一套 JSON Schema 与质量闸门。'),
+  adaptiveMaxLines: z.number().default(30).volatile()
+    .description('自适应评审的“极小改动”行数上限（5–200）。'),
+  /** Soft per-task spend guardrails; warnings only, never blocks. */
+  softCallLimit: z.number().default(0).volatile()
+    .description('单任务 agy 调用次数的软上限，0 表示不提醒；超限只在工具结果与面板标黄，不拦截调用。'),
+  softTokenLimit: z.number().default(0).volatile()
+    .description('单任务 agy token 的软上限（输入+输出），0 表示不提醒。'),
 })
 
 /**
@@ -141,5 +164,7 @@ export const Config = z.object({
  * @param config - this row's config.
  */
 export function apply(ctx, config = {}) {
-  mountConfig(ctx, config, { reader: createReader(config) })
+  // `persist` opts the mounted row into the durable task state; a bare
+  // `mountConfig` in a test stays in memory and never touches ~/.dsh.
+  mountConfig(ctx, config, { reader: createReader(config), persist: true })
 }

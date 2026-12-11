@@ -91,6 +91,37 @@ config-runtime.js（Host）─┘                 │
 
 面板上有四个手动控制，全部只由用户点击触发：**中止运行中的 agy**、**重置 agy 会话**（旁边显示 `续接 7/12 轮`）、停下后的**接受现状放行**（记录原因，下一次真实改动会重新变脏）与**重置轮次继续修复**。实现上它们不是工具：preset 侧把 `interrupt` / `resetConversation` / `acceptStalled` / `resetRounds` 作为普通函数发布到 `agyRuntimeState.controls`，Host 路由的 `POST` 直接调用，因此模型没有可达入口，DSH 也不能自行放行。
 
+## 任务状态持久化
+
+`state-store.js` 把任务级状态写到 `$DSH_HOME/agy-mode-state.json`（原子写、250ms 去抖、200 个任务根 / 400 条基线 / 30 天统计的裁剪）。保存的是：会话 id 与轮数、任务开始前的 HEAD、累计花费、每日用量、路由与预算覆盖、最近一次 CLI `init` 观测到的工具数。不保存闸门轮次、运行中的调用与非 Git 文件快照——前者是瞬时状态，后者是整棵树，重启后重新采样更省事。
+
+挂载点选在 Host 行的 `createRuntimeState()`：它比 preset 子行活得久，config 路由与预设侧读到同一份对象。预设侧启动时把持久化值灌进自己的同步 Map，之后每次写都镜像回存储；存储对外只发深拷贝，否则预设侧对花费的 `+= 1` 会直接改到存储，下一次写入时重复计数（这也是测试里专门钉住的一条）。
+
+## 仓库级评审策略
+
+`.dsh-agy.json`（在评审目录，通常是仓库根）与代码一起走：追加 rubric、默认 focus、忽略/降权 glob、预检命令。解析全部有上限，并且拒绝符号链接、超限文件与越界解析。两个安全决定：
+
+- `allowedRoots` 在该文件里被明确忽略。agy 以 `--dangerously-skip-permissions` 只读运行，能读任何被指向的目录；如果 agent 能通过改仓库文件扩大这个范围，会话沙箱就形同虚设。放宽目录只能来自插件页。
+- `preflightCommand` 只有用户显式打开开关、且 `.dsh-agy.json` 没有被本次改动修改时才执行。更一般地，只要该文件出现在本次改动里，它的预检、忽略与降权规则全部不生效，提示词会说明“该文件在本次任务中被修改过”。rubric/focus 一并丢弃，避免被改过的规则影响评审。
+
+`ignoreGlobs` 命中的文件不进 diff、不读未跟踪内容，并在提示词里报跳过数量；`downweightGlobs` 只影响大 diff 被裁剪的先后，不改变内容是否送审。
+
+## 自适应快审与成本护栏
+
+`adaptiveReview`（默认关闭）只对首轮、diff 模式、无显式 model/effort、无截图/产物、diff 未被裁剪、未改敏感文件（配置、锁文件、CI、`.dsh-agy.json`）的文档或极小改动把审核路由到 consult 档。流程本身不变：同一个 `REVIEW_SCHEMA`、同一个 `resolveVerdict`、同一个收尾闸门，只是模型换了；`renderReview` 的 footer、评审记录与面板都会注明 `adaptive: consult (…)`，不会静默降级。
+
+`softCallLimit` / `softTokenLimit` 是软上限：超过后工具结果追加 `⚠ agy budget warning`，快照带 `costGuard` 供面板标黄，但调用不会被拒绝。每日用量同时写入持久化文档，插件页展示今日与近 7 天累计。
+
+## 手动自检
+
+`POST /api/agy-mode/doctor` 与写操作同一套鉴权（connection 裁决、loopback、同源）。它跑三个不消耗额度的子进程：`--version`、`--help`（推断 stdin / stream-json / json-schema / `--disable-slash-commands` / `--add-dir`）、`models`（登录与模型数）；工具数来自最近一次真实调用 `init` 事件上报并持久化的值，所以冷启动时显示“未观测”。没有后台轮询，没有提示词调用。
+
+## 计划版本与问题演进
+
+`recordPlan` 保留最近 5 版，`plan` 字段仍是最后一版以兼容旧读者；事件日志也能按顺序还原多版。面板在多于 1 版时出现版本 chip。
+
+问题演进只在同一验收轮次内比较：先按文件（大小写与斜杠归一）过滤，再用行距 ≤ 5 且问题文本 Jaccard ≥ 0.35，或无行号时 Jaccard ≥ 0.6 做贪婪 1:1 匹配；匹配到标 `仍存在`，未匹配标 `新增`，上一轮未被匹配的进入 `resolvedFindings`（面板「已消除」）。pass 之后新轮次不比较，避免把未评审的改动当作已修复。
+
 ## 工作流
 
 1. DSH 先读仓库，拼出一份自包含的简报。
@@ -162,6 +193,10 @@ config-runtime.js（Host）─┘                 │
 - 非 Git 工作区用有界文件快照审核（200 个文件、6 层），编辑器与构建产物过滤与 Git 路径一致。
 - 持久预算是默认值；本任务的答案只存在内存里，Host 重启后回到默认，而不是一个过期的数字。
 - 每次咨询都要花时间与额度；大改动建议一次审完。
+- 任务状态持久化在 `$DSH_HOME/agy-mode-state.json`：会话、基线、花费与路由/预算恢复，闸门轮次、运行中调用与非 Git 快照不恢复。
+- `.dsh-agy.json` 里能影响评审公平性的字段（预检、忽略、降权）只在本次改动没碰该文件时生效；`allowedRoots` 永远不从该文件读取。
+- 自适应快审默认关闭，且只作用于首轮、无显式模型选择、无附件、未裁剪的文档/极小改动。
+- 成本上限是软提醒，不拦截调用；累计统计基于本机状态文件，清掉文件即清零。
 - 编排面板平时只是视图，不参与闸门判定；中止、重置会话、放行与重置轮次四个控制仅由用户点击触发，模型没有工具入口。它的记录随 Host 重启清空，之后由会话日志还原的那部分会标明来源。
 - 编排页只在反重力规划模式的任务里出现：入口按预设显隐，切走模式时已打开的页会自行关闭。
 
@@ -191,7 +226,7 @@ config-runtime.js（Host）─┘                 │
 
 因为 volatile 字段是 Loader 就地更新的稳定引用，reader 在调用时才解包。若在 `apply` 里把值抓下来，冻结的正是插件页想要改的那个值。
 
-reader 上还挂了 `.delegation()`、`.behavior()`、`.preflight()`、`.all()`，这样预算开关、预检命令与持久化的模型目录通过同一个对象到达，而老调用方用的 `agyModeDefaults(tier)` 形状不变。
+reader 上还挂了 `.delegation()`、`.behavior()`、`.preflight()`、`.reviewPolicy()`、`.guardrails()`、`.cli()`、`.repo()`、`.all()`，这样预算、预检、自适应策略、软上限、CLI 联动与仓库策略通过同一个对象到达，而老调用方用的 `agyModeDefaults(tier)` 形状不变。
 
 ## 预设清单漂移
 

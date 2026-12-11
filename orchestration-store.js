@@ -40,6 +40,8 @@ export const MAX_PLAN_CHARS = 12_000
 export const MAX_ACTIVITY_CHARS = 160
 /** How long an accepted-stalled reason may be. */
 export const MAX_ACCEPT_REASON_CHARS = 300
+/** How many plan versions a record keeps, so the panel can show the decision trail. */
+export const MAX_PLAN_HISTORY = 5
 
 /** Set an entry in a bounded Map, refreshing insertion order as a lightweight LRU. */
 function boundedSet(map, key, value, maxEntries) {
@@ -264,6 +266,8 @@ export function createOrchestrationStore(options = {}) {
         ...typeof call.model === 'string' && call.model.length > 0 ? { model: call.model } : {},
         ...typeof call.effort === 'string' && call.effort.length > 0 ? { effort: call.effort } : {},
         ...typeof call.cwd === 'string' && call.cwd.length > 0 ? { cwd: call.cwd } : {},
+        ...typeof call.route === 'string' && call.route.length > 0 ? { route: call.route } : {},
+        ...call.downgraded === true ? { downgraded: true } : {},
         state: 'running',
         startedAt,
       }
@@ -399,13 +403,21 @@ export function createOrchestrationStore(options = {}) {
     recordPlan(rootId, plan = {}) {
       if (typeof plan.text !== 'string' || plan.text.trim().length === 0) return undefined
       const text = plan.text.trim()
+      const previous = getRecord(rootId)?.planHistory
+      const history = Array.isArray(previous) ? previous : []
+      const lastVersion = history.length === 0 ? 0 : history[history.length - 1].version ?? history.length
+      const entry = {
+        version: (Number.isFinite(lastVersion) ? lastVersion : history.length) + 1,
+        text: text.length > MAX_PLAN_CHARS ? `${text.slice(0, MAX_PLAN_CHARS)}\n…[truncated]` : text,
+        at: now(),
+        ...typeof plan.model === 'string' && plan.model.length > 0 ? { model: plan.model } : {},
+        ...typeof plan.effort === 'string' && plan.effort.length > 0 ? { effort: plan.effort } : {},
+      }
+      // `plan` stays the latest version for 0.9.x-shaped consumers; `planHistory`
+      // is the decision trail FEAT-10 shows. One version is still one record.
       return patchRecord(rootId, {
-        plan: {
-          text: text.length > MAX_PLAN_CHARS ? `${text.slice(0, MAX_PLAN_CHARS)}\n…[truncated]` : text,
-          at: now(),
-          ...typeof plan.model === 'string' && plan.model.length > 0 ? { model: plan.model } : {},
-          ...typeof plan.effort === 'string' && plan.effort.length > 0 ? { effort: plan.effort } : {},
-        },
+        plan: entry,
+        planHistory: [...history, entry].slice(-MAX_PLAN_HISTORY),
       })
     },
 
@@ -432,6 +444,17 @@ export function createOrchestrationStore(options = {}) {
         ...typeof review.effort === 'string' && review.effort.length > 0 ? { effort: review.effort } : {},
         ...typeof review.ms === 'number' ? { ms: review.ms } : {},
         ...review.tokens !== undefined ? { tokens: review.tokens } : {},
+        ...review.adaptive !== undefined && review.adaptive !== null && typeof review.adaptive === 'object'
+          ? {
+              adaptive: {
+                ...typeof review.adaptive.reason === 'string' && review.adaptive.reason.length > 0
+                  ? { reason: oneLine(review.adaptive.reason, 80) }
+                  : {},
+                ...typeof review.adaptive.tier === 'string' ? { tier: review.adaptive.tier } : {},
+                ...typeof review.adaptive.lines === 'number' ? { lines: review.adaptive.lines } : {},
+              },
+            }
+          : {},
         ...review.preflight !== undefined && review.preflight !== null && typeof review.preflight === 'object'
           ? {
               preflight: {

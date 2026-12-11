@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Antigravity planner mode",
-    "description": "Antigravity planner mode: the local Antigravity CLI (agy) plans, reviews and signs off while DSH executes. Three agy tiers and the subagent budget persist; a local preflight gate runs before reviews, and the sidebar panel shows live activity plus manual controls for interrupts, conversation reset and gate rulings.",
+    "description": "Antigravity planner mode: the local Antigravity CLI (agy) plans, reviews and signs off while DSH executes. Models, budgets and task state persist; repo-level .dsh-agy.json, one-click scenes, a preflight gate, optional adaptive review, soft cost limits and a CLI doctor are included, and the sidebar panel shows live activity, manual controls, plan versions and finding evolution.",
     "detail": "docs/DETAIL.md"
   }
 }

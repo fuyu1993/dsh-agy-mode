@@ -11,6 +11,7 @@
  * @module dsh-agy-mode/agy-git
  */
 
+import { createHash } from 'node:crypto'
 import { lstat, readdir, readFile, realpath, stat } from 'node:fs/promises'
 import { isAbsolute, join, resolve, sep } from 'node:path'
 
@@ -186,7 +187,12 @@ function diffChunkPath(chunk) {
  * @param maxUnits - budget in `measure` units.
  * @param measure - unit counter; defaults to `promptUnits`.
  */
-export function prioritizeAndClipDiff(diffText, maxUnits, measure = promptUnits) {
+export function prioritizeAndClipDiff(diffText, maxUnits, measure = promptUnits, options = {}) {
+  const highPriority = options.highPriorityFiles instanceof Set
+    ? options.highPriorityFiles
+    : new Set(Array.isArray(options.highPriorityFiles) ? options.highPriorityFiles : [])
+  const downweight = Array.isArray(options.downweightMatchers) ? options.downweightMatchers : []
+  const downweighted = file => file !== undefined && downweight.some(matcher => matcher instanceof RegExp && matcher.test(file))
   if (measure(diffText) <= maxUnits) return { diff: diffText, omittedFiles: [] }
 
   const chunks = diffText.split(/^(?=diff --git )/m).filter(chunk => chunk.length > 0)
@@ -198,11 +204,17 @@ export function prioritizeAndClipDiff(diffText, maxUnits, measure = promptUnits)
     }
   }
 
+  // Three tiers, most valuable first: files new since the previous review are
+  // what the next round must judge; repo-config downweights sink below the rest.
+  const high = []
   const primary = []
   const secondary = []
+  const low = []
   for (const chunk of chunks) {
     const file = diffChunkPath(chunk)
-    if (file !== undefined && LOW_PRIORITY_DIFF_RE.test(file)) secondary.push({ file, chunk })
+    if (file !== undefined && highPriority.has(file)) high.push({ file, chunk })
+    else if (file !== undefined && downweighted(file)) low.push({ file, chunk })
+    else if (file !== undefined && LOW_PRIORITY_DIFF_RE.test(file)) secondary.push({ file, chunk })
     else primary.push({ file, chunk })
   }
 
@@ -212,7 +224,7 @@ export function prioritizeAndClipDiff(diffText, maxUnits, measure = promptUnits)
   const reserve = 256
   const limit = Math.max(0, maxUnits - reserve)
 
-  for (const item of [...primary, ...secondary]) {
+  for (const item of [...high, ...primary, ...secondary, ...low]) {
     const size = measure(item.chunk)
     if (used + size <= limit) {
       kept.push(item.chunk)
@@ -230,6 +242,119 @@ export function prioritizeAndClipDiff(diffText, maxUnits, measure = promptUnits)
     ? ''
     : `\n…[diff truncated at ${maxUnits} units; omitted/clipped files: ${omittedFiles.join(', ')}]`
   return { diff: `${kept.join('')}${suffix}`, omittedFiles }
+}
+
+/**
+ * Split one unified diff into per-file chunks with a stable digest.
+ *
+ * The digest is what makes a re-review incremental: the same file with the same
+ * content hashes identically two rounds apart, while a fixed file does not.
+ * @param diffText - one unified diff, possibly several files.
+ */
+export function splitDiffChunks(diffText) {
+  const chunks = String(diffText ?? '').split(/^(?=diff --git )/m).filter(chunk => chunk.length > 0)
+  const out = []
+  for (const chunk of chunks) {
+    const file = diffChunkPath(chunk)
+    if (file === undefined) continue
+    out.push({ file, chunk, hash: createHash('sha256').update(chunk).digest('hex').slice(0, 16) })
+  }
+  return out
+}
+
+/** A `Map<file, hash>` of one diff, for comparing a later round with this one. */
+export function diffFileDigests(diffText) {
+  const map = new Map()
+  for (const { file, hash } of splitDiffChunks(diffText)) map.set(file, hash)
+  return map
+}
+
+/**
+ * Compare the current diff's files against a previous review's digests.
+ * @param chunks - `splitDiffChunks()` for the current diff.
+ * @param previous - the previous review's `Map<file, hash>`, if any.
+ */
+export function compareDiffSince(chunks, previous) {
+  const changed = []
+  const unchanged = []
+  const reverted = []
+  const current = new Set()
+  for (const { file, hash } of Array.isArray(chunks) ? chunks : []) {
+    current.add(file)
+    if (previous instanceof Map && previous.get(file) === hash) unchanged.push(file)
+    else changed.push(file)
+  }
+  if (previous instanceof Map) {
+    for (const file of previous.keys()) {
+      if (!current.has(file)) reverted.push(file)
+    }
+  }
+  return { changed, unchanged, reverted }
+}
+
+/** Count added and removed content lines in one unified diff. */
+export function countChangedLines(diffText) {
+  const matches = String(diffText ?? '').match(/^[+-](?![+-]{2})/gm)
+  return matches === null ? 0 : matches.length
+}
+
+const DOC_FILE_RE = /\.(?:md|mdx|txt|rst|adoc)$/i
+const DOC_BASENAME_RE = /^(?:README|CHANGELOG|CONTRIBUTING|LICENSE)(?:\.[^/]+)?$/i
+/** Files whose change could weaken policy, tooling or a build: never auto-downgraded. */
+const SENSITIVE_REVIEW_RE = /(?:^|\/)(?:\.dsh-agy\.json|package\.json|package-lock\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?|Cargo\.lock|poetry\.lock|Gemfile\.lock|composer\.lock|go\.sum|\.gitlab-ci\.yml)$|\.github\/|\.(?:ya?ml|toml|ini)$/i
+
+/** Whether one review path is documentation rather than code or config. */
+export function isDocFile(relPath) {
+  const normalized = String(relPath ?? '').replace(/\\/g, '/')
+  const base = normalized.split('/').pop() ?? normalized
+  return DOC_FILE_RE.test(normalized) || DOC_BASENAME_RE.test(base)
+}
+
+/** Whether one review path is config/tooling sensitive enough to keep the strong tier. */
+export function isSensitiveReviewFile(relPath) {
+  const normalized = String(relPath ?? '').replace(/\\/g, '/')
+  return SENSITIVE_REVIEW_RE.test(normalized)
+}
+
+/**
+ * Whether a review this small may run on the cheap consult tier.
+ *
+ * Deliberately conservative: explicit model/effort, screenshots, artifacts,
+ * a re-review after a failure, omitted files or a clipped diff all keep the
+ * strong tier. The caller still enforces the tier switches and passes the same
+ * schema and gate — only the model changes.
+ * @param collected - `collectDiff()`'s result.
+ * @param options.enabled - the user's opt-in.
+ * @param options.maxLines - changed-line ceiling for a `tiny` change.
+ * @param options.maxFiles - touched-file ceiling for a `tiny` change.
+ */
+export function classifyAdaptiveReview(collected, options = {}) {
+  const maxLines = Number.isFinite(options.maxLines) ? Math.max(5, Math.min(200, Math.trunc(options.maxLines))) : 30
+  const maxFiles = Number.isFinite(options.maxFiles) ? Math.max(1, Math.trunc(options.maxFiles)) : 3
+  if (options.enabled !== true) return { eligible: false }
+  if (collected === undefined || collected === null || collected.empty === true) return { eligible: false }
+  if (collected.clipped === true) return { eligible: false }
+  if (Array.isArray(collected.omittedUntracked) && collected.omittedUntracked.length > 0) return { eligible: false }
+  // `collected.files` comes from `git status`, i.e. uncommitted paths only. A
+  // task that committed a large or sensitive change and then edited a README
+  // would look docs-only if the diff chunks were ignored. Take the union, and
+  // split porcelain rename lines (`R old -> new`) into both paths.
+  const fromStatus = (Array.isArray(collected.files) ? collected.files : []).flatMap((line) => {
+    const raw = String(line).replace(/^[ MADRCU?!]{1,2}\s+/, '')
+    if (raw.includes(' -> ')) {
+      return raw.split(' -> ').map(part => part.trim().replace(/^"(.*)"$/, '$1'))
+    }
+    return [porcelainPath(line)]
+  })
+  const fromDiff = splitDiffChunks(collected.diff).map(chunk => chunk.file)
+  const files = [...new Set([...fromStatus, ...fromDiff])].filter(path => path.length > 0)
+  if (files.length === 0 || files.some(isSensitiveReviewFile)) return { eligible: false, files }
+  const lines = countChangedLines(collected.diff)
+  if (files.every(isDocFile)) return { eligible: true, reason: 'docs-only', lines, files }
+  if (lines > 0 && lines <= maxLines && files.length <= maxFiles) {
+    return { eligible: true, reason: `${lines} lines`, lines, files }
+  }
+  return { eligible: false, lines, files }
 }
 
 /**

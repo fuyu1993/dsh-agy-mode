@@ -107,6 +107,40 @@ window.__ModuleLoader__.load({
       quickScopeGlobal: '保存为全局默认',
       quickAlsoDefault: '同时存为全局默认',
       quickResetSession: '恢复全局默认',
+      presetFrugal: '快速省钱',
+      presetBalanced: '日常均衡',
+      presetStrict: '严格把关',
+      presetTitle: '一键场景',
+      presetHint: '只改三档模型与强度，不动开关；保存时按当前作用域生效。',
+      cmdGroupPresets: '一键场景',
+      statsTitle: '累计用量',
+      statsToday: '今日',
+      statsWeek: '近 7 天',
+      statsCalls: '次调用',
+      statsCached: '缓存命中',
+      statsEmpty: '还没有调用记录；持久化状态启用后会跨重启累计。',
+      doctorTitle: '环境自检',
+      doctorHint: '手动运行一次：可执行文件、版本、登录、CLI 能力与暴露工具数，不消耗 agy 额度。',
+      doctorRun: '运行自检',
+      doctorRunning: '自检中…',
+      doctorFailed: '自检失败',
+      doctorTools: '暴露工具',
+      doctorStateFile: '状态文件',
+      doctorRepoConfig: '仓库配置',
+      doctorFlags: 'CLI 能力',
+      doctorNotObserved: '尚未观测（跑一次 agy 调用后记录）',
+      strategyTitle: '评审与成本策略',
+      repoConfigAllow: '读取仓库 .dsh-agy.json',
+      repoPreflightAllow: '允许仓库配置的预检命令（仅在该文件未被本次改动修改时）',
+      cliDisableSlash: '透传 --disable-slash-commands',
+      cliPassRoots: '把额外目录以 --add-dir 透传',
+      cliAllowedRoots: '额外可读目录（每行一个）',
+      adaptiveReview: '仅文档/极小改动自动降级快问档评审',
+      adaptiveMaxLines: '降级行数上限',
+      softCallLimit: '单任务调用软上限（0=不提醒）',
+      softTokenLimit: '单任务 token 软上限（0=不提醒）',
+      reviewAdaptive: '降级快审',
+      costGuardWarn: '已超过软预算',
       quickSave: '保存',
       cmdLabel: '反重力配置',
       cmdDesc: '切换反重力三档模型、思考强度与子代理预算',
@@ -192,6 +226,10 @@ window.__ModuleLoader__.load({
       orchReviewPass: '通过',
       orchReviewNotes: '通过 · 有备注',
       orchReviewFail: '未通过',
+      orchFindingNew: '新增',
+      orchFindingPersisted: '仍存在',
+      orchResolved: '已消除',
+      orchPlanVersion: 'v{version}',
       orchReviewCycle: '第 {cycle} 轮 · 第 {round} 次评审',
       orchReviewCycleShort: '第{cycle}轮·第{round}次',
       sevBlocker: '阻塞',
@@ -285,6 +323,40 @@ window.__ModuleLoader__.load({
       quickScopeGlobal: 'Global defaults',
       quickAlsoDefault: 'Also save as global default',
       quickResetSession: 'Reset to defaults',
+      presetFrugal: 'Fast & frugal',
+      presetBalanced: 'Balanced',
+      presetStrict: 'Strict',
+      presetTitle: 'Scenes',
+      presetHint: 'Changes the three tier routes only, in the scope you save.',
+      cmdGroupPresets: 'Scenes',
+      statsTitle: 'Cumulative usage',
+      statsToday: 'Today',
+      statsWeek: 'Last 7 days',
+      statsCalls: 'calls',
+      statsCached: 'cache hit',
+      statsEmpty: 'No calls recorded yet; with the durable state enabled this survives restarts.',
+      doctorTitle: 'Environment check',
+      doctorHint: 'Runs once on demand: executable, version, login, CLI capabilities and exposed tool count. Spends no agy quota.',
+      doctorRun: 'Run check',
+      doctorRunning: 'Checking…',
+      doctorFailed: 'Check failed',
+      doctorTools: 'Exposed tools',
+      doctorStateFile: 'State file',
+      doctorRepoConfig: 'Repo config',
+      doctorFlags: 'CLI capabilities',
+      doctorNotObserved: 'not observed yet (recorded by the next agy call)',
+      strategyTitle: 'Review & cost policy',
+      repoConfigAllow: 'Read repo .dsh-agy.json',
+      repoPreflightAllow: 'Allow repo preflight command (only while that file is untouched by this change)',
+      cliDisableSlash: 'Pass --disable-slash-commands',
+      cliPassRoots: 'Pass extra roots as --add-dir',
+      cliAllowedRoots: 'Extra readable roots (one per line)',
+      adaptiveReview: 'Auto-downgrade docs/tiny changes to the quick tier',
+      adaptiveMaxLines: 'Downgrade line ceiling',
+      softCallLimit: 'Soft call limit per task (0 = off)',
+      softTokenLimit: 'Soft token limit per task (0 = off)',
+      reviewAdaptive: 'adaptive',
+      costGuardWarn: 'soft budget exceeded',
       quickSave: 'Save',
       cmdLabel: 'Antigravity config',
       cmdDesc: 'Switch agy tier models, reasoning effort, and the delegation budget',
@@ -370,6 +442,10 @@ window.__ModuleLoader__.load({
       orchReviewPass: 'PASS',
       orchReviewNotes: 'PASS · notes',
       orchReviewFail: 'FAIL',
+      orchFindingNew: 'new',
+      orchFindingPersisted: 'still present',
+      orchResolved: 'Resolved',
+      orchPlanVersion: 'v{version}',
       orchReviewCycle: 'Round {cycle} · Review #{round}',
       orchReviewCycleShort: 'R{cycle}·#{round}',
       sevBlocker: 'blocker',
@@ -593,6 +669,15 @@ window.__ModuleLoader__.load({
       const snapshot = useForm(form)
       const [saving, setSaving] = useState(false)
       const [note, setNote] = useState(undefined)
+      const [remote, setRemote] = useState(undefined)
+      const [doctor, setDoctor] = useState(undefined)
+      // The plugin page is not a session surface: the statistics and scene
+      // presets ride on one explicit config read, not on polling.
+      useEffect(() => {
+        let alive = true
+        void fetchConfig().then((data) => { if (alive) setRemote(data) }, () => {})
+        return () => { alive = false }
+      }, [])
 
       if (form === undefined) return h('div', { className: 'agy-card' }, h('span', { className: 'agy-hint' }, t.t('noForm')))
 
@@ -645,6 +730,28 @@ window.__ModuleLoader__.load({
         }
       }
 
+      const applyPreset = async (preset) => {
+        for (const tier of TIERS) {
+          const route = preset?.tiers?.[tier.id]
+          if (route === undefined) continue
+          if (typeof route.model === 'string') await save(`${tier.id}Model`, route.model)
+          if (typeof route.effort === 'string') await save(`${tier.id}Effort`, route.effort)
+          await save(`${tier.id}Enabled`, true)
+        }
+      }
+
+      const runDoctor = async () => {
+        setSaving(true)
+        setNote(undefined)
+        try {
+          setDoctor(await postDoctor())
+        } catch {
+          setNote('err')
+        } finally {
+          setSaving(false)
+        }
+      }
+
       const allowSubagents = value.defaultAllowSubagents !== false
       const maxChildren = typeof value.defaultMaxChildren === 'number' && Number.isFinite(value.defaultMaxChildren)
         ? value.defaultMaxChildren
@@ -670,6 +777,23 @@ window.__ModuleLoader__.load({
           save,
           onFocusTier: (tierId) => { setFocusedTier(tierId) },
         })),
+        remote?.presets !== undefined && remote.presets.length > 0
+          ? h('div', { className: 'agy-tier' },
+              h('div', { className: 'agy-row' },
+                h('span', { className: 'agy-row-label' }, t.t('presetTitle')),
+                h('span', { className: 'agy-hint' }, t.t('presetHint')),
+              ),
+              h('div', { className: 'agy-actions' },
+                ...remote.presets.map(preset => h('button', {
+                  key: preset.id,
+                  type: 'button',
+                  className: 'agy-btn',
+                  disabled: !writable,
+                  onClick: () => { void applyPreset(preset) },
+                }, presetLabel(preset.id, t.t))),
+              ),
+            )
+          : null,
         h('div', { className: 'agy-tier' },
           h('div', { className: 'agy-row' },
             h('span', { className: 'agy-row-label' }, t.t('delegationTitle')),
@@ -748,12 +872,43 @@ window.__ModuleLoader__.load({
           writable,
           save,
         }),
+        h(PolicyFields, {
+          t,
+          value,
+          writable,
+          save,
+        }),
         h('div', { className: 'agy-actions' },
           h('button', { type: 'button', className: 'agy-btn', disabled: !writable, onClick: refreshModels }, t.t('listModels')),
           saving ? h('span', { className: 'agy-note' }, t.t('saving')) : null,
           !saving && note === 'ok' ? h('span', { className: 'agy-note agy-note-ok' }, t.t('saved')) : null,
           note === 'err' ? h('span', { className: 'agy-note agy-note-err' }, t.t('saveFailed')) : null,
           !writable && snapshot?.writable !== true ? h('span', { className: 'agy-hint' }, t.t('readonly')) : null,
+        ),
+        h('div', { className: 'agy-tier' },
+          h('div', { className: 'agy-row' },
+            h('span', { className: 'agy-row-label' }, t.t('statsTitle')),
+            h('span', { className: 'agy-hint' },
+              remote?.stats === undefined
+                ? t.t('statsEmpty')
+                : (() => {
+                    const format = (bucket, label) => `${label}: ${bucket.calls} ${t.t('statsCalls')} · ${bucket.input}/${bucket.output} · ${bucket.cacheHitPct}% ${t.t('statsCached')}`
+                    return [format(remote.stats.today, t.t('statsToday')), format(remote.stats.week, t.t('statsWeek'))].join('  |  ')
+                  })()),
+          ),
+        ),
+        h('div', { className: 'agy-tier' },
+          h('div', { className: 'agy-row' },
+            h('span', { className: 'agy-row-label' }, t.t('doctorTitle')),
+            h('span', { className: 'agy-hint' }, t.t('doctorHint')),
+          ),
+          h('div', { className: 'agy-actions' },
+            h('button', { type: 'button', className: 'agy-btn', disabled: saving, onClick: () => { void runDoctor() } },
+              saving ? t.t('doctorRunning') : t.t('doctorRun')),
+          ),
+          doctor === undefined
+            ? null
+            : h('pre', { className: 'agy-tool-pre' }, doctorLines(doctor, t.t).join('\n')),
         ),
         h('div', { className: 'agy-field' },
           h('span', { className: 'agy-hint' }, catalog.length === 0 ? t.t('modelsEmpty') : t.t('modelsTitle')),
@@ -840,6 +995,56 @@ window.__ModuleLoader__.load({
       return response.json()
     }
 
+    /** Run the Host-side, manual-only environment self-check. */
+    async function postDoctor(sessionId) {
+      const response = await fetch(`${ROUTE}/doctor`, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'content-type': 'application/json', accept: 'application/json' },
+        body: JSON.stringify(typeof sessionId === 'string' && sessionId.length > 0 ? { sessionId } : {}),
+      })
+      if (!response.ok) throw new Error(`HTTP ${response.status}`)
+      return response.json()
+    }
+
+    /** Localized scene-preset label. */
+    function presetLabel(id, dict) {
+      const lookup = key => (typeof dict === 'function' ? dict(key) : key)
+      if (id === 'frugal') return lookup('presetFrugal')
+      if (id === 'balanced') return lookup('presetBalanced')
+      if (id === 'strict') return lookup('presetStrict')
+      return String(id ?? '')
+    }
+
+    /**
+     * Human lines for one doctor report, shared by the plugin page and `/agy`.
+     * @param report - `POST /api/agy-mode/doctor`'s answer (or undefined).
+     * @param dict - locale lookup.
+     */
+    function doctorLines(report, dict) {
+      const lookup = key => (typeof dict === 'function' ? dict(key) : key)
+      if (report === undefined || report === null) return []
+      const lines = []
+      if (report.error !== undefined) lines.push(`${lookup('doctorFailed')}: ${report.error}`)
+      if (report.executable?.resolved !== undefined) lines.push(`agy: ${report.executable.resolved}`)
+      if (report.version !== undefined) lines.push(`version: ${report.version}`)
+      lines.push(`auth: ${report.auth?.status ?? 'unknown'}`)
+      if (typeof report.auth?.modelCount === 'number') lines.push(`models: ${report.auth.modelCount}`)
+      if (typeof report.auth?.hint === 'string' && report.auth.hint.length > 0) lines.push(report.auth.hint)
+      if (typeof report.auth?.message === 'string' && report.auth.message.length > 0) lines.push(report.auth.message)
+      const flags = report.flags ?? {}
+      lines.push(`${lookup('doctorFlags')}: ${Object.entries(flags).filter(([, on]) => on === true).map(([name]) => name).join(', ') || '—'}`)
+      lines.push(`${lookup('doctorTools')}: ${typeof report.exposedTools?.toolsCount === 'number' ? report.exposedTools.toolsCount : lookup('doctorNotObserved')}`)
+      if (report.stateFile !== undefined) lines.push(`${lookup('doctorStateFile')}: ${report.stateFile.path ?? '—'} (${report.stateFile.persisted === true ? 'on' : 'off'}, ${report.stateFile.roots ?? 0} roots)`)
+      if (report.repoConfig !== undefined) {
+        lines.push(`${lookup('doctorRepoConfig')}: ${report.repoConfig.present === true ? (report.repoConfig.fields ?? []).join(', ') : '—'}`)
+        for (const warning of Array.isArray(report.repoConfig.warnings) ? report.repoConfig.warnings : []) {
+          lines.push(`  - ${warning}`)
+        }
+      }
+      return lines
+    }
+
     /** Globally injected stylesheet: the settings card, the quick dialog and the inline tool cards. */
     const GLOBAL_STYLE = `
 .agy-card{display:flex;flex-direction:column;gap:14px;font-size:13px;line-height:20px;color:var(--dsw-alias-label-primary,light-dark(#0f1115,#f9fafb))}
@@ -883,6 +1088,7 @@ window.__ModuleLoader__.load({
 .agy-quick-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding-inline-end:28px}
 .agy-quick-title{font-size:14px;font-weight:600}
 .agy-quick-sec{display:flex;flex-direction:column;gap:8px;padding:10px 12px;border:1px solid var(--dsw-alias-border-secondary,light-dark(#e3e6ec,#2c313c));border-radius:10px;background:var(--dsw-alias-bg-layer-2,light-dark(#f7f8fa,#1a1e26))}
+.agy-quick-presets{display:flex;flex-direction:column;gap:6px;padding:8px 10px;border:1px dashed var(--dsw-alias-border-secondary,light-dark(#e3e6ec,#2c313c));border-radius:8px}
 .agy-quick-tier{display:grid;grid-template-columns:96px minmax(0,1fr) 104px;align-items:center;gap:8px}
 .agy-quick-tier-label{display:flex;align-items:center;gap:6px;cursor:pointer;min-width:0}
 .agy-quick-tier-label .agy-row-label{min-width:0}
@@ -991,6 +1197,9 @@ window.__ModuleLoader__.load({
 .agy-orch-trail-chip[data-active="true"]{border-color:var(--dsw-alias-brand-primary,#247bbf);color:var(--dsw-alias-brand-primary,#247bbf)}
 .agy-orch-trail-chip[data-verdict="fail"]{border-color:light-dark(#e7b4ae,#6b3330)}
 .agy-orch-plan{display:flex;flex-direction:column;gap:6px}
+.agy-orch-plan-trail{display:flex;gap:4px;flex-wrap:wrap}
+.agy-orch-evolution{flex:none;align-self:flex-start;padding:0 4px;border-radius:4px;font-size:9px;border:1px solid var(--dsw-alias-border-primary,light-dark(#d7dbe3,#353b48));color:var(--dsw-alias-label-secondary,light-dark(#5c6270,#a8aebc))}
+.agy-orch-evolution[data-evolution="new"]{color:var(--dsw-alias-brand-primary,#247bbf);border-color:var(--dsw-alias-brand-primary,#247bbf)}
 .agy-orch-plan-meta{font-size:10px;color:var(--dsw-alias-label-tertiary,light-dark(#7b8291,#8f96a5))}
 .agy-orch-plan-text{margin:0;padding:8px;max-height:180px;overflow:auto;border-radius:7px;background:var(--dsw-alias-bg-layer-2,light-dark(#f7f8fa,#1a1e26));border:1px solid var(--dsw-alias-border-secondary,light-dark(#e3e6ec,#2c313c));font-family:var(--dsw-alias-font-family-mono,ui-monospace,monospace);font-size:11px;line-height:16px;white-space:pre-wrap;word-break:break-word}
 .agy-orch-plan[data-open="true"] .agy-orch-plan-text{max-height:60vh}
@@ -1238,6 +1447,7 @@ window.__ModuleLoader__.load({
           continue
         }
         if (/^Fix every blocker and major/i.test(line)) continue
+        if (/^⚠\s*agy budget warning:/i.test(line)) continue
         if (!seenFinding && line.trim().length > 0) summaryLines.push(line.trim())
       }
       return {
@@ -1277,6 +1487,111 @@ window.__ModuleLoader__.load({
         }
       } catch {}
       clearTimeout(handle)
+    }
+
+    /**
+     * Review and cost policy fields (FEAT-04/05/08/09).
+     *
+     * Kept in one component so the settings card stays readable: these switches
+     * are policy, not model routes, and the Host row's schema is the source of
+     * their defaults.
+     */
+    function PolicyFields({ t, value, writable, save }) {
+      const [rootsDraft, setRootsDraft] = useState(undefined)
+      const [numericDrafts, setNumericDrafts] = useState({})
+      const roots = typeof value?.allowedRoots === 'string' ? value.allowedRoots : ''
+      const number = (field, fallback) => (typeof value?.[field] === 'number' && Number.isFinite(value[field])
+        ? Math.trunc(value[field])
+        : fallback)
+      // Schema defaults matter here: an unset `allowRepoPreflight` is false, not
+      // "anything but false", or the checkbox would claim a trust the schema did
+      // not grant and the first click would turn the policy off.
+      const check = (field, label, defaultChecked, hint) => h('label', { className: 'agy-check', key: field },
+        h('input', {
+          id: `agy-policy-${field}`,
+          type: 'checkbox',
+          checked: typeof value?.[field] === 'boolean' ? value[field] : defaultChecked,
+          disabled: !writable,
+          onChange: (event) => save(field, event.target.checked),
+        }),
+        h('span', null, label),
+        hint === undefined ? null : h('span', { className: 'agy-hint' }, hint),
+      )
+      const numeric = (field, label, min, max, fallback = 0) => {
+        const drafts = numericDrafts ?? {}
+        const shown = drafts[field] ?? String(number(field, fallback))
+        const commit = (draft) => {
+          if (draft === undefined) return
+          setNumericDrafts((previous) => {
+            const next = { ...previous }
+            delete next[field]
+            return next
+          })
+          const parsed = Number.parseInt(String(draft), 10)
+          if (!Number.isFinite(parsed)) return
+          const clamped = Math.max(min, Math.min(max, parsed))
+          if (clamped !== number(field, fallback)) void save(field, clamped)
+        }
+        return h('div', { className: 'agy-field', key: field },
+          h('span', { className: 'agy-hint', id: `agy-policy-${field}-label` }, label),
+          h('input', {
+            id: `agy-policy-${field}`,
+            className: 'agy-input',
+            type: 'number',
+            min,
+            max,
+            disabled: !writable,
+            value: shown,
+            onChange: (event) => setNumericDrafts((previous) => ({ ...previous, [field]: event.target.value })),
+            onBlur: (event) => commit(drafts[field] ?? event.target.value),
+            onKeyDown: (event) => {
+              if (event.key !== 'Enter') return
+              event.preventDefault()
+              event.currentTarget.blur()
+            },
+          }),
+        )
+      }
+      const commitRoots = () => {
+        if (rootsDraft === undefined) return
+        setRootsDraft(undefined)
+        if (rootsDraft !== roots) void save('allowedRoots', rootsDraft)
+      }
+      return h('div', { className: 'agy-tier' },
+        h('span', { className: 'agy-row-label' }, t.t('strategyTitle')),
+        check('allowRepoConfig', t.t('repoConfigAllow'), true),
+        check('allowRepoPreflight', t.t('repoPreflightAllow'), false),
+        check('disableSlashCommands', t.t('cliDisableSlash'), true),
+        check('passAllowedRootsToCli', t.t('cliPassRoots'), true),
+        h('div', { className: 'agy-field' },
+          h('span', { className: 'agy-hint' }, t.t('cliAllowedRoots')),
+          h('textarea', {
+            className: 'agy-input',
+            rows: 2,
+            spellCheck: false,
+            disabled: !writable,
+            value: rootsDraft ?? roots,
+            onChange: (event) => setRootsDraft(event.target.value),
+            onBlur: commitRoots,
+          }),
+        ),
+        h('label', { className: 'agy-check' },
+          h('input', {
+            type: 'checkbox',
+            checked: value?.adaptiveReview === true,
+            disabled: !writable,
+            onChange: (event) => save('adaptiveReview', event.target.checked),
+          }),
+          h('span', null, t.t('adaptiveReview')),
+        ),
+        h('div', { className: 'agy-grid-2' },
+          numeric('adaptiveMaxLines', t.t('adaptiveMaxLines'), 5, 200, 30),
+          numeric('softCallLimit', t.t('softCallLimit'), 0, 500, 0),
+        ),
+        h('div', { className: 'agy-grid-2' },
+          numeric('softTokenLimit', t.t('softTokenLimit'), 0, 50_000_000, 0),
+        ),
+      )
     }
 
     /**
@@ -1331,6 +1646,7 @@ window.__ModuleLoader__.load({
       const mountedHosts = new Set()
       let sidebarReady = false
       let version = 0
+      let doctorState = { loading: false, report: undefined, error: undefined }
 
       const notify = () => {
         version += 1
@@ -1383,6 +1699,20 @@ window.__ModuleLoader__.load({
         isActive: (sessionId) => cache.get(keyOf(sessionId))?.active === true,
         load,
         save,
+        /** Manual environment check from `/agy`; the dialog renders its result. */
+        async runDoctor(sessionId) {
+          doctorState = { loading: true, report: undefined, error: undefined }
+          notify()
+          try {
+            const report = await postDoctor(sessionId)
+            doctorState = { loading: false, report, error: undefined }
+          } catch (error) {
+            doctorState = { loading: false, report: undefined, error: String(error?.message ?? error) }
+          }
+          notify()
+          return doctorState.report
+        },
+        getDoctor: () => doctorState,
         registerHost(hostId) {
           if (typeof hostId !== 'string' || hostId.length === 0) return () => {}
           mountedHosts.add(hostId)
@@ -1401,6 +1731,9 @@ window.__ModuleLoader__.load({
         closeDialog() {
           if (!dialogState.open) return
           dialogState = { open: false, sessionId: undefined, hostId: undefined }
+          // A doctor result belongs to the visit that produced it; the next
+          // quick-config open must not show a stale diagnosis.
+          doctorState = { loading: false, report: undefined, error: undefined }
           notify()
         },
         getDialog: () => dialogState,
@@ -1469,7 +1802,7 @@ window.__ModuleLoader__.load({
       // `name`, `inject` and `apply`, and these are worth pinning without a
       // live GUI (dialog host choice, review index clamping, keyboard toggle,
       // 404 classification).
-      internals: { pickDialogHost, clampReviewIndex, toggleOnKey, isSessionMissing404, formatCount, fillTemplate, severityLabel, scopeLabel, formatTokenBits, formatReviewCycleLabel, formatActivity, findingClipboardText, parseReviewText },
+      internals: { pickDialogHost, clampReviewIndex, toggleOnKey, isSessionMissing404, formatCount, fillTemplate, severityLabel, scopeLabel, formatTokenBits, formatReviewCycleLabel, formatActivity, findingClipboardText, parseReviewText, presetLabel },
 
       apply(ctx) {
         ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'agy-mode:dictionaries')
@@ -1553,6 +1886,7 @@ window.__ModuleLoader__.load({
           const dialog = configStore.getDialog()
           const isOwner = dialog.open && (dialog.hostId === hostId || (dialog.hostId === undefined && hostId === 'sidebar-global'))
           const state = isOwner ? configStore.peek(dialog.sessionId) : undefined
+          const doctor = configStore.getDoctor()
 
           // Register while mounted, so `openDialog` can hand the dialog to a
           // host that actually exists on this screen (a blank home session has
@@ -1604,7 +1938,20 @@ window.__ModuleLoader__.load({
           const isSessionScope = state.isBlank !== true && state.rootId !== undefined
           const catalog = Array.isArray(state.catalog) ? state.catalog : []
           const hasOverride = isSessionScope && (state.session?.hasRoutes || state.session?.hasBudget)
-
+          const presets = Array.isArray(state.presets) ? state.presets : []
+          const applyPreset = (preset) => {
+            setDraft(prev => {
+              const next = { ...prev }
+              for (const tier of TIERS) {
+                const route = preset?.tiers?.[tier.id]
+                if (route === undefined) continue
+                if (typeof route.model === 'string') next[`${tier.id}Model`] = route.model
+                if (typeof route.effort === 'string') next[`${tier.id}Effort`] = route.effort
+                next[`${tier.id}Enabled`] = true
+              }
+              return next
+            })
+          }
 
           const onSave = async () => {
             setSaving(true)
@@ -1679,6 +2026,31 @@ window.__ModuleLoader__.load({
                   h('span', { className: 'agy-quick-title' }, t('quickTitle')),
                   h('span', { className: 'agy-hint' }, isSessionScope ? t('quickScopeSession') : t('quickScopeGlobal')),
                 ),
+                doctor.loading === true || doctor.report !== undefined || doctor.error !== undefined
+                  ? h('div', { className: 'agy-quick-sec' },
+                      h('span', { className: 'agy-hint' }, doctor.loading === true ? t('doctorRunning') : t('doctorTitle')),
+                      doctor.report === undefined
+                        ? null
+                        : h('pre', { className: 'agy-tool-pre' }, doctorLines(doctor.report, t).join('\n')),
+                      doctor.error === undefined
+                        ? null
+                        : h('span', { className: 'agy-note agy-note-err' }, `${t('doctorFailed')}: ${doctor.error}`),
+                    )
+                  : null,
+                presets.length === 0
+                  ? null
+                  : h('div', { className: 'agy-quick-presets' },
+                      h('span', { className: 'agy-hint' }, `${t('presetTitle')} · ${t('presetHint')}`),
+                      h('div', { className: 'agy-actions' },
+                        ...presets.map(preset => h('button', {
+                          key: preset.id,
+                          type: 'button',
+                          className: 'agy-btn',
+                          disabled: saving,
+                          onClick: () => applyPreset(preset),
+                        }, presetLabel(preset.id, t))),
+                      ),
+                    ),
                 h('div', { className: 'agy-quick-sec' },
                   ...TIERS.map(tier => {
                     const listId = `agy-quick-models-${tier.id}`
@@ -2014,6 +2386,13 @@ window.__ModuleLoader__.load({
           }
           return h('div', { className: 'agy-orch-finding' }, [
             h('span', { className: 'agy-orch-sev', key: 'sev', 'data-sev': severity }, severityLabel(severity, key => t(key))),
+            finding?.evolution === 'new' || finding?.evolution === 'persisted'
+              ? h('span', {
+                  className: 'agy-orch-evolution',
+                  key: 'evolution',
+                  'data-evolution': finding.evolution,
+                }, finding.evolution === 'new' ? t('orchFindingNew') : t('orchFindingPersisted'))
+              : null,
             h('span', { className: 'agy-orch-finding-text', key: 'text' }, [
               location === undefined ? null : h('span', { className: 'agy-orch-finding-loc', key: 'loc' }, `${location} `),
               h('span', { key: 'p' }, typeof finding?.problem === 'string' ? finding.problem : ''),
@@ -2160,6 +2539,9 @@ window.__ModuleLoader__.load({
           const findings = Array.isArray(active.findings) ? active.findings : []
           const meta = [
             formatReviewCycleLabel(active, key => t(key)),
+            typeof active.adaptive?.reason === 'string'
+              ? `${t('reviewAdaptive')} · ${active.adaptive.reason}`
+              : undefined,
             typeof active.model === 'string' ? active.model : undefined,
             typeof active.ms === 'number' ? duration(active.ms) : undefined,
             typeof active.scope === 'string' ? scopeLabel(active.scope, key => t(key)) : undefined,
@@ -2179,6 +2561,16 @@ window.__ModuleLoader__.load({
                   key: `f${findingIndex}`,
                   finding,
                 }))),
+            Array.isArray(active.resolvedFindings) && active.resolvedFindings.length > 0
+              ? h('div', { key: 'resolved' }, [
+                  h('div', { className: 'agy-orch-sub', key: 'title' },
+                    `${t('orchResolved')} (${active.resolvedFindings.length})`),
+                  ...active.resolvedFindings.map((finding, resolvedIndex) => h(FindingRow, {
+                    key: `r${resolvedIndex}`,
+                    finding,
+                  })),
+                ])
+              : null,
             list.length > 1
               ? h('div', { className: 'agy-orch-trail', key: 'trail' }, list.map((entry, trailIndex) => h('button', {
                   key: `t${trailIndex}`,
@@ -2208,18 +2600,39 @@ window.__ModuleLoader__.load({
           ])
         }
 
-        /** agy's newest plan, clamped until the reader asks for all of it. */
-        function PlanBlock({ plan }) {
+        /** agy's plan, with the decision trail when there is more than one version. */
+        function PlanBlock({ plan, history, sessionId }) {
           const [open, setOpen] = useState(false)
-          const text = typeof plan?.text === 'string' ? plan.text : ''
+          const [selected, setSelected] = useState(undefined)
+          const list = Array.isArray(history) && history.length > 0 ? history : (plan === undefined ? [] : [plan])
+          // A reused panel must not keep the previous task's selected plan version.
+          useEffect(() => { setSelected(undefined) }, [sessionId])
+          if (list.length === 0) return null
+          const index = Math.min(
+            Math.max(0, typeof selected === 'number' ? selected : list.length - 1),
+            list.length - 1,
+          )
+          const active = list[index] ?? plan
+          const text = typeof active?.text === 'string' ? active.text : ''
           if (text.length === 0) return null
           const lines = text.split(/\r?\n/)
           const expandable = lines.length > 8 || text.length > 600
           const meta = [
-            typeof plan?.model === 'string' ? plan.model : undefined,
-            plan?.derived === true ? t('orchDerived') : undefined,
+            typeof active?.version === 'number' ? `v${active.version}` : undefined,
+            typeof active?.model === 'string' ? active.model : undefined,
+            active?.derived === true ? t('orchDerived') : undefined,
           ].filter(Boolean)
           return h('div', { className: 'agy-orch-plan', 'data-open': open }, [
+            list.length > 1
+              ? h('div', { className: 'agy-orch-plan-trail', key: 'trail' }, list.map((entry, trailIndex) => h('button', {
+                  key: `v${trailIndex}`,
+                  type: 'button',
+                  className: 'agy-orch-trail-chip',
+                  'data-active': trailIndex === index,
+                  title: typeof entry?.version === 'number' ? `v${entry.version}` : undefined,
+                  onClick: () => setSelected(trailIndex),
+                }, `v${typeof entry?.version === 'number' ? entry.version : trailIndex + 1}`)))
+              : null,
             meta.length === 0 ? null : h('div', { className: 'agy-orch-plan-meta', key: 'meta' }, meta.join(' · ')),
             h('pre', { className: 'agy-orch-plan-text', key: 'text' }, text),
             expandable
@@ -2265,6 +2678,9 @@ window.__ModuleLoader__.load({
                   }),
             }, [
               h('span', { className: 'agy-orch-call-tier', key: 'tier', 'data-tier': call?.tier ?? 'consult' }, tier),
+              call?.downgraded === true
+                ? h('span', { className: 'agy-orch-fact', key: 'downgraded', title: t('reviewAdaptive') }, `↓${call.route ?? 'consult'}`)
+                : null,
               model.length === 0 ? null : h('span', { className: 'agy-orch-call-model', key: 'model' }, model),
               typeof call?.ms === 'number' ? h('span', { className: 'agy-orch-call-ms', key: 'ms' }, duration(call.ms)) : null,
               h('span', {
@@ -2445,7 +2861,12 @@ window.__ModuleLoader__.load({
                   h('div', { className: 'agy-orch-sec-head', key: 'head' }, [
                     h('span', { className: 'agy-orch-sec-title', key: 'title' }, t('orchPlan')),
                   ]),
-                  h(PlanBlock, { key: 'body', plan: snapshot.plan }),
+                  h(PlanBlock, {
+                    key: 'body',
+                    plan: snapshot.plan,
+                    history: snapshot.planHistory,
+                    sessionId: snapshot.sessionId,
+                  }),
                 ]),
             history.length === 0
               ? null
@@ -2515,6 +2936,13 @@ window.__ModuleLoader__.load({
               usageBits.length === 0
                 ? null
                 : h('div', { key: 'usage' }, `${t('orchUsage')}: ${usageBits.join(' · ')}`),
+              snapshot?.costGuard?.exceeded === true
+                ? h('div', { className: 'agy-orch-control-error', key: 'cost-guard' },
+                    `${t('costGuardWarn')}: ${[
+                      snapshot.costGuard.calls === undefined ? undefined : `${snapshot.costGuard.calls.used}/${snapshot.costGuard.calls.limit} calls`,
+                      snapshot.costGuard.tokens === undefined ? undefined : `${snapshot.costGuard.tokens.used}/${snapshot.costGuard.tokens.limit} tokens`,
+                    ].filter(Boolean).join(' · ')}`)
+                : null,
               h('div', { className: 'agy-orch-foot-meta', key: 'session' },
                 `${t('orchSession')} ${String(snapshot?.sessionId ?? '').slice(0, 8)}`),
             ]),
@@ -2989,7 +3417,19 @@ window.__ModuleLoader__.load({
                     detail: t('cmdOpenPanelDetail'),
                   })
                 }
+                for (const preset of Array.isArray(st?.presets) ? st.presets : []) {
+                  rows.push({
+                    id: `preset:${preset.id}`,
+                    label: presetLabel(preset.id, t),
+                    group: { name: 'presets', label: t('cmdGroupPresets') },
+                  })
+                }
                 rows.push(
+                  {
+                    id: '__doctor__',
+                    label: t('doctorTitle'),
+                    detail: t('doctorHint'),
+                  },
                   {
                     id: '__open_dialog__',
                     label: t('cmdOpenDialog'),
@@ -3036,6 +3476,13 @@ window.__ModuleLoader__.load({
                   configStore.openPanel(sid)
                   return
                 }
+                if (option.id === '__doctor__') {
+                  // Run the check and show it in the dialog that is about to open;
+                  // the store keeps loading/result state until it resolves.
+                  void configStore.runDoctor(sid)
+                  configStore.openDialog(sid)
+                  return
+                }
                 if (option.id === '__open_dialog__') {
                   // Let the store pick a mounted host: the header host is not
                   // rendered on a home / blank session, and naming it there was
@@ -3061,6 +3508,20 @@ window.__ModuleLoader__.load({
                       maxDepth: nextAllow ? Math.max(1, cur.maxDepth || 1) : 0,
                     },
                   })
+                  return
+                }
+                if (option.id.startsWith('preset:')) {
+                  const preset = (Array.isArray(st?.presets) ? st.presets : [])
+                    .find(candidate => `preset:${candidate.id}` === option.id)
+                  if (preset !== undefined) {
+                    const tiers = {}
+                    for (const tier of TIERS) {
+                      const route = preset.tiers?.[tier.id]
+                      if (route === undefined) continue
+                      tiers[tier.id] = { model: route.model ?? '', effort: route.effort ?? '', enabled: true }
+                    }
+                    await configStore.save({ sessionId: sid, scope: scopeKind, tiers })
+                  }
                   return
                 }
                 if (option.id.startsWith('plan:')) {

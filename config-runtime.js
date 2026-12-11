@@ -17,6 +17,8 @@ import { createReader, parseModelCatalog, readAllConfig, unwrap } from './config
 import { createConfigHandler, ROUTE_PREFIX } from './config-http.js'
 import { createOrchestrationStore } from './orchestration-store.js'
 import { createOrchestrationHandler } from './orchestration-http.js'
+import { readRepoConfig } from './repo-config.js'
+import { createStateStore, resolveStateFile } from './state-store.js'
 
 /** Profile entry id; also the settings namespace the page reads. */
 export const ENTRY_ID = 'agy-planner-config'
@@ -47,9 +49,17 @@ function boundedSet(map, key, value, maxEntries = MAX_RUNTIME_ROOTS) {
  * and write here so a choice made via the quick UI pill, `/agy`, or the
  * `agy_routes` / `agy_delegation_budget` tools stays synchronized immediately.
  */
-export function createRuntimeState() {
-  const routes = new Map()
-  const budgets = new Map()
+export function createRuntimeState(options = {}) {
+  // Persistence is opt-in: only the mounted Host row passes a `stateFile`.
+  // A bare `createRuntimeState()` (every unit test, and any embedding that
+  // cannot write) stays purely in memory rather than touching ~/.dsh.
+  const storeOptions = options.stateFile === undefined
+    ? { ...options, stateFile: null }
+    : options
+  const store = options.store ?? createStateStore(storeOptions)
+  const persisted = store.snapshot()
+  const routes = new Map(persisted.routes)
+  const budgets = new Map(persisted.budgets)
   return {
     routes,
     budgets,
@@ -62,15 +72,40 @@ export function createRuntimeState() {
       if (rootId === undefined) return
       if (value === undefined || value === null) routes.delete(rootId)
       else boundedSet(routes, rootId, value)
+      store.setRoutes(rootId, value)
     },
-    clearRoutes: (rootId) => { if (rootId !== undefined) routes.delete(rootId) },
+    clearRoutes: (rootId) => {
+      if (rootId !== undefined) routes.delete(rootId)
+      store.setRoutes(rootId, undefined)
+    },
     getBudget: rootId => (rootId === undefined ? undefined : budgets.get(rootId)),
     setBudget: (rootId, value) => {
       if (rootId === undefined) return
       if (value === undefined || value === null) budgets.delete(rootId)
       else boundedSet(budgets, rootId, value)
+      store.setBudget(rootId, value)
     },
-    clearBudget: (rootId) => { if (rootId !== undefined) budgets.delete(rootId) },
+    clearBudget: (rootId) => {
+      if (rootId !== undefined) budgets.delete(rootId)
+      store.setBudget(rootId, undefined)
+    },
+    // Task state survives a restart: these are the same values the preset fiber
+    // kept in private maps before 1.0.0.
+    getConversation: rootId => store.getConversation(rootId),
+    setConversation: (rootId, value) => store.setConversation(rootId, value),
+    deleteConversation: rootId => store.deleteConversation(rootId),
+    getBaseHead: key => store.getBaseHead(key),
+    setBaseHead: (key, value) => store.setBaseHead(key, value),
+    getSpend: rootId => store.getSpend(rootId),
+    recordUsage: (rootId, usage) => store.recordUsage(rootId, usage),
+    getStats: at => store.getStats(at),
+    getLastCliInit: () => store.getLastCliInit(),
+    setLastCliInit: value => store.setLastCliInit(value),
+    /** Every persisted conversation/baseHead/spend, for the preset to hydrate from. */
+    persistedState: () => store.snapshot(),
+    stateInfo: () => store.info(),
+    flushState: () => store.flush(),
+    disposeState: () => store.dispose(),
   }
 }
 
@@ -114,6 +149,16 @@ export function mountConfig(ctx, config = {}, options = {}) {
   /** In-flight probes, so unloading the row aborts them instead of orphaning a process. */
   const inflight = new Set()
 
+  // Created before the lifecycle effect that flushes it: the disposer must never
+  // reference a `const` that a partially failed mount left uninitialized.
+  const runtimeState = options.runtimeState ?? createRuntimeState({
+    // Persistence is opt-in (`config.js` passes `persist: true`): a bare
+    // `mountConfig` in a test must not write the user's real state file.
+    stateFile: options.stateFile !== undefined
+      ? options.stateFile
+      : (options.persist === true ? resolveStateFile() : null),
+  })
+
   // One lifecycle effect owns `disposed` and the probes. It used to be folded
   // into `track()`, which every effect shares: when the web-server route effect
   // unloaded and remounted on its own (a reload), it set `disposed = true` for
@@ -126,6 +171,9 @@ export function mountConfig(ctx, config = {}, options = {}) {
         try { controller.abort() } catch {}
       }
       inflight.clear()
+      // Flush the durable task state before the row goes away: a debounced
+      // write still pending at unload would otherwise be lost.
+      try { runtimeState.disposeState?.() } catch {}
     }
   }, 'agy-mode.lifecycle')
 
@@ -247,7 +295,102 @@ export function mountConfig(ctx, config = {}, options = {}) {
     }
   }
 
-  const runtimeState = options.runtimeState ?? createRuntimeState()
+  /**
+   * Manual environment self-check (FEAT-05).
+   *
+   * Three zero-quota subprocess probes (`--version`, `--help`, `models`) plus
+   * the tool count a real call already reported. It never runs a prompt, never
+   * spends a turn and never polls: the user clicks a button.
+   * @param options.cwd - directory to inspect for a repo config, optional.
+   */
+  const runDoctor = async (options = {}) => {
+    const subprocess = ctx.get('subprocess')
+    const configured = unwrap(config?.command)
+    const command = typeof configured === 'string' && configured.trim().length > 0
+      ? configured.trim()
+      : (typeof options.command === 'string' && options.command.trim().length > 0 ? options.command.trim() : 'agy')
+    const report = {
+      ok: true,
+      checkedAt: now(),
+      command: { configured: command },
+      executable: { configured: command, ok: false },
+      flags: {},
+      auth: { status: 'unavailable' },
+      exposedTools: runtimeState.getLastCliInit?.() ?? null,
+      stateFile: runtimeState.stateInfo?.() ?? { path: undefined, persisted: false },
+    }
+    if (subprocess === undefined || typeof subprocess.spawn !== 'function') {
+      report.error = 'subprocess service is unavailable'
+      return report
+    }
+    const runProbe = async (args, timeoutMs = 10_000) => {
+      const controller = new AbortController()
+      inflight.add(controller)
+      const timer = setTimeout(() => controller.abort(), timeoutMs)
+      try {
+        const executable = await subprocess.resolveExecutable(args[0], undefined, controller.signal)
+        const handle = subprocess.spawn({
+          argv: [executable, ...args.slice(1)],
+          cwd: options.cwd ?? process.cwd(),
+          stdio: {
+            stdin: 'ignore',
+            stdout: { maxBytes: 256 * 1024 },
+            stderr: { maxBytes: 64 * 1024 },
+          },
+          graceMs: 5000,
+          signal: controller.signal,
+        })
+        const { exitCode } = await handle.done
+        return {
+          executable,
+          exitCode,
+          stdout: handle.collected?.stdout?.readFrom(0)?.text ?? '',
+          stderr: handle.collected?.stderr?.readFrom(0)?.text ?? '',
+        }
+      } finally {
+        clearTimeout(timer)
+        inflight.delete(controller)
+      }
+    }
+    try {
+      const version = await runProbe([command, '--version'])
+      report.executable = { configured: command, resolved: version.executable, ok: true }
+      report.version = version.stdout.trim().split(/\r?\n/)[0] || version.stderr.trim().split(/\r?\n/)[0] || undefined
+      const help = await runProbe([command, '--help'])
+      const helpText = `${help.stdout}\n${help.stderr}`
+      report.flags = {
+        stdin: /--input-format/i.test(helpText),
+        streamJson: /stream-json/i.test(helpText),
+        jsonSchema: /--json-schema/i.test(helpText),
+        disableSlashCommands: /--disable-slash-commands/i.test(helpText),
+        addDir: /--add-dir/i.test(helpText),
+      }
+      const models = await runProbe([command, 'models'])
+      if (models.exitCode === 0) {
+        const ids = parseModelCatalog(models.stdout)
+        report.auth = { status: 'ok', modelCount: ids.length }
+      } else {
+        const text = `${models.stdout}\n${models.stderr}`
+        report.auth = /not logged into Antigravity/i.test(text)
+          ? { status: 'signed-out', hint: 'Run `agy` once in a terminal and finish the Google sign-in.' }
+          : { status: 'error', message: text.trim().slice(0, 800) }
+      }
+      if (options.cwd !== undefined) {
+        const repo = await readRepoConfig(options.cwd)
+        report.repoConfig = {
+          present: repo.config !== undefined,
+          path: repo.path,
+          ...repo.config === undefined ? {} : { fields: Object.keys(repo.config) },
+          ...Array.isArray(repo.warnings) && repo.warnings.length > 0 ? { warnings: repo.warnings } : {},
+        }
+      }
+      return report
+    } catch (error) {
+      report.ok = false
+      report.error = String(error?.message ?? error)
+      return report
+    }
+  }
 
   // Resolve the service before any probe can run, so a reader is available even
   // if the CLI is missing. A caller that supplies no reader still gets the
@@ -273,6 +416,7 @@ export function mountConfig(ctx, config = {}, options = {}) {
     },
     updateGlobal: patch => publishPatch(patch),
     refreshModels: () => probeModels(),
+    doctor: runDoctor,
     runtimeState,
   }
 
@@ -291,5 +435,5 @@ export function mountConfig(ctx, config = {}, options = {}) {
   })
 
   // Exposed so a test can drive one probe without waiting on a timer.
-  return { probeModels, publish, publishPatch, runtimeState, routePrefix: ROUTE_PREFIX }
+  return { probeModels, publish, publishPatch, doctor: runDoctor, runtimeState, routePrefix: ROUTE_PREFIX }
 }

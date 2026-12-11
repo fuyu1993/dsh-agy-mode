@@ -4,7 +4,7 @@
 
 ## 自动化测试
 
-运行 `npm test`（或 `node --test`）会执行 `test/` 下的八个文件，覆盖：
+运行 `npm test`（或 `node --test`）会执行 `test/` 下的十三个文件，覆盖：
 
 - 纯函数：`reconcileEffort`、`resolveVerdict`（含 `fail` 但无问题也锁闸门）、`parsePorcelainStatus`、`prioritizeAndClipDiff`（源码优先于锁文件）、`renderReview`、`authHint`、`transientHint`、`summarise`、`boundedSet`、`promptUnits`、`clipToUnits`（按字节预算且不切断字符）、`isUntrackedNoise`。
 - 子任务守卫的全部分支，以及 `agy_routes` 在子会话与档位之间的继承。
@@ -23,6 +23,20 @@
 - 编排路由：只接受 `GET`、缺参数 400、未知会话 404、无 bridge 503、`connection` 拒绝透传、子会话归到根任务、预算取共享覆盖而非记录副本、`liveDescendants` 逐层计数并在服务缺失时返回"未知"。
 - 运行时发布：一次 `agy_consult` 之后记录里有 done 调用、token 与计划；`agy_review` 之后有评审条目与 `clean` 闸门；失败的调用记录为 `error` 且不再是 running。
 - 客户端编排页：Tab 以 `dsh-agy-mode/orchestration` 注册且**不带 guide 条目**、body 与 title 两个 slot 注册、`preview` 能从一个快照渲染出席位/闸门/裁定/计划/清单/调用/预算/步骤八个区块，插件页入口只在右侧栏可用时出现。
+
+### 1.0.0
+
+能力补全迭代：任务状态持久化、仓库级评审策略与一键场景、CLI 联动与手动自检、增量复审提示、可选自适应快审、成本软上限与累计用量、计划版本与问题演进。`npm test` 237 项，`npm run check:drift` 一致。
+
+- **持久化（FEAT-06）。** 新增 `state-store.js`：$DSH_HOME 下的 JSON 文档，原子写入、去抖、按 200 个任务根裁剪；会话、评审基线、花费、路由/预算、每日用量与最近 CLI 观测跨重启保留。测试覆盖往返恢复、损坏文件、缺省路径、容量裁剪、每日统计与 7 天窗口；并验证预设侧把值镜像进存储、重启后从持久化会话续接、单次调用不会被重复计数（存储对外发的是深拷贝）。闸门轮次与非 Git 快照按设计不落盘。
+- **仓库级策略（FEAT-04）。** `.dsh-agy.json` 提供 rubric / focus / ignoreGlobs / downweightGlobs / preflightCommand；解析有上限、拒绝符号链接与超限文件；`allowedRoots` 被明确忽略（agent 可写文件不能扩大 agy 可读目录）。被本次改动修改过时，其 preflight 与忽略/降权全部失效并在提示词里说明。测试覆盖可信与篡改两种路径、glob 匹配、越界/超限文件。一键场景（快速省钱/日常均衡/严格把关）由 `config-model` 提供并在插件页、快捷配置与 `/agy` 使用。
+- **CLI 联动与自检（FEAT-05）。** `--disable-slash-commands` 与 `--add-dir` 透传，旧版 CLI 拒绝时各自动回退一次并记住；`init` 事件上报的工具数被记录进持久化状态。`/api/agy-mode/doctor` 手动运行 `--version` / `--help` / `models` 三个零额度探针，返回路径、版本、登录、能力与工具数；测试确认它从不发送提示词、跨站与 GET 被拒、缺实现时 503。
+- **增量复审（FEAT-07）。** 每轮把送审 diff 按文件摘要记下；下一轮同验收周期内列出「自上次以来变化 / 未变化 / 已不存在」的文件，并在提示词中要求只复核变化部分。测试用真实 Git 仓库验证第二轮提示词。
+- **自适应快审（FEAT-08）。** 仅首轮、diff 模式、无显式模型、无截图/产物、未改敏感文件、diff 未裁剪时，文档或 ≤N 行小改动才可切到快问档；同一 Schema、同一闸门，降级原因进入工具结果、评审记录与面板。测试覆盖 docs-only、tiny、超行数、敏感文件、裁剪与显式模型阻断。
+- **成本护栏与累计用量（FEAT-09）。** `softCallLimit` / `softTokenLimit` 只提醒不拦截，工具结果追加 `⚠ agy budget warning`；快照带 `costGuard` 供面板标黄；config 路由返回今日/7 天统计，插件页展示。测试覆盖阈值、0=关闭、工具结果与面板。
+- **计划版本与问题演进（FEAT-10）。** `recordPlan` 保留最近 5 版（兼容旧的单条 `plan`），事件日志也能还原多版；同一验收轮次内按文件+行距+文本相似度做贪婪 1:1 匹配，标 `新增/仍存在` 并列出 `已消除`，跨轮次不比较。测试覆盖版本裁剪、事件还原、匹配与跨回合清空。
+
+本机没有在真实 GUI 里跑过 1.0.0 的界面项（场景按钮、策略字段、统计/自检、计划版本切换、演化徽章）：以挂载渲染与逻辑测试覆盖，视觉仍需装进 profile 并重启 DSH 后确认。
 
 ### 0.9.0
 

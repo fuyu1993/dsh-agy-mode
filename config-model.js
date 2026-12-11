@@ -121,6 +121,106 @@ export function readPreflight(config) {
   }
 }
 
+/** One-click scene presets, shared by the quick dialog and `/agy`. */
+export const SCENE_PRESETS = [
+  {
+    id: 'frugal',
+    tiers: {
+      plan: { model: 'gemini-3.8-flash', effort: 'medium' },
+      consult: { model: 'gemini-3.8-flash', effort: 'low' },
+      review: { model: 'gemini-3.8-flash', effort: 'medium' },
+    },
+  },
+  {
+    id: 'balanced',
+    tiers: {
+      plan: { model: 'gemini-4-hydrogen', effort: 'high' },
+      consult: { model: 'gemini-3.8-flash', effort: 'low' },
+      review: { model: 'gemini-4-hydrogen', effort: 'high' },
+    },
+  },
+  {
+    id: 'strict',
+    tiers: {
+      plan: { model: 'gemini-4-hydrogen', effort: 'xhigh' },
+      consult: { model: 'gemini-4-hydrogen', effort: 'medium' },
+      review: { model: 'gemini-4-hydrogen', effort: 'xhigh' },
+    },
+  },
+]
+
+/** How the adaptive review policy is read (FEAT-08). */
+export function readReviewPolicy(config) {
+  const adaptive = unwrap(config?.adaptiveReview) === true
+  const rawLines = unwrap(config?.adaptiveMaxLines)
+  const adaptiveMaxLines = typeof rawLines === 'number' && Number.isFinite(rawLines)
+    ? Math.max(5, Math.min(200, Math.trunc(rawLines)))
+    : 30
+  return { adaptiveReview: adaptive, adaptiveMaxLines }
+}
+
+/** Soft per-task spend limits (FEAT-09). */
+export function readGuardrails(config) {
+  const calls = unwrap(config?.softCallLimit)
+  const tokens = unwrap(config?.softTokenLimit)
+  return {
+    softCallLimit: typeof calls === 'number' && Number.isFinite(calls) ? Math.max(0, Math.min(500, Math.trunc(calls))) : 0,
+    softTokenLimit: typeof tokens === 'number' && Number.isFinite(tokens)
+      ? Math.max(0, Math.min(50_000_000, Math.trunc(tokens)))
+      : 0,
+  }
+}
+
+/** CLI linkage switches and extra readable roots (FEAT-05). */
+export function readCliOptions(config) {
+  const rawRoots = unwrap(config?.allowedRoots)
+  // The Host row stores this as a newline-separated string (a form field); the
+  // preset row already carries a string array. Accept both so the same policy
+  // reaches the CLI whichever row configured it.
+  const roots = typeof rawRoots === 'string'
+    ? rawRoots.split(/\r?\n/).map(line => line.trim()).filter(line => line.length > 0).slice(0, 16)
+    : Array.isArray(rawRoots)
+      ? rawRoots.map(String).map(line => line.trim()).filter(line => line.length > 0).slice(0, 16)
+      : []
+  return {
+    allowedRoots: roots,
+    disableSlashCommands: unwrap(config?.disableSlashCommands) !== false,
+    passAllowedRootsToCli: unwrap(config?.passAllowedRootsToCli) !== false,
+  }
+}
+
+/** Repo-level configuration switches (FEAT-04). */
+export function readRepoPolicy(config) {
+  return {
+    allowRepoConfig: unwrap(config?.allowRepoConfig) !== false,
+    allowRepoPreflight: unwrap(config?.allowRepoPreflight) === true,
+  }
+}
+
+/**
+ * Whether a soft spend limit has been crossed.
+ *
+ * Soft by design: the panel marks it, the tool output warns, and no call is
+ * refused. `0` means "no limit", not "zero allowed".
+ * @param spend - `{ calls, input, output }`, or undefined before any call.
+ * @param limits - `{ softCallLimit, softTokenLimit }`.
+ */
+export function evaluateCostGuard(spend, limits = {}) {
+  if (spend === null || typeof spend !== 'object') return undefined
+  const calls = typeof spend.calls === 'number' ? spend.calls : 0
+  const tokens = (typeof spend.input === 'number' ? spend.input : 0) + (typeof spend.output === 'number' ? spend.output : 0)
+  const callLimit = typeof limits.softCallLimit === 'number' ? limits.softCallLimit : 0
+  const tokenLimit = typeof limits.softTokenLimit === 'number' ? limits.softTokenLimit : 0
+  const overCalls = callLimit > 0 && calls > callLimit
+  const overTokens = tokenLimit > 0 && tokens > tokenLimit
+  if (!overCalls && !overTokens) return undefined
+  return {
+    exceeded: true,
+    ...overCalls ? { calls: { used: calls, limit: callLimit } } : {},
+    ...overTokens ? { tokens: { used: tokens, limit: tokenLimit } } : {},
+  }
+}
+
 /**
  * Read a complete plain snapshot of the configuration row.
  * @param config - this row's config, whose fields may be volatile references.
@@ -137,6 +237,10 @@ export function readAllConfig(config) {
     delegation: readDelegationDefaults(config) ?? { allow: true, maxChildren: 2, maxDepth: 1 },
     behavior: readBehaviorDefaults(config),
     preflight: readPreflight(config),
+    reviewPolicy: readReviewPolicy(config),
+    guardrails: readGuardrails(config),
+    cli: readCliOptions(config),
+    repo: readRepoPolicy(config),
     catalog: typeof catalogRaw === 'string' && catalogRaw.length > 0
       ? catalogRaw.split('\n').filter(id => id.length > 0)
       : [],
@@ -204,6 +308,10 @@ export function createReader(config) {
   agyModeDefaults.behavior = () => readBehaviorDefaults(config)
   /** The preflight command and timeout that gate `agy_review`. */
   agyModeDefaults.preflight = () => readPreflight(config)
+  agyModeDefaults.reviewPolicy = () => readReviewPolicy(config)
+  agyModeDefaults.guardrails = () => readGuardrails(config)
+  agyModeDefaults.cli = () => readCliOptions(config)
+  agyModeDefaults.repo = () => readRepoPolicy(config)
   /**
    * The executable override, when the page configured one.
    *

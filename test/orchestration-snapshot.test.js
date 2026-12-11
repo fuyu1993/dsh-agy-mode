@@ -4,7 +4,9 @@ import assert from 'node:assert/strict'
 import {
   annotateReviewCycles,
   briefOfArguments,
+  annotateFindingEvolution,
   buildOrchestrationSnapshot,
+  planHistoryFromEvents,
   buildSeats,
   buildSteps,
   callsFromEvents,
@@ -453,4 +455,102 @@ test('usageFromEvents recovers cached share and thinking from the newest footer 
     { type: 'tool/result', data: { message: { toolCallId: 'r1', content: [{ type: 'text', text: 'agy review: PASS\n\nscope: diff · agy so far: 2 call(s), 2.0k in (50% cached), 40 out, 2.5k thinking' }] } }, time: 6 },
   ]
   assert.deepEqual(usageFromEvents(events), { calls: 2, input: 2000, output: 40, cached: 1000, thinking: 2500 })
+})
+
+test('plan history is kept and derives from events when no record exists', () => {
+  const defaults = { tiers: {}, delegation: { allow: true, maxChildren: 2, maxDepth: 1 } }
+  const goalEvents = [
+    { type: 'tool/call', data: { callId: 'p1', name: 'agy_consult', arguments: JSON.stringify({ prompt: 'first' }) }, time: 10 },
+    { type: 'tool/result', data: { message: { toolCallId: 'p1', content: [{ type: 'text', text: 'Plan A' }] } }, time: 20 },
+    { type: 'tool/call', data: { callId: 'p2', name: 'agy_consult', arguments: JSON.stringify({ prompt: 'second' }) }, time: 30 },
+    { type: 'tool/result', data: { message: { toolCallId: 'p2', content: [{ type: 'text', text: 'Plan B' }] } }, time: 40 },
+  ]
+  const derived = buildOrchestrationSnapshot({ sessionId: 's', preset: 'agy', events: goalEvents, defaults })
+  assert.equal(derived.planHistory.length, 2)
+  assert.deepEqual(derived.planHistory.map(entry => entry.text), ['Plan A', 'Plan B'])
+  assert.equal(derived.plan.text, 'Plan B')
+  assert.equal(derived.planHistory[1].version, 2)
+
+  const record = { planHistory: [{ version: 5, text: 'live plan' }], plan: { version: 5, text: 'live plan' } }
+  const fromRecord = buildOrchestrationSnapshot({ sessionId: 's', preset: 'agy', events: goalEvents, record, defaults })
+  assert.equal(fromRecord.planHistory.length, 1)
+  assert.equal(fromRecord.plan.text, 'live plan')
+})
+
+test('finding evolution marks new/persisted only inside one acceptance cycle', () => {
+  const previous = {
+    cycle: 1,
+    round: 1,
+    verdict: 'fail',
+    findings: [
+      { severity: 'major', problem: 'Null crash in the guard', file: 'src/app.js', line: 10 },
+      { severity: 'minor', problem: 'Typo in the readme', file: 'README.md', line: 3 },
+    ],
+  }
+  const current = {
+    cycle: 1,
+    round: 2,
+    verdict: 'fail',
+    findings: [
+      { severity: 'major', problem: 'Null crash in the guard still', file: 'src/app.js', line: 12 },
+      { severity: 'major', problem: 'Brand new failure mode', file: 'src/other.js', line: 1 },
+    ],
+  }
+  const [first, second] = annotateFindingEvolution([previous, current])
+  // Round 1 of a cycle has nothing to compare against.
+  assert.equal(first.findings[0].evolution, undefined)
+  assert.equal(second.findings[0].evolution, 'persisted')
+  assert.equal(second.findings[1].evolution, 'new')
+  assert.equal(second.resolvedFindings.length, 1)
+  assert.match(second.resolvedFindings[0].problem, /Typo/)
+
+  // Round 3: resolved entries from round 2 must not carry a stale evolution tag.
+  const round3 = {
+    cycle: 1,
+    round: 3,
+    verdict: 'fail',
+    findings: [{ severity: 'major', problem: 'Null crash returns', file: 'src/app.js', line: 10 }],
+  }
+  const three = annotateFindingEvolution([previous, current, round3])
+  assert.equal(three[2].resolvedFindings.length, 2)
+  for (const resolved of three[2].resolvedFindings) {
+    assert.equal('evolution' in resolved, false)
+  }
+
+  // A pass opens a new cycle: no cross-cycle tags or resolutions.
+  const nextCycle = { cycle: 2, round: 1, verdict: 'fail', findings: [{ severity: 'major', problem: 'Null crash again', file: 'src/app.js', line: 10 }] }
+  const [, , third] = annotateFindingEvolution([previous, current, nextCycle])
+  assert.equal(third.findings[0].evolution, undefined)
+  assert.equal(third.resolvedFindings, undefined)
+})
+
+test('a snapshot carries the soft cost guard when usage exceeds the limits', () => {
+  const defaults = {
+    tiers: {},
+    delegation: { allow: true, maxChildren: 2, maxDepth: 1 },
+    guardrails: { softCallLimit: 1, softTokenLimit: 0 },
+  }
+  const record = { usage: { calls: 2, input: 10, output: 5, cached: 0, thinking: 0 }, calls: [], reviews: [] }
+  const snapshot = buildOrchestrationSnapshot({ sessionId: 's', preset: 'agy', events: [], record, defaults })
+  assert.equal(snapshot.costGuard.exceeded, true)
+  assert.equal(snapshot.costGuard.calls.limit, 1)
+})
+
+test('a soft-budget warning never leaks into a review summary or a recovered plan', () => {
+  const parsed = parseReviewText([
+    'agy review: PASS',
+    'The change is fine.',
+    '',
+    'scope: diff · agy so far: 2 call(s), 1k in, 100 out',
+    '⚠ agy budget warning: 3/2 calls — soft limit, the call was allowed',
+  ].join('\n'))
+  assert.equal(parsed.summary, 'The change is fine.')
+  assert.ok(!parsed.summary.includes('budget warning'))
+
+  const events = [
+    { type: 'tool/call', data: { callId: 'p1', name: 'agy_consult', arguments: '{}' }, time: 1 },
+    { type: 'tool/result', data: { message: { toolCallId: 'p1', content: [{ type: 'text', text: 'Plan text\n\nagy so far: 1 call(s), 1 in, 1 out\n⚠ agy budget warning: 2/1 calls' }] } }, time: 2 },
+  ]
+  const history = planHistoryFromEvents(events)
+  assert.equal(history[0].text, 'Plan text')
 })

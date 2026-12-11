@@ -127,3 +127,13 @@ test('a step update text delta is flattened and clipped', () => {
   assert.ok(activity.text.length <= 161)
   assert.match(activity.text, /…$/)
 })
+
+test('the init event reports how many tools the CLI exposed', () => {
+  const parser = createStreamParser()
+  parser.push([
+    '{"event":"init","conversation_id":"c1","init":{"cwd":"/tmp","tools":["view_file","bash","search"]}}',
+    '{"event":"result","result":{"status":"SUCCESS","response":"ok"}}',
+  ].join('\n') + '\n')
+  const out = parser.finish()
+  assert.equal(out.initToolsCount, 3)
+})

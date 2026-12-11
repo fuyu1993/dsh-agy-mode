@@ -374,3 +374,31 @@ test('a queued sibling ending hands the live marker back with its activity', () 
   assert.equal(live.callId, first)
   assert.equal(live.activity.text, 'pnpm test')
 })
+
+test('recordPlan keeps the newest five versions for the panel trail', () => {
+  const store = createOrchestrationStore({ maxReviews: 3 })
+  for (let round = 1; round <= 6; round += 1) {
+    store.recordPlan('root-1', { text: `plan ${round}`, model: 'm', effort: 'high' })
+  }
+  const record = store.getRecord('root-1')
+  assert.equal(record.plan.version, 6)
+  assert.equal(record.plan.text, 'plan 6')
+  assert.equal(record.planHistory.length, 5)
+  assert.deepEqual(record.planHistory.map(entry => entry.version), [2, 3, 4, 5, 6])
+  assert.equal(record.planHistory.at(-1).text, 'plan 6')
+})
+
+test('a review keeps the adaptive-routing decision that produced it', () => {
+  const store = createOrchestrationStore()
+  store.recordReview('root-1', {
+    verdict: 'pass',
+    summary: 'fine',
+    findings: [],
+    adaptive: { reason: 'docs-only', tier: 'consult', lines: 4 },
+  })
+  assert.deepEqual(store.getRecord('root-1').reviews[0].adaptive, {
+    reason: 'docs-only',
+    tier: 'consult',
+    lines: 4,
+  })
+})

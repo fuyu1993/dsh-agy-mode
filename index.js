@@ -30,10 +30,12 @@
 
 import { homedir, tmpdir } from 'node:os'
 import { createHash, randomUUID } from 'node:crypto'
+import { existsSync } from 'node:fs'
 import { lstat, realpath, stat, unlink } from 'node:fs/promises'
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { createStreamParser, normaliseResult } from './stream-parser.js'
 import { snapshotGate } from './orchestration-store.js'
+import { evaluateCostGuard, readCliOptions, readGuardrails, readReviewPolicy } from './config-model.js'
 
 import {
   NON_GIT_MAX_FILES,
@@ -44,10 +46,15 @@ import {
   isUntrackedNoise,
   parsePorcelainStatus,
   porcelainPath,
+  classifyAdaptiveReview,
+  compareDiffSince,
+  diffFileDigests,
   prioritizeAndClipDiff,
   promptUnits,
+  splitDiffChunks,
   workspaceSnapshot,
 } from './agy-git.js'
+import { compileGlobs, matchesAny, readRepoConfig } from './repo-config.js'
 
 // Re-exported so the public helpers keep one import path for callers and tests.
 export {
@@ -57,10 +64,15 @@ export {
   clipToUnits,
   isUntrackedNoise,
   parsePorcelainStatus,
+  classifyAdaptiveReview,
+  compareDiffSince,
+  diffFileDigests,
   prioritizeAndClipDiff,
   promptUnits,
+  splitDiffChunks,
   workspaceSnapshot,
 } from './agy-git.js'
+export { compileGlobs, matchesAny, readRepoConfig } from './repo-config.js'
 
 export const name = 'agy-planner'
 // Required services only; everything else is read through ctx.get() so the
@@ -291,7 +303,7 @@ const objectSchema = (properties, required = []) => ({
 
 
 /** Render one review as model-facing text, strongest findings first. */
-export function renderReview(review, { round, cost, scope }) {
+export function renderReview(review, { round, cost, scope, adaptive }) {
   const order = { blocker: 0, major: 1, minor: 2, nit: 3 }
   const findings = [...review.findings].sort((a, b) => (order[a.severity] ?? 9) - (order[b.severity] ?? 9))
   const blocking = findings.filter((finding) => BLOCKING.has(finding.severity))
@@ -310,7 +322,7 @@ export function renderReview(review, { round, cost, scope }) {
   })
   const foot = [
     review.verdict === 'pass' ? undefined : 'Fix every blocker and major, then call agy_review again.',
-    `scope: ${scope}${cost === undefined ? '' : ` · ${cost}`}`,
+    `scope: ${scope}${adaptive === undefined ? '' : ` · adaptive: ${adaptive}`}${cost === undefined ? '' : ` · ${cost}`}`,
   ].filter(line => line !== undefined)
   return [head, review.summary, ...body, '', ...foot].join('\n')
 }
@@ -470,6 +482,10 @@ export function apply(ctx, config = {}) {
    */
   let stdinPromptSupported = config.useStdin !== false
 
+  /** Whether this CLI accepts `--disable-slash-commands` / `--add-dir` (FEAT-05). */
+  let slashDisableSupported = true
+  let addDirSupported = true
+
   /** Active per-root abort controllers so a new user message can interrupt in-flight agy calls. */
   const activeControllers = new Map()
 
@@ -482,8 +498,50 @@ export function apply(ctx, config = {}) {
   /** Base commit SHA captured before first mutation for `(rootId, cwd)`, so mid-task commits stay reviewable. */
   const baseHeads = new Map()
 
+  /**
+   * The diff each task last sent for review, per `rootId\0cwd` (FEAT-07).
+   * In memory on purpose: after a restart the first review of a task is a full
+   * one, while the durable conversation makes later rounds incremental again.
+   */
+  const lastReviewedDiffs = new Map()
+
   /** Baseline file snapshot captured before first mutation for non-Git `(rootId, cwd)` directories. */
   const baseSnapshots = new Map()
+
+  // FEAT-06: the Host row persists the task state, and the preset rehydrates its
+  // own maps from it on mount. The maps stay the fiber's working copy so call
+  // sites keep their synchronous reads; every write is mirrored below.
+  const persistedState = sharedRuntimeState?.persistedState?.()
+  for (const [key, value] of Array.isArray(persistedState?.conversations) ? persistedState.conversations : []) {
+    boundedSet(conversations, key, value)
+  }
+  for (const [key, value] of Array.isArray(persistedState?.baseHeads) ? persistedState.baseHeads : []) {
+    boundedSet(baseHeads, key, value)
+  }
+  for (const [key, value] of Array.isArray(persistedState?.spends) ? persistedState.spends : []) {
+    boundedSet(spends, key, value)
+  }
+
+  /** Remember one task's agy conversation, locally and on disk. */
+  function rememberConversation(rootId, value) {
+    if (rootId === undefined) return
+    boundedSet(conversations, rootId, value)
+    sharedRuntimeState?.setConversation?.(rootId, value)
+  }
+
+  /** Forget one task's agy conversation, locally and on disk. */
+  function forgetConversation(rootId) {
+    if (rootId === undefined) return false
+    const existed = conversations.delete(rootId)
+    sharedRuntimeState?.deleteConversation?.(rootId)
+    return existed
+  }
+
+  /** Remember the pre-task HEAD for one checkout, locally and on disk. */
+  function rememberBaseHead(key, sha) {
+    boundedSet(baseHeads, key, sha)
+    sharedRuntimeState?.setBaseHead?.(key, sha)
+  }
 
   /**
    * Per-task-root review gate state:
@@ -607,6 +665,15 @@ export function apply(ctx, config = {}) {
     spend.cached += number(usage.cache_read_tokens ?? usage.cache_read_input_tokens ?? usage.cached_tokens)
     spend.thinking += number(usage.thinking_tokens)
     boundedSet(spends, rootId, spend)
+    // Mirror into the durable store: its spend copy drives the restart-surviving
+    // total and the cross-session day buckets.
+    sharedRuntimeState?.recordUsage?.(rootId, {
+      calls: 1,
+      input: number(usage.input_tokens),
+      output: number(usage.output_tokens),
+      cached: number(usage.cache_read_tokens ?? usage.cache_read_input_tokens ?? usage.cached_tokens),
+      thinking: number(usage.thinking_tokens),
+    })
   }
 
   /** One line of spend, compact enough to ride along with every answer. */
@@ -664,7 +731,7 @@ export function apply(ctx, config = {}) {
       if (head.exitCode === 0) {
         const sha = head.stdout.trim()
         if (sha.length > 0) {
-          boundedSet(baseHeads, key, sha)
+          rememberBaseHead(key, sha)
           return sha
         }
       }
@@ -695,7 +762,7 @@ export function apply(ctx, config = {}) {
     try {
       const head = await runCommand(['git', 'rev-parse', '--verify', 'HEAD'], cwd, signal, 4096)
       if (head.exitCode === 0 && head.stdout.trim().length > 0) {
-        boundedSet(baseHeads, key, head.stdout.trim())
+        rememberBaseHead(key, head.stdout.trim())
         baseSnapshots.delete(key)
         return
       }
@@ -845,7 +912,7 @@ export function apply(ctx, config = {}) {
     } catch {
       roots.push(resolve(workspace))
     }
-    for (const root of allowedRoots) {
+    for (const root of configuredAllowedRoots(workspace)) {
       try {
         roots.push(await realpath(root))
       } catch {
@@ -913,7 +980,8 @@ export function apply(ctx, config = {}) {
       }
       workspace ??= session?.header.cwd ?? cwd
       const roots = []
-      for (const candidate of [workspace, cwd, ...allowedRoots]) {
+      const extraRoots = configuredAllowedRoots(workspace ?? cwd ?? process.cwd())
+      for (const candidate of [workspace, cwd, ...extraRoots]) {
         if (candidate === undefined) continue
         try { roots.push(await realpath(candidate)) } catch {}
       }
@@ -948,7 +1016,7 @@ export function apply(ctx, config = {}) {
    * The Host row wins over this row's own static fallback for the same reason the
    * model routes do: it is the copy the plugin page edits live.
    */
-  function resolvePreflight() {
+  function resolvePreflight(repoPolicy) {
     const hosted = ctx.get('agyModeDefaults')?.preflight?.()
     const fromPage = typeof hosted?.command === 'string' && hosted.command.trim().length > 0
       ? hosted.command.trim()
@@ -956,7 +1024,15 @@ export function apply(ctx, config = {}) {
     const own = typeof config.preflightCommand === 'string' && config.preflightCommand.trim().length > 0
       ? config.preflightCommand.trim()
       : undefined
-    const command = fromPage ?? own
+    // A repo-declared preflight is the weakest source by design: the agent can
+    // edit that file, so it only runs when the user opted in and the file was
+    // not touched by the change under review.
+    const repo = resolveRepoPolicy()
+    const fromRepo = repoPolicy?.trusted === true && repo.allowRepoPreflight === true
+      && typeof repoPolicy?.config?.preflightCommand === 'string' && repoPolicy.config.preflightCommand.length > 0
+      ? repoPolicy.config.preflightCommand
+      : undefined
+    const command = fromPage ?? own ?? fromRepo
     if (command === undefined) return undefined
     const hostedTimeout = hosted?.timeoutSeconds
     const ownTimeout = config.preflightTimeoutSeconds
@@ -966,6 +1042,154 @@ export function apply(ctx, config = {}) {
         ? ownTimeout
         : 180
     return { command, timeoutSeconds: Math.max(1, Math.min(3600, Math.trunc(timeoutSeconds))) }
+  }
+
+  /** Repo-config switches from the Host row. */
+  function resolveRepoPolicy() {
+    const hosted = ctx.get('agyModeDefaults')?.repo?.()
+    if (hosted !== undefined) return hosted
+    return {
+      allowRepoConfig: config.allowRepoConfig !== false,
+      allowRepoPreflight: config.allowRepoPreflight === true,
+    }
+  }
+
+  /** Adaptive-review policy from the Host row. */
+  function resolveReviewPolicy() {
+    const hosted = ctx.get('agyModeDefaults')?.reviewPolicy?.()
+    return hosted ?? readReviewPolicy(config)
+  }
+
+  /** CLI linkage options from the Host row. */
+  function resolveCliOptions() {
+    const hosted = ctx.get('agyModeDefaults')?.cli?.()
+    return hosted ?? readCliOptions(config)
+  }
+
+  /**
+   * Every extra root the user configured, from both rows, resolved for use.
+   *
+   * The Host row stores a newline string and the preset row an array; either
+   * may be relative to the session workspace. Merging here means `cwd`
+   * validation, artifact validation and `--add-dir` all agree on one list.
+   * @param base - directory relative entries resolve against.
+   */
+  function configuredAllowedRoots(base) {
+    const cli = resolveCliOptions()
+    const merged = []
+    const candidates = [
+      ...(Array.isArray(cli.allowedRoots) ? cli.allowedRoots : []),
+      ...allowedRoots,
+    ]
+    for (const raw of candidates) {
+      if (typeof raw !== 'string') continue
+      const text = raw.trim()
+      if (text.length === 0) continue
+      const resolved = isAbsolute(text) ? text : resolve(base, text)
+      if (!merged.includes(resolved)) merged.push(resolved)
+      if (merged.length >= 16) break
+    }
+    return merged
+  }
+
+  /** Soft per-task spend limits from the Host row. */
+  function resolveGuardrails() {
+    const hosted = ctx.get('agyModeDefaults')?.guardrails?.()
+    return hosted ?? readGuardrails(config)
+  }
+
+  /** The soft-budget warning for this task, or undefined when under the limits. */
+  function guardLine(rootId) {
+    const guard = evaluateCostGuard(spends.get(rootId), resolveGuardrails())
+    if (guard === undefined) return undefined
+    const parts = []
+    if (guard.calls !== undefined) parts.push(`${guard.calls.used}/${guard.calls.limit} calls`)
+    if (guard.tokens !== undefined) parts.push(`${guard.tokens.used}/${guard.tokens.limit} tokens`)
+    return `⚠ agy budget warning: ${parts.join(', ')} — soft limit, the call was allowed`
+  }
+
+  /**
+   * Load `.dsh-agy.json` and decide whether this change may be trusted with it.
+   *
+   * The file is agent-writable, so a change that touches it must not be allowed
+   * to define the terms of its own review: its preflight, ignore and downweight
+   * rules are disabled then, while the advisory rubric and focus are dropped
+   * with it. The caller surfaces the warning in the prompt.
+   * @param cwd - the review directory.
+   * @param baseHead - the task's pre-change HEAD, so a committed edit is caught.
+   * @param exec - the tool run context.
+   */
+  async function loadReviewRepoPolicy(cwd, baseHead, exec) {
+    const policy = resolveRepoPolicy()
+    if (policy.allowRepoConfig === false) return undefined
+    // Read the review directory first; walk up to the nearest `.git` marker only
+    // when that misses, so a subdirectory review still finds the repo policy
+    // without spending a subprocess on every review.
+    let root = cwd
+    let loaded = await readRepoConfig(cwd)
+    if (loaded.config === undefined) {
+      const repoRoot = findRepoRootSync(cwd)
+      if (repoRoot !== undefined && repoRoot !== cwd) {
+        const fromRoot = await readRepoConfig(repoRoot)
+        if (fromRoot.config !== undefined) {
+          root = repoRoot
+          loaded = fromRoot
+        }
+      }
+    }
+    if (loaded.config === undefined) return { ...loaded, root }
+    // Fail closed: `trusted` requires positive Git provenance. A non-Git
+    // directory, a missing git binary or a failing command cannot prove the
+    // file was not written by this task, so its executable/ignore rules stay off.
+    let trusted = false
+    try {
+      const status = await runCommand(
+        ['git', ...GIT_QUOTEPATH, 'status', '--porcelain', '-uall', '--', '.dsh-agy.json'],
+        root,
+        exec.signal,
+        4096,
+      )
+      if (status.exitCode === 0 && status.stdout.trim().length === 0) {
+        if (typeof baseHead === 'string') {
+          const since = await runCommand(
+            ['git', ...GIT_QUOTEPATH, '--no-pager', 'diff', '--name-only', baseHead, '--', '.dsh-agy.json'],
+            root,
+            exec.signal,
+            4096,
+          )
+          trusted = since.exitCode === 0 && since.stdout.trim().length === 0
+        } else {
+          trusted = true
+        }
+      }
+    } catch {
+      trusted = false
+    }
+    if (trusted) return { ...loaded, root, trusted: true }
+    return {
+      ...loaded,
+      root,
+      trusted: false,
+      warnings: [
+        ...loaded.warnings,
+        '.dsh-agy.json could not be proven unchanged by this task (no clean Git provenance); its preflight, ignore and downweight rules are not applied',
+      ],
+    }
+  }
+
+  /** Nearest ancestor directory carrying a `.git` marker, without spawning git. */
+  function findRepoRootSync(start) {
+    let dir = resolve(start)
+    for (;;) {
+      try {
+        if (existsSync(join(dir, '.git'))) return dir
+      } catch {
+        return undefined
+      }
+      const parent = resolve(dir, '..')
+      if (parent === dir) return undefined
+      dir = parent
+    }
   }
 
   /**
@@ -980,8 +1204,8 @@ export function apply(ctx, config = {}) {
    * @param exec - the tool run context, for cancellation.
    * @returns `{ command, ms, tail, exitCode }` or undefined when unset.
    */
-  async function runPreflight(cwd, exec) {
-    const preflight = resolvePreflight()
+  async function runPreflight(cwd, exec, repoPolicy) {
+    const preflight = resolvePreflight(repoPolicy)
     if (preflight === undefined) return undefined
     const startedAt = Date.now()
     const controller = new AbortController()
@@ -1128,6 +1352,11 @@ export function apply(ctx, config = {}) {
     gate.findings = undefined
     gate.nudgedTurn = undefined
     gate.dirtyCwds.clear()
+    // The accepted state is the baseline now: a later review must not claim
+    // "nothing changed since last time" against a round nobody will continue.
+    for (const key of [...lastReviewedDiffs.keys()]) {
+      if (key.startsWith(`${rootId}\0`)) lastReviewedDiffs.delete(key)
+    }
     syncOrchestration(rootId)
     return true
   }
@@ -1172,7 +1401,7 @@ export function apply(ctx, config = {}) {
     },
     resetConversation(rootId) {
       const known = rootId === undefined ? undefined : conversations.get(rootId)
-      if (rootId !== undefined) conversations.delete(rootId)
+      forgetConversation(rootId)
       syncOrchestration(rootId)
       return { hadConversation: known !== undefined, turns: known?.turns }
     },
@@ -1409,6 +1638,7 @@ export function apply(ctx, config = {}) {
           gate.accepted = undefined
           // The reviewed state is the new baseline: a later review in this task
           // must judge only what lands after it.
+          if (reviewedCwd !== undefined) lastReviewedDiffs.delete(`${rootId}\0${reviewedCwd}`)
           await advanceBase(rootId, reviewedCwd, execution.signal)
         }
       } else {
@@ -1517,13 +1747,19 @@ export function apply(ctx, config = {}) {
    * Lightweight non-Git change collector so prototype folders (HTML/SVG/scripts)
    * still get diff-first reviews instead of forcing a cold-start `scope: "repo"`.
    */
-  async function collectNonGitDiff(cwd, baseSnapshot, budgetUnits) {
+  async function collectNonGitDiff(cwd, baseSnapshot, budgetUnits, options = {}) {
     const snap = await workspaceSnapshot(cwd)
+    const ignoreMatchers = Array.isArray(options.ignoreMatchers) ? options.ignoreMatchers : []
     const changed = []
     const files = []
     const currentSet = new Set()
+    let repoIgnored = 0
 
     for (const item of snap.entries) {
+      if (matchesAny(ignoreMatchers, item.relPath)) {
+        repoIgnored += 1
+        continue
+      }
       currentSet.add(item.relPath)
       const prev = baseSnapshot?.get(item.relPath)
       if (baseSnapshot === undefined) {
@@ -1553,6 +1789,8 @@ export function apply(ctx, config = {}) {
         diff: '',
         stat: '',
         commits: '',
+        clipped: false,
+        repoIgnored,
         baseLabel: 'non-git workspace snapshot',
       }
     }
@@ -1567,6 +1805,8 @@ export function apply(ctx, config = {}) {
       diff: collected.text.trimEnd(),
       stat: snap.truncated ? `Workspace snapshot capped at ${NON_GIT_MAX_FILES} files.` : '',
       commits: '',
+      clipped: collected.omitted.length > 0,
+      repoIgnored,
       baseLabel: baseSnapshot === undefined
         ? 'non-git workspace files'
         : 'non-git workspace changes since task start',
@@ -1583,14 +1823,14 @@ export function apply(ctx, config = {}) {
    * @param budgetUnits - cap for the diff body, in `promptUnits`.
    * @param baseSnapshot - non-Git baseline snapshot, if captured.
    */
-  async function collectDiff(cwd, exec, baseHead, budgetUnits = diffBudgetUnits, baseSnapshot = undefined) {
+  async function collectDiff(cwd, exec, baseHead, budgetUnits = diffBudgetUnits, baseSnapshot = undefined, options = {}) {
     let status
     try {
       status = await runCommand(['git', ...GIT_QUOTEPATH, 'status', '--porcelain', '-uall'], cwd, exec.signal)
     } catch {
-      return collectNonGitDiff(cwd, baseSnapshot, budgetUnits)
+      return collectNonGitDiff(cwd, baseSnapshot, budgetUnits, options)
     }
-    if (status.exitCode !== 0) return collectNonGitDiff(cwd, baseSnapshot, budgetUnits)
+    if (status.exitCode !== 0) return collectNonGitDiff(cwd, baseSnapshot, budgetUnits, options)
 
     let diffRef = 'HEAD'
     let commits = ''
@@ -1630,9 +1870,37 @@ export function apply(ctx, config = {}) {
     if (diff.exitCode !== 0) return undefined
 
     const { files, untracked } = parsePorcelainStatus(status.stdout)
-    const body = diff.stdout
-    if (body.trim().length === 0 && untracked.length === 0) {
-      return { empty: true, files: [], untracked, omittedUntracked: [], skippedNoise: 0, diff: '', stat: '', commits, baseLabel }
+    const ignoreMatchers = Array.isArray(options.ignoreMatchers) ? options.ignoreMatchers : []
+    const downweightMatchers = Array.isArray(options.downweightMatchers) ? options.downweightMatchers : []
+    let repoIgnored = 0
+    let body = diff.stdout
+    if (ignoreMatchers.length > 0 && body.length > 0) {
+      // Strip ignored file chunks before the budget is spent on them, so one
+      // repo-declared vendored tree cannot crowd real code out of the review.
+      const kept = []
+      for (const chunk of splitDiffChunks(body)) {
+        if (matchesAny(ignoreMatchers, chunk.file)) {
+          repoIgnored += 1
+          continue
+        }
+        kept.push(chunk.chunk)
+      }
+      body = kept.join('')
+    }
+    let noiseSkipped = 0
+    const keptUntracked = untracked.filter((path) => {
+      if (isUntrackedNoise(path)) {
+        noiseSkipped += 1
+        return false
+      }
+      if (matchesAny(ignoreMatchers, path)) {
+        repoIgnored += 1
+        return false
+      }
+      return true
+    })
+    if (body.trim().length === 0 && keptUntracked.length === 0) {
+      return { empty: true, files: [], untracked: keptUntracked, omittedUntracked: [], skippedNoise: 0, diff: '', stat: '', commits, clipped: false, repoIgnored, baseLabel }
     }
 
     let statText = ''
@@ -1643,9 +1911,17 @@ export function apply(ctx, config = {}) {
       if (statRes.exitCode === 0) statText = statRes.stdout.trim()
     }
 
-    const clipped = prioritizeAndClipDiff(body, budgetUnits)
+    // Files whose chunk digest differs from the previous review are this
+    // round's actual work; keep them ahead of everything else when clipping.
+    const previousFiles = options.previousFiles instanceof Map ? options.previousFiles : undefined
+    const highPriorityFiles = previousFiles === undefined
+      ? []
+      : splitDiffChunks(body)
+          .filter(chunk => previousFiles.get(chunk.file) !== chunk.hash)
+          .map(chunk => chunk.file)
+    const clipped = prioritizeAndClipDiff(body, budgetUnits, promptUnits, { downweightMatchers, highPriorityFiles })
     const remainingBudget = Math.max(0, budgetUnits - promptUnits(clipped.diff))
-    const untrackedResult = await collectUntrackedDiffs(cwd, untracked, remainingBudget)
+    const untrackedResult = await collectUntrackedDiffs(cwd, keptUntracked, remainingBudget)
     const combined = [clipped.diff.trimEnd(), untrackedResult.text.trimEnd()].filter(Boolean).join('\n\n')
 
     return {
@@ -1653,13 +1929,15 @@ export function apply(ctx, config = {}) {
       // The touched-file list is what agy reads first, so it must not advertise
       // editor state either: a path listed here but absent from the diff reads
       // as "changed and not shown", which is worse than not listing it.
-      files: files.filter(line => !isUntrackedNoise(porcelainPath(line))),
-      untracked: untracked.filter(path => !isUntrackedNoise(path)),
+      files: files.filter(line => !isUntrackedNoise(porcelainPath(line)) && !matchesAny(ignoreMatchers, porcelainPath(line))),
+      untracked: keptUntracked.filter(path => !isUntrackedNoise(path)),
       omittedUntracked: untrackedResult.omitted,
-      skippedNoise: untrackedResult.skippedNoise,
+      skippedNoise: noiseSkipped + untrackedResult.skippedNoise,
       diff: combined,
       stat: statText,
       commits,
+      clipped: clipped.omittedFiles.length > 0 || clipped.diff !== body,
+      repoIgnored,
       baseLabel,
     }
   }
@@ -1725,7 +2003,7 @@ export function apply(ctx, config = {}) {
    *   call has to fall back to argv: the argv budget is smaller, and clipping the
    *   old prompt from its end would drop exactly the rubric a review needs.
    */
-  async function runAgy(args, exec, { purpose, mode, schema, prompt: initialPrompt, rebuildPrompt }) {
+  async function runAgy(args, exec, { purpose, mode, schema, prompt: initialPrompt, rebuildPrompt, route }) {
     if (args.effort !== undefined && !AGY_EFFORTS.includes(args.effort)) {
       throw new Error(`unknown reasoning effort ${JSON.stringify(args.effort)}; use one of ${AGY_EFFORTS.join(', ')}`)
     }
@@ -1742,7 +2020,9 @@ export function apply(ctx, config = {}) {
       ? resolveCwd(args, exec)
       : await assertAllowedCwd(args.cwd, exec)
     const rootId = exec.agent === undefined ? undefined : rootIdOf(exec.agent)
-    const tier = resolveTierRoute(rootId, purpose)
+    // `route` lets one call run on another tier's model without changing what
+    // the call *is* (adaptive review). The tier switch checks already happened.
+    const tier = resolveTierRoute(rootId, route ?? purpose)
     // A model id that already carries the effort wins over the tier's effort.
     const { model, effort } = reconcileEffort(args.model ?? tier.model, args.effort ?? tier.effort)
 
@@ -1752,7 +2032,14 @@ export function apply(ctx, config = {}) {
     // The panel's call trail starts here rather than at the tool: a call that
     // waits on the per-root lock is already a fact the user should see.
     const callId = orchestrationReady && rootId !== undefined
-      ? sharedRuntimeState.beginCall(rootId, { tier: purpose, mode: mode ?? purpose, model, effort, cwd: requestedCwd })
+      ? sharedRuntimeState.beginCall(rootId, {
+          tier: purpose,
+          mode: mode ?? purpose,
+          model,
+          effort,
+          cwd: requestedCwd,
+          ...route === undefined || route === purpose ? {} : { route, downgraded: true },
+        })
       : undefined
     /** Finish the recorded call exactly once, whichever way this attempt ends. */
     let callFinished = false
@@ -1834,6 +2121,24 @@ export function apply(ctx, config = {}) {
         if (wasInterrupted()) throw interruptedError()
         const logFile = join(tmpdir(), `dsh-agy-${process.pid}-${randomUUID().slice(0, 8)}.log`)
 
+        // Extra readable roots for the CLI (FEAT-05). Resolved once per call:
+        // only real directories inside no particular boundary are passed, and
+        // the workspace itself is excluded because it is already the cwd.
+        const cliOptions = resolveCliOptions()
+        const cliRoots = []
+        if (cliOptions.passAllowedRootsToCli === true) {
+          for (const candidate of configuredAllowedRoots(cwd).slice(0, 8)) {
+            try {
+              const real = await realpath(candidate)
+              if (real === cwd || cliRoots.includes(real)) continue
+              const info = await stat(real)
+              if (info.isDirectory()) cliRoots.push(real)
+            } catch {
+              // A configured root that no longer exists must not fail the call.
+            }
+          }
+        }
+
         /**
          * One attempt. `resume` is the conversation id to continue, if any.
          *
@@ -1859,6 +2164,12 @@ export function apply(ctx, config = {}) {
           )
           if (model !== undefined) argv.push('--model', model)
           if (effort !== undefined) argv.push('--effort', effort)
+          // Slash/skill expansion in print mode can turn diff text into a
+          // command; the flag stops that. Old CLIs are detected and retried.
+          if (cliOptions.disableSlashCommands === true && slashDisableSupported) argv.push('--disable-slash-commands')
+          if (cliRoots.length > 0 && addDirSupported) {
+            for (const dir of cliRoots) argv.push('--add-dir', dir)
+          }
           if (timeoutSeconds > 0) argv.push('--print-timeout', `${timeoutSeconds}s`)
           if (schema !== undefined) argv.push('--json-schema', JSON.stringify(schema))
           if (resume !== undefined) argv.push('--conversation', resume)
@@ -1933,6 +2244,7 @@ export function apply(ctx, config = {}) {
           return {
             exitCode,
             stream,
+            initToolsCount: stream.initToolsCount,
             stderr: textOf(handle.collected.stderr),
             // Kept for the legacy path: one string to report and to classify.
             get stdout() {
@@ -1946,7 +2258,7 @@ export function apply(ctx, config = {}) {
         const known = reuseConversations && key !== undefined ? conversations.get(key) : undefined
         let resume = known !== undefined && known.cwd === cwd && known.turns < maxConversationTurns ? known.id : undefined
         if (key !== undefined && resume === undefined) {
-          conversations.delete(key)
+          forgetConversation(key)
           syncOrchestration(key)
         }
 
@@ -1988,6 +2300,18 @@ export function apply(ctx, config = {}) {
               if (typeof rebuildPrompt === 'function') prompt = await rebuildPrompt(argvPromptLimit)
               continue
             }
+            // FEAT-05 flags are optional: an older CLI that rejects one is
+            // retried without it, exactly once, like the stream-json fallback.
+            if (slashDisableSupported && /disable-slash-commands/i.test(haystack)
+              && /(?:unknown|unrecognized|invalid|unsupported|not defined|unexpected)/i.test(haystack)) {
+              slashDisableSupported = false
+              continue
+            }
+            if (addDirSupported && /add-dir/i.test(haystack)
+              && /(?:unknown|unrecognized|invalid|unsupported|not defined|unexpected)/i.test(haystack)) {
+              addDirSupported = false
+              continue
+            }
             // An older CLI that does not know the format must not fail the task.
             if (useStream && /(?:invalid|unknown|unsupported|unrecognized).*(?:stream-json|output-format)|(?:stream-json).*(?:invalid|unknown|unsupported)/i.test(haystack)) {
               useStream = false
@@ -2010,7 +2334,7 @@ export function apply(ctx, config = {}) {
             // Only a conversation the CLI says it cannot resume justifies a
             // cold start; any other failure keeps it for the next call.
             if (resume !== undefined && conversationLost(haystack)) {
-              conversations.delete(key)
+              forgetConversation(key)
               resume = undefined
               continue
             }
@@ -2030,6 +2354,11 @@ export function apply(ctx, config = {}) {
         }
 
         const streamed = output.stream
+        // FEAT-05: the init event lists the CLI's tools, so the doctor's tool
+        // count costs nothing — it is recorded from every real call.
+        if (typeof output.initToolsCount === 'number') {
+          sharedRuntimeState?.setLastCliInit?.({ toolsCount: output.initToolsCount, observedAt: Date.now() })
+        }
         const parsed = streamed?.result
         if (parsed === undefined && streamed?.streamSeen === true) {
           // The stream started and never produced a result: a truncated run. Falling
@@ -2079,7 +2408,7 @@ export function apply(ctx, config = {}) {
             throw new Error(`agy reported ${result.status}: ${summarise(result.response || output.stderr, 2000)}`)
           }
           if (reuseConversations && key !== undefined && typeof result.conversationId === 'string') {
-            boundedSet(conversations, key, {
+            rememberConversation(key, {
               id: result.conversationId,
               turns: typeof result.numTurns === 'number' ? result.numTurns : 1,
               cwd,
@@ -2180,12 +2509,14 @@ export function apply(ctx, config = {}) {
         ? `Review the work described below as a skeptical senior engineer. Report concrete defects, risks and missing tests with file paths and line numbers. Do not modify any file.\n\n${args.prompt}`
         : args.prompt
       const result = await runAgy(args, exec, { purpose, mode, prompt })
+      const guard = rootId === undefined ? undefined : guardLine(rootId)
+      const cost = [result.cost, guard].filter(Boolean).join('\n')
       return {
         text: result.plain,
         ...result.model === undefined ? {} : { model: result.model },
         ...result.effort === undefined ? {} : { effort: result.effort },
         ...result.usage === undefined ? {} : { usage: result.usage },
-        ...result.cost === undefined ? {} : { cost: result.cost },
+        ...cost.length === 0 ? {} : { cost },
       }
     },
   })
@@ -2263,6 +2594,7 @@ export function apply(ctx, config = {}) {
         round: { type: 'number' },
         review: { type: 'string' },
         preflight: { type: 'string' },
+        adaptive: { type: 'string' },
         cost: { type: 'string' },
       }, ['verdict', 'summary', 'findings', 'scope', 'round', 'review']),
       render: (_args, value) => text(value.preflight === undefined ? value.review : `${value.preflight}\n\n${value.review}`),
@@ -2289,6 +2621,11 @@ export function apply(ctx, config = {}) {
       const gate = rootId === undefined ? undefined : gateOf(rootId)
       const baseHead = rootId === undefined ? undefined : baseHeads.get(`${rootId}\0${cwd}`)
       const baseSnapshot = rootId === undefined ? undefined : baseSnapshots.get(`${rootId}\0${cwd}`)
+      // Repository policy (FEAT-04). Loaded before the diff so its ignore and
+      // downweight globs can shape collection, and dropped when the change
+      // touches the file itself.
+      const repoPolicy = await loadReviewRepoPolicy(cwd, baseHead, exec)
+      const repoConfig = repoPolicy?.trusted === false ? undefined : repoPolicy?.config
 
       // Validate optional screenshot & artifact paths before collecting anything.
       const resolvedScreenshots = []
@@ -2308,10 +2645,14 @@ export function apply(ctx, config = {}) {
       // diff is collected or an agy process is launched — so a broken build
       // costs seconds instead of a full review round, and a passing one becomes
       // evidence the model did not have to take on the caller's word.
-      const preflight = await runPreflight(cwd, exec)
+      const preflight = await runPreflight(cwd, exec, repoPolicy)
 
+      const repoFocus = Array.isArray(repoConfig?.focus) && repoConfig.focus.length > 0
+        ? repoConfig.focus.join(', ')
+        : undefined
+      const baseFocus = 'correctness, error handling, tests, and whether the work actually satisfies the requirement'
       const focus = args.focus === undefined || args.focus.length === 0
-        ? 'correctness, error handling, tests, and whether the work actually satisfies the requirement'
+        ? (repoFocus === undefined ? baseFocus : `${repoFocus}, ${baseFocus}`)
         : args.focus.join(', ')
 
       const visualLines = []
@@ -2336,7 +2677,7 @@ export function apply(ctx, config = {}) {
       // things agy cannot infer from a diff. It is assembled before the diff so
       // the budget can be taken from what is left, because any truncation clips
       // the end.
-      const tail = [
+      let tail = [
         args.work === undefined ? undefined : `What the author says they did: ${args.work}`,
         args.requirements === undefined ? undefined : `Must satisfy: ${args.requirements}`,
         args.evidence === undefined ? undefined : `How they verified it: ${args.evidence}`,
@@ -2348,6 +2689,12 @@ export function apply(ctx, config = {}) {
               preflight.tail.length === 0 ? '  (no output)' : preflight.tail,
               'Treat that command as genuinely passing rather than merely claimed.',
             ].join('\n'),
+        Array.isArray(repoConfig?.rubric) && repoConfig.rubric.length > 0
+          ? ['Repository review rules (from .dsh-agy.json):', ...repoConfig.rubric.map(rule => `  - ${rule}`)].join('\n')
+          : undefined,
+        Array.isArray(repoPolicy?.warnings) && repoPolicy.warnings.length > 0
+          ? ['Repository configuration notices:', ...repoPolicy.warnings.map(warning => `  - ${warning}`)].join('\n')
+          : undefined,
         visualLines.length > 0 ? visualLines.join('\n') : undefined,
         // Incremental review: re-litigating findings already reported wastes a
         // full call. Ask about what remains instead.
@@ -2395,11 +2742,64 @@ export function apply(ctx, config = {}) {
       // A diff is ground truth; a description is not. Collect one unless the
       // caller explicitly asks agy to explore the checkout instead.
       const wanted = args.scope ?? 'diff'
-      const collected = wanted === 'diff' ? await collectDiff(cwd, exec, baseHead, diffBudget, baseSnapshot) : undefined
+      const ignoreMatchers = repoConfig === undefined ? [] : compileGlobs(repoConfig.ignoreGlobs)
+      const downweightMatchers = repoConfig === undefined ? [] : compileGlobs(repoConfig.downweightGlobs)
+      // FEAT-07 needs the previous round *before* clipping, so files changed
+      // since then can be kept when the budget is tight.
+      const reviewKey = rootId === undefined ? undefined : `${rootId}\0${cwd}`
+      const previousRound = reviewKey === undefined ? undefined : lastReviewedDiffs.get(reviewKey)
+      const previousReview = previousRound !== undefined
+        && (gate?.rounds ?? 0) > 0
+        && previousRound.cycle === (gate?.cycle ?? 1)
+        ? previousRound
+        : undefined
+      const collected = wanted === 'diff'
+        ? await collectDiff(cwd, exec, baseHead, diffBudget, baseSnapshot, {
+            ignoreMatchers,
+            downweightMatchers,
+            previousFiles: previousReview?.files,
+          })
+        : undefined
       const scope = collected !== undefined && !collected.empty ? 'diff' : 'repo'
 
       if (scope === 'repo' && args.work === undefined && resolvedScreenshots.length === 0 && resolvedArtifacts.length === 0) {
         throw new Error('No working-tree diff was found and no `work` description was given. Describe what changed, or set scope "repo" to let agy explore.')
+      }
+
+      // FEAT-08: opt-in adaptive routing. Only a first-round, diff-scoped,
+      // unsupported-by-explicit-choice change is eligible; the tier switches,
+      // the schema and the gate all still apply.
+      const reviewPolicy = resolveReviewPolicy()
+      const adaptiveAllowed = reviewPolicy.adaptiveReview === true
+        && args.model === undefined && args.effort === undefined
+        && resolvedScreenshots.length === 0 && resolvedArtifacts.length === 0
+        && (gate?.rounds ?? 0) === 0
+        && scope === 'diff'
+        && isTierEnabled(rootId, 'consult') && isTierEnabled(rootId, 'review')
+      const adaptive = adaptiveAllowed
+        ? classifyAdaptiveReview(collected, { enabled: true, maxLines: reviewPolicy.adaptiveMaxLines })
+        : { eligible: false }
+      const adaptiveLabel = adaptive.eligible ? `consult (${adaptive.reason})` : undefined
+
+      // FEAT-07: compare this round's per-file digests with the previous round
+      // of the same acceptance cycle.
+      const incremental = scope === 'diff' && previousReview !== undefined
+        ? compareDiffSince(splitDiffChunks(collected.diff), previousReview.files)
+        : undefined
+      if (incremental !== undefined) {
+        tail = [
+          `Compared with the previous review of this acceptance cycle (round ${previousReview.round}):`,
+          incremental.changed.length === 0
+            ? '  No file changed since that review; re-check only what is still broken.'
+            : `  Changed since then: ${incremental.changed.join(', ')}`,
+          ...incremental.unchanged.length > 0
+            ? [`  Unchanged since then (already judged; do not re-litigate): ${incremental.unchanged.join(', ')}`]
+            : [],
+          ...incremental.reverted.length > 0 ? [`  No longer present: ${incremental.reverted.join(', ')}`] : [],
+          'Judge the changed files against the whole requirement; call out anything the earlier round missed.',
+          '',
+          tail,
+        ].join('\n')
       }
 
       // The parts of the prompt that never depend on the diff budget. The
@@ -2421,6 +2821,9 @@ export function apply(ctx, config = {}) {
         }
         if (collected.skippedNoise > 0) {
           baseLines.push(`Untracked editor/tool state skipped (${collected.skippedNoise} path(s)); it is not part of the change.`)
+        }
+        if (typeof collected.repoIgnored === 'number' && collected.repoIgnored > 0) {
+          baseLines.push(`Repository ignoreGlobs skipped ${collected.repoIgnored} path(s); they are not part of this change.`)
         }
       } else {
         baseLines.push('No diff was available. Inspect the repository yourself; do not assume the description is accurate.')
@@ -2465,6 +2868,7 @@ export function apply(ctx, config = {}) {
         schema: REVIEW_SCHEMA,
         prompt: assembleReview(budgetCeiling),
         rebuildPrompt: assembleReview,
+        ...adaptive.eligible ? { route: 'consult' } : {},
       })
       if (result.structured === undefined) {
         // Without a structured answer there is no verdict to trust: report the
@@ -2503,9 +2907,22 @@ export function apply(ctx, config = {}) {
         ms: result.durationMs,
         tokens: result.tokens,
         preflight: preflight === undefined ? undefined : { command: preflight.command, ms: preflight.ms },
+        adaptive: adaptive.eligible ? { reason: adaptive.reason, tier: 'consult', lines: adaptive.lines } : undefined,
       })
 
+      // The next round in this cycle compares against exactly what this call
+      // sent; a pass clears the cycle's baseline because the accepted state is
+      // the new baseline (advanceBase already moved HEAD).
+      if (scope === 'diff' && reviewKey !== undefined) {
+        if (verdict === 'fail') {
+          boundedSet(lastReviewedDiffs, reviewKey, { cycle, round, files: diffFileDigests(collected.diff) })
+        }
+        else lastReviewedDiffs.delete(reviewKey)
+      }
+
       const preflightLine = preflightSummary(preflight)
+      const guard = rootId === undefined ? undefined : guardLine(rootId)
+      const costText = [result.cost, guard].filter(Boolean).join('\n') || undefined
       return {
         verdict,
         summary,
@@ -2518,9 +2935,10 @@ export function apply(ctx, config = {}) {
         })),
         scope,
         round,
-        review: renderReview(review, { round, cost: result.cost, scope }),
+        review: renderReview(review, { round, cost: costText, scope, adaptive: adaptiveLabel }),
         ...preflightLine === undefined ? {} : { preflight: preflightLine },
-        ...result.cost === undefined ? {} : { cost: result.cost },
+        ...adaptiveLabel === undefined ? {} : { adaptive: adaptiveLabel },
+        ...costText === undefined ? {} : { cost: costText },
       }
     },
   })
@@ -2622,7 +3040,10 @@ export function apply(ctx, config = {}) {
           enabled: args.reviewEnabled ?? prev.review?.enabled,
         },
       }
-      boundedSet(routes, rootId, next)
+      // Write through the shared setter so the choice is also persisted: a
+      // direct map write was lost on restart.
+      if (typeof sharedRuntimeState?.setRoutes === 'function') sharedRuntimeState.setRoutes(rootId, next)
+      else boundedSet(routes, rootId, next)
       // Republish immediately so the panel's seat rows show the new routes
       // now, not at the next gate transition.
       syncOrchestration(rootId)
@@ -2673,7 +3094,8 @@ export function apply(ctx, config = {}) {
       const allow = Boolean(args.allow) && maxChildren > 0 && maxDepth > 0
       const budget = { allow, maxChildren, maxDepth }
       const rootId = rootIdOf(exec.agent)
-      boundedSet(budgets, rootId, budget)
+      if (typeof sharedRuntimeState?.setBudget === 'function') sharedRuntimeState.setBudget(rootId, budget)
+      else boundedSet(budgets, rootId, budget)
       // Same reason as `agy_routes`: the panel reads the shared record, so
       // write the new budget there at once.
       syncOrchestration(rootId)

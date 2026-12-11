@@ -61,6 +61,8 @@ export function createStreamParser(options = {}) {
   let result
   /** `conversation_id` carried by the first `init` event, as a resume fallback. */
   let initConversation
+  /** How many tools the CLI exposed at startup (FEAT-05 doctor, observed free). */
+  let initToolsCount
   /** Diagnostics carried out of `error` events. */
   const errors = []
   /** Non-stream output, kept whole for the legacy/plain fallback. */
@@ -76,6 +78,9 @@ export function createStreamParser(options = {}) {
         && typeof object.conversation_id === 'string'
         && object.conversation_id.length > 0) {
         initConversation = object.conversation_id
+      }
+      if (initToolsCount === undefined && Array.isArray(object.init?.tools)) {
+        initToolsCount = object.init.tools.length
       }
       return
     }
@@ -186,6 +191,7 @@ export function createStreamParser(options = {}) {
       errors: errors.length > 0 ? errors : undefined,
       raw: raw.length > 0 ? raw : undefined,
       activity,
+      ...initToolsCount === undefined ? {} : { initToolsCount },
     }
   }
 

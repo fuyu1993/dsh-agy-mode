@@ -20,8 +20,8 @@
  * @module dsh-agy-mode/orchestration-snapshot
  */
 
-import { effectiveTier } from './config-model.js'
-import { normalizeFindings, snapshotGate } from './orchestration-store.js'
+import { effectiveTier, evaluateCostGuard } from './config-model.js'
+import { MAX_PLAN_HISTORY, normalizeFindings, snapshotGate } from './orchestration-store.js'
 
 /** How many events at the tail of the log are inspected. */
 export const MAX_EVENT_TAIL = 800
@@ -289,6 +289,9 @@ export function parseReviewText(rawText) {
       continue
     }
     if (/^Fix every blocker and major/i.test(line)) continue
+    // A soft-budget warning is appended below the verdict, not part of the
+    // review prose: folding it into the summary would show it as agy's words.
+    if (/^⚠\s*agy budget warning:/i.test(line)) continue
     if (!seenFinding && line.trim().length > 0) summaryLines.push(line.trim())
   }
   // `renderReview` appends the location as `- [major] problem (file:12)`;
@@ -523,15 +526,16 @@ export function usageFromEvents(events) {
 }
 
 /**
- * The newest plan agy produced, from the event log.
+ * Every plan agy produced, from the event log, oldest first.
  *
  * Only a plan-mode consultation counts: a `quick` answer or a prose critique is
  * not the task's plan, and showing one as if it were would misrepresent what agy
- * told the agent to do.
+ * told the agent to do. FEAT-10 keeps the trail so a mid-task decision change is
+ * visible rather than silently overwritten.
  */
-export function planFromEvents(events) {
+export function planHistoryFromEvents(events, limit = MAX_PLAN_HISTORY) {
   const names = new Map()
-  let latest
+  const plans = []
   for (const event of events) {
     if (event?.type === 'tool/call') {
       const data = event.data
@@ -550,18 +554,26 @@ export function planFromEvents(events) {
     // The cost footer is accounting, not part of the plan.
     const text = toolResultText(event.data?.message)
       .split(/\r?\n/)
-      .filter(line => !/^agy so far:/i.test(line))
+      .filter(line => !/^agy so far:/i.test(line) && !/^⚠\s*agy budget warning:/i.test(line))
       .join('\n')
       .trim()
     if (text.length === 0) continue
-    latest = {
+    plans.push({
       text: text.length > MAX_DERIVED_PLAN_CHARS ? `${text.slice(0, MAX_DERIVED_PLAN_CHARS)}\n…[truncated]` : text,
       ...typeof event.time === 'number' ? { at: event.time } : {},
       ...typeof call.args?.model === 'string' && call.args.model.length > 0 ? { model: call.args.model } : {},
       derived: true,
-    }
+    })
   }
-  return latest
+  const capped = plans.slice(-Math.max(1, limit))
+  const offset = plans.length - capped.length
+  return capped.map((plan, index) => ({ ...plan, version: offset + index + 1 }))
+}
+
+/** The newest plan agy produced, from the event log. */
+export function planFromEvents(events) {
+  const history = planHistoryFromEvents(events)
+  return history[history.length - 1]
 }
 
 /**
@@ -646,6 +658,103 @@ export function normalizeGate(gate, options = {}) {
     ...typeof options.maxRounds === 'number' && summary.maxRounds === undefined ? { maxRounds: options.maxRounds } : {},
     ...typeof options.requireReview === 'boolean' && summary.requireReview === undefined ? { requireReview: options.requireReview } : {},
   }
+}
+
+const CJK_CHAR = /[\u3400-\u9fff]/
+
+/** Token set for one finding's problem text (ASCII words + individual CJK chars). */
+function problemTokens(value) {
+  const text = String(value ?? '').toLowerCase()
+  const tokens = new Set()
+  for (const match of text.matchAll(/[a-z0-9]+/g)) tokens.add(match[0])
+  for (const char of text) {
+    if (CJK_CHAR.test(char)) tokens.add(char)
+  }
+  return tokens
+}
+
+/** Jaccard similarity of two token sets, 0 when either is empty. */
+function similarity(left, right) {
+  if (left.size === 0 || right.size === 0) return 0
+  let shared = 0
+  for (const token of left) {
+    if (right.has(token)) shared += 1
+  }
+  return shared / (left.size + right.size - shared)
+}
+
+/**
+ * Whether two findings describe the same defect.
+ *
+ * A finding is re-worded between rounds but keeps its file and usually its line,
+ * so the stable signal is "same file, close line, overlapping description". A
+ * pure text match misses a rewording; a pure line match misses a moved defect.
+ * @param prev - the earlier finding.
+ * @param curr - the later one.
+ */
+export function findingsMatch(prev, curr) {
+  const file = value => (typeof value?.file === 'string' ? value.file.trim().replace(/\\/g, '/') : '')
+  if (file(prev) !== file(curr)) return false
+  const lineGap = typeof prev?.line === 'number' && typeof curr?.line === 'number'
+    ? Math.abs(prev.line - curr.line)
+    : undefined
+  const score = similarity(problemTokens(prev?.problem), problemTokens(curr?.problem))
+  if (lineGap !== undefined && lineGap <= 5) return score >= 0.35
+  return score >= 0.6
+}
+
+/**
+ * Tag each review's findings as new or persisted, and list what the round before
+ * it raised and this one did not.
+ *
+ * Only reviews of the same acceptance cycle are compared: a `pass` opens a new
+ * cycle, and carrying "resolved" across it would claim a fix that the new round
+ * never judged.
+ * @param reviews - review entries, oldest first, after cycle annotation.
+ */
+export function annotateFindingEvolution(reviews) {
+  if (!Array.isArray(reviews) || reviews.length === 0) return []
+  const out = []
+  let previous
+  for (const review of reviews) {
+    const findings = Array.isArray(review?.findings) ? review.findings.map(finding => ({ ...finding })) : []
+    let resolvedFindings
+    if (previous !== undefined && previous.cycle === review?.cycle) {
+      const used = new Set()
+      for (const finding of findings) {
+        let matched = -1
+        for (let index = 0; index < previous.findings.length; index += 1) {
+          if (used.has(index)) continue
+          if (findingsMatch(previous.findings[index], finding)) {
+            matched = index
+            break
+          }
+        }
+        if (matched >= 0) {
+          used.add(matched)
+          finding.evolution = 'persisted'
+        } else {
+          finding.evolution = 'new'
+        }
+      }
+      resolvedFindings = previous.findings
+        .filter((_, index) => !used.has(index))
+        .map((finding) => {
+          // A resolved entry is history, not a claim about this round: carrying
+          // the old `new`/`persisted` tag would render both badges at once.
+          const { evolution: _evolution, ...rest } = finding
+          return rest
+        })
+        .slice(0, MAX_REVIEW_FINDINGS)
+    }
+    out.push({
+      ...review,
+      findings,
+      ...resolvedFindings === undefined || resolvedFindings.length === 0 ? {} : { resolvedFindings },
+    })
+    previous = { cycle: review?.cycle, findings }
+  }
+  return out
 }
 
 /**
@@ -765,14 +874,18 @@ export function buildOrchestrationSnapshot(input = {}) {
     derived.reviews = reviews.length > 0
   }
   // Number cycles/rounds before slicing the trail: trimming first would
-  // renumber the survivors as if they were the task's first reviews.
-  reviews = annotateReviewCycles(reviews)
+  // renumber the survivors as if they were the task's first reviews. Evolution
+  // tags come after numbering, because it is the cycle that decides what may be
+  // compared with what.
+  reviews = annotateFindingEvolution(annotateReviewCycles(reviews))
 
-  let plan = record?.plan
-  if (plan === undefined) {
-    plan = planFromEvents(events)
-    derived.plan = plan !== undefined
+  let planHistory = Array.isArray(record?.planHistory) ? record.planHistory.slice(-MAX_PLAN_HISTORY) : []
+  if (planHistory.length === 0 && record?.plan !== undefined) planHistory = [record.plan]
+  if (planHistory.length === 0) {
+    planHistory = planHistoryFromEvents(events)
+    derived.plan = planHistory.length > 0
   }
+  const plan = planHistory[planHistory.length - 1]
 
   // Review switched off must read as "closing gate off" even before the
   // runtime's next sync publishes it. An omitted input.requireReview (the
@@ -784,6 +897,9 @@ export function buildOrchestrationSnapshot(input = {}) {
     : (typeof input.requireReview === 'boolean' ? input.requireReview : undefined)
   let usage = record?.usage
   if (usage === undefined) usage = usageFromEvents(events)
+  // FEAT-09: a soft limit is a panel fact, computed from the same numbers the
+  // footer shows. It never blocks a call.
+  const costGuard = evaluateCostGuard(usage, defaults?.guardrails ?? {})
 
   let gate = normalizeGate(record?.gate, { maxRounds: input.maxRounds, requireReview: effectiveRequireReview })
   if (gate === undefined) {
@@ -828,11 +944,13 @@ export function buildOrchestrationSnapshot(input = {}) {
     steps: buildSteps(window.events, { turnEnded: window.ended }),
     ...todos === undefined ? {} : { todos },
     ...plan === undefined ? {} : { plan },
+    ...planHistory.length === 0 ? {} : { planHistory },
     ...review === undefined ? {} : { review },
     ...reviewHistory.length === 0 ? {} : { reviewHistory },
     ...gate === undefined ? {} : { gate },
     ...calls.length === 0 ? {} : { calls },
     ...usage === undefined ? {} : { usage },
+    ...costGuard === undefined ? {} : { costGuard },
     budget,
     derived,
     updatedAt: typeof input.now === 'number' ? input.now : Date.now(),

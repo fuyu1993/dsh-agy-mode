@@ -320,3 +320,65 @@ test('tier enabled switches persist globally, override per session, and clear wi
     assert.equal(cleared.effective.tiers.plan.enabled, false)
   }, { ctx, configBridge })
 })
+
+test('the config payload carries scene presets and cumulative stats', async () => {
+  const config = {}
+  const runtimeState = createRuntimeState()
+  runtimeState.recordUsage('task-1', { calls: 1, input: 100, output: 20, cached: 60 })
+  await withServer(async ({ base }) => {
+    const response = await fetch(`${base}/config`)
+    assert.equal(response.status, 200)
+    const body = await response.json()
+    assert.deepEqual(body.presets.map(preset => preset.id), ['frugal', 'balanced', 'strict'])
+    assert.equal(body.stats.today.calls, 1)
+    assert.equal(body.stats.today.cacheHitPct, 60)
+    assert.equal(body.stats.week.input, 100)
+    assert.equal(body.defaults.reviewPolicy.adaptiveReview, false)
+    assert.equal(body.defaults.guardrails.softCallLimit, 0)
+    assert.deepEqual(body.defaults.cli.allowedRoots, [])
+    assert.equal(body.defaults.repo.allowRepoConfig, true)
+  }, { configBridge: makeBridge(config, runtimeState) })
+})
+
+test('the manual doctor requires POST, same origin and a Host implementation', async () => {
+  const sessions = makeSessions()
+  const ctx = { get: name => (name === 'sessions' ? { get: id => sessions.get(id) } : undefined) }
+  const config = {}
+  const bridge = makeBridge(config)
+  bridge.doctor = async (options) => ({ ok: true, checkedAt: 'now', cwd: options.cwd, auth: { status: 'ok' } })
+  await withServer(async ({ base }) => {
+    const origin = new URL(base).origin
+    const post = await fetch(`${base}/doctor`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin },
+      body: JSON.stringify({ sessionId: 'sess-active' }),
+    })
+    assert.equal(post.status, 200)
+    const report = await post.json()
+    assert.equal(report.auth.status, 'ok')
+    assert.equal(report.cwd, sessions.get('sess-active').header.cwd)
+
+    const get = await fetch(`${base}/doctor`)
+    assert.equal(get.status, 405)
+
+    const crossSite = await fetch(`${base}/doctor`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: 'http://evil.test' },
+      body: '{}',
+    })
+    assert.equal(crossSite.status, 403)
+
+    assert.equal((await fetch(`${base}/config`)).status, 200)
+  }, { ctx, configBridge: bridge })
+
+  await withServer(async ({ base }) => {
+    const origin = new URL(base).origin
+    const response = await fetch(`${base}/doctor`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin },
+      body: '{}',
+    })
+    assert.equal(response.status, 503)
+    assert.equal((await response.json()).error, 'unavailable')
+  }, { ctx, configBridge: makeBridge({}) })
+})

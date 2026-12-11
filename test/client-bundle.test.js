@@ -1565,3 +1565,99 @@ test('orchestration polling sends the revision and keeps the panel on a 304', as
     else globalThis.fetch = prevFetch
   }
 })
+
+test('preset labels are localized, and the settings card exposes the policy fields', () => {
+  const { definition, seedRequire } = loadBundle()
+  const registered = []
+  const form = {
+    getSnapshot: () => ({ value: { planModel: 'p', defaultAllowSubagents: true }, writable: true }),
+    subscribe: () => () => {},
+    set: async () => {},
+  }
+  const ctx = {
+    effect(fn) { fn(); return () => {} },
+    inject: (services, fn) => { if (services.includes('commandUi')) fn({ get: () => undefined, effect: f => f() }) },
+    get: () => undefined,
+    locale: { register: () => {}, bind: () => (key => key) },
+    configForms: { get: () => form },
+    slots: { inject: (_n, fn) => fn(), register: (config, component) => { registered.push({ ...config, component }); return () => {} } },
+  }
+  const bundle = definition.factory(seedRequire, ctx)
+  bundle.apply(ctx)
+  const { presetLabel } = bundle.internals
+  assert.equal(presetLabel('frugal', key => key), 'presetFrugal')
+  assert.equal(presetLabel('strict', key => key), 'presetStrict')
+  assert.equal(presetLabel('unknown', key => key), 'unknown')
+
+  const entry = registered.find(item => item.name === 'plugins.bundle.config')
+  const out = { classes: [], texts: [] }
+  renderTree(entry.component({}), out)
+  for (const label of ['strategyTitle', 'repoConfigAllow', 'cliDisableSlash', 'adaptiveReview', 'softCallLimit', 'softTokenLimit']) {
+    assert.ok(out.texts.includes(label), `${label} must appear in the settings card`)
+  }
+
+  // Schema defaults decide the initial control state: an unset boolean must not
+  // render as "checked" when its default is false, and a numeric default of 30
+  // must not display as 0.
+  const inputs = []
+  const walk = (node) => {
+    if (node === null || node === undefined || typeof node !== 'object') return
+    if (Array.isArray(node)) { node.forEach(walk); return }
+    if (typeof node.type === 'function') { walk(node.type({ ...node.props })); return }
+    if (typeof node.type === 'string' && node.type === 'input') inputs.push(node)
+    walk(node.children)
+  }
+  walk(entry.component({}))
+  const byId = id => inputs.find(input => input.props?.id === id)
+  assert.equal(byId('agy-policy-allowRepoPreflight').props.checked, false)
+  assert.equal(byId('agy-policy-allowRepoConfig').props.checked, true)
+  assert.equal(byId('agy-policy-adaptiveMaxLines').props.value, '30')
+})
+
+test('the panel renders plan versions, finding evolution and a soft budget warning', () => {
+  const { definition, seedRequire } = loadBundle()
+  const registered = []
+  const ctx = makeCtxWithSidebar({ registered, tabs: [] })
+  const exportsObject = definition.factory(seedRequire, ctx)
+  exportsObject.apply(ctx)
+  const body = registered.find(entry => entry.name === 'sidebar.right.pane.tab')
+
+  const snapshot = {
+    sessionId: 'session-evolution',
+    active: true,
+    seats: [],
+    steps: [],
+    calls: [{ id: 'c1', tier: 'review', mode: 'review', state: 'done', downgraded: true, route: 'consult' }],
+    plan: { version: 2, text: 'Plan v2' },
+    planHistory: [{ version: 1, text: 'Plan v1' }, { version: 2, text: 'Plan v2' }],
+    reviewHistory: [{
+      cycle: 1,
+      round: 2,
+      verdict: 'fail',
+      summary: 'still broken',
+      adaptive: { reason: 'docs-only', tier: 'consult' },
+      findings: [
+        { severity: 'major', problem: 'Old crash', file: 'src/a.js', evolution: 'persisted' },
+        { severity: 'major', problem: 'New crash', file: 'src/b.js', evolution: 'new' },
+      ],
+      resolvedFindings: [{ severity: 'minor', problem: 'Typo', file: 'README.md' }],
+    }],
+    gate: { state: 'fail', dirty: 1, cwds: ['/repo'], epoch: 1, rounds: 1, stalled: false, reviewing: 0, unresolved: [], requireReview: true },
+    usage: { calls: 3, input: 1000, output: 100, cached: 500, thinking: 0 },
+    costGuard: { exceeded: true, calls: { used: 3, limit: 2 } },
+    budget: { allow: true, maxChildren: 2, maxDepth: 1, source: 'default' },
+    derived: { calls: false, reviews: false, plan: false, gate: false },
+    updatedAt: 1,
+  }
+  const out = { classes: [], texts: [] }
+  renderTree(body.component.preview(snapshot), out)
+  const text = out.texts.join(' ')
+  assert.ok(out.classes.includes('agy-orch-plan-trail'), 'plan version chips must render')
+  assert.ok(out.texts.includes('v1') && out.texts.includes('v2'))
+  assert.ok(out.texts.includes('orchFindingPersisted') && out.texts.includes('orchFindingNew'))
+  assert.match(text, /orchResolved \(1\)/)
+  assert.match(text, /orchReviewCycle|orchReviewCycleShort/)
+  assert.match(text, /reviewAdaptive · docs-only/)
+  assert.match(text, /costGuardWarn: 3\/2 calls/)
+  assert.ok(out.classes.includes('agy-orch-evolution'))
+})

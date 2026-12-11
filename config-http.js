@@ -18,7 +18,7 @@
  * @module dsh-agy-mode/config-http
  */
 
-import { AGY_EFFORTS, TIERS, effectiveTier } from './config-model.js'
+import { AGY_EFFORTS, SCENE_PRESETS, TIERS, effectiveTier } from './config-model.js'
 
 /** Route prefix; the client and the tests share this constant. */
 export const ROUTE_PREFIX = '/api/agy-mode'
@@ -250,6 +250,10 @@ function buildConfigPayload(ctx, configBridge, sessionId) {
       delegation: defaults.delegation,
       behavior: defaults.behavior,
       preflight: defaults.preflight,
+      reviewPolicy: defaults.reviewPolicy,
+      guardrails: defaults.guardrails,
+      cli: defaults.cli,
+      repo: defaults.repo,
     },
     session: {
       hasRoutes: sessionRoutes !== undefined,
@@ -265,6 +269,8 @@ function buildConfigPayload(ctx, configBridge, sessionId) {
     catalog: defaults.catalog,
     catalogAt: defaults.catalogAt,
     efforts: [...AGY_EFFORTS],
+    presets: SCENE_PRESETS,
+    stats: configBridge.runtimeState?.getStats?.() ?? undefined,
   }
 }
 
@@ -289,6 +295,52 @@ export function createConfigHandler(options) {
       const method = req?.method ?? 'GET'
       const url = new URL(req?.url ?? '/', 'http://127.0.0.1')
       const action = url.pathname.slice(ROUTE_PREFIX.length).replace(/^\/+|\/+$/g, '')
+
+      if (action === 'doctor') {
+        // Manual self-check: costly nothing, but it does spawn processes, so it
+        // keeps the same-origin rule as every other write and never polls.
+        if (method !== 'POST') {
+          sendJson(res, 405, { ok: false, error: 'method-not-allowed' })
+          return
+        }
+        if (configBridge === undefined || typeof configBridge.doctor !== 'function') {
+          sendJson(res, 503, { ok: false, error: 'unavailable', message: '诊断接口不可用 / doctor is unavailable' })
+          return
+        }
+        if (!sameOrigin(req)) {
+          sendJson(res, 403, { ok: false, error: 'forbidden-origin', message: '拒绝跨站写入 / cross-site write rejected' })
+          return
+        }
+        let body
+        try {
+          body = await readJsonBody(req)
+        } catch (error) {
+          sendJson(res, 400, { ok: false, error: 'bad-request', message: String(error?.message ?? error) })
+          return
+        }
+        const sessionId = typeof body.sessionId === 'string' && body.sessionId.length > 0 ? body.sessionId : undefined
+        let cwd
+        if (sessionId !== undefined) {
+          const session = (() => {
+            try { return ctx.get('sessions')?.get?.(sessionId) } catch { return undefined }
+          })()
+          if (session !== undefined) {
+            try {
+              cwd = ctx.get('workingDirectory')?.get?.(session)
+            } catch {
+              cwd = undefined
+            }
+            cwd ??= session.header?.cwd
+          }
+        }
+        try {
+          const report = await configBridge.doctor({ cwd })
+          sendJson(res, 200, report)
+        } catch (error) {
+          sendJson(res, 500, { ok: false, error: 'doctor-failed', message: String(error?.message ?? error) })
+        }
+        return
+      }
 
       if (action === 'config') {
         if (configBridge === undefined) {
