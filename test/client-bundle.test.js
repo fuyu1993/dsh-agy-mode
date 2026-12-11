@@ -430,3 +430,613 @@ test('a stale review index from a bigger task still renders the new task review'
   assert.ok(out.classes.includes('agy-orch-review'))
   assert.ok(out.texts.includes('new task passed'))
 })
+
+test('the tool-card header cannot overflow its container (box model + wrapping run)', () => {
+  // Screenshot bug: the running card's right edge (and its timer) sat under
+  // the chat scroll bar. The header was `width:100%` + padding + border with
+  // no `box-sizing`, so in a host without a global border-box reset it
+  // rendered 22px wider than its container; and the running head never
+  // wrapped, squeezing the meta between title and timer.
+  const loaded = loadBundle()
+  const { definition, seedRequire } = loaded
+  const injected = []
+  const ctx = {
+    effect(fn) { fn(); return () => {} },
+    locale: { register: () => {}, bind: () => (key => key) },
+    configForms: { get: () => ({ getSnapshot: () => ({}), subscribe: () => () => {} }) },
+    slots: { inject: (_n, fn) => fn(), register: () => () => {} },
+  }
+  const exportsObject = definition.factory(seedRequire, ctx)
+  const sandboxDocument = loaded.sandbox.document
+  sandboxDocument.createElement = () => { const node = { style: {}, textContent: '', setAttribute() {}, remove() {} }; injected.push(node); return node }
+  sandboxDocument.head = { appendChild: () => {} }
+  exportsObject.apply(ctx)
+  const css = injected.map(node => node.textContent).join('\n')
+
+  for (const selector of ['.agy-tool-head{', '.agy-orch-seat{']) {
+    const start = css.indexOf(selector)
+    assert.ok(start >= 0, `${selector} must exist`)
+    const rule = css.slice(start, css.indexOf('}', start))
+    assert.match(rule, /width:100%/, `${selector} keeps its full-width intent`)
+    assert.match(rule, /box-sizing:border-box/, `${selector} must include padding+border inside its width`)
+  }
+  assert.match(css, /\.agy-tool-head-stack\{[^}]*flex-wrap:wrap/)
+
+  // The running card actually renders with the wrapping head class.
+  const registered = []
+  const ctx2 = {
+    effect(fn) { fn(); return () => {} },
+    locale: { register: () => {}, bind: () => (key => key) },
+    configForms: { get: () => ({ getSnapshot: () => ({}), subscribe: () => () => {} }) },
+    slots: { inject: (_n, fn) => fn(), register: (config, component) => { registered.push({ ...config, component }); return () => {} } },
+  }
+  const bundle2 = definition.factory(seedRequire, ctx2)
+  bundle2.apply(ctx2)
+  const consultEntry = registered.find(item => item.name === 'tool.call.toolview' && item.key === 'agy_consult')
+  const running = consultEntry.component({
+    block: { args: { text: key => (key === 'mode' ? 'plan' : (key === 'prompt' ? 'plan it' : undefined)) } },
+    useDisclosure: () => ({ exceededPlaceholder: false, expanded: false, toggle: () => {} }),
+  })
+  const out = { classes: [], texts: [] }
+  renderTree(running, out)
+  assert.ok(out.classes.some(name => name.includes('agy-tool-head-stack')), `running head must wrap, got: ${out.classes.join(' ')}`)
+})
+
+test('toggleOnKey toggles only on Enter and Space (FIX-26)', () => {
+  const { definition, seedRequire } = loadBundle()
+  const exportsObject = definition.factory(seedRequire, { get: () => undefined })
+  const { toggleOnKey } = exportsObject.internals
+  let toggles = 0
+  let prevented = 0
+  const toggle = () => { toggles += 1 }
+  toggleOnKey({ key: 'Enter', preventDefault: () => { prevented += 1 } }, toggle)
+  toggleOnKey({ key: ' ', preventDefault: () => { prevented += 1 } }, toggle)
+  toggleOnKey({ key: 'a', preventDefault: () => { prevented += 1 } }, toggle)
+  toggleOnKey({ key: 'Tab', preventDefault: () => { prevented += 1 } }, toggle)
+  toggleOnKey(undefined, toggle)
+  assert.equal(toggles, 2)
+  assert.equal(prevented, 2)
+})
+
+test('isSessionMissing404 only accepts the host JSON session-not-found body (FIX-19)', () => {
+  const { definition, seedRequire } = loadBundle()
+  const exportsObject = definition.factory(seedRequire, { get: () => undefined })
+  const { isSessionMissing404 } = exportsObject.internals
+  const json404 = { status: 404, headers: { get: () => 'application/json; charset=utf-8' } }
+  const html404 = { status: 404, headers: { get: () => 'text/html' } }
+  assert.equal(isSessionMissing404(json404, { error: 'session not found' }), true)
+  assert.equal(isSessionMissing404(json404, { error: 'not found' }), false)
+  assert.equal(isSessionMissing404(json404, undefined), false)
+  assert.equal(isSessionMissing404(html404, { error: 'session not found' }), false)
+  assert.equal(isSessionMissing404({ status: 200, headers: { get: () => 'application/json' } }, { error: 'session not found' }), false)
+  assert.equal(isSessionMissing404(undefined, { error: 'session not found' }), false)
+  // A response without headers at all still classifies by body.
+  assert.equal(isSessionMissing404({ status: 404 }, { error: 'session not found' }), true)
+})
+
+test('openPanel prefers the session-scoped opener and reports failure honestly (FIX-23/26)', () => {
+  const { definition, seedRequire } = loadBundle()
+
+  // Drive the real footer button: it calls `openPanel()` with no session,
+  // which is the path reachable from the Plugins page.
+  function footerClick(sidebar) {
+    const calls = []
+    const recording = sidebar === undefined ? undefined : {
+      ...(typeof sidebar.openTab === 'function' ? { openTab: (...a) => { calls.push(['tab', ...a]); return sidebar.openTab(...a) } } : {}),
+      ...(typeof sidebar.openTabIn === 'function' ? { openTabIn: (...a) => { calls.push(['in', ...a]); return sidebar.openTabIn(...a) } } : {}),
+    }
+    const registered = []
+    const tabs = []
+    const ctx = {
+      effect(fn) { fn(); return () => {} },
+      inject: (services, fn) => { if (services.includes('commandUi')) fn({ get: () => undefined, effect: f => f() }) },
+      get(name) {
+        if (name === 'sidebarRightTabs') return { register: (d) => { tabs.push(d); return () => {} } }
+        if (name === 'sidebarRight') return recording
+        return undefined
+      },
+      locale: { register: () => {}, bind: () => (key => key) },
+      configForms: { get: () => ({ getSnapshot: () => ({}), subscribe: () => () => {} }) },
+      slots: { inject: (_n, fn) => fn(), register: (config, component) => { registered.push({ ...config, component }); return () => {} } },
+    }
+    const bundle = definition.factory(seedRequire, ctx)
+    bundle.apply(ctx)
+    const card = registered.find(entry => entry.name === 'plugins.bundle.config')
+    const buttons = []
+    const walk = (node) => {
+      if (node === null || node === undefined || typeof node !== 'object') return
+      if (Array.isArray(node)) { node.forEach(walk); return }
+      if (typeof node.type === 'function') { walk(node.type({ ...node.props })); return }
+      if (node.props?.type === 'button') buttons.push(node)
+      walk(node.children)
+    }
+    walk(card.component({}))
+    const button = buttons.find(b => (Array.isArray(b.children) ? b.children : [b.children]).includes('cmdOpenPanel'))
+    assert.ok(button, 'the footer open-panel button must render with a sidebar')
+    button.props.onClick()
+    return calls
+  }
+
+  // No session in scope: the unscoped opener is the only applicable path.
+  assert.deepEqual(
+    footerClick({ openTab() {}, openTabIn() {} }),
+    [['tab', 'agy-mode/orchestration']],
+  )
+  // Only the scoped opener exists: without a session it cannot be used, the
+  // click must fail quietly (the button then shows its hint) instead of
+  // throwing or calling the wrong session's panel.
+  assert.deepEqual(footerClick({ openTabIn() {} }), [])
+  // The unscoped opener throws: the failure is contained, nothing propagates.
+  assert.deepEqual(
+    footerClick({ openTab() { throw new Error('no sidebar') }, openTabIn() {} }),
+    [['tab', 'agy-mode/orchestration']],
+  )
+
+  // With a session in scope the scoped opener must be tried FIRST (the stub
+  // React hooks cannot mount the header entry, which needs a loaded config
+  // cache, so the preference order is pinned at the source instead).
+  const source = readFileSync(new URL('../client.js', import.meta.url), 'utf8')
+  const panelStart = source.indexOf('openPanel(sessionId) {')
+  assert.ok(panelStart >= 0)
+  // Slice to the function's own closing `return false` (the first one after
+  // the `sidebar === undefined` guard is not it; take the one before the
+  // store object's end).
+  const bodyEnd = source.indexOf('        },\n      }', panelStart)
+  assert.ok(bodyEnd > panelStart)
+  const body = source.slice(panelStart, bodyEnd)
+  const scopedAt = body.indexOf('openTabIn(sessionId')
+  const unscopedAt = body.indexOf('openTab(ORCH_TAB_KIND)')
+  assert.ok(scopedAt >= 0 && unscopedAt >= 0, 'both openers must be present')
+  assert.ok(scopedAt < unscopedAt, 'the session-scoped opener must come before openTab')
+})
+
+test('the panel shows cached share and thinking tokens when the snapshot carries them (FIX-21)', () => {
+  const { definition, seedRequire } = loadBundle()
+  const registered = []
+  const tabs = []
+  const ctx = makeCtxWithSidebar({ registered, tabs })
+  const exportsObject = definition.factory(seedRequire, ctx)
+  exportsObject.apply(ctx)
+  const body = registered.find(entry => entry.name === 'sidebar.right.pane.tab')
+  const snapshot = {
+    sessionId: 'session-tokens',
+    active: true,
+    seats: [],
+    calls: [
+      { id: 'c1', tier: 'plan', mode: 'plan', state: 'done', ms: 1_000, tokens: { input: 2_000, output: 40, cached: 1_000, thinking: 2_500 } },
+    ],
+    usage: { calls: 1, input: 2_000, output: 40, cached: 1_000, thinking: 2_500 },
+  }
+  const out = { classes: [], texts: [] }
+  renderTree(body.component.preview(snapshot), out)
+  const joined = out.texts.join(' ')
+  assert.match(joined, /50% cached/, 'the per-call cached share must render')
+  assert.match(joined, /2\.5k thinking/, 'per-call thinking tokens must render')
+})
+
+test('the settings card model chips follow the focused tier (FIX-18)', () => {
+  // Real focus transition, driven through a minimal stateful hooks shim:
+  // focusing another tier's model box must move the `.agy-chip-on` highlight
+  // to that tier's saved model. The default loader stub (`useState` always
+  // returns undefined) cannot express this, hence the shim: hook slots are
+  // indexed in render order and reset at each top-level render, which is
+  // enough for this card's deterministic tree.
+  const { definition } = loadBundle()
+  const slots = []
+  const effectDeps = []
+  let cursor = 0
+  const hooks = {
+    useState(init) {
+      const i = cursor++
+      if (!(i in slots)) slots[i] = typeof init === 'function' ? init() : init
+      const set = (v) => { slots[i] = typeof v === 'function' ? v(slots[i]) : v }
+      return [slots[i], set]
+    },
+    useRef(init) {
+      const i = cursor++
+      if (!(i in slots)) slots[i] = { current: init }
+      return slots[i]
+    },
+    useEffect(fn, deps) {
+      const i = cursor++
+      const prev = effectDeps[i]
+      const changed = prev === undefined || deps === undefined || deps.length !== prev.length || deps.some((d, j) => d !== prev[j])
+      if (changed) { effectDeps[i] = deps === undefined ? undefined : [...deps]; fn() }
+    },
+    useCallback(fn) { cursor++; return fn },
+    useSyncExternalStore(_subscribe, get) { cursor++; return get() },
+  }
+  const react = {
+    createElement: (type, props, ...children) => ({ type, props, children }),
+    Fragment: Symbol('Fragment'),
+    ...hooks,
+  }
+  const customRequire = (specifier) => {
+    if (specifier === 'react') return react
+    if (specifier === 'react-dom') return { createPortal: () => null }
+    throw new Error(`client-modules: require("${specifier}") missed the module table`)
+  }
+
+  const registered = []
+  const ctx = {
+    effect(fn) { fn(); return () => {} },
+    locale: { register: () => {}, bind: () => (key => key) },
+    configForms: {
+      get: () => ({
+        getSnapshot: () => ({
+          value: {
+            planModel: 'm-plan', consultModel: 'm-consult', reviewModel: 'm-review',
+            modelCatalog: 'm-plan\nm-consult\nm-review', modelCatalogAt: '',
+          },
+          writable: true,
+        }),
+        subscribe: () => () => {},
+      }),
+    },
+    slots: { inject: (_n, fn) => fn(), register: (config, component) => { registered.push({ ...config, component }); return () => {} } },
+  }
+  const bundle = definition.factory(customRequire, ctx)
+  bundle.apply(ctx)
+  const card = registered.find(entry => entry.name === 'plugins.bundle.config')
+
+  function collect() {
+    cursor = 0
+    const out = { chips: [], inputs: [] }
+    const walk = (node) => {
+      if (node === null || node === undefined || typeof node !== 'object') return
+      if (Array.isArray(node)) { node.forEach(walk); return }
+      if (typeof node.type === 'function') { walk(node.type({ ...node.props })); return }
+      if (typeof node.props?.className === 'string' && node.props.className.includes('agy-chip')) {
+        out.chips.push({ className: node.props.className, label: node.children?.[0] })
+      }
+      if (typeof node.props?.id === 'string' && node.props.id.startsWith('agy-') && node.props.id.endsWith('-model')) {
+        out.inputs.push(node)
+      }
+      walk(node.children)
+    }
+    walk(card.component({}))
+    return out
+  }
+
+  const chipOn = (out, label) => out.chips.find(c => c.label === label)?.className.includes('agy-chip-on') === true
+
+  const first = collect()
+  assert.equal(first.inputs.length, 3, 'one model box per tier')
+  assert.equal(chipOn(first, 'm-plan'), true, 'the default focused tier (plan) lights its chip')
+  assert.equal(chipOn(first, 'm-consult'), false)
+
+  const consultInput = first.inputs.find(input => input.props.id === 'agy-consult-model')
+  assert.ok(consultInput, 'the consult model box must render')
+  consultInput.props.onFocus()
+
+  const second = collect()
+  assert.equal(chipOn(second, 'm-consult'), true, 'focusing the consult box moves the highlight')
+  assert.equal(chipOn(second, 'm-plan'), false, 'the plan chip must stop being highlighted')
+})
+
+/** Stateful hooks shim: slots in render order, reset per top-level render. */
+function makeHooksShim() {
+  const slots = []
+  const effectDeps = []
+  const cleanups = []
+  let cursor = 0
+  const hooks = {
+    useState(init) {
+      const i = cursor++
+      if (!(i in slots)) slots[i] = typeof init === 'function' ? init() : init
+      const set = (v) => { slots[i] = typeof v === 'function' ? v(slots[i]) : v }
+      return [slots[i], set]
+    },
+    useRef(init) {
+      const i = cursor++
+      if (!(i in slots)) slots[i] = { current: init }
+      return slots[i]
+    },
+    useEffect(fn, deps) {
+      const i = cursor++
+      const prev = effectDeps[i]
+      const changed = prev === undefined || deps === undefined || deps.length !== prev.length || deps.some((d, j) => d !== prev[j])
+      if (changed) {
+        effectDeps[i] = deps === undefined ? undefined : [...deps]
+        cleanups[i]?.()
+        cleanups[i] = fn()
+      }
+    },
+    useCallback(fn) { cursor++; return fn },
+    useSyncExternalStore(_subscribe, get) { cursor++; return get() },
+  }
+  return {
+    hooks,
+    begin() { cursor = 0 },
+    unmountAll() { for (const fn of cleanups) { try { fn?.() } catch {} } },
+  }
+}
+
+function loadBundleWithHooks(extraSandbox = {}) {
+  const { definition, sandbox } = loadBundle()
+  // Merge by descriptor, not by value: an accessor such as `visibilityState`
+  // must stay live on the sandbox document the bundle closed over, whereas
+  // `Object.assign` would snapshot it to the value at load time.
+  if (extraSandbox.document !== undefined) {
+    for (const key of Reflect.ownKeys(extraSandbox.document)) {
+      const descriptor = Object.getOwnPropertyDescriptor(extraSandbox.document, key)
+      if (descriptor !== undefined) Object.defineProperty(sandbox.document, key, descriptor)
+    }
+  }
+  if (extraSandbox.window !== undefined) Object.assign(sandbox.window, extraSandbox.window)
+  const shim = makeHooksShim()
+  const react = {
+    createElement: (type, props, ...children) => ({ type, props, children }),
+    Fragment: Symbol('Fragment'),
+    ...shim.hooks,
+  }
+  const customRequire = (specifier) => {
+    if (specifier === 'react') return react
+    if (specifier === 'react-dom') return { createPortal: () => null }
+    throw new Error(`client-modules: require("${specifier}") missed the module table`)
+  }
+  return { definition, customRequire, shim, react }
+}
+
+test('orchestration polling pauses, aborts and resumes with window visibility (FIX-20)', async () => {
+  const tick = () => new Promise(resolve => setImmediate(resolve))
+  const documentState = { visibilityState: 'visible', listeners: new Set() }
+  const visDocument = {
+    get visibilityState() { return documentState.visibilityState },
+    addEventListener: (name, fn) => { if (name === 'visibilitychange') documentState.listeners.add(fn) },
+    removeEventListener: (_name, fn) => { documentState.listeners.delete(fn) },
+    createElement: () => ({ setAttribute() {}, appendChild() {}, remove() {}, style: {}, textContent: '' }),
+    head: { appendChild() {}, removeChild() {} },
+  }
+  const { definition, customRequire, shim } = loadBundleWithHooks({ document: visDocument })
+  const registered = []
+  const tabs = []
+  const fetchCalls = []
+  let pending = null
+  const prevFetch = globalThis.fetch
+  globalThis.fetch = (url, options = {}) => {
+    // Config reads (no signal) are not polls; answer them immediately so
+    // they never become the pending request the visibility flow drives.
+    if (!String(url).includes('/orchestration')) {
+      return Promise.resolve({
+        status: 200,
+        ok: true,
+        headers: { get: () => 'application/json' },
+        json: async () => ({ active: true }),
+      })
+    }
+    const call = { url, signal: options.signal }
+    fetchCalls.push(call)
+    return new Promise((resolve, reject) => {
+      pending = { resolve, reject, call }
+      options.signal?.addEventListener?.('abort', () => {
+        const err = new Error('aborted')
+        err.name = 'AbortError'
+        reject(err)
+      })
+    })
+  }
+  const okResponse = (snapshot) => ({
+    status: 200,
+    ok: true,
+    headers: { get: () => 'application/json' },
+    json: async () => snapshot,
+  })
+  try {
+    const ctx = {
+      effect(fn) { fn(); return () => {} },
+      inject: (services, fn) => { if (services.includes('commandUi')) fn({ get: () => undefined, effect: f => f() }) },
+      get(name) {
+        if (name === 'sidebarRightTabs') return { register: (d) => { tabs.push(d); return () => {} } }
+        if (name === 'sidebarRight') return { openTab() {}, openTabIn() {} }
+        return undefined
+      },
+      locale: { register: () => {}, bind: () => (key => key) },
+      configForms: { get: () => ({ getSnapshot: () => undefined, subscribe: () => () => {} }) },
+      slots: { inject: (_n, fn) => fn(), register: (config, component) => { registered.push({ ...config, component }); return () => {} } },
+    }
+    const bundle = definition.factory(customRequire, ctx)
+    bundle.apply(ctx)
+    const stableTab = {}
+    const Body = registered.find(entry => entry.name === 'sidebar.right.pane.tab')?.component
+    assert.ok(Body, 'the panel body must be registered')
+    const render = () => {
+      shim.begin()
+      const pageEl = Body({ sessionId: 's-vis', visible: true, tab: stableTab })
+      assert.equal(typeof pageEl.type, 'function', 'Body must delegate to OrchestrationPage')
+      return pageEl.type({ ...pageEl.props })
+    }
+
+    // First render kicks off the poll: hooks run effects, fetch starts.
+    render()
+    // Listeners are asserted below via the abort they trigger.
+    assert.ok(fetchCalls.length >= 1, `expected at least one poll, got ${fetchCalls.length}`)
+    const pollsAfterFirstRender = fetchCalls.length
+    for (const call of fetchCalls) assert.ok(call.signal, 'every poll fetch must carry an AbortSignal')
+    const firstSignal = fetchCalls[fetchCalls.length - 1].signal
+    assert.ok(firstSignal, 'the poll fetch must carry an AbortSignal')
+
+    const fireVisibility = () => {
+      // Re-render once so the effect (and its listener registration) has run
+      // in this shim pass before the visibility flip is dispatched.
+      render()
+      for (const fn of [...documentState.listeners]) fn()
+    }
+
+    // Hide while the request is in flight: it must be aborted, and the
+    // AbortError must not flip the panel into the unavailable state.
+    documentState.visibilityState = 'hidden'
+    fireVisibility()
+    const liveSignal = fetchCalls[fetchCalls.length - 1].signal
+    assert.equal(liveSignal.aborted, true, 'hiding the window must abort the in-flight poll')
+    await tick(); await tick()
+    const hiddenRender = render()
+    assert.equal(collectTexts(hiddenRender).includes('orchUnavailable'), false, 'AbortError must not flip the panel into the unavailable state')
+    assert.equal(fetchCalls.length, pollsAfterFirstRender, 'no new poll may start while hidden')
+
+    // Back to visible: an immediate poll starts. Recovery goes through
+    // `schedule(0)`, i.e. a real 0ms timer, so wait long enough for it to
+    // fire before asserting (two immediates can elapse before a timer).
+    documentState.visibilityState = 'visible'
+    fireVisibility()
+    await new Promise(resolve => setTimeout(resolve, 25))
+    assert.ok(fetchCalls.length > pollsAfterFirstRender, 'returning to visible must poll immediately')
+    // Answer it with an idle (not live) snapshot; the panel then renders.
+    // The payload mirrors `buildOrchestrationSnapshot`'s current-session
+    // shape, so `forSession`/`current` and the non-empty panel branch are
+    // exercised rather than the loading placeholder.
+    pending.resolve(okResponse({
+      sessionId: 's-vis',
+      active: true,
+      preset: 'agy',
+      turn: 1,
+      turnOpen: false,
+      live: { status: 'idle' },
+      seats: [],
+      steps: [],
+      calls: [],
+      reviewHistory: [],
+      derived: { calls: false, reviews: false, plan: false, gate: false },
+      updatedAt: 1,
+    }))
+    // Fetch resolution -> `response.json()` -> setData spans several
+    // microtasks; drain them, then re-render. The re-render itself must not
+    // supersede the just-landed poll: `render()` does not abort in-flight
+    // requests, only visibility changes and a new poll do.
+    for (let i = 0; i < 5; i += 1) await tick()
+    const shown = render()
+    const texts = collectTexts(shown)
+    assert.ok(texts.includes('orchSeats') && texts.includes('orchBudget'), `the panel must render after polling resumes, got: ${texts.join('|')}`)
+
+    // 404 classification flows through the same hook: a JSON
+    // "session not found" lands in the quiet empty state, not unavailable.
+    // Recovery is a 0ms timer again, so wait for the poll before answering.
+    documentState.visibilityState = 'hidden'
+    fireVisibility()
+    documentState.visibilityState = 'visible'
+    fireVisibility()
+    await new Promise(resolve => setTimeout(resolve, 25))
+    pending?.resolve({
+      status: 404,
+      ok: false,
+      headers: { get: () => 'application/json' },
+      json: async () => ({ error: 'session not found' }),
+    })
+    for (let i = 0; i < 5; i += 1) await tick()
+    const emptyRender = render()
+    assert.equal(collectTexts(emptyRender).includes('orchUnavailable'), false, 'a session-not-found 404 must not show the unavailable hint')
+  } finally {
+    shim.unmountAll()
+    if (prevFetch === undefined) delete globalThis.fetch
+    else globalThis.fetch = prevFetch
+  }
+})
+
+function collectTexts(node, out = []) {
+  if (node === null || node === undefined || typeof node !== 'object') return out
+  if (Array.isArray(node)) { node.forEach(n => collectTexts(n, out)); return out }
+  if (typeof node.type === 'function') { collectTexts(node.type({ ...node.props }), out); return out }
+  // Fragments (symbol type) carry their children without a DOM node; the
+  // loaded panel returns one wrapping the view and the dialog host.
+  if (typeof node.type === 'symbol') {
+    for (const child of node.children ?? []) {
+      if (typeof child === 'string' || typeof child === 'number') out.push(String(child))
+      else collectTexts(child, out)
+    }
+    return out
+  }
+  if (typeof node.type === 'string') {
+    for (const child of node.children ?? []) {
+      if (typeof child === 'string' || typeof child === 'number') out.push(String(child))
+      else collectTexts(child, out)
+    }
+  }
+  return out
+}
+
+test('CallRow and StepRow expand from the keyboard, and the footer hint renders on failure (FIX-26)', () => {
+  const { definition, customRequire, shim } = loadBundleWithHooks()
+  const registered = []
+  const tabs = []
+  const ctx = {
+    effect(fn) { fn(); return () => {} },
+    inject: (services, fn) => { if (services.includes('commandUi')) fn({ get: () => undefined, effect: f => f() }) },
+    get(name) {
+      if (name === 'sidebarRightTabs') return { register: (d) => { tabs.push(d); return () => {} } }
+      if (name === 'sidebarRight') return { openTab() { throw new Error('no sidebar') }, openTabIn() { throw new Error('no sidebar') } }
+      return undefined
+    },
+    locale: { register: () => {}, bind: () => (key => key) },
+    configForms: { get: () => ({ getSnapshot: () => ({}), subscribe: () => () => {} }) },
+    slots: { inject: (_n, fn) => fn(), register: (config, component) => { registered.push({ ...config, component }); return () => {} } },
+  }
+  const bundle = definition.factory(customRequire, ctx)
+  bundle.apply(ctx)
+  const tabEntry = registered.find(entry => entry.name === 'sidebar.right.pane.tab')
+  assert.ok(tabEntry)
+
+  const findKeyHandlers = (root) => {
+    const handlers = []
+    const walk = (node) => {
+      if (node === null || node === undefined || typeof node !== 'object') return
+      if (Array.isArray(node)) { node.forEach(walk); return }
+      if (typeof node.type === 'function') { walk(node.type({ ...node.props })); return }
+      if (typeof node.props?.onKeyDown === 'function') handlers.push(node.props.onKeyDown)
+      walk(node.children)
+    }
+    walk(root)
+    return handlers
+  }
+
+  const snapshot = {
+    sessionId: 's-kbd',
+    active: true,
+    seats: [],
+    calls: [{ id: 'c1', tier: 'plan', mode: 'plan', state: 'error', error: 'boom detail' }],
+    steps: [{ id: 's1', seat: 'executor', tool: 'bash', brief: 'npm test', state: 'ERROR', detail: 'exit 1' }],
+  }
+  shim.begin()
+  const panel = tabEntry.component.preview(snapshot)
+  const handlers = findKeyHandlers(panel)
+  assert.ok(handlers.length >= 2, `expected CallRow and StepRow keyboard handlers, got ${handlers.length}`)
+  let prevented = 0
+  handlers[0]({ key: 'Enter', preventDefault: () => { prevented += 1 } })
+  assert.equal(prevented, 1)
+
+  // Footer: with every opener throwing, openPanel returns false and the
+  // hint text must render instead of the normal hint.
+  const card = registered.find(entry => entry.name === 'plugins.bundle.config')
+  const findButton = (root) => {
+    let found
+    const walk = (node) => {
+      if (found !== undefined || node === null || node === undefined || typeof node !== 'object') return
+      if (Array.isArray(node)) { node.forEach(walk); return }
+      if (typeof node.type === 'function') { walk(node.type({ ...node.props })); return }
+      if (node.props?.type === 'button' && Array.isArray(node.children) && node.children.includes('cmdOpenPanel')) found = node
+      walk(node.children)
+    }
+    walk(root)
+    return found
+  }
+  shim.begin()
+  let tree = card.component({})
+  const button = findButton(tree)
+  assert.ok(button, 'the footer button must render')
+  shim.begin()
+  button.props.onClick()
+  shim.begin()
+  tree = card.component({})
+  const texts = []
+  const textWalk = (node) => {
+    if (node === null || node === undefined || typeof node !== 'object') return
+    if (Array.isArray(node)) { node.forEach(textWalk); return }
+    if (typeof node.type === 'function') { textWalk(node.type({ ...node.props })); return }
+    for (const child of node.children ?? []) {
+      if (typeof child === 'string' || typeof child === 'number') texts.push(String(child))
+      else textWalk(child)
+    }
+  }
+  textWalk(tree)
+  assert.ok(texts.includes('orchOpenFailedHint'), `expected the open-failed hint, got: ${texts.join('|')}`)
+  void tabs
+})

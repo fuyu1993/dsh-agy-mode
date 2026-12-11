@@ -1953,6 +1953,66 @@ test('dynamic startup policy respects skipStartupQuestions toggle', async () => 
   assert.match(provider(), /Startup confirmation is enabled/)
 })
 
+test('startup policy variable reflects session-level routes and budget (FIX-25)', async () => {
+  const { createReader } = await import('../config-model.js')
+  const reader = createReader({
+    planModel: { get: () => 'gemini-4-neon' },
+    planEffort: { get: () => 'high' },
+    defaultAllowSubagents: { get: () => true },
+    defaultMaxChildren: { get: () => 2 },
+    defaultMaxDepth: { get: () => 1 },
+    skipStartupQuestions: { get: () => true },
+  })
+  const vars = new Map()
+  const contexts = []
+  const systemPrompt = {
+    variable: (name, fn) => { vars.set(name, fn); return () => vars.delete(name) },
+    context: (entry) => { contexts.push(entry); return () => {} },
+  }
+  const { ctx, callTool } = makeMockCtx()
+  const baseGet = ctx.get
+  ctx.get = name => (name === 'agyModeDefaults' ? reader : (name === 'systemPrompt' ? systemPrompt : baseGet(name)))
+  apply(ctx)
+  const provider = vars.get('agy_startup_policy')
+  const root = makeAgent({ id: 'root-policy', depth: 0 })
+
+  // No assembly context at all: the global defaults are shown, as before.
+  assert.match(provider(), /gemini-4-neon/)
+  assert.match(provider(undefined), /gemini-4-neon/)
+  assert.match(provider({}), /gemini-4-neon/)
+
+  // After a session-level override, an assembly for that session shows it.
+  await callTool('agy_routes', { planModel: 'session-plan-model', planEffort: 'low' }, root.agent)
+  await callTool('agy_delegation_budget', { allow: true, maxChildren: 3, maxDepth: 2 }, root.agent)
+  const scoped = provider({ agent: root.agent, scope: root.agent })
+  assert.match(scoped, /session-plan-model/)
+  // The budget line now comes from the session override, not the defaults.
+  assert.match(scoped, /max 3 concurrent, depth 2/)
+
+  // A different session still sees the global defaults.
+  const other = makeAgent({ id: 'root-other', depth: 0 })
+  assert.match(provider({ agent: other.agent }), /gemini-4-neon \/ high/)
+})
+
+test('agy_delegation_budget followed by agy_routes republishes the shared record (FIX-24)', async () => {
+  const { createRuntimeState } = await import('../config-runtime.js')
+  const runtimeState = createRuntimeState()
+  const { ctx, callTool } = makeMockCtx({ runtimeState })
+  apply(ctx, { retries: 0 })
+  const agent = makeAgent({ id: 'root-sync', depth: 0 }).agent
+
+  // Budget first: the record the panel reads gains the new budget at once.
+  await callTool('agy_delegation_budget', { allow: true, maxChildren: 4, maxDepth: 2 }, agent)
+  let record = runtimeState.getRecord('root-sync')
+  assert.deepEqual(record.budget, { allow: true, maxChildren: 4, maxDepth: 2 })
+
+  // Routes next: still synced (budget survives, gate fields land too).
+  await callTool('agy_routes', { planModel: 'p-model', planEffort: 'low' }, agent)
+  record = runtimeState.getRecord('root-sync')
+  assert.deepEqual(record.budget, { allow: true, maxChildren: 4, maxDepth: 2 })
+  assert.equal(record.gate.state, 'clean')
+})
+
 test('agy_consult(mode: "review") routes to the review tier', async () => {
   const root = makeAgent({ id: 'root-rev-route', depth: 0 })
   const seenArgv = []

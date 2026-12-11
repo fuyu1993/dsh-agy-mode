@@ -95,6 +95,9 @@ export const Config = z.object({
   modelCatalog: z.string().default('').volatile(),
   /** When the catalog was read, so the page can say how fresh it is. */
   modelCatalogAt: z.string().default('').volatile(),
+  // No `modelProbeNonce`: the refresh is a POST to the config route, not a
+  // volatile field a timer polls (that nonce made the Host poll every second
+  // to serve one button press, so it was removed in 0.8.2).
   /**
    * Optional executable override for an `agy` outside PATH.
    *
@@ -104,8 +107,6 @@ export const Config = z.object({
    */
   command: z.string().default('').volatile()
     .description('agy 可执行文件路径。留空使用 PATH 中的 agy；「重新读取本机模型」与工具调用共用此路径。'),
-  /** Set by the page's refresh control; any change triggers one probe. */
-  modelProbeNonce: z.string().default('').volatile(),
 })
 
 /**

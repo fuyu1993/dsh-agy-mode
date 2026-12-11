@@ -286,13 +286,19 @@ export function parseReviewText(rawText) {
     if (/^Fix every blocker and major/i.test(line)) continue
     if (!seenFinding && line.trim().length > 0) summaryLines.push(line.trim())
   }
-  // `renderReview` appends the location as `- [major] problem (file:12)`.
+  // `renderReview` appends the location as `- [major] problem (file:12)`;
+  // a finding whose location carries no line still parses as `- [minor] problem (file.js)`.
+  // A trailing parenthetical only counts as a location when it looks like a
+  // path and (for the line form) ends in `:digits` — otherwise it is prose
+  // such as `- [minor] Missing check (edge case)` and stays in the problem.
+  const looksLikePath = token => /^\S+$/.test(token) && (token.includes('/') || token.includes('\\') || /\.[A-Za-z0-9]{1,10}(?::\d+)?$/.test(token))
   for (const finding of findings) {
-    const located = /^(.*)\s\(([^()]+?):(\d+)\)$/.exec(finding.problem)
+    const located = /^(.*)\s\(([^()]+?)(?::(\d+))?\)$/.exec(finding.problem)
     if (located === null) continue
+    if (located[3] === undefined && !looksLikePath(located[2])) continue
     finding.problem = located[1]
     finding.file = located[2]
-    finding.line = Number(located[3])
+    if (located[3] !== undefined) finding.line = Number(located[3])
   }
   return {
     ...verdict === undefined ? {} : { verdict },
@@ -318,6 +324,10 @@ export function parseReviewText(rawText) {
 export function callsFromEvents(events, options = {}) {
   const limit = Number.isFinite(options.limit) ? Math.max(1, Math.trunc(options.limit)) : MAX_DERIVED_CALLS
   const open = new Map()
+  // Tool name per open call, kept beside the entry: a review-mode `agy_consult`
+  // shares tier/mode with `agy_review`, so only the name tells them apart when
+  // deciding whose result text may be parsed for a verdict.
+  const toolNames = new Map()
   const calls = []
   for (let index = 0; index < events.length; index += 1) {
     const event = events[index]
@@ -339,6 +349,7 @@ export function callsFromEvents(events, options = {}) {
         derived: true,
       }
       open.set(data.callId, entry)
+      toolNames.set(data.callId, data.name)
       calls.push(entry)
       continue
     }
@@ -347,6 +358,8 @@ export function callsFromEvents(events, options = {}) {
     const entry = typeof callId === 'string' ? open.get(callId) : undefined
     if (entry === undefined) continue
     open.delete(callId)
+    const toolName = toolNames.get(callId)
+    toolNames.delete(callId)
     const failed = event.data?.message?.isError === true
     entry.state = failed ? 'error' : 'done'
     if (typeof event.time === 'number') {
@@ -356,7 +369,9 @@ export function callsFromEvents(events, options = {}) {
     if (failed) {
       const detail = oneLine(toolResultText(event.data?.message), 600)
       if (detail.length > 0) entry.error = detail
-    } else if (entry.tier === 'review') {
+    } else if (entry.mode === 'review' && toolName === 'agy_review') {
+      // Only the review tool's own verdict counts: a review-mode consult can
+      // quote review-shaped prose that is not a verdict.
       const parsed = parseReviewText(toolResultText(event.data?.message))
       if (parsed.verdict !== undefined) entry.verdict = parsed.verdict
     }
@@ -463,10 +478,21 @@ export function planFromEvents(events) {
  */
 export function gateFromEvents(events, options = {}) {
   const reviews = reviewsFromEvents(events)
+  // Correlate calls with results: a mutating call whose result reports failure
+  // changed nothing, so it must not dirty the gate. A call with no result in
+  // the log at all still counts (its outcome is simply unknown).
+  const failedCalls = new Set()
+  for (const event of events) {
+    if (event?.type !== 'tool/result') continue
+    if (event.data?.message?.isError !== true) continue
+    const callId = event.data?.message?.toolCallId
+    if (typeof callId === 'string') failedCalls.add(callId)
+  }
   let lastMutationAt
   for (const event of events) {
     if (event?.type !== 'tool/call') continue
     if (!MUTATING_TOOLS.has(event.data?.name)) continue
+    if (typeof event.data?.callId === 'string' && failedCalls.has(event.data.callId)) continue
     if (typeof event.time !== 'number') continue
     if (lastMutationAt === undefined || event.time > lastMutationAt) lastMutationAt = event.time
   }

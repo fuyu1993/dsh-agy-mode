@@ -972,12 +972,29 @@ export function apply(ctx, config = {}) {
     if (systemPrompt === undefined || typeof systemPrompt.variable !== 'function' || typeof systemPrompt.context !== 'function') {
       return () => {}
     }
-    const disposeVar = systemPrompt.variable('agy_startup_policy', () => {
-      const plan = resolveTierRoute(undefined, 'plan')
-      const consult = resolveTierRoute(undefined, 'consult')
-      const review = resolveTierRoute(undefined, 'review')
+    // The provider receives the assembly context: `agent` is the task being
+    // assembled for, so per-session `agy_routes` / `agy_delegation_budget`
+    // overrides are honoured instead of silently showing the global defaults.
+    // Older hosts call the provider with no argument; `rootIdOf` needs a
+    // session-shaped agent, so anything unrecognised falls back to the
+    // global defaults.
+    const rootIdForAssembly = (assemblyContext) => {
+      const agent = assemblyContext?.agent
+      if (agent === undefined || agent === null || typeof agent !== 'object') return undefined
+      if (agent.session === undefined || typeof agent.session !== 'object') return undefined
+      try {
+        return rootIdOf(agent)
+      } catch {
+        return undefined
+      }
+    }
+    const disposeVar = systemPrompt.variable('agy_startup_policy', (assemblyContext) => {
+      const rootId = rootIdForAssembly(assemblyContext)
+      const plan = resolveTierRoute(rootId, 'plan')
+      const consult = resolveTierRoute(rootId, 'consult')
+      const review = resolveTierRoute(rootId, 'review')
       const fmt = tier => `${tier.model ?? '(cli default)'} / ${tier.effort ?? '(model default)'}`
-      const budget = ctx.get('agyModeDefaults')?.delegation?.()
+      const budget = effectiveDelegationBudget(rootId)
       const budgetLine = budget === undefined
         ? 'not configured yet'
         : (budget.allow ? `allowed (max ${budget.maxChildren} concurrent, depth ${budget.maxDepth})` : 'disabled')
@@ -2190,6 +2207,9 @@ export function apply(ctx, config = {}) {
         },
       }
       boundedSet(routes, rootId, next)
+      // Republish immediately so the panel's seat rows show the new routes
+      // now, not at the next gate transition.
+      syncOrchestration(rootId)
       const fmt = (tier) => {
         const resolved = reconcileEffort(tier.model, tier.effort)
         return `${resolved.model ?? '(cli default)'} / ${resolved.effort ?? resolved.implied ?? '(model default)'}`
@@ -2235,7 +2255,11 @@ export function apply(ctx, config = {}) {
       const maxDepth = Math.max(0, Math.trunc(args.maxDepth))
       const allow = Boolean(args.allow) && maxChildren > 0 && maxDepth > 0
       const budget = { allow, maxChildren, maxDepth }
-      boundedSet(budgets, rootIdOf(exec.agent), budget)
+      const rootId = rootIdOf(exec.agent)
+      boundedSet(budgets, rootId, budget)
+      // Same reason as `agy_routes`: the panel reads the shared record, so
+      // write the new budget there at once.
+      syncOrchestration(rootId)
       return budget
     },
   })

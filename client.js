@@ -2,13 +2,15 @@ window.__ModuleLoader__.load({
   id: 'dsh-agy-mode',
   factory: (require) => {
     /**
-     * Antigravity planner mode — browser half.
+     * Antigravity planner mode — browser half. Surfaces: the Plugins-page
+     * settings card, the quick-config pill and dialog (header / hero / panel
+     * hosts), the `/agy` slash command, the inline `agy_consult` /
+     * `agy_review` tool cards, and the right-sidebar orchestration panel.
      *
-     * One surface: the model and reasoning-effort card on this bundle's page in
-     * Plugins. The tool half of this plugin lives inside the agent preset and
-     * has no UI; the values edited here reach it through the Host row
-     * `agy-planner-config`, which republishes them for the preset row to read on
-     * the next call.
+     * The values edited on any of these surfaces reach the tool half of this
+     * plugin (which lives inside the agent preset) through the Host row
+     * `agy-planner-config`, which republishes them for the preset row to read
+     * on the next call.
      *
      * Plain JavaScript on purpose: nothing from a Harness Client package is
      * imported, every colour is a `--dsw-alias-*` token with a `light-dark`
@@ -192,6 +194,7 @@ window.__ModuleLoader__.load({
       orchTodoDone: '完成',
       orchSettingsTitle: '编排面板',
       orchSettingsHint: '在反重力规划模式的任务里，从会话标题栏的「编排」入口打开：席位、质量闸门、agy 计划、评审、调用轨迹与步骤流都在那一页。',
+      orchOpenFailedHint: '打不开编排面板：当前没有可用的侧边栏，或本次任务不在反重力规划模式。',
       cmdOpenPanel: '打开编排面板',
       cmdOpenPanelDetail: '查看 agy 席位、质量闸门、调用轨迹与步骤流',
     }
@@ -334,6 +337,7 @@ window.__ModuleLoader__.load({
       orchTodoDone: 'done',
       orchSettingsTitle: 'Orchestration panel',
       orchSettingsHint: 'In an Antigravity planner task, open it from the "Orchestrate" entry in the session header: seats, quality gate, agy plan, reviews, call trail and step flow live there.',
+      orchOpenFailedHint: 'Could not open the orchestration panel: no sidebar is available, or this task is not in Antigravity planner mode.',
       cmdOpenPanel: 'Open orchestration panel',
       cmdOpenPanelDetail: 'See agy seats, quality gate, call trail and step flow',
     }
@@ -455,8 +459,12 @@ window.__ModuleLoader__.load({
         }
       }
 
-      /** Which tier a click in the model list fills in. */
-      const focusedTier = useRef('plan')
+      /**
+       * Which tier a click in the model list fills in. State, not a ref:
+       * focusing another tier's model box must re-render so the chip that
+       * matches that tier's saved model lights up again.
+       */
+      const [focusedTier, setFocusedTier] = useState('plan')
 
       /**
        * Ask the Host row to re-read `agy models`.
@@ -501,7 +509,7 @@ window.__ModuleLoader__.load({
           catalog,
           writable,
           save,
-          onFocusTier: (tierId) => { focusedTier.current = tierId },
+          onFocusTier: (tierId) => { setFocusedTier(tierId) },
         })),
         h('div', { className: 'agy-tier' },
           h('div', { className: 'agy-row' },
@@ -590,10 +598,10 @@ window.__ModuleLoader__.load({
               ...catalog.map(id => h('button', {
                 key: id,
                 type: 'button',
-                className: `agy-chip${value[`${focusedTier.current}Model`] === id ? ' agy-chip-on' : ''}`,
+                className: `agy-chip${value[`${focusedTier}Model`] === id ? ' agy-chip-on' : ''}`,
                 disabled: !writable,
                 title: t.t('fillModelHint'),
-                onClick: () => { void save(`${focusedTier.current}Model`, id) },
+                onClick: () => { void save(`${focusedTier}Model`, id) },
               }, id)),
             ),
           catalog.length > 0 && typeof value.modelCatalogAt === 'string' && value.modelCatalogAt.length > 0
@@ -690,8 +698,10 @@ window.__ModuleLoader__.load({
 .agy-btn-primary{background:var(--dsw-alias-brand-primary,#247bbf);border-color:var(--dsw-alias-brand-primary,#247bbf);color:#fff}
 .agy-btn-primary:hover:not(:disabled){opacity:.9;background:var(--dsw-alias-brand-primary,#247bbf)}
 .agy-tool{display:flex;flex-direction:column;gap:6px;margin:2px 0;font-size:12px;line-height:18px;color:var(--dsw-alias-label-primary,light-dark(#0f1115,#f9fafb))}
-.agy-tool-head{display:flex;align-items:center;gap:8px;width:100%;padding:6px 10px;border:1px solid var(--dsw-alias-border-secondary,light-dark(#e3e6ec,#2c313c));border-radius:8px;background:var(--dsw-alias-bg-layer-2,light-dark(#f7f8fa,#1a1e26));color:inherit;font:inherit;text-align:left;cursor:pointer}
+.agy-tool-head{display:flex;align-items:center;gap:8px;width:100%;box-sizing:border-box;padding:6px 10px;border:1px solid var(--dsw-alias-border-secondary,light-dark(#e3e6ec,#2c313c));border-radius:8px;background:var(--dsw-alias-bg-layer-2,light-dark(#f7f8fa,#1a1e26));color:inherit;font:inherit;text-align:left;cursor:pointer}
 .agy-tool-head-static{cursor:default}
+.agy-tool-head-stack{flex-wrap:wrap}
+.agy-tool-head-stack .agy-tool-meta{flex-basis:auto}
 .agy-tool-head:hover:not(.agy-tool-head-static){background:var(--dsw-alias-bg-layer-3,light-dark(#eef1f6,#21262f))}
 .agy-tool-badge{display:inline-flex;align-items:center;padding:1px 6px;border-radius:4px;font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:.02em;flex:none;background:var(--dsw-alias-bg-layer-1,light-dark(#ffffff,#12151b));border:1px solid var(--dsw-alias-border-primary,light-dark(#d7dbe3,#353b48))}
 .agy-tool-badge-plan{color:var(--dsw-alias-brand-primary,#247bbf)}
@@ -731,7 +741,7 @@ window.__ModuleLoader__.load({
 .agy-orch-sec-hint{font-size:10px;color:var(--dsw-alias-label-tertiary,light-dark(#7b8291,#8f96a5))}
 .agy-orch-sub{font-size:11px;line-height:16px;color:var(--dsw-alias-label-tertiary,light-dark(#7b8291,#8f96a5))}
 .agy-orch-seats{display:flex;flex-direction:column;gap:4px}
-.agy-orch-seat{display:flex;align-items:center;gap:8px;width:100%;padding:5px 8px;border:1px solid var(--dsw-alias-border-secondary,light-dark(#e3e6ec,#2c313c));border-radius:7px;background:var(--dsw-alias-bg-layer-2,light-dark(#f7f8fa,#1a1e26));color:inherit;font:inherit;font-size:11px;text-align:left;cursor:pointer}
+.agy-orch-seat{display:flex;align-items:center;gap:8px;width:100%;box-sizing:border-box;padding:5px 8px;border:1px solid var(--dsw-alias-border-secondary,light-dark(#e3e6ec,#2c313c));border-radius:7px;background:var(--dsw-alias-bg-layer-2,light-dark(#f7f8fa,#1a1e26));color:inherit;font:inherit;font-size:11px;text-align:left;cursor:pointer}
 .agy-orch-seat:hover{background:var(--dsw-alias-bg-layer-3,light-dark(#eef1f6,#21262f))}
 .agy-orch-seat[data-live="true"]{border-color:var(--dsw-alias-state-success-primary,light-dark(#1a7f4b,#5ac489))}
 .agy-orch-seat-label{flex:none;width:34px;font-weight:600;color:var(--dsw-alias-label-secondary,light-dark(#5c6270,#a8aebc))}
@@ -780,6 +790,8 @@ window.__ModuleLoader__.load({
 .agy-orch-call-tier[data-tier="plan"]{color:var(--dsw-alias-brand-primary,#247bbf)}
 .agy-orch-call-tier[data-tier="review"]{color:var(--dsw-alias-state-warning-primary,light-dark(#b45309,#d9a441))}
 .agy-orch-call-model{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--dsw-alias-font-family-mono,ui-monospace,monospace);font-size:10px;color:var(--dsw-alias-label-tertiary,light-dark(#7b8291,#8f96a5))}
+.agy-orch-call-head:focus-visible{outline:2px solid var(--dsw-alias-brand-primary,#247bbf);outline-offset:1px}
+.agy-orch-step:focus-visible{outline:2px solid var(--dsw-alias-brand-primary,#247bbf);outline-offset:1px}
 .agy-orch-call-ms,.agy-orch-call-tokens{flex:none;font-size:10px;font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-tertiary,light-dark(#7b8291,#8f96a5))}
 .agy-orch-call-state{flex:none;width:12px;text-align:center;font-size:10px}
 .agy-orch-call-state[data-state="error"]{color:var(--dsw-alias-state-danger-primary,light-dark(#b3261e,#e0736b))}
@@ -824,6 +836,40 @@ window.__ModuleLoader__.load({
         .map(part => (part?.type === 'text' ? String(part.text ?? '') : ''))
         .filter(Boolean)
         .join('\n')
+    }
+
+    /**
+     * Toggle an expandable row from the keyboard (Enter / Space).
+     *
+     * The rows are plain divs with `role="button"`, so without this the
+     * keyboard stops at them: focusable, but inert.
+     * @param event - the keydown event.
+     * @param toggle - flips the row's open state.
+     */
+    function toggleOnKey(event, toggle) {
+      if (event?.key !== 'Enter' && event?.key !== ' ') return
+      event.preventDefault?.()
+      toggle()
+    }
+
+    /**
+     * Whether an orchestration fetch answered "no such session" (404) rather
+     * than "this host build has no orchestration route" (also 404).
+     *
+     * The host answers JSON `{ error: 'session not found' }` for the first;
+     * the second is whatever an older host's catch-all returns. Only the
+     * JSON shape may be treated as the quiet empty state — anything else
+     * must surface the restart hint.
+     * @param response - the fetch Response.
+     * @param body - the parsed JSON body, if any.
+     */
+    function isSessionMissing404(response, body) {
+      if (response?.status !== 404) return false
+      const contentType = typeof response.headers?.get === 'function'
+        ? String(response.headers.get('content-type') ?? '')
+        : ''
+      if (contentType.length > 0 && !contentType.includes('application/json')) return false
+      return body?.error === 'session not found'
     }
 
     /** Parse `agy_review`'s rendered text back into verdict, summary, findings, and footer. */
@@ -1044,13 +1090,25 @@ window.__ModuleLoader__.load({
         openPanel(sessionId) {
           const sidebar = serviceOf(ctx, 'sidebarRight')
           if (sidebar === undefined) return false
+          // Scoped first: `openTab` targets whatever session the sidebar is
+          // already showing, which is wrong when the caller means another
+          // session (the panel is per-session). Only fall back to the
+          // unscoped opener when no scoped one is available.
+          if (typeof sessionId === 'string' && sessionId.length > 0 && typeof sidebar.openTabIn === 'function') {
+            try {
+              sidebar.openTabIn(sessionId, ORCH_TAB_KIND)
+              return true
+            } catch {
+              // Fall through to the unscoped opener.
+            }
+          }
           try {
             if (typeof sidebar.openTab === 'function') {
               sidebar.openTab(ORCH_TAB_KIND)
               return true
             }
           } catch {
-            // Fall through to the explicitly-session-scoped opener.
+            // Fall through to the scoped opener.
           }
           try {
             if (typeof sidebar.openTabIn === 'function' && typeof sessionId === 'string' && sessionId.length > 0) {
@@ -1075,9 +1133,10 @@ window.__ModuleLoader__.load({
       // configuration UI reaches the Host through `/api/agy-mode`.
       inject: ['slots', 'locale', 'configForms'],
       // Pure decisions exposed for `node --test`: the loader consumes only
-      // `name`, `inject` and `apply`, and these two are worth pinning without a
-      // live GUI (dialog host choice, review index clamping).
-      internals: { pickDialogHost, clampReviewIndex },
+      // `name`, `inject` and `apply`, and these are worth pinning without a
+      // live GUI (dialog host choice, review index clamping, keyboard toggle,
+      // 404 classification).
+      internals: { pickDialogHost, clampReviewIndex, toggleOnKey, isSessionMissing404 },
 
       apply(ctx) {
         ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'agy-mode:dictionaries')
@@ -1443,7 +1502,7 @@ window.__ModuleLoader__.load({
             const metaParts = [modelText, t('toolRunning')]
             if (secs >= 15) metaParts.push(t('toolInterruptHint'))
             return h('div', { className: 'agy-tool' },
-              h('div', { className: 'agy-tool-head agy-tool-head-static', role: 'status' },
+              h('div', { className: 'agy-tool-head agy-tool-head-static agy-tool-head-stack', role: 'status' },
                 h('span', { className: 'agy-tool-live-dot', 'aria-hidden': true }),
                 h('span', { className: `agy-tool-badge agy-tool-badge-${tier}` }, tierLabel),
                 h('span', { className: 'agy-tool-title' }, toolName),
@@ -1737,9 +1796,15 @@ window.__ModuleLoader__.load({
           const tier = call?.tier === 'plan' ? t('tierPlanBadge') : (call?.tier === 'consult' ? t('tierQuickBadge') : t('tierReviewBadge'))
           const model = [call?.model, call?.effort].filter(Boolean).join(' · ')
           const tokens = call?.tokens
+          // Same shape as the host's `costLine`: cached is a subset of input
+          // (`cache_read_tokens` ⊂ `input_tokens`), so the share is capped.
           const tokenBits = tokens === undefined || tokens === null
             ? []
-            : [`${formatCount(tokens.input)} in`, `${formatCount(tokens.output)} out`]
+            : [
+                `${formatCount(tokens.input)} in${typeof tokens.cached === 'number' && tokens.input > 0 ? ` (${Math.min(100, Math.round((tokens.cached / tokens.input) * 100))}% cached)` : ''}`,
+                `${formatCount(tokens.output)} out`,
+                ...(typeof tokens.thinking === 'number' && tokens.thinking > 0 ? [`${formatCount(tokens.thinking)} thinking`] : []),
+              ]
           const error = typeof call?.error === 'string' && call.error.length > 0 ? call.error : undefined
           const state = call?.state === 'error'
             ? 'error'
@@ -1759,6 +1824,7 @@ window.__ModuleLoader__.load({
                     tabIndex: 0,
                     'aria-expanded': open,
                     onClick: () => setOpen(value => !value),
+                    onKeyDown: (event) => toggleOnKey(event, () => setOpen(value => !value)),
                   }),
             }, [
               h('span', { className: 'agy-orch-call-tier', key: 'tier', 'data-tier': call?.tier ?? 'consult' }, tier),
@@ -1823,6 +1889,7 @@ window.__ModuleLoader__.load({
                   tabIndex: 0,
                   'aria-expanded': open,
                   onClick: () => setOpen(value => !value),
+                  onKeyDown: (event) => toggleOnKey(event, () => setOpen(value => !value)),
                 }),
           }, [
             h('span', {
@@ -1876,8 +1943,9 @@ window.__ModuleLoader__.load({
             ? []
             : [
                 `${formatCount(usage.calls)} ${t('orchCallsUnit')}`,
-                `${formatCount(usage.input)} in`,
+                `${formatCount(usage.input)} in${typeof usage.cached === 'number' && usage.input > 0 ? ` (${Math.min(100, Math.round((usage.cached / usage.input) * 100))}% cached)` : ''}`,
                 `${formatCount(usage.output)} out`,
+                ...(typeof usage.thinking === 'number' && usage.thinking > 0 ? [`${formatCount(usage.thinking)} thinking`] : []),
               ]
           return h('div', { className: 'agy-orch' }, [
             h('div', { className: 'agy-orch-head', key: 'head' }, [
@@ -2013,6 +2081,12 @@ window.__ModuleLoader__.load({
             }
             let cancelled = false
             let timer
+            let controller
+            const isHidden = () => typeof document !== 'undefined' && document.visibilityState === 'hidden'
+            const abortInFlight = () => {
+              try { controller?.abort() } catch {}
+              controller = undefined
+            }
             setData(previous => previous.forSession === sessionId && previous.loaded
               ? { ...previous, unavailable: false }
               : { loaded: false, forSession: sessionId, snapshot: undefined, unavailable: false })
@@ -2024,18 +2098,34 @@ window.__ModuleLoader__.load({
             }
 
             async function load() {
+              if (cancelled || isHidden()) return
+              // Supersede any request still settling: abort it first so its
+              // late result cannot overwrite this one's, and keep the slot
+              // identity so its `finally` cannot clear our controller.
+              abortInFlight()
+              controller = typeof AbortController === 'function' ? new AbortController() : undefined
+              const mine = controller
               try {
                 const response = await fetch(`/api/agy-mode/orchestration?sessionId=${encodeURIComponent(sessionId)}`, {
                   cache: 'no-store',
                   credentials: 'same-origin',
+                  ...(controller === undefined ? {} : { signal: controller.signal }),
                 })
                 if (cancelled) return
                 if (response.status === 404) {
-                  // A session the host does not know yet: keep polling quietly
-                  // rather than claiming the panel is broken.
-                  setData({ loaded: true, forSession: sessionId, snapshot: null, unavailable: false })
-                  schedule(ORCH_POLL_IDLE_MS)
-                  return
+                  // Two different 404s share this status: a JSON
+                  // "session not found" is a quietly-empty panel; anything
+                  // else is an older host that never registered the route,
+                  // which must surface the restart hint instead.
+                  let body
+                  try { body = await response.json() } catch { body = undefined }
+                  if (cancelled) return
+                  if (isSessionMissing404(response, body)) {
+                    setData({ loaded: true, forSession: sessionId, snapshot: null, unavailable: false })
+                    schedule(ORCH_POLL_IDLE_MS)
+                    return
+                  }
+                  throw new Error('HTTP 404')
                 }
                 if (!response.ok) throw new Error(`HTTP ${response.status}`)
                 const snapshot = await response.json()
@@ -2043,21 +2133,33 @@ window.__ModuleLoader__.load({
                 const live = snapshot?.live?.status === 'running' || snapshot?.turnOpen === true
                 setData({ loaded: true, forSession: sessionId, snapshot, unavailable: false })
                 schedule(live ? ORCH_POLL_LIVE_MS : ORCH_POLL_IDLE_MS)
-              } catch {
+              } catch (error) {
                 if (cancelled) return
+                // Aborted because the window hid (or the effect tore down):
+                // not an error — `visibilitychange` back to visible reloads.
+                if (error?.name === 'AbortError') return
                 setData({ loaded: true, forSession: sessionId, snapshot: null, unavailable: true })
                 schedule(ORCH_POLL_ERROR_MS)
+              } finally {
+                if (controller === mine) controller = undefined
               }
             }
 
             const onVisibility = () => {
-              if (typeof document !== 'undefined' && document.visibilityState === 'visible') schedule(0)
+              if (typeof document === 'undefined') return
+              if (document.visibilityState === 'hidden') {
+                if (timer !== undefined) { cancelLater(timer); timer = undefined }
+                abortInFlight()
+              } else if (document.visibilityState === 'visible') {
+                schedule(0)
+              }
             }
             void load()
             if (typeof document !== 'undefined') document.addEventListener?.('visibilitychange', onVisibility)
             return () => {
               cancelled = true
               if (timer !== undefined) cancelLater(timer)
+              abortInFlight()
               if (typeof document !== 'undefined') document.removeEventListener?.('visibilitychange', onVisibility)
             }
           }, [sessionId, refreshToken, visible])
@@ -2264,18 +2366,24 @@ window.__ModuleLoader__.load({
 
         /** Plugins-page footer that opens the panel when this host has a sidebar. */
         function OrchestrationSettingsFooter() {
+          const [hint, setHint] = useState(false)
           useStoreVersion(configStore)
           if (!configStore.sidebarReady()) return null
           return h('div', { className: 'agy-orch-settings' }, [
             h('div', { className: 'agy-orch-settings-text', key: 'text' }, [
               h('div', { className: 'agy-title', key: 'title' }, t('orchSettingsTitle')),
-              h('div', { className: 'agy-desc', key: 'desc' }, t('orchSettingsHint')),
+              h('div', { className: 'agy-desc', key: 'desc' }, hint ? t('orchOpenFailedHint') : t('orchSettingsHint')),
             ]),
             h('button', {
               type: 'button',
               key: 'button',
               className: 'agy-btn agy-btn-primary',
-              onClick: () => configStore.openPanel(),
+              onClick: () => {
+                // No session here (plugin page): `openPanel()` with no
+                // sessionId opens the panel for whatever session the
+                // sidebar shows. A false return means no sidebar answered.
+                setHint(configStore.openPanel() !== true)
+              },
             }, t('cmdOpenPanel')),
           ])
         }

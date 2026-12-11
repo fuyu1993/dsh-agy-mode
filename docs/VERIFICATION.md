@@ -24,6 +24,19 @@
 - 运行时发布：一次 `agy_consult` 之后记录里有 done 调用、token 与计划；`agy_review` 之后有评审条目与 `clean` 闸门；失败的调用记录为 `error` 且不再是 running。
 - 客户端编排页：Tab 以 `dsh-agy-mode/orchestration` 注册且**不带 guide 条目**、body 与 title 两个 slot 注册、`preview` 能从一个快照渲染出席位/闸门/裁定/计划/清单/调用/预算/步骤八个区块，插件页入口只在右侧栏可用时出现。
 
+### 0.8.2
+
+在 0.8.1 基础上收尾 P2 与工程清理（未改编排面板结构）：`npm test` 150 项，`npm run check:drift` 一致。
+
+- **界面布局。** 工具卡头部（及编排席位行）补 `box-sizing:border-box`：此前 `width:100%` + 内边距 + 边框在无全局重置的宿主下溢出容器，运行中的计时器被聊天区滚动条盖住；运行中卡片头新增可换行修饰，窄宽时 meta 整行下移而不是挤压。聚焦档位改为状态，点选模型标签高亮随之更新。
+- **轮询与错误分类。** 编排面板在窗口隐藏时取消定时器并中止在途请求，回到可见时立即拉取；`404` 只在 JSON `{error:'session not found'}` 时当空态，其余按旧 Host 无路由走不可用提示。
+- **数据展示与日志回退。** 调用行与任务总计补缓存命中率与思考 token；日志解析兼容无行号 `(file.js)` 位置、只认 `agy_review` 工具本身的裁定，并忽略结果为失败的变更调用（无结果的调用仍按未知计脏）。
+- **打开面板与可达性。** `openPanel` 优先按会话作用域打开；可展开行支持回车/空格，页脚按钮打不开时给出轻提示。
+- **服务同步。** `agy_routes`、`agy_delegation_budget` 写入后立即发布共享记录；启动策略变量按宿主传入的 assembly 上下文解析本会话覆盖（旧宿主无上下文时回退全局默认）。
+- **清理。** 删除已无调用方的 `modelProbeNonce` volatile 字段；更新客户端包头注释与 README 口径（八个区块）。
+
+本机没有在真实 GUI 里跑过 0.8.2 的界面项（卡片换行、聚焦高亮、轮询启停、页脚提示）：以 `node --test` 中有状态的 hooks 替身与真实点击覆盖逻辑分支，视觉仍需装进 profile 并重启 DSH 后确认。
+
 ### 0.8.1
 
 修复与加固收口：完成 `docs/OPTIMIZATION.md` 的 P0/P1（`FIX-01` ~ `FIX-17`），`npm test` 从 117 项增至 **140 项**，`npm run check:drift` 仍逐条一致。
@@ -58,7 +71,7 @@
 
 `npm test` 现在共 73 项，分布在五个文件；`npm run check:drift` 会与已安装的 DSH 比对预设清单。
 
-本次删除运行看板后新增/保留的行为覆盖：
+0.8.2 的体验打磨与清理（`docs/OPTIMIZATION.md` 的 P2 与工程清理项）新增覆盖：
 
 - **折叠通知。** `agent/turn-stopping` 用 `source: { kind: 'plugin:agy-mode', form: 'notice', summary }` 引导，审核提醒不再伪装成用户气泡。
 - **持久默认值。** reader 带上 `defaultAllowSubagents` / `defaultMaxChildren` / `defaultMaxDepth` 时，守卫无需 `agy_delegation_budget` 就允许一层委派，仍执行深度上限，并允许本任务答案覆盖默认。

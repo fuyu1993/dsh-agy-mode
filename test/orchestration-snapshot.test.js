@@ -100,6 +100,20 @@ test('parseReviewText recovers the verdict, round, summary, findings and their l
   assert.equal(notes.verdict, 'pass_with_notes')
   assert.equal(notes.findings[0].file, 'README.md')
 
+  // A location without a line number still parses (FIX-22.1).
+  const noLine = parseReviewText('agy review: PASS with notes\nSmall things.\n- [minor] Heading level off (README.md)\n\nscope: repo')
+  assert.equal(noLine.findings[0].file, 'README.md')
+  assert.equal(noLine.findings[0].line, undefined)
+  assert.equal(noLine.findings[0].problem, 'Heading level off')
+
+  // A `:line` suffix disambiguates even a spaced filename, while a trailing
+  // prose parenthetical without a path shape stays in the problem text.
+  const spaced = parseReviewText('agy review: FAIL — 1 blocking finding(s) remain (round 1)\nBad.\n- [major] Crash on open (src/my file.js:12)\n- [minor] Missing check (edge case)\n\nscope: diff')
+  assert.equal(spaced.findings[0].file, 'src/my file.js')
+  assert.equal(spaced.findings[0].line, 12)
+  assert.equal(spaced.findings[1].file, undefined)
+  assert.match(spaced.findings[1].problem, /\(edge case\)/)
+
   assert.equal(parseReviewText('not a review').verdict, undefined)
 })
 
@@ -120,6 +134,16 @@ test('callsFromEvents keeps the tier, mode and brief of each agy call', () => {
   assert.equal(running[0].state, 'running')
   const canceled = callsFromEvents([{ type: 'tool/call', data: { callId: 'x', name: 'agy_consult', arguments: '{}' }, time: 1 }], { turnOpen: false })
   assert.equal(canceled[0].state, 'canceled')
+
+  // A review-mode consult quoting review-shaped prose is not a verdict
+  // (FIX-22.2): only the `agy_review` tool itself may set one.
+  const consultQuoting = callsFromEvents([
+    { type: 'tool/call', data: { callId: 'q1', name: 'agy_consult', arguments: JSON.stringify({ prompt: 'critique', mode: 'review' }) }, time: 1 },
+    { type: 'tool/result', data: { message: { toolCallId: 'q1', content: [{ type: 'text', text: REVIEW_FAIL }] } }, time: 2 },
+  ], { turnOpen: false })
+  assert.equal(consultQuoting[0].tier, 'review')
+  assert.equal(consultQuoting[0].mode, 'review')
+  assert.equal(consultQuoting[0].verdict, undefined)
 })
 
 test('reviewsFromEvents derives rounds and skips failed review calls', () => {
@@ -177,6 +201,16 @@ test('gateFromEvents derives a failing gate, then a stale dirty one after a new 
 
   // A task with neither a review nor a change has no gate to show at all.
   assert.equal(gateFromEvents([{ type: 'turn/start', data: { turn: 1 } }]), undefined)
+
+  // A failed mutating call changed nothing, so it does not dirty the gate
+  // (FIX-22.3); a call with no result at all still counts as unknown.
+  const failedOnly = [
+    { type: 'tool/call', data: { callId: 'w1', name: 'write', arguments: '{}' }, time: 10 },
+    { type: 'tool/result', data: { message: { toolCallId: 'w1', isError: true, content: [{ type: 'text', text: 'EACCES' }] } }, time: 11 },
+  ]
+  assert.equal(gateFromEvents(failedOnly), undefined)
+  const noResult = [{ type: 'tool/call', data: { callId: 'w1', name: 'write', arguments: '{}' }, time: 10 }]
+  assert.equal(gateFromEvents(noResult).state, 'dirty')
 })
 
 test('buildSeats resolves the three tiers and says where each field came from', () => {
