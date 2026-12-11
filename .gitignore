@@ -5,3 +5,6 @@ node_modules/
 dsh-agy-consult.log
 .idea/
 .openidea/
+
+# 本地优化文档，不纳入版本管理
+docs/OPTIMIZATION.md
