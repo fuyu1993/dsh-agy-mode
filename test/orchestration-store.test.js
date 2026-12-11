@@ -278,3 +278,99 @@ test('recordReview persists the acceptance cycle alongside the round', () => {
   assert.equal(review.round, 2)
   assert.equal(review.cycle, 3)
 })
+
+test('every record write bumps the revision so a polling panel can use 304s', () => {
+  const store = createOrchestrationStore()
+  store.beginCall('root-1', { tier: 'plan', mode: 'plan' })
+  const first = store.getRecord('root-1')
+  // `beginCall` writes twice (the call entry, then the live marker).
+  assert.equal(first.revision, 2)
+  store.recordPlan('root-1', { text: 'Step 1' })
+  const second = store.getRecord('root-1')
+  assert.equal(second.revision, 3)
+  assert.ok(second.revision > first.revision)
+})
+
+test('updateCallActivity publishes the latest step on the call and the live marker', () => {
+  const store = createOrchestrationStore({
+    now: () => 1_000,
+    nextId: (() => { let n = 0; return () => `call-${++n}` })(),
+  })
+  const id = store.beginCall('root-1', { tier: 'review', mode: 'review' })
+  store.updateCallActivity('root-1', id, { index: 3, state: 'ACTIVE', type: 'agent_response', text: 'reading src/app.js' })
+
+  let record = store.getRecord('root-1')
+  assert.deepEqual(record.live.activity, {
+    at: 1_000,
+    index: 3,
+    state: 'ACTIVE',
+    type: 'agent_response',
+    text: 'reading src/app.js',
+  })
+  assert.equal(record.calls[0].activity.type, 'agent_response')
+
+  // A queued sibling must not overwrite what the live marker says the task is doing.
+  const second = store.beginCall('root-1', { tier: 'consult', mode: 'quick' })
+  store.updateCallActivity('root-1', id, { index: 4, state: 'DONE', type: 'agent_response' })
+  record = store.getRecord('root-1')
+  assert.equal(record.live.callId, second)
+  assert.equal(record.live.activity, undefined)
+  assert.equal(record.calls.find(call => call.id === id).activity.index, 4)
+
+  // A runaway delta is clipped rather than stored whole.
+  store.updateCallActivity('root-1', second, { text: 'x'.repeat(1_000) })
+  assert.ok(store.getRecord('root-1').calls.find(call => call.id === second).activity.text.length <= 161)
+})
+
+test('an accepted gate reads as accepted, and a new change outranks it', () => {
+  const clean = snapshotGate({
+    dirtyCwds: new Map(),
+    epoch: 3,
+    rounds: 0,
+    stalled: false,
+    reviews: 0,
+    unresolved: undefined,
+    accepted: { at: 1_234, reason: 'shipping the rest later' },
+  })
+  assert.equal(clean.state, 'accepted')
+  assert.equal(clean.accepted.reason, 'shipping the rest later')
+
+  // Acceptance is only meaningful while nothing is outstanding: a stale record
+  // must not launder a later change as if it were accepted.
+  const dirty = snapshotGate({
+    dirtyCwds: new Map([['/repo', { epoch: 4 }]]),
+    epoch: 4,
+    rounds: 0,
+    stalled: false,
+    reviews: 0,
+    unresolved: undefined,
+    accepted: { at: 1_234, reason: 'stale' },
+  })
+  assert.equal(dirty.state, 'dirty')
+  assert.equal(dirty.accepted, undefined)
+})
+
+test('a review records the preflight that gated it', () => {
+  const store = createOrchestrationStore()
+  store.recordReview('root-1', {
+    verdict: 'pass',
+    summary: 'fine',
+    findings: [],
+    preflight: { command: 'npm test', ms: 2_400 },
+  })
+  const review = store.getRecord('root-1').reviews[0]
+  assert.deepEqual(review.preflight, { command: 'npm test', ms: 2_400 })
+})
+
+test('a queued sibling ending hands the live marker back with its activity', () => {
+  const store = createOrchestrationStore({ nextId: (() => { let n = 0; return () => `c${++n}` })() })
+  const first = store.beginCall('root-1', { tier: 'review', mode: 'review' })
+  store.updateCallActivity('root-1', first, { index: 3, state: 'ACTIVE', type: 'tool_call', text: 'pnpm test' })
+  const second = store.beginCall('root-1', { tier: 'consult', mode: 'quick' })
+
+  store.endCall('root-1', second, { ok: true })
+  const live = store.getRecord('root-1').live
+  assert.equal(live.status, 'running')
+  assert.equal(live.callId, first)
+  assert.equal(live.activity.text, 'pnpm test')
+})

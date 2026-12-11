@@ -125,7 +125,7 @@ export function sameOrigin(req) {
 }
 
 /** Read and parse one bounded JSON body. */
-async function readJsonBody(req) {
+export async function readJsonBody(req) {
   const chunks = []
   let size = 0
   for await (const chunk of req) {
@@ -249,6 +249,7 @@ function buildConfigPayload(ctx, configBridge, sessionId) {
       tiers: defaults.tiers,
       delegation: defaults.delegation,
       behavior: defaults.behavior,
+      preflight: defaults.preflight,
     },
     session: {
       hasRoutes: sessionRoutes !== undefined,

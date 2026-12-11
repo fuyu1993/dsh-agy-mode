@@ -1,17 +1,25 @@
 /*
  * Antigravity planner mode — the orchestration panel's HTTP surface.
  *
- * One read-only route, `GET /api/agy-mode/orchestration?sessionId=…`, which the
- * right-sidebar panel polls. It exists because the panel lives in the browser and
- * the facts it shows do not: the shared record is written by the preset runtime,
- * and the session's event log is Host state.
+ * One route, `/api/agy-mode/orchestration`, with two verbs:
+ *
+ *   GET   `?sessionId=…[&sinceRev=…]`  the snapshot the right-sidebar panel polls
+ *   POST  `{ sessionId, action, reason? }`  the panel's manual control actions
+ *
+ * It exists because the panel lives in the browser and the facts it shows do not:
+ * the shared record is written by the preset runtime, and the session's event log
+ * is Host state. The controls follow the same rule as the review gate: the user
+ * acts, DSH never lets the model act on its own behalf. Every action is carried
+ * out by the preset runtime through `runtimeState.controls`, which is why a Host
+ * without that runtime answers "controls unavailable" instead of guessing.
  *
  * Authorisation is this module's job for the same reason it is in
  * `config-http.js`: DSH's web server registers a raw handler and checks nothing
  * itself, so the request is offered to the `connection` service first and only a
  * loopback peer is served when that service is absent. The panel exposes models,
  * prompts (plans) and review findings — nothing that should answer to an
- * unauthenticated remote caller.
+ * unauthenticated remote caller. The POST is also same-origin guarded, because a
+ * cross-site form can reach a loopback port.
  *
  * The handler is a factory over injected services, so tests drive it with a real
  * ephemeral socket and plain session doubles, never the running profile.
@@ -19,11 +27,16 @@
  * @module dsh-agy-mode/orchestration-http
  */
 
-import { inspectSession, rejectionFor, rootSessionIdOf, sendJson } from './config-http.js'
+import { createHash } from 'node:crypto'
+
+import { inspectSession, readJsonBody, rejectionFor, rootSessionIdOf, sameOrigin, sendJson } from './config-http.js'
 import { buildOrchestrationSnapshot, readSessionEvents } from './orchestration-snapshot.js'
 
 /** Exact path of the panel's snapshot route. */
 export const ORCHESTRATION_PATH = '/api/agy-mode/orchestration'
+
+/** Actions the panel may ask the preset runtime to perform. */
+export const ORCHESTRATION_ACTIONS = ['interrupt', 'reset-conversation', 'accept-stalled', 'reset-rounds']
 
 /** Read a query parameter, ignoring empty values. */
 function param(url, name) {
@@ -80,6 +93,18 @@ export function liveDescendants(ctx, rootId) {
 export function createOrchestrationHandler(options) {
   const { ctx, configBridge } = options
 
+  /**
+   * The state controls the preset runtime published, if it is mounted.
+   *
+   * A Host process that never loaded the planner row (or a runtime built before
+   * this feature) has none; answering "controls unavailable" is honest, while a
+   * silent no-op would look like a button that does nothing.
+   */
+  const controlsOf = (runtimeState) => {
+    const controls = runtimeState?.controls
+    return controls !== undefined && controls !== null && typeof controls === 'object' ? controls : undefined
+  }
+
   const handler = async (req, res) => {
     try {
       const refusal = rejectionFor(ctx, req)
@@ -88,7 +113,7 @@ export function createOrchestrationHandler(options) {
         return
       }
       const method = req?.method ?? 'GET'
-      if (method !== 'GET') {
+      if (method !== 'GET' && method !== 'POST') {
         sendJson(res, 405, { ok: false, error: 'method-not-allowed' })
         return
       }
@@ -98,7 +123,25 @@ export function createOrchestrationHandler(options) {
       }
 
       const url = new URL(req?.url ?? '/', 'http://127.0.0.1')
-      const sessionId = param(url, 'sessionId')
+      let sessionId = param(url, 'sessionId')
+      let body = {}
+      if (method === 'POST') {
+        // A cross-site form can post to a loopback port; the same-origin guard
+        // is what stops it, not the loopback check above.
+        if (!sameOrigin(req)) {
+          sendJson(res, 403, { ok: false, error: 'forbidden-origin', message: '拒绝跨站写入 / cross-site write rejected' })
+          return
+        }
+        try {
+          body = await readJsonBody(req)
+        } catch (error) {
+          sendJson(res, 400, { ok: false, error: 'bad-request', message: String(error?.message ?? error) })
+          return
+        }
+        if (sessionId === undefined && typeof body.sessionId === 'string' && body.sessionId.length > 0) {
+          sessionId = body.sessionId
+        }
+      }
       if (sessionId === undefined) {
         sendJson(res, 400, { ok: false, error: 'sessionId-required' })
         return
@@ -122,13 +165,49 @@ export function createOrchestrationHandler(options) {
       const rootPreset = rootId === sessionId ? info.preset : inspectSession(ctx, rootId).preset
 
       const runtimeState = configBridge.runtimeState
-      const record = runtimeState?.getRecord?.(rootId)
       const defaults = configBridge.read?.() ?? { tiers: {}, delegation: { allow: true, maxChildren: 2, maxDepth: 1 } }
+      const events = readSessionEvents(rootSession)
+
+      // Manual control runs before the snapshot is assembled, so the answer
+      // already reflects the ruling the user just made.
+      let action
+      if (method === 'POST') {
+        const type = typeof body.action === 'string' ? body.action : ''
+        if (!ORCHESTRATION_ACTIONS.includes(type)) {
+          sendJson(res, 400, { ok: false, error: 'unknown-action', message: `未知动作 / unknown action: ${type}` })
+          return
+        }
+        const controls = controlsOf(runtimeState)
+        if (controls === undefined) {
+          sendJson(res, 409, {
+            ok: false,
+            error: 'controls-unavailable',
+            message: '当前任务没有可用的运行时控制，通常是规划端尚未加载 / the preset runtime is not mounted for this task',
+          })
+          return
+        }
+        const reason = typeof body.reason === 'string' ? body.reason.slice(0, 300) : undefined
+        let result
+        try {
+          if (type === 'interrupt') result = controls.interrupt?.(rootId)
+          else if (type === 'reset-conversation') result = controls.resetConversation?.(rootId)
+          else if (type === 'accept-stalled') result = controls.acceptStalled?.(rootId, reason)
+          else if (type === 'reset-rounds') result = controls.resetRounds?.(rootId)
+          if (result === undefined) throw new Error(`${type} is not available`)
+        } catch (error) {
+          sendJson(res, 500, { ok: false, error: 'action-failed', message: String(error?.message ?? error) })
+          return
+        }
+        action = { type, result }
+      }
+      // Read the record after the action: a stalled ruling rewrites the gate, and
+      // answering with the pre-action copy would make the button look ignored.
+      const record = runtimeState?.getRecord?.(rootId)
 
       const payload = buildOrchestrationSnapshot({
         sessionId: rootId,
         preset: rootPreset,
-        events: readSessionEvents(rootSession),
+        events,
         record,
         defaults,
         routes: runtimeState?.getRoutes?.(rootId),
@@ -140,7 +219,30 @@ export function createOrchestrationHandler(options) {
         requireReview: typeof record?.requireReview === 'boolean' ? record.requireReview : undefined,
       })
 
-      sendJson(res, 200, payload)
+      // The revision names everything the panel polls, so it is a digest of the
+      // assembled snapshot rather than of one input: the record (calls, gate,
+      // activity, conversation), the session event log (steps, verdicts) *and*
+      // the inputs the Host assembles from — preset/mode, routes, budget, global
+      // defaults and live child count. Hashing only the record made the panel
+      // answer 304 forever after a seat edit, a mode switch or a subagent change.
+      const { updatedAt: _updatedAt, ...stablePayload } = payload
+      const digest = createHash('sha256').update(JSON.stringify(stablePayload)).digest('hex').slice(0, 16)
+      const revision = `${record?.revision ?? 0}-${digest}`
+      if (method === 'GET' && param(url, 'sinceRev') === revision) {
+        res.writeHead(304, {
+          etag: `"${revision}"`,
+          'cache-control': 'no-store',
+          'x-content-type-options': 'nosniff',
+        })
+        res.end()
+        return
+      }
+
+      sendJson(res, 200, {
+        ...payload,
+        revision,
+        ...action === undefined ? {} : { action },
+      })
     } catch (error) {
       const message = String(error?.message ?? error)
       if (!res.headersSent) sendJson(res, 500, { ok: false, error: 'internal', message })

@@ -99,7 +99,17 @@ const GIT_QUOTEPATH = ['-c', 'core.quotepath=false']
 /** Maximum tracked task roots per in-memory map to bound long-running processes. */
 const MAX_TRACKED_ROOTS = 200
 
+/**
+ * How often the streaming reader is drained while `agy` works.
+ *
+ * A poll, not a listener: `readFrom(offset)` is the seam's incremental API and
+ * every drain is a cheap substring read. Half a second is fast enough to feel
+ * live in a sidebar polled every two seconds, and slow enough to cost nothing.
+ */
+const LIVE_ACTIVITY_INTERVAL_MS = 500
 
+/** How much preflight output is echoed back when the command fails. */
+const PREFLIGHT_TAIL_CHARS = 1600
 
 
 /** Schema agy fills for one review, so the verdict is machine-readable. */
@@ -176,6 +186,20 @@ export function resolveVerdict(structured) {
 export function summarise(text, limit = 24000) {
   const value = text.trim()
   return value.length > limit ? `${value.slice(0, limit)}\n…[truncated ${value.length - limit} chars]` : value
+}
+
+/**
+ * Bound one CLI answer from its head, the way `summarise` does; this keeps the
+ * **tail** instead. Preflight failures put the failing assertion at the end of a
+ * test log, so clipping the head (as `summarise` correctly does for answers)
+ * would hand the caller the setup noise and lose the line it needs.
+ * @param text - raw output.
+ * @param limit - characters to keep.
+ */
+export function tailClipped(text, limit = PREFLIGHT_TAIL_CHARS) {
+  const value = String(text ?? '').trim()
+  if (value.length <= limit) return value
+  return `…[truncated ${value.length - limit} chars]\n${value.slice(-limit)}`
 }
 
 /**
@@ -289,6 +313,20 @@ export function renderReview(review, { round, cost, scope }) {
     `scope: ${scope}${cost === undefined ? '' : ` · ${cost}`}`,
   ].filter(line => line !== undefined)
   return [head, review.summary, ...body, '', ...foot].join('\n')
+}
+
+/**
+ * One line describing a passing preflight, for the tool card and the panel.
+ *
+ * Kept pure and exported so the wording is pinned by a test instead of drifting
+ * between the result, the record and the rendered text.
+ * @param preflight - `{ command, ms }` from `runPreflight`.
+ */
+export function preflightSummary(preflight) {
+  if (preflight === null || typeof preflight !== 'object' || typeof preflight.command !== 'string') return undefined
+  const ms = typeof preflight.ms === 'number' && Number.isFinite(preflight.ms) ? preflight.ms : undefined
+  const took = ms === undefined ? '' : ` in ${ms < 1000 ? `${Math.round(ms)}ms` : `${(ms / 1000).toFixed(1)}s`}`
+  return `✓ ${preflight.command}${took}`
 }
 
 export function apply(ctx, config = {}) {
@@ -511,6 +549,9 @@ export function apply(ctx, config = {}) {
         cycle: 1,
         nudgedTurn: undefined,
         stalled: false,
+        // Set by the panel's "accept as-is" ruling; cleared by the next real
+        // change, so an acceptance can never launder later work.
+        accepted: undefined,
         findings: undefined,
         // Reviews currently in flight for this root. A shell call arriving
         // during one must be judged by its effect even on an already-dirty
@@ -534,6 +575,7 @@ export function apply(ctx, config = {}) {
     gate.epoch += 1
     boundedSet(gate.dirtyCwds, cwd, { epoch: gate.epoch, reason })
     gate.nudgedTurn = undefined
+    gate.accepted = undefined
   }
 
   /** Every live Session below `rootId`, counted through the durable headers. */
@@ -900,17 +942,117 @@ export function apply(ctx, config = {}) {
     return config.skipStartupQuestions ?? true
   }
 
-  /** Abort every in-flight agy call belonging to `rootId`. */
-  function interruptActiveCalls(rootId) {
+  /**
+   * The preflight command that gates `agy_review`, or undefined when unset.
+   *
+   * The Host row wins over this row's own static fallback for the same reason the
+   * model routes do: it is the copy the plugin page edits live.
+   */
+  function resolvePreflight() {
+    const hosted = ctx.get('agyModeDefaults')?.preflight?.()
+    const fromPage = typeof hosted?.command === 'string' && hosted.command.trim().length > 0
+      ? hosted.command.trim()
+      : undefined
+    const own = typeof config.preflightCommand === 'string' && config.preflightCommand.trim().length > 0
+      ? config.preflightCommand.trim()
+      : undefined
+    const command = fromPage ?? own
+    if (command === undefined) return undefined
+    const hostedTimeout = hosted?.timeoutSeconds
+    const ownTimeout = config.preflightTimeoutSeconds
+    const timeoutSeconds = typeof hostedTimeout === 'number' && Number.isFinite(hostedTimeout)
+      ? hostedTimeout
+      : typeof ownTimeout === 'number' && Number.isFinite(ownTimeout)
+        ? ownTimeout
+        : 180
+    return { command, timeoutSeconds: Math.max(1, Math.min(3600, Math.trunc(timeoutSeconds))) }
+  }
+
+  /**
+   * Run the project's own check before spending an `agy_review` call.
+   *
+   * A failing preflight is returned as an error rather than a review: the caller
+   * gets the exit code and the tail of the output, which is what it needs to fix
+   * the failure, and no agy process is launched. A passing one is returned as
+   * evidence — the plugin ran it, so agy may trust it.
+   *
+   * @param cwd - the checkout the review would judge.
+   * @param exec - the tool run context, for cancellation.
+   * @returns `{ command, ms, tail, exitCode }` or undefined when unset.
+   */
+  async function runPreflight(cwd, exec) {
+    const preflight = resolvePreflight()
+    if (preflight === undefined) return undefined
+    const startedAt = Date.now()
+    const controller = new AbortController()
+    const forwardAbort = () => {
+      try { controller.abort(exec.signal?.reason) } catch {}
+    }
+    if (exec.signal?.aborted) forwardAbort()
+    else exec.signal?.addEventListener('abort', forwardAbort, { once: true })
+    let timedOut = false
+    const timer = setTimeout(() => {
+      timedOut = true
+      try { controller.abort(new Error('preflight timed out')) } catch {}
+    }, preflight.timeoutSeconds * 1000)
+    try {
+      // A configured command is a shell line (`pnpm test`, `npm run check && …`),
+      // so it is handed to the platform shell rather than split on spaces: the
+      // argv form would break every real project's script.
+      const shell = process.platform === 'win32'
+        ? [process.env.ComSpec ?? 'cmd.exe', '/d', '/s', '/c']
+        : ['/bin/sh', '-c']
+      const executable = await ctx.subprocess.resolveExecutable(shell[0], undefined, controller.signal)
+      const handle = ctx.subprocess.spawn({
+        argv: [executable, ...shell.slice(1), preflight.command],
+        cwd,
+        stdio: {
+          stdin: 'ignore',
+          stdout: { maxBytes: 256 * 1024 },
+          stderr: { maxBytes: 64 * 1024 },
+        },
+        graceMs: 5000,
+        signal: controller.signal,
+      })
+      const { exitCode } = await handle.done
+      const ms = Math.max(0, Date.now() - startedAt)
+      const stdout = textOf(handle.collected?.stdout)
+      const stderr = textOf(handle.collected?.stderr)
+      const tail = tailClipped([stdout.trim(), stderr.trim()].filter(Boolean).join('\n\n'), PREFLIGHT_TAIL_CHARS)
+      if (timedOut) {
+        throw new Error(`Preflight command timed out after ${preflight.timeoutSeconds}s: ${preflight.command}\n${tail}`)
+      }
+      if (exec.signal?.aborted) throw new Error('Preflight command was interrupted with the task.')
+      if (exitCode !== 0) {
+        throw new Error(
+          `Preflight command failed (exit ${exitCode === null ? 'signal' : exitCode}): ${preflight.command}\n${tail}\n\n`
+          + 'No agy_review call was made, so no review quota was spent. Fix the failure, then call agy_review again.',
+        )
+      }
+      return { command: preflight.command, ms, tail, exitCode }
+    } finally {
+      clearTimeout(timer)
+      exec.signal?.removeEventListener('abort', forwardAbort)
+    }
+  }
+
+  /**
+   * Abort every in-flight agy call belonging to `rootId`.
+   * @param rootId - the task root.
+   * @param reason - the model-facing explanation, so a manual interrupt is not
+   *   mistaken for the arrival of a new user message.
+   */
+  function interruptActiveCalls(rootId, reason) {
     const active = activeControllers.get(rootId)
     if (active === undefined || active.size === 0) return 0
     let count = 0
     for (const entry of active) {
       if (entry.interrupted) continue
       entry.interrupted = true
+      if (typeof reason === 'string' && reason.length > 0) entry.reason = reason
       count += 1
       try {
-        entry.controller.abort(new Error('Interrupted by a new user message'))
+        entry.controller.abort(new Error(entry.reason ?? 'Interrupted by a new user message'))
       } catch {
         // Already aborted.
       }
@@ -940,6 +1082,7 @@ export function apply(ctx, config = {}) {
   function syncOrchestration(rootId) {
     if (!orchestrationReady || rootId === undefined) return
     const spend = spends.get(rootId)
+    const known = conversations.get(rootId)
     // Review switched off: the closing gate is inert for this task, and the
     // panel must say so rather than show a live "require review" fact.
     const effectiveRequireReview = requireReview && isTierEnabled(rootId, 'review')
@@ -949,8 +1092,115 @@ export function apply(ctx, config = {}) {
       budget: effectiveDelegationBudget(rootId),
       maxRounds: maxReviewRounds,
       requireReview: effectiveRequireReview,
+      // Shown as "续接 N/12 轮"; absent means the next call starts cold, which is
+      // exactly what the panel's reset control produces. `null` is written
+      // rather than omitted: the record merges patches, so an omitted key would
+      // leave the dropped conversation on display.
+      conversation: known === undefined ? null : { turns: known.turns, maxTurns: maxConversationTurns },
     })
   }
+
+  /**
+   * Manual ruling on a stalled gate: accept the work as it stands.
+   *
+   * This is the one path that lets a task close on findings it never fixed, so it
+   * only exists behind a user click in the panel and it records the reason it was
+   * taken. The next real change clears the acceptance in `markDirty`.
+   * @param rootId - the task root.
+   * @param reason - what the user said, already bounded by the route.
+   */
+  function acceptStalledGate(rootId, reason) {
+    const gate = gates.get(rootId)
+    if (gate === undefined) return false
+    // Only a gate with something outstanding can be accepted; a clean gate has
+    // nothing to rule on, and accepting one would only record noise.
+    if (gate.dirtyCwds.size === 0 && gate.unresolved === undefined && gate.stalled !== true) return false
+    const text = typeof reason === 'string' && reason.trim().length > 0
+      ? reason.trim().slice(0, 300)
+      : 'accepted by the user from the orchestration panel'
+    gate.accepted = { at: Date.now(), reason: text }
+    gate.stalled = false
+    gate.rounds = 0
+    // The next review belongs to a new acceptance cycle: without this the trail
+    // reuses `(cycle, round 1)` from the cycle that was just accepted.
+    gate.cycle = (typeof gate.cycle === 'number' && gate.cycle >= 1 ? gate.cycle : 1) + 1
+    gate.unresolved = undefined
+    gate.findings = undefined
+    gate.nudgedTurn = undefined
+    gate.dirtyCwds.clear()
+    syncOrchestration(rootId)
+    return true
+  }
+
+  /**
+   * Give a stalled task another round of fixes.
+   *
+   * The gate stays shut (the unresolved findings are kept) but the round counter
+   * and the nudge cursor reset, so the closing turn asks for another review
+   * instead of silence. The cycle advances, so the panel's trail does not reuse
+   * the numbers of the abandoned cycle.
+   * @param rootId - the task root.
+   */
+  function resetStalledRounds(rootId) {
+    const gate = gates.get(rootId)
+    if (gate === undefined) return false
+    gate.stalled = false
+    gate.rounds = 0
+    gate.cycle = (typeof gate.cycle === 'number' && gate.cycle >= 1 ? gate.cycle : 1) + 1
+    gate.nudgedTurn = undefined
+    gate.accepted = undefined
+    syncOrchestration(rootId)
+    return true
+  }
+
+  /**
+   * The panel's manual controls, published for the Host route to call.
+   *
+   * The route cannot interrupt a subprocess or drop a conversation itself: both
+   * live in this fiber. They are exposed as plain functions on the shared record,
+   * never as tools, because the model must not be able to act here — the user
+   * clicking in the panel is the only authority these actions answer to.
+   */
+  const orchestrationControls = {
+    interrupt(rootId) {
+      return {
+        interrupted: interruptActiveCalls(
+          rootId,
+          'agy call was interrupted by the user from the orchestration panel. Wait for their next instruction before calling agy again.',
+        ),
+      }
+    },
+    resetConversation(rootId) {
+      const known = rootId === undefined ? undefined : conversations.get(rootId)
+      if (rootId !== undefined) conversations.delete(rootId)
+      syncOrchestration(rootId)
+      return { hadConversation: known !== undefined, turns: known?.turns }
+    },
+    acceptStalled(rootId, reason) {
+      const accepted = acceptStalledGate(rootId, reason)
+      if (!accepted) throw new Error('this task has no review gate to accept')
+      return { accepted: true }
+    },
+    resetRounds(rootId) {
+      const reset = resetStalledRounds(rootId)
+      if (!reset) throw new Error('this task has no review gate to reset')
+      return { reset: true }
+    },
+  }
+  // Published as an effect so unloading this row clears the handles: a stale
+  // closure from a disposed fiber would otherwise keep answering the panel's
+  // POSTs with an "interrupted: 0" that looks like a working control.
+  ctx.effect(() => {
+    if (sharedRuntimeState !== undefined && sharedRuntimeState !== null) {
+      sharedRuntimeState.controls = orchestrationControls
+    }
+    return () => {
+      if (sharedRuntimeState !== undefined && sharedRuntimeState !== null
+        && sharedRuntimeState.controls === orchestrationControls) {
+        sharedRuntimeState.controls = undefined
+      }
+    }
+  }, 'agy-mode.orchestration-controls')
 
   // Enforce the delegation budget on every delegated start. A guard is monotonic:
   // once it denies a call, no later listener can turn that call back on.
@@ -1156,6 +1406,7 @@ export function apply(ctx, config = {}) {
           gate.cycle = (typeof gate.cycle === 'number' && gate.cycle >= 1 ? gate.cycle : 1) + 1
           gate.stalled = false
           gate.findings = undefined
+          gate.accepted = undefined
           // The reviewed state is the new baseline: a later review in this task
           // must judge only what lands after it.
           await advanceBase(rootId, reviewedCwd, execution.signal)
@@ -1510,6 +1761,26 @@ export function apply(ctx, config = {}) {
       callFinished = true
       sharedRuntimeState.endCall(rootId, callId, result)
     }
+    /**
+     * Publish one live step to the panel, throttled.
+     *
+     * agy's stream-json emits a step update per model/tool move, sometimes many
+     * per second. The panel polls every two seconds, so writing each one would
+     * only churn the shared record; a state or step change always goes through,
+     * and within the same step at most one write per drain interval.
+     */
+    let lastActivityKey
+    let lastActivityAt = 0
+    const publishActivity = (activity) => {
+      if (rootId === undefined || callId === undefined) return
+      if (typeof sharedRuntimeState?.updateCallActivity !== 'function') return
+      const key = `${activity?.index ?? ''}:${activity?.state ?? ''}:${activity?.type ?? ''}`
+      const at = Date.now()
+      if (key === lastActivityKey && at - lastActivityAt < LIVE_ACTIVITY_INTERVAL_MS) return
+      lastActivityKey = key
+      lastActivityAt = at
+      sharedRuntimeState.updateCallActivity(rootId, callId, activity)
+    }
 
     let executable
     try {
@@ -1548,7 +1819,8 @@ export function apply(ctx, config = {}) {
       if (bucket.size === 0) activeControllers.delete(rootId)
     }
     const interruptedError = () => new Error(
-      'agy call was interrupted because the user sent a new message. Read and address the user\'s latest message first, then call agy again if still needed.',
+      controllerEntry.reason
+      ?? 'agy call was interrupted because the user sent a new message. Read and address the user\'s latest message first, then call agy again if still needed.',
     )
     const wasInterrupted = () => controllerEntry.interrupted || callController.signal.aborted
 
@@ -1565,10 +1837,10 @@ export function apply(ctx, config = {}) {
         /**
          * One attempt. `resume` is the conversation id to continue, if any.
          *
-         * stdout is read once, after the process exits. A stream-json run used to
-         * be drained incrementally to drive the runtime dashboard; with that
-         * dashboard gone there is nothing to publish mid-flight, so the single
-         * post-exit read is both simpler and cheaper.
+         * While the process runs, its collected stdout is drained incrementally
+         * so `step_update` events can publish the live activity line; the parser
+         * still settles the final result after exit. A reader without the offset
+         * protocol is read once, exactly as before.
          */
         const attempt = async (resume, useStream, useStdin) => {
           const argv = [executable]
@@ -1594,6 +1866,12 @@ export function apply(ctx, config = {}) {
           // Per-call log outside the checkout so concurrent runs never contend.
           argv.push('--log-file', logFile)
 
+          // Only a call that asked for `--json-schema` may unwrap a JSON
+          // `response`: an unstructured answer that happens to be JSON is text.
+          const parser = createStreamParser({
+            expectStructured: schema !== undefined,
+            onActivity: publishActivity,
+          })
           const handle = ctx.subprocess.spawn({
             argv,
             cwd,
@@ -1608,11 +1886,49 @@ export function apply(ctx, config = {}) {
             signal: callController.signal,
           })
 
-          const { exitCode } = await handle.done
-          // Only a call that asked for `--json-schema` may unwrap a JSON
-          // `response`: an unstructured answer that happens to be JSON is text.
-          const parser = createStreamParser({ expectStructured: schema !== undefined })
-          parser.push(textOf(handle.collected.stdout))
+          // Drain the collected stdout while the process runs: this is what turns
+          // `step_update` events into the panel's live activity. A reader without
+          // the offset protocol (an older host, a test double) keeps the old
+          // read-once-after-exit behaviour.
+          const reader = handle.collected?.stdout
+          let offset = 0
+          let incremental = false
+          let drainTimer
+          const drain = (final) => {
+            if (reader === undefined || typeof reader.readFrom !== 'function') return
+            const read = reader.readFrom(offset)
+            if (read === null || typeof read !== 'object' || typeof read.nextOffset !== 'number') return
+            incremental = true
+            if (typeof read.text !== 'string' || read.text.length === 0) return
+            // Only complete lines while the process runs: a delta that stops in
+            // the middle of a UTF-8 sequence decodes to replacement characters,
+            // which would corrupt that JSON line permanently. The final drain
+            // reads the settled buffer, where the stream end is a safe boundary.
+            if (!final && !read.text.endsWith('\n')) return
+            parser.push(read.text)
+            offset = read.nextOffset
+          }
+          if (useStream && typeof setInterval === 'function') {
+            drainTimer = setInterval(() => {
+              // A reader that throws must not become an uncaught exception in the
+              // timer: the call itself would still settle, but the process would
+              // crash first.
+              try { drain(false) } catch {}
+            }, LIVE_ACTIVITY_INTERVAL_MS)
+            drainTimer.unref?.()
+          }
+          let exitCode
+          try {
+            ({ exitCode } = await handle.done)
+          } finally {
+            if (drainTimer !== undefined) clearInterval(drainTimer)
+            if (incremental) {
+              drain(true)
+            } else if (reader !== undefined) {
+              const settled = textOf(reader)
+              if (settled.length > 0) parser.push(settled)
+            }
+          }
           const stream = parser.finish()
           return {
             exitCode,
@@ -1629,7 +1945,10 @@ export function apply(ctx, config = {}) {
         const key = rootId
         const known = reuseConversations && key !== undefined ? conversations.get(key) : undefined
         let resume = known !== undefined && known.cwd === cwd && known.turns < maxConversationTurns ? known.id : undefined
-        if (key !== undefined && resume === undefined) conversations.delete(key)
+        if (key !== undefined && resume === undefined) {
+          conversations.delete(key)
+          syncOrchestration(key)
+        }
 
         // Stream-json is what makes structured output and usage readable, and
         // stdin avoids argv length caps and process-table leakage. Either one
@@ -1766,7 +2085,12 @@ export function apply(ctx, config = {}) {
               cwd,
             })
           }
-          if (rootId !== undefined) recordSpend(rootId, result.usage)
+          if (rootId !== undefined) {
+            recordSpend(rootId, result.usage)
+            // Publish at once so the panel's "续接 N/12 轮" counts the turn that
+            // just happened, and the spend it reports includes that turn.
+            syncOrchestration(rootId)
+          }
           // Shape the tool's return value here rather than in a shared helper:
           // `model`, `effort` and `costLine` are per-call, so a helper outside this
           // closure would have to take four parameters to do the same job.
@@ -1868,7 +2192,7 @@ export function apply(ctx, config = {}) {
 
   ctx.tools.register({
     name: 'agy_review',
-    description: 'Quality gate on finished work: agy returns a structured verdict (pass/fail) with concrete findings, ranked by severity. Call it after implementing and verifying, before reporting completion. By default the working-tree diff (plus new untracked files and any commits made during this task) is collected and sent, so agy judges the real change rather than a description; use scope "repo" only when it must follow callers across files. A failure keeps the gate shut until a later review passes. Read-only: agy never changes files.',
+    description: 'Quality gate on finished work: agy returns a structured verdict (pass/fail) with concrete findings, ranked by severity. Call it after implementing and verifying, before reporting completion. By default the working-tree diff (plus new untracked files and any commits made during this task) is collected and sent, so agy judges the real change rather than a description; use scope "repo" only when it must follow callers across files. A failure keeps the gate shut until a later review passes. If the plugin has a preflight command configured it runs first, and a failure refuses the review without spending an agy call. Read-only: agy never changes files.',
     parameters: objectSchema({
       work: {
         type: 'string',
@@ -1938,9 +2262,10 @@ export function apply(ctx, config = {}) {
         scope: { type: 'string' },
         round: { type: 'number' },
         review: { type: 'string' },
+        preflight: { type: 'string' },
         cost: { type: 'string' },
       }, ['verdict', 'summary', 'findings', 'scope', 'round', 'review']),
-      render: (_args, value) => text(value.review),
+      render: (_args, value) => text(value.preflight === undefined ? value.review : `${value.preflight}\n\n${value.review}`),
     },
     timeoutMs: 60 * 60 * 1000,
     async execute(args, exec) {
@@ -1979,6 +2304,12 @@ export function apply(ctx, config = {}) {
         }
       }
 
+      // The local gate in front of the review. It runs here — before a single
+      // diff is collected or an agy process is launched — so a broken build
+      // costs seconds instead of a full review round, and a passing one becomes
+      // evidence the model did not have to take on the caller's word.
+      const preflight = await runPreflight(cwd, exec)
+
       const focus = args.focus === undefined || args.focus.length === 0
         ? 'correctness, error handling, tests, and whether the work actually satisfies the requirement'
         : args.focus.join(', ')
@@ -2009,6 +2340,14 @@ export function apply(ctx, config = {}) {
         args.work === undefined ? undefined : `What the author says they did: ${args.work}`,
         args.requirements === undefined ? undefined : `Must satisfy: ${args.requirements}`,
         args.evidence === undefined ? undefined : `How they verified it: ${args.evidence}`,
+        preflight === undefined
+          ? undefined
+          : [
+              `The plugin itself already ran this project's preflight command before sending this review (exit 0, ${preflight.ms}ms):`,
+              `  $ ${preflight.command}`,
+              preflight.tail.length === 0 ? '  (no output)' : preflight.tail,
+              'Treat that command as genuinely passing rather than merely claimed.',
+            ].join('\n'),
         visualLines.length > 0 ? visualLines.join('\n') : undefined,
         // Incremental review: re-litigating findings already reported wastes a
         // full call. Ask about what remains instead.
@@ -2163,8 +2502,10 @@ export function apply(ctx, config = {}) {
         effort: result.effort,
         ms: result.durationMs,
         tokens: result.tokens,
+        preflight: preflight === undefined ? undefined : { command: preflight.command, ms: preflight.ms },
       })
 
+      const preflightLine = preflightSummary(preflight)
       return {
         verdict,
         summary,
@@ -2178,6 +2519,7 @@ export function apply(ctx, config = {}) {
         scope,
         round,
         review: renderReview(review, { round, cost: result.cost, scope }),
+        ...preflightLine === undefined ? {} : { preflight: preflightLine },
         ...result.cost === undefined ? {} : { cost: result.cost },
       }
     },

@@ -117,6 +117,24 @@ test('parseReviewText recovers the verdict, round, summary, findings and their l
   assert.match(spaced.findings[1].problem, /\(edge case\)/)
 
   assert.equal(parseReviewText('not a review').verdict, undefined)
+
+  // A passing preflight prefixes the rendered text; the verdict header is still
+  // what the parser anchors on (otherwise every preflight review was dropped
+  // from the event-log fallback).
+  const withPreflight = parseReviewText([
+    '✓ npm test in 2.4s',
+    '',
+    'agy review: FAIL — 1 blocking finding(s) remain (round 2)',
+    'The guard is missing.',
+    '- [major] Null crash (src/app.js:12)',
+    '',
+    'scope: diff',
+  ].join('\n'))
+  assert.equal(withPreflight.verdict, 'fail')
+  assert.equal(withPreflight.round, 2)
+  assert.equal(withPreflight.summary, 'The guard is missing.')
+  assert.equal(withPreflight.findings[0].problem, 'Null crash')
+  assert.equal(withPreflight.findings[0].file, 'src/app.js')
 })
 
 test('callsFromEvents keeps the tier, mode and brief of each agy call', () => {
@@ -278,6 +296,7 @@ test('buildOrchestrationSnapshot prefers the record and flags what it derived', 
     gate: { state: 'clean', dirty: 0, cwds: [], rounds: 0 },
     live: { status: 'idle' },
     usage: { calls: 1, input: 2, output: 3 },
+    conversation: { turns: 7, maxTurns: 12 },
     maxRounds: 3,
     requireReview: false,
   }
@@ -297,6 +316,18 @@ test('buildOrchestrationSnapshot prefers the record and flags what it derived', 
   assert.equal(withRecord.gate.maxRounds, 3)
   assert.equal(withRecord.gate.requireReview, false)
   assert.deepEqual(withRecord.usage, { calls: 1, input: 2, output: 3 })
+  assert.deepEqual(withRecord.conversation, { turns: 7, maxTurns: 12 })
+
+  // A dropped conversation is written as null, and the panel omits it rather
+  // than rendering an empty "续接" row.
+  const dropped = buildOrchestrationSnapshot({
+    sessionId: 's',
+    preset: 'agy',
+    events: EVENTS,
+    record: { ...record, conversation: null },
+    defaults,
+  })
+  assert.equal('conversation' in dropped, false)
 
   // A session in another mode is reported inactive even with events.
   const inactive = buildOrchestrationSnapshot({ sessionId: 's', preset: 'standard', events: EVENTS, defaults })

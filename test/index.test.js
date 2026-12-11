@@ -24,6 +24,7 @@ import {
   workspaceSnapshot,
 } from '../index.js'
 import { collectUntrackedDiffs, porcelainPath } from '../agy-git.js'
+import { createRuntimeState } from '../config-runtime.js'
 
 function makeAgent({ id = 'root-1', parentSession = undefined, depth = 0, cwd = process.cwd() } = {}) {
   const steered = []
@@ -2628,4 +2629,243 @@ test('startup variable does not promise agy_consult when only review is on', asy
   assert.match(text, /review=\(cli default\) \/ \(model default\)/)
   assert.match(text, /working yourself/)
   assert.doesNotMatch(text, /calling `agy_consult`/)
+})
+
+// --- v0.9.0: preflight gate, live activity and manual controls ---
+
+const REVIEW_OK_STREAM = '{"event":"result","result":{"conversation_id":"c1","status":"SUCCESS","num_turns":1,"response":"","structured_output":{"verdict":"pass","summary":"ok","findings":[]}}}\n'
+
+test('a failing preflight refuses the review before any agy call is made', async () => {
+  const spawned = []
+  const { ctx, callTool } = makeMockCtx({
+    spawnHandler: (opts) => {
+      spawned.push({ argv: opts.argv, cwd: opts.cwd })
+      return { exitCode: 1, stdout: '1 failing test', stderr: 'FAIL src/app.test.js' }
+    },
+  })
+  apply(ctx, { preflightCommand: 'pnpm test' })
+  const agent = makeAgent({ id: 'root-preflight' }).agent
+
+  await assert.rejects(
+    () => callTool('agy_review', { work: 'changed something' }, agent),
+    /Preflight command failed \(exit 1\): pnpm test/,
+  )
+  assert.equal(spawned.length, 1, 'only the preflight shell may run')
+  assert.deepEqual(spawned[0].argv.slice(-1), ['pnpm test'])
+  assert.equal(spawned[0].cwd, process.cwd())
+})
+
+test('a passing preflight is attached as evidence and recorded with the review', async () => {
+  const spawned = []
+  const runtimeState = createRuntimeState()
+  const { ctx, callTool } = makeMockCtx({
+    runtimeState,
+    spawnHandler: (opts) => {
+      spawned.push({ argv: opts.argv, stdio: opts.stdio })
+      const preview = opts.argv.join(' ')
+      if (preview.includes('--output-format')) return { exitCode: 0, stdout: REVIEW_OK_STREAM, stderr: '' }
+      return { exitCode: 0, stdout: '42 tests passed', stderr: '' }
+    },
+  })
+  apply(ctx, { preflightCommand: 'npm test --silent' })
+  const agent = makeAgent({ id: 'root-preflight-ok' }).agent
+
+  const result = await callTool('agy_review', { work: 'fixed it' }, agent)
+  assert.equal(result.isError, false)
+  assert.match(result.value.preflight ?? '', /^✓ npm test --silent in \d+ms$/)
+
+  const agyCall = spawned.find(entry => entry.argv.includes('--output-format'))
+  assert.ok(agyCall, 'the review still reaches agy after a passing preflight')
+  const prompt = agyCall.stdio.stdin.data
+  assert.match(prompt, /preflight command before sending this review \(exit 0/)
+  assert.match(prompt, /42 tests passed/)
+  const record = runtimeState.getRecord('root-preflight-ok')
+  assert.equal(record.reviews[0].preflight.command, 'npm test --silent')
+})
+
+test('the preset runtime publishes manual controls the Host panel can call', async () => {
+  const runtimeState = createRuntimeState()
+  const { ctx, callTool } = makeMockCtx({ runtimeState, executors: { write: async () => {} } })
+  apply(ctx)
+  const agent = makeAgent({ id: 'root-controls' }).agent
+
+  // A real edit is what gives the gate something to accept.
+  await callTool('write', { file_path: 'src/app.js' }, agent)
+  assert.equal(typeof runtimeState.controls?.acceptStalled, 'function')
+
+  assert.deepEqual(runtimeState.controls.acceptStalled('root-controls', 'shipping as-is'), { accepted: true })
+  let gate = runtimeState.getRecord('root-controls').gate
+  assert.equal(gate.state, 'accepted')
+  assert.equal(gate.accepted.reason, 'shipping as-is')
+
+  // Acceptance is not a permanent pass: a real edit re-dirties the gate and
+  // drops the ruling, so later work cannot ride the acceptance.
+  await callTool('write', { file_path: 'src/after-accept.js' }, agent)
+  gate = runtimeState.getRecord('root-controls').gate
+  assert.equal(gate.state, 'dirty')
+  assert.equal(gate.accepted, undefined)
+
+  // A stalled/dirty task can be accepted again; resetRounds then clears the
+  // ruling and leaves the gate clean (it has nothing left to accept).
+  assert.deepEqual(runtimeState.controls.acceptStalled('root-controls', 'second ruling'), { accepted: true })
+  assert.deepEqual(runtimeState.controls.resetRounds('root-controls'), { reset: true })
+  gate = runtimeState.getRecord('root-controls').gate
+  assert.equal(gate.state, 'clean')
+  assert.equal(gate.accepted, undefined)
+
+  // Reset with no conversation is a no-op answer, not an error.
+  assert.deepEqual(runtimeState.controls.resetConversation('root-controls'), { hadConversation: false, turns: undefined })
+})
+
+test('a finishing consult publishes the conversation turn count for the panel', async () => {
+  const runtimeState = createRuntimeState()
+  const { ctx, callTool } = makeMockCtx({
+    runtimeState,
+    spawnHandler: () => ({
+      exitCode: 0,
+      stdout: JSON.stringify({ status: 'SUCCESS', conversation_id: 'c9', num_turns: 4, response: 'ok' }),
+      stderr: '',
+    }),
+  })
+  apply(ctx)
+  const agent = makeAgent({ id: 'root-turns' }).agent
+
+  const result = await callTool('agy_consult', { prompt: 'hi' }, agent)
+  assert.equal(result.isError, false)
+  const record = runtimeState.getRecord('root-turns')
+  assert.deepEqual(record.conversation, { turns: 4, maxTurns: 12 })
+
+  // Resetting must clear the published count, not merely leave it unpatched:
+  // the record merges patches, so an omitted key would keep showing 4/12.
+  assert.deepEqual(runtimeState.controls.resetConversation('root-turns'), { hadConversation: true, turns: 4 })
+  assert.equal(runtimeState.getRecord('root-turns').conversation, null)
+})
+
+test('runAgy streams step updates into the live record while the process runs', async () => {
+  const runtimeState = createRuntimeState()
+  const tools = new Map()
+  const listeners = new Map()
+  let buffer = ''
+  let finish
+  const ctx = {
+    tools: {
+      register(def) { tools.set(def.name, def) },
+      guard: () => () => {},
+    },
+    subprocess: {
+      async resolveExecutable(command) { return command },
+      spawn() {
+        return {
+          done: new Promise((resolve) => { finish = resolve }),
+          collected: {
+            stdout: {
+              readFrom(fromByte) {
+                const text = buffer.slice(fromByte)
+                return { text, nextOffset: buffer.length, lossy: false }
+              },
+            },
+            stderr: { readFrom: () => ({ text: '' }) },
+          },
+        }
+      },
+    },
+    effect(factory) { factory() },
+    on(event, fn) {
+      if (!listeners.has(event)) listeners.set(event, [])
+      listeners.get(event).push(fn)
+      return () => {}
+    },
+    get(name) { return name === 'agyRuntimeState' ? runtimeState : undefined },
+  }
+  async function callTool(name, args, agent) {
+    const execution = { name, args, agent, signal: new AbortController().signal }
+    const chain = listeners.get('tools/execute') ?? []
+    let index = 0
+    const next = async () => (index < chain.length
+      ? chain[index++](execution, next)
+      : { isError: false, value: await tools.get(name).execute(args, { agent, signal: execution.signal }) })
+    return next()
+  }
+
+  apply(ctx)
+  const agent = makeAgent({ id: 'root-live' }).agent
+  const pending = callTool('agy_consult', { prompt: 'work' }, agent)
+  await new Promise(resolve => setTimeout(resolve, 30))
+
+  buffer += '{"event":"step_update","step_update":{"step_index":2,"state":"ACTIVE","step_type":"tool_call","text_delta":"reading src/app.js"}}\n'
+  await new Promise(resolve => setTimeout(resolve, 700))
+
+  const running = runtimeState.getRecord('root-live')
+  assert.equal(running.live.status, 'running')
+  assert.equal(running.live.activity.index, 2)
+  assert.equal(running.live.activity.type, 'tool_call')
+  assert.match(running.live.activity.text, /reading src\/app\.js/)
+
+  buffer += '{"event":"result","result":{"status":"SUCCESS","conversation_id":"c-live","num_turns":1,"response":"done"}}\n'
+  finish({ exitCode: 0 })
+  const outcome = await pending
+  assert.equal(outcome.isError, false)
+  assert.equal(runtimeState.getRecord('root-live').live.status, 'idle')
+})
+
+test('the panel interrupt aborts a running call with a manual-interrupt explanation', async () => {
+  const runtimeState = createRuntimeState()
+  const root = makeAgent({ id: 'root-manual' })
+  const { ctx, callTool } = makeMockCtx({
+    runtimeState,
+    spawnHandler: (opts) => new Promise((resolve) => {
+      opts.signal?.addEventListener('abort', () => resolve({ exitCode: 143, stdout: '', stderr: '' }), { once: true })
+    }),
+  })
+  apply(ctx)
+
+  const pending = callTool('agy_consult', { prompt: 'slow task' }, root.agent)
+  await new Promise(resolve => setTimeout(resolve, 20))
+  assert.deepEqual(runtimeState.controls.interrupt('root-manual'), { interrupted: 1 })
+  // A manual interrupt must not tell the model a new user message arrived: there
+  // is no new instruction to answer, only a stopped call.
+  await assert.rejects(pending, /orchestration panel/)
+})
+
+test('a long preflight log keeps its tail, where the failure actually is', async () => {
+  const { ctx, callTool } = makeMockCtx({
+    spawnHandler: () => ({
+      exitCode: 1,
+      stdout: `FIRST-LINE-OF-LOG\n${'setup noise\n'.repeat(400)}FINAL ASSERTION: expected 2, got 3`,
+      stderr: '',
+    }),
+  })
+  apply(ctx, { preflightCommand: 'npm test' })
+  const agent = makeAgent({ id: 'root-preflight-long' }).agent
+
+  await assert.rejects(
+    () => callTool('agy_review', { work: 'w' }, agent),
+    (error) => {
+      // The head is dropped, not the tail: the failing assertion must survive.
+      assert.match(error.message, /…\[truncated \d+ chars\]/)
+      assert.match(error.message, /FINAL ASSERTION: expected 2, got 3/)
+      assert.ok(!error.message.includes('FIRST-LINE-OF-LOG'), 'the clipped head must not be echoed')
+      return true
+    },
+  )
+})
+
+test('a preflight that never finishes times out without starting agy', async () => {
+  const spawned = []
+  const { ctx, callTool } = makeMockCtx({
+    spawnHandler: (opts) => {
+      spawned.push(opts.argv)
+      return new Promise((resolve) => {
+        opts.signal?.addEventListener('abort', () => resolve({ exitCode: null, stdout: 'partial', stderr: '' }), { once: true })
+      })
+    },
+  })
+  apply(ctx, { preflightCommand: 'sleep 100', preflightTimeoutSeconds: 1 })
+  const agent = makeAgent({ id: 'root-preflight-timeout' }).agent
+
+  await assert.rejects(
+    () => callTool('agy_review', { work: 'w' }, agent),
+    /Preflight command timed out after 1s: sleep 100/,
+  )
+  assert.equal(spawned.length, 1, 'no agy process may start after a timeout')
 })

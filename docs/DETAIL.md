@@ -54,7 +54,7 @@ description: 本机反重力 CLI（agy）负责规划、评审与质量签收，
 
 ## 实时进度与打断
 
-`agy_consult` 与 `agy_review` 注册了 `tool.call.toolview`，所以对话行本身就显示档位徽标、模型与用时；结束后显示判定（`PASS`、`PASS with notes`、`FAIL`）与可折叠的问题列表。token 统计也以 `agy so far: …` 的形式随每次回答带回。跨回合的总览不放在对话流里，而是右侧边栏的编排页（下一节）——旧版的运行看板已经删除，取代它的是这一页只读视图。
+`agy_consult` 与 `agy_review` 注册了 `tool.call.toolview`，所以对话行本身就显示档位徽标、模型与用时；结束后显示判定（`PASS`、`PASS with notes`、`FAIL`）与可折叠的问题列表。token 统计也以 `agy so far: …` 的形式随每次回答带回。运行中的卡片还会显示最新一条活动（步骤号、类型、状态与一小段输出）：`runAgy` 在进程运行时按 offset 增量读取 stdout，只把完整行交给解析器，`step_update` 节流写入共享记录。跨回合的总览不放在对话流里，而是右侧边栏的编排页（下一节）——旧版的运行看板已经删除，取代它的是这一页。
 
 调用进行中若来了真实的用户消息，`agent/inbox/inserted` 会中止那个 agy 子进程并返回一条打断说明，让 DSH 先回答新消息，而不是把旧活干完。折叠通知（`source.kind === 'plugin:agy-mode'`）不会触发它，这个行为在插件页有开关。
 
@@ -76,9 +76,9 @@ config-runtime.js（Host）─┘                 │
                         client.js（右侧栏 Tab：轮询 → 八个小节）
 ```
 
-- **共享记录**（`orchestration-store.js`）挂在 `agyRuntimeState` 上，和 `agy_routes` / `agy_delegation_budget` 用同一份对象：preset 侧写调用、计划、评审与闸门，Host 侧的路由读它。记录是有上限的快照（40 次调用 / 24 轮评审 / 200 个任务根），读出去的是深拷贝，所以两侧不会通过引用互相改坏。**不落盘**——重启后由日志还原。
+- **共享记录**（`orchestration-store.js`）挂在 `agyRuntimeState` 上，和 `agy_routes` / `agy_delegation_budget` 用同一份对象：preset 侧写调用、计划、评审、闸门、实时活动与会话轮数，Host 侧的路由读它。记录是有上限的快照（40 次调用 / 24 轮评审 / 200 个任务根），读出去的是深拷贝，所以两侧不会通过引用互相改坏。**不落盘**——重启后由日志还原。
 - **快照组装**（`orchestration-snapshot.js`）是纯函数：`buildOrchestrationSnapshot({ events, record, defaults, routes, budget, … })`。内存记录在就用记录，否则从会话事件日志还原调用轨迹、评审轮次、计划与闸门，并在 `derived` 里逐项标记来源。闸门的派生版会变弱（读文件也会像改动），所以路由把 `derived.gate` 交给客户端，面板上标「来自会话日志」。
-- **路由**（`orchestration-http.js`）只做 `GET`：沿用 config 路由的鉴权（`connection.requestRejection`，没有该服务时只认 loopback）。子会话的请求会先归到任务根——一页编排只属于一个任务。参数缺 `sessionId` 是 400，会话不存在是 404，没有 bridge 是 503。
+- **路由**（`orchestration-http.js`）做两件事：`GET` 返回快照，`POST` 执行面板的手动控制。两者沿用 config 路由的鉴权（`connection.requestRejection`，没有该服务时只认 loopback），`POST` 额外做同源校验。快照带 `revision = 记录修订号-快照摘要`，`sinceRev` 相同直接回 `304`；摘要覆盖整份快照，所以记录一写（调用、闸门、活动）、席位路由/预算/默认改动、子代理增减或模式切换都会让它失效。子会话的请求会先归到任务根——一页编排只属于一个任务。参数缺 `sessionId` 是 400，会话不存在是 404，没有 bridge 是 503，没有运行时控制是 409。
 - **客户端**（`client.js`）注册 `sidebar.right.pane.tab` 与 `.title`，`kind` 是 `agy-mode/orchestration`，`id` 是 `dsh-agy-mode/orchestration`。**不带 `guide` 条目**：右侧栏的 guide 是全局的，挂上去等于在每个模式里都广告一个本模式才能用的页面。入口只有三处模式内入口（标题栏 `◈ 编排`、`/agy` 命令首项、插件页底部按钮）。
 
 模式门控有三层：
@@ -87,7 +87,9 @@ config-runtime.js（Host）─┘                 │
 2. 页面打开后仍会读一次 `config`；已知预设不是 `agy` 时不再轮询；
 3. 若快照返回 `active: false`（例如切模式发生在页面已打开之后），页面渲染一句提示并调用标签页自己的 `close()`，不把上一个模式的编排数据留在侧边栏。
 
-八个小节的意义：**席位**（三档实际路由 + 来源，点击进快捷配置）、**质量闸门**（状态、轮数、未审目录、收尾拦截、未解决项）、**agy 计划**（最近一次 plan 档答复）、**评审**（最近一轮 + 可回看的轮次串）、**清单**（`todo/write` 的最新一版）、**agy 调用**（档位、模型、耗时、token，失败可展开原始报错）、**子代理预算**（生效值、来源、在跑数量）、**步骤**（本回合工具步骤，agy 标 planner、其余标 executor）。
+八个小节的意义：**席位**（三档实际路由 + 来源，点击进快捷配置）、**质量闸门**（状态、轮数、未审目录、收尾拦截、未解决项，以及运行中活动与四个手动控制）、**agy 计划**（最近一次 plan 档答复）、**评审**（最近一轮 + 可回看的轮次串）、**清单**（`todo/write` 的最新一版）、**agy 调用**（档位、模型、耗时、token，失败可展开原始报错）、**子代理预算**（生效值、来源、在跑数量）、**步骤**（本回合工具步骤，agy 标 planner、其余标 executor）。
+
+面板上有四个手动控制，全部只由用户点击触发：**中止运行中的 agy**、**重置 agy 会话**（旁边显示 `续接 7/12 轮`）、停下后的**接受现状放行**（记录原因，下一次真实改动会重新变脏）与**重置轮次继续修复**。实现上它们不是工具：preset 侧把 `interrupt` / `resetConversation` / `acceptStalled` / `resetRounds` 作为普通函数发布到 `agyRuntimeState.controls`，Host 路由的 `POST` 直接调用，因此模型没有可达入口，DSH 也不能自行放行。
 
 ## 工作流
 
@@ -112,6 +114,10 @@ config-runtime.js（Host）─┘                 │
 ```
 
 判定由插件而不是模型决定：任何 blocker 或 major 都强制 `fail`。只有 minor 的 `pass` 渲染成 `PASS with notes`。agy 没返回结构化输出时，工具直接报错，而不是猜一个判定。
+
+### 送审前的本地预检
+
+`preflightCommand`（Host 行，插件页可编辑）会在收集 diff 之前由插件自己在评审目录里执行：失败或超时（默认 180 秒）时把退出码与日志尾部作为错误退回，不启动 agy、不消耗额度、不记录一轮评审；通过时把命令、耗时与输出尾部并入送审提示词，并写进评审记录与工具结果。命令是任意的 shell 行，只在你配置后运行。
 
 提示词把 agy 的判断范围限定在需求原文上，所以需求没覆盖到的限制只算 minor 而非 blocker。实测效果：同一段故意宽松的代码，加上这条约束后从 `fail`（major）变成了 `pass`（minor）。
 
@@ -156,7 +162,7 @@ config-runtime.js（Host）─┘                 │
 - 非 Git 工作区用有界文件快照审核（200 个文件、6 层），编辑器与构建产物过滤与 Git 路径一致。
 - 持久预算是默认值；本任务的答案只存在内存里，Host 重启后回到默认，而不是一个过期的数字。
 - 每次咨询都要花时间与额度；大改动建议一次审完。
-- 编排面板是只读视图，不参与闸门判定；它的记录随 Host 重启清空，之后由会话日志还原的那部分会标明来源。
+- 编排面板平时只是视图，不参与闸门判定；中止、重置会话、放行与重置轮次四个控制仅由用户点击触发，模型没有工具入口。它的记录随 Host 重启清空，之后由会话日志还原的那部分会标明来源。
 - 编排页只在反重力规划模式的任务里出现：入口按预设显隐，切走模式时已打开的页会自行关闭。
 
 ## 验证
@@ -185,7 +191,7 @@ config-runtime.js（Host）─┘                 │
 
 因为 volatile 字段是 Loader 就地更新的稳定引用，reader 在调用时才解包。若在 `apply` 里把值抓下来，冻结的正是插件页想要改的那个值。
 
-reader 上还挂了 `.delegation()`、`.behavior()`、`.all()`，这样预算开关与持久化的模型目录通过同一个对象到达，而老调用方用的 `agyModeDefaults(tier)` 形状不变。
+reader 上还挂了 `.delegation()`、`.behavior()`、`.preflight()`、`.all()`，这样预算开关、预检命令与持久化的模型目录通过同一个对象到达，而老调用方用的 `agyModeDefaults(tier)` 形状不变。
 
 ## 预设清单漂移
 

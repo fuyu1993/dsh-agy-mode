@@ -18,11 +18,22 @@
 - 干净仓库的指纹：`git status --porcelain` 为空时不执行任何 `git diff`；未跟踪条目用 `lstat` 读取，符号链接无法把仓外文件带进哈希。
 - 排队中的 agy 调用：控制器在 root 锁之前注册，新用户消息可以打断它，且它不会再 spawn 进程。
 - 编排记录：调用开始/结束（含失败、排队兄弟不误清 live）、计划裁剪、评审轮次与问题规范化、各项上限与 LRU、深拷贝隔离、空 id 不抛错。
-- 闸门快照：`clean` / `dirty` / `reviewing` / `fail` / `stalled` 五态，以及空 fail 合成一条 major。
+- 闸门快照：`clean` / `dirty` / `reviewing` / `fail` / `stalled` / `accepted` 六态，以及空 fail 合成一条 major、放行在出现新改动后失效。
 - 快照组装：从事件日志还原调用、评审（含 `(file:line)` 解析）、计划（只认 plan 档、去掉 `agy so far` 账单行）、清单（最新一版 `todo/write`）与闸门；内存记录存在时优先于日志，并在 `derived` 里逐项标记。
 - 编排路由：只接受 `GET`、缺参数 400、未知会话 404、无 bridge 503、`connection` 拒绝透传、子会话归到根任务、预算取共享覆盖而非记录副本、`liveDescendants` 逐层计数并在服务缺失时返回"未知"。
 - 运行时发布：一次 `agy_consult` 之后记录里有 done 调用、token 与计划；`agy_review` 之后有评审条目与 `clean` 闸门；失败的调用记录为 `error` 且不再是 running。
 - 客户端编排页：Tab 以 `dsh-agy-mode/orchestration` 注册且**不带 guide 条目**、body 与 title 两个 slot 注册、`preview` 能从一个快照渲染出席位/闸门/裁定/计划/清单/调用/预算/步骤八个区块，插件页入口只在右侧栏可用时出现。
+
+### 0.9.0
+
+能力跃升迭代：评审前本地预检、运行中活动与按修订号刷新、编排面板手动控制。`npm test` 193 项，`npm run check:drift` 一致。
+
+- **预检门禁。** `preflightCommand` 在 `agy_review` 收集 diff 之前由插件自己执行：失败或超时直接报错并附**日志尾部**（超长输出裁掉开头、保留结尾的失败断言），测试确认此时唯一被 spawn 的是预检 shell、没有 agy 进程；通过时 `✓ 命令 in Nms` 进入工具结果、送审提示词与评审记录，agy 看到的是插件跑出来的事实。带预检前缀的评审文本也能被两处 `parseReviewText` 正确定位判定行。
+- **实时活动。** `runAgy` 在进程运行期间按 `readFrom(offset)` 增量拉取 stdout，只把完整行喂给解析器（避免 UTF-8 被切坏），`step_update` 经节流写入共享记录的 `live.activity`；有状态替身验证运行中可读到步骤号、类型与文本，调用结束后 `live` 回到 `idle`。读取器没有 offset 协议时退回旧的退出后一次读取。
+- **按变更刷新。** 快照 `revision` 是「记录修订号 + 整套快照的摘要」，因此席位路由、预算、全局默认、运行中子代理数与模式切换都会让 `sinceRev` 失效，而不只是共享记录写入。路由测试覆盖首读 200、同修订 304、记录写入后 200、路由/默认/子会话/模式变化后 200；客户端测试覆盖 `sinceRev` 透传与 304 时保留上一份快照。
+- **手动控制。** 规划端把 `interrupt` / `resetConversation` / `acceptStalled` / `resetRounds` 作为普通函数发布到 `agyRuntimeState.controls`，不给模型任何工具入口。路由新增受同源校验保护的 `POST`，测试覆盖动作透传、放行原因进入响应快照、跨站 403、未知动作 400、运行时缺失 409。客户端测试覆盖实时活动行、四个控制按钮、finding 复制文案，以及没有 `onAction` 时不渲染死按钮。
+
+本机没有在真实 GUI 里跑过 0.9.0 的界面项（活动行、控制按钮、复制按钮）与真实 agy 的流式活动：以 `node --test` 的有状态替身与挂载渲染覆盖逻辑与文案，视觉与真实 CLI 的 `step_update` 节奏仍需装进 profile 并重启 DSH 后确认。
 
 ### 0.8.3
 

@@ -1,8 +1,8 @@
 {
   "name": "dsh-agy-mode",
-  "version": "0.8.3",
+  "version": "0.9.0",
   "type": "module",
-  "description": "反重力规划模式：本机反重力 CLI（agy）负责规划、评审与质量签收，DSH 负责执行。三档模型与子代理预算持久化，对话前后可用快捷配置或 /agy 调整，内置 diff 优先的 agy_review 质量闸门与右侧栏编排面板。",
+  "description": "反重力规划模式：本机反重力 CLI（agy）负责规划、评审与质量签收，DSH 负责执行。三档模型与子代理预算持久化，对话前后可用快捷配置或 /agy 调整，内置 diff 优先的 agy_review 质量闸门、送审前本地预检与右侧栏编排面板（实时活动 + 人工控制）。",
   "license": "MIT",
   "author": "fuyu1993",
   "homepage": "https://github.com/fuyu1993/dsh-agy-mode#readme",

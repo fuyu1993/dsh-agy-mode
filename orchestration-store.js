@@ -36,6 +36,10 @@ export const MAX_DIRTY_CWDS = 8
 export const MAX_FINDINGS = 12
 /** How much plan text a record keeps. */
 export const MAX_PLAN_CHARS = 12_000
+/** How much live activity text one call keeps. */
+export const MAX_ACTIVITY_CHARS = 160
+/** How long an accepted-stalled reason may be. */
+export const MAX_ACCEPT_REASON_CHARS = 300
 
 /** Set an entry in a bounded Map, refreshing insertion order as a lightweight LRU. */
 function boundedSet(map, key, value, maxEntries) {
@@ -112,6 +116,28 @@ export function normalizeFindings(findings, limit = MAX_FINDINGS) {
 }
 
 /**
+ * Reduce one live `step_update` to the snapshot's activity line.
+ *
+ * agy emits a `text_delta` per token batch; keeping it whole would make the
+ * panel's most frequently written field its largest. The step index, state and
+ * type survive verbatim because they are what tells "thinking" from "running a
+ * tool", and a clipped text sample names the current move.
+ * @param activity - the parser's latest activity.
+ * @param at - timestamp to stamp it with.
+ */
+export function normalizeActivity(activity, at) {
+  if (activity === null || typeof activity !== 'object') return undefined
+  const text = oneLine(activity.text, MAX_ACTIVITY_CHARS)
+  return {
+    at,
+    ...typeof activity.index === 'number' && Number.isFinite(activity.index) ? { index: activity.index } : {},
+    ...typeof activity.state === 'string' && activity.state.length > 0 ? { state: oneLine(activity.state, 32) } : {},
+    ...typeof activity.type === 'string' && activity.type.length > 0 ? { type: oneLine(activity.type, 64) } : {},
+    ...text.length === 0 ? {} : { text },
+  }
+}
+
+/**
  * Reduce one runtime gate to the summary the panel shows.
  *
  * The runtime gate carries a `Map` of dirty directories and its own bookkeeping;
@@ -130,15 +156,27 @@ export function snapshotGate(gate, options = {}) {
   const reviewing = typeof gate.reviews === 'number' && gate.reviews > 0
   const rounds = typeof gate.rounds === 'number' ? gate.rounds : 0
   const stalled = gate.stalled === true
+  // Acceptance only reads as "放行" while nothing else is outstanding: a new
+  // change clears it in the runtime, and this guard keeps a stale record from
+  // claiming a clean pass it was never given.
+  const accepted = !stalled && unresolved.length === 0 && dirtyCwds.length === 0
+    && gate.accepted !== null && typeof gate.accepted === 'object'
+      ? {
+          at: typeof gate.accepted.at === 'number' ? gate.accepted.at : 0,
+          reason: oneLine(gate.accepted.reason, MAX_ACCEPT_REASON_CHARS) || 'accepted by the user',
+        }
+      : undefined
   const state = stalled
     ? 'stalled'
     : reviewing
       ? 'reviewing'
       : unresolved.length > 0
         ? 'fail'
-        : dirtyCwds.length > 0
-          ? 'dirty'
-          : 'clean'
+        : accepted !== undefined
+          ? 'accepted'
+          : dirtyCwds.length > 0
+            ? 'dirty'
+            : 'clean'
   return {
     state,
     dirty: dirtyCwds.length,
@@ -148,6 +186,7 @@ export function snapshotGate(gate, options = {}) {
     stalled,
     reviewing: typeof gate.reviews === 'number' ? gate.reviews : 0,
     unresolved,
+    ...accepted === undefined ? {} : { accepted },
     ...typeof options.maxRounds === 'number' ? { maxRounds: options.maxRounds } : {},
     ...typeof options.requireReview === 'boolean' ? { requireReview: options.requireReview } : {},
   }
@@ -188,7 +227,11 @@ export function createOrchestrationStore(options = {}) {
     if (typeof rootId !== 'string' || rootId.length === 0) return undefined
     if (patch === null || typeof patch !== 'object') return undefined
     const previous = records.get(rootId) ?? { sessionId: rootId }
-    const next = cloneRecord({ ...previous, ...patch, sessionId: rootId, updatedAt: now() })
+    // Every write bumps `revision`. The panel polls by revision (`?sinceRev=`),
+    // so anything that changed this record must be visible in that number —
+    // otherwise a live activity line could be skipped as "not modified".
+    const revision = Number.isFinite(previous.revision) ? previous.revision + 1 : 1
+    const next = cloneRecord({ ...previous, ...patch, sessionId: rootId, revision, updatedAt: now() })
     boundedSet(records, rootId, next, maxRoots)
     return cloneRecord(next)
   }
@@ -304,6 +347,9 @@ export function createOrchestrationStore(options = {}) {
                 since: running.startedAt,
                 ...typeof running.model === 'string' ? { model: running.model } : {},
                 ...typeof running.effort === 'string' ? { effort: running.effort } : {},
+                // Hand the activity back too, or the panel loses the live line
+                // the moment a queued sibling ends.
+                ...running.activity === undefined ? {} : { activity: running.activity },
               },
             }
       }
@@ -312,6 +358,36 @@ export function createOrchestrationStore(options = {}) {
         // Only the call that owns the live marker may change it: with two calls
         // queued, a sibling finishing must not rewrite the marker at all.
         ...livePatch,
+      })
+    },
+
+    /**
+     * Publish the newest live activity for one running call.
+     *
+     * Called from the streaming reader while agy works. Only the call that owns
+     * the live marker writes it there: a queued sibling must not overwrite what
+     * the task is actually doing.
+     * @param rootId - the task root.
+     * @param callId - the id `beginCall` returned.
+     * @param activity - the parser's `{ index?, state?, type?, text? }`.
+     */
+    updateCallActivity(rootId, callId, activity) {
+      if (typeof callId !== 'string') return undefined
+      const record = getRecord(rootId)
+      if (record === undefined) return undefined
+      const cleaned = normalizeActivity(activity, now())
+      if (cleaned === undefined) return record
+      const calls = (Array.isArray(record.calls) ? record.calls : []).map((call) => {
+        if (call.id !== callId) return call
+        return { ...call, activity: cleaned }
+      })
+      const live = record.live
+      const nextLive = live !== undefined && live.status === 'running' && live.callId === callId
+        ? { ...live, activity: cleaned }
+        : live
+      return patchRecord(rootId, {
+        calls,
+        ...nextLive === undefined ? {} : { live: nextLive },
       })
     },
 
@@ -356,6 +432,16 @@ export function createOrchestrationStore(options = {}) {
         ...typeof review.effort === 'string' && review.effort.length > 0 ? { effort: review.effort } : {},
         ...typeof review.ms === 'number' ? { ms: review.ms } : {},
         ...review.tokens !== undefined ? { tokens: review.tokens } : {},
+        ...review.preflight !== undefined && review.preflight !== null && typeof review.preflight === 'object'
+          ? {
+              preflight: {
+                ...typeof review.preflight.command === 'string' && review.preflight.command.length > 0
+                  ? { command: oneLine(review.preflight.command, 300) }
+                  : {},
+                ...typeof review.preflight.ms === 'number' ? { ms: review.preflight.ms } : {},
+              },
+            }
+          : {},
       }
       const record = appendEntry(rootId, 'reviews', entry, maxReviews)
       return record
@@ -365,12 +451,12 @@ export function createOrchestrationStore(options = {}) {
      * Publish the cheap fields of one task state: the gate, its budget and the
      * accumulated spend. Used by the runtime after anything that changes them.
      * @param rootId - the task root.
-     * @param patch - `{ gate, usage, budget, maxRounds, requireReview }`.
+     * @param patch - `{ gate, usage, budget, maxRounds, requireReview, conversation }`.
      */
     syncRoot(rootId, patch = {}) {
       if (patch === null || typeof patch !== 'object') return undefined
       const clean = {}
-      for (const key of ['gate', 'usage', 'budget', 'maxRounds', 'requireReview']) {
+      for (const key of ['gate', 'usage', 'budget', 'maxRounds', 'requireReview', 'conversation']) {
         if (patch[key] !== undefined) clean[key] = patch[key]
       }
       if (Object.keys(clean).length === 0) return getRecord(rootId)

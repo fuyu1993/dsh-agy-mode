@@ -121,6 +121,17 @@ export const Config = z.object({
    */
   command: z.string().default('').volatile()
     .description('agy 可执行文件路径。留空使用 PATH 中的 agy；「重新读取本机模型」与工具调用共用此路径。'),
+  /**
+   * Local gate in front of `agy_review`.
+   *
+   * Running the project's own lint/typecheck/test first means a failing build
+   * costs no agy call and no review wait — and a passing one is evidence agy can
+   * trust, because the plugin ran it rather than the model claiming it did.
+   */
+  preflightCommand: z.string().default('').volatile()
+    .description('agy_review 送审前在 cwd 执行的本地预检命令（如 pnpm test）。退出码非 0 时不调用 agy，直接把日志尾部退回修复；留空则跳过。'),
+  preflightTimeoutSeconds: z.number().default(180).volatile()
+    .description('预检命令的超时秒数，超时按失败处理且不消耗 agy 额度。'),
 })
 
 /**

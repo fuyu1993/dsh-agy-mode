@@ -93,10 +93,10 @@ test('the orchestratration route is an exact path with a handler', () => {
   assert.equal(typeof route.handler, 'function')
 })
 
-test('only GET is served', async () => {
+test('GET and POST are served; another method is refused', async () => {
   const sessions = new Map([['sess-1', makeSession(EVENTS, { preset: 'agy' })]])
   await withServer(async ({ base }) => {
-    const response = await fetch(`${base}?sessionId=sess-1`, { method: 'POST' })
+    const response = await fetch(`${base}?sessionId=sess-1`, { method: 'PUT' })
     assert.equal(response.status, 405)
     assert.equal((await response.json()).error, 'method-not-allowed')
   }, { ctx: makeCtx({ sessions }), configBridge: makeBridge(CONFIG) })
@@ -286,4 +286,174 @@ test('liveDescendants counts the whole tree and reports unknown rather than zero
   assert.equal(liveDescendants(makeCtx({ agents }), 'root'), 2)
   assert.equal(liveDescendants(makeCtx(), 'root'), undefined)
   assert.equal(liveDescendants(makeCtx({ agents: { list: () => { throw new Error('boom') } } }), 'root'), undefined)
+})
+
+test('a reload emits a revision and an unchanged poll is answered 304', async () => {
+  const sessions = new Map([['sess-1', makeSession(EVENTS, { preset: 'agy' })]])
+  const runtimeState = createRuntimeState()
+  await withServer(async ({ base }) => {
+    const first = await fetch(`${base}?sessionId=sess-1`)
+    assert.equal(first.status, 200)
+    const body = await first.json()
+    assert.equal(typeof body.revision, 'string')
+    assert.match(body.revision, /^\d+-/)
+
+    const unchanged = await fetch(`${base}?sessionId=sess-1&sinceRev=${encodeURIComponent(body.revision)}`)
+    assert.equal(unchanged.status, 304)
+    assert.equal(await unchanged.text(), '')
+
+    // A record write must invalidate the revision, or live activity and gate
+    // rulings would be skipped as "not modified" by the panel.
+    runtimeState.syncRoot('sess-1', { maxRounds: 4 })
+    const changed = await fetch(`${base}?sessionId=sess-1&sinceRev=${encodeURIComponent(body.revision)}`)
+    assert.equal(changed.status, 200)
+    assert.notEqual((await changed.json()).revision, body.revision)
+  }, { ctx: makeCtx({ sessions }), configBridge: makeBridge(CONFIG, runtimeState) })
+})
+
+test('a manual control action reaches the preset runtime and answers the fresh snapshot', async () => {
+  const sessions = new Map([['sess-1', makeSession(EVENTS, { preset: 'agy' })]])
+  const runtimeState = createRuntimeState()
+  const seen = []
+  runtimeState.controls = {
+    interrupt(rootId) {
+      seen.push(['interrupt', rootId])
+      return { interrupted: 2 }
+    },
+  }
+  await withServer(async ({ base }) => {
+    const origin = new URL(base).origin
+    const response = await fetch(base, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin },
+      body: JSON.stringify({ sessionId: 'sess-1', action: 'interrupt' }),
+    })
+    assert.equal(response.status, 200)
+    const body = await response.json()
+    assert.equal(body.action.type, 'interrupt')
+    assert.deepEqual(body.action.result, { interrupted: 2 })
+    assert.deepEqual(seen, [['interrupt', 'sess-1']])
+    assert.equal(body.sessionId, 'sess-1')
+    assert.equal(typeof body.revision, 'string')
+  }, { ctx: makeCtx({ sessions }), configBridge: makeBridge(CONFIG, runtimeState) })
+})
+
+test('an accepted-stalled ruling is visible in the same answer', async () => {
+  const sessions = new Map([['sess-1', makeSession(EVENTS, { preset: 'agy' })]])
+  const runtimeState = createRuntimeState()
+  runtimeState.controls = {
+    acceptStalled(rootId, reason) {
+      runtimeState.syncRoot(rootId, {
+        gate: {
+          state: 'accepted',
+          dirty: 0,
+          cwds: [],
+          epoch: 1,
+          rounds: 0,
+          stalled: false,
+          reviewing: 0,
+          unresolved: [],
+          accepted: { at: 1, reason },
+        },
+      })
+      return { accepted: true }
+    },
+  }
+  await withServer(async ({ base }) => {
+    const origin = new URL(base).origin
+    const response = await fetch(base, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin },
+      body: JSON.stringify({ sessionId: 'sess-1', action: 'accept-stalled', reason: 'shipping as-is' }),
+    })
+    assert.equal(response.status, 200)
+    const body = await response.json()
+    assert.ok(body.gate, 'the answer must carry the gate it just changed')
+    assert.equal(body.gate.state, 'accepted')
+    assert.equal(body.gate.accepted.reason, 'shipping as-is')
+  }, { ctx: makeCtx({ sessions }), configBridge: makeBridge(CONFIG, runtimeState) })
+})
+
+test('a control action is refused cross-site, unknown, or without a runtime', async () => {
+  const sessions = new Map([['sess-1', makeSession(EVENTS, { preset: 'agy' })]])
+  const runtimeState = createRuntimeState()
+  await withServer(async ({ base }) => {
+    const origin = new URL(base).origin
+    const crossSite = await fetch(base, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: 'http://evil.test' },
+      body: JSON.stringify({ sessionId: 'sess-1', action: 'interrupt' }),
+    })
+    assert.equal(crossSite.status, 403)
+    assert.equal((await crossSite.json()).error, 'forbidden-origin')
+
+    runtimeState.controls = { interrupt: () => ({ interrupted: 0 }) }
+    const unknown = await fetch(base, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin },
+      body: JSON.stringify({ sessionId: 'sess-1', action: 'nope' }),
+    })
+    assert.equal(unknown.status, 400)
+    assert.equal((await unknown.json()).error, 'unknown-action')
+
+    // A Host that never mounted the planner row has no controls to call.
+    runtimeState.controls = undefined
+    const unavailable = await fetch(base, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin },
+      body: JSON.stringify({ sessionId: 'sess-1', action: 'interrupt' }),
+    })
+    assert.equal(unavailable.status, 409)
+    assert.equal((await unavailable.json()).error, 'controls-unavailable')
+  }, { ctx: makeCtx({ sessions }), configBridge: makeBridge(CONFIG, runtimeState) })
+})
+
+test('the revision also changes when routes, defaults, live children or the mode change', async () => {
+  const sessions = new Map([['sess-1', makeSession(EVENTS, { preset: 'agy' })]])
+  const runtimeState = createRuntimeState()
+  const config = { ...CONFIG }
+  const children = []
+  const agents = {
+    list: () => [
+      { session: { header: { id: 'sess-1' } } },
+      ...children.map(id => ({ session: { header: { id, parentSession: 'sess-1' } } })),
+    ],
+  }
+  const bridge = { read: () => readAllConfig(config), runtimeState }
+  await withServer(async ({ base }) => {
+    const read = async (since) => {
+      const suffix = since === undefined ? '' : `&sinceRev=${encodeURIComponent(since)}`
+      const response = await fetch(`${base}?sessionId=sess-1${suffix}`)
+      return { status: response.status, body: response.status === 200 ? await response.json() : undefined }
+    }
+    const first = await read()
+    assert.equal(first.status, 200)
+
+    // A seat edit is written to the shared state, not to the record.
+    runtimeState.setRoutes('sess-1', { plan: { model: 'gemini-4-neon' } })
+    const afterRoutes = await read(first.body.revision)
+    assert.equal(afterRoutes.status, 200, 'a route edit must invalidate the snapshot')
+    assert.equal(afterRoutes.body.seats.find(seat => seat.tier === 'plan').model, 'gemini-4-neon')
+
+    // A plugin-page default edit changes `readAllConfig()` without touching
+    // either: with no session budget override, this one changes what the panel
+    // renders. (A default hidden behind a session override must *not* invalidate,
+    // because the snapshot really is unchanged.)
+    config.defaultMaxChildren = 4
+    const afterDefaults = await read(afterRoutes.body.revision)
+    assert.equal(afterDefaults.status, 200, 'a defaults edit must invalidate the snapshot')
+    assert.equal(afterDefaults.body.budget.maxChildren, 4)
+
+    // A new live subagent changes only the agents service.
+    children.push('child-1')
+    const afterChildren = await read(afterDefaults.body.revision)
+    assert.equal(afterChildren.status, 200, 'a live child change must invalidate the snapshot')
+    assert.equal(afterChildren.body.budget.liveChildren, 1)
+
+    // Switching the preset away changes `active`, which the panel uses to close.
+    sessions.get('sess-1').header.agentPreset = 'standard'
+    const afterMode = await read(afterChildren.body.revision)
+    assert.equal(afterMode.status, 200, 'a mode switch must invalidate the snapshot')
+    assert.equal(afterMode.body.active, false)
+  }, { ctx: makeCtx({ sessions, agents }), configBridge: bridge })
 })

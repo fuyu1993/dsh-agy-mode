@@ -251,7 +251,12 @@ export function buildSteps(windowEvents, options = {}) {
  */
 export function parseReviewText(rawText) {
   const lines = String(rawText ?? '').split(/\r?\n/)
-  const head = lines[0] ?? ''
+  // The rendered text may open with a preflight line (`✓ pnpm test in 3.2s`)
+  // before the verdict header. Anchoring on line 0 made every preflight-bearing
+  // review unparseable, which silently dropped the verdict from the event-log
+  // fallback. Find the header wherever it sits, then read the rest after it.
+  const headIndex = lines.findIndex(line => /^agy review:\s*(?:PASS|FAIL)\b/i.test(line))
+  const head = lines[headIndex === -1 ? 0 : headIndex] ?? ''
   let verdict
   let round
   if (/^agy review:\s*PASS with notes/i.test(head)) verdict = 'pass_with_notes'
@@ -265,7 +270,7 @@ export function parseReviewText(rawText) {
   let current
   let seenFinding = false
   let foot = ''
-  for (let index = 1; index < lines.length; index += 1) {
+  for (let index = (headIndex === -1 ? 0 : headIndex) + 1; index < lines.length; index += 1) {
     const line = lines[index]
     const findingMatch = /^- \[(blocker|major|minor|nit)\]\s+(.+)$/i.exec(line)
     if (findingMatch !== null) {
@@ -738,6 +743,7 @@ export function resolveDelegation(input = {}) {
  * @param input.liveChildren - live subagent sessions under the root.
  * @param input.maxRounds - the configured review round cap.
  * @param input.requireReview - whether the closing turn is policed.
+ * @param input.conversation - the task's reusable agy conversation, if any.
  * @param input.now - clock override for tests.
  */
 export function buildOrchestrationSnapshot(input = {}) {
@@ -813,6 +819,11 @@ export function buildOrchestrationSnapshot(input = {}) {
     ...typeof input.preset === 'string' ? { preset: input.preset } : {},
     ...typeof window.turn === 'number' ? { turn: window.turn, turnOpen: window.open } : {},
     ...record?.live === undefined ? {} : { live: record.live },
+    // The conversation is a control fact, not history: the panel shows how many
+    // turns it holds and offers to drop it, so both come from the runtime record.
+    ...record?.conversation === undefined || record?.conversation === null
+      ? {}
+      : { conversation: record.conversation },
     seats,
     steps: buildSteps(window.events, { turnEnded: window.ended }),
     ...todos === undefined ? {} : { todos },

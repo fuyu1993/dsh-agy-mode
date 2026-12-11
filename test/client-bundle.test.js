@@ -94,6 +94,12 @@ test('the factory runs and registers all UI slots and /agy command without a rel
   assert.ok(names.includes('conversation.session.header.actions'), names.join(','))
   const toolViews = registered.filter(entry => entry.name === 'tool.call.toolview').map(entry => entry.key)
   assert.deepEqual(toolViews.sort(), ['agy_consult', 'agy_review'])
+  // The cards read the session's live activity, which only arrives when the
+  // registration injects the session id into their props.
+  for (const entry of registered.filter(item => item.name === 'tool.call.toolview')) {
+    assert.equal(typeof entry.inject, 'function', `${entry.key} must inject sessionId`)
+    assert.deepEqual(entry.inject('session-9'), { sessionId: 'session-9' })
+  }
   assert.equal(commands.length, 1)
   assert.equal(commands[0].name, 'agy')
 })
@@ -1304,6 +1310,255 @@ test('the quick-config dialog can switch a tier off and saves enabled=false (v0.
     assert.equal(saved[0].tiers.review.enabled, false, 'the payload must carry reviewEnabled=false')
     assert.equal(saved[0].tiers.plan.enabled, true)
     assert.equal(saved[0].scope, 'global', 'a blank session saves to the global defaults')
+  } finally {
+    shim.unmountAll()
+    if (prevFetch === undefined) delete globalThis.fetch
+    else globalThis.fetch = prevFetch
+  }
+})
+
+test('live activity and clipboard text are formatted for the panel', () => {
+  const { definition, seedRequire } = loadBundle()
+  const exportsObject = definition.factory(seedRequire, {
+    effect(fn) { fn(); return () => {} },
+    locale: { register: () => {}, bind: () => (key => key) },
+    configForms: { get: () => ({ getSnapshot: () => ({}), subscribe: () => () => {} }) },
+    slots: { inject: (_n, fn) => fn(), register: () => () => {} },
+  })
+  const { formatActivity, findingClipboardText, parseReviewText } = exportsObject.internals
+  assert.equal(
+    formatActivity({ index: 3, state: 'ACTIVE', type: 'agent_response', text: 'reading src/app.js' }, key => key),
+    'orchActivityStep 3 · agent_response · ACTIVE · reading src/app.js',
+  )
+  assert.equal(formatActivity(undefined, key => key), '')
+  assert.equal(
+    findingClipboardText({ severity: 'major', file: 'src/app.js', line: 12, problem: 'Null crash', fix: 'Add a guard' }),
+    '[major] src/app.js:12 Null crash\nfix: Add a guard',
+  )
+  assert.equal(findingClipboardText(undefined), '')
+
+  // A configured preflight prefixes the card text; the verdict must still be
+  // found under it instead of being folded into the summary.
+  const parsed = parseReviewText([
+    '✓ npm test in 2.4s',
+    '',
+    'agy review: PASS with notes',
+    'One nit.',
+    '- [minor] typo (README.md:3)',
+  ].join('\n'))
+  assert.equal(parsed.verdictKind, 'notes')
+  assert.equal(parsed.summary, 'One nit.')
+  assert.equal(parsed.findings[0].problem, 'typo (README.md:3)')
+})
+
+test('the panel renders the live activity line and manual controls when actions are wired', () => {
+  const { definition, seedRequire } = loadBundle()
+  const registered = []
+  const ctx = makeCtxWithSidebar({ registered, tabs: [] })
+  const exportsObject = definition.factory(seedRequire, ctx)
+  exportsObject.apply(ctx)
+
+  const body = registered.find(entry => entry.name === 'sidebar.right.pane.tab')
+  const snapshot = {
+    sessionId: 'session-live',
+    active: true,
+    live: {
+      status: 'running',
+      tier: 'review',
+      activity: { index: 4, state: 'ACTIVE', type: 'tool_call', text: 'running pnpm test' },
+    },
+    conversation: { turns: 7, maxTurns: 12 },
+    seats: [],
+    steps: [],
+    calls: [{ id: 'c1', tier: 'review', mode: 'review', state: 'running', startedAt: 1 }],
+    reviewHistory: [{ verdict: 'fail', summary: 'still broken', findings: [{ severity: 'major', problem: 'Null crash', file: 'src/app.js', line: 12 }], round: 3 }],
+    gate: {
+      state: 'stalled',
+      dirty: 1,
+      cwds: ['/repo'],
+      epoch: 2,
+      rounds: 3,
+      maxRounds: 3,
+      stalled: true,
+      reviewing: 0,
+      unresolved: [{ severity: 'major', problem: 'Null crash' }],
+      requireReview: true,
+    },
+    budget: { allow: true, maxChildren: 2, maxDepth: 1, source: 'default' },
+    derived: { calls: false, reviews: false, plan: false, gate: false },
+    updatedAt: 1,
+  }
+  const out = { classes: [], texts: [] }
+  renderTree(body.component.preview(snapshot, { onAction: () => {} }), out)
+
+  assert.ok(out.classes.includes('agy-orch-activity'), 'live activity must render')
+  assert.ok(out.classes.includes('agy-orch-controls'), 'manual controls must render')
+  assert.ok(out.classes.includes('agy-orch-control'), 'a control button must render')
+  assert.ok(out.classes.includes('agy-orch-copy'), 'a finding must offer a copy action')
+  for (const label of ['orchInterrupt', 'orchResetConversation', 'orchAcceptStalled', 'orchResetRounds']) {
+    assert.ok(out.texts.includes(label), `${label} must be rendered`)
+  }
+  assert.match(out.texts.join(' '), /orchConversation 7\/12/)
+  assert.match(out.texts.join(' '), /orchActivityStep 4 · tool_call · ACTIVE · running pnpm test/)
+
+  // Without an action callback the buttons are omitted rather than rendered dead.
+  const preview = { classes: [], texts: [] }
+  renderTree(body.component.preview(snapshot), preview)
+  assert.ok(!preview.classes.includes('agy-orch-controls'))
+})
+
+test('the plugin page exposes the preflight command and its timeout', () => {
+  const { definition, seedRequire } = loadBundle()
+  const registered = []
+  const form = {
+    getSnapshot: () => ({ value: { planModel: 'gemini-4-hydrogen', defaultAllowSubagents: true }, writable: true }),
+    subscribe: () => () => {},
+    set: async () => {},
+  }
+  const ctx = {
+    effect(fn) { fn(); return () => {} },
+    inject: (services, fn) => { if (services.includes('commandUi')) fn({ get: () => undefined, effect: f => f() }) },
+    get: () => undefined,
+    locale: { register: () => {}, bind: () => (key => key) },
+    configForms: { get: () => form },
+    slots: { inject: (_n, fn) => fn(), register: (config, component) => { registered.push({ ...config, component }); return () => {} } },
+  }
+  const bundle = definition.factory(seedRequire, ctx)
+  bundle.apply(ctx)
+  const entry = registered.find(item => item.name === 'plugins.bundle.config')
+  assert.ok(entry, 'the settings card must be registered')
+  const out = { classes: [], texts: [] }
+  renderTree(entry.component({}), out)
+  for (const label of ['preflightTitle', 'preflightCommand', 'preflightTimeout', 'preflightNote']) {
+    assert.ok(out.texts.includes(label), `${label} must appear on the plugin page`)
+  }
+})
+
+test('an accepted gate renders the reason the user recorded', () => {
+  const { definition, seedRequire } = loadBundle()
+  const registered = []
+  const ctx = makeCtxWithSidebar({ registered, tabs: [] })
+  const exportsObject = definition.factory(seedRequire, ctx)
+  exportsObject.apply(ctx)
+  const body = registered.find(entry => entry.name === 'sidebar.right.pane.tab')
+
+  const snapshot = {
+    sessionId: 'session-accepted',
+    active: true,
+    seats: [],
+    steps: [],
+    calls: [],
+    reviewHistory: [],
+    gate: {
+      state: 'accepted',
+      dirty: 0,
+      cwds: [],
+      epoch: 3,
+      rounds: 0,
+      maxRounds: 3,
+      stalled: false,
+      reviewing: 0,
+      unresolved: [],
+      accepted: { at: 1_000, reason: 'shipping the rest later' },
+      requireReview: true,
+    },
+    budget: { allow: true, maxChildren: 2, maxDepth: 1, source: 'default' },
+    derived: { calls: false, reviews: false, plan: false, gate: false },
+    updatedAt: 1,
+  }
+  const out = { classes: [], texts: [] }
+  renderTree(body.component.preview(snapshot), out)
+  assert.ok(out.texts.includes('orchGateAccepted'))
+  assert.match(out.texts.join(' '), /orchGateAccepted: shipping the rest later/)
+})
+
+test('orchestration polling sends the revision and keeps the panel on a 304', async () => {
+  const tick = () => new Promise(resolve => setImmediate(resolve))
+  const documentState = { visibilityState: 'visible', listeners: new Set() }
+  const visDocument = {
+    get visibilityState() { return documentState.visibilityState },
+    addEventListener: (name, fn) => { if (name === 'visibilitychange') documentState.listeners.add(fn) },
+    removeEventListener: (_name, fn) => { documentState.listeners.delete(fn) },
+    createElement: () => ({ setAttribute() {}, appendChild() {}, remove() {}, style: {}, textContent: '' }),
+    head: { appendChild() {}, removeChild() {} },
+  }
+  const { definition, customRequire, shim } = loadBundleWithHooks({ document: visDocument })
+  const registered = []
+  const calls = []
+  const queue = []
+  const prevFetch = globalThis.fetch
+  globalThis.fetch = async (url, options = {}) => {
+    if (!String(url).includes('/orchestration')) {
+      return { status: 200, ok: true, headers: { get: () => 'application/json' }, json: async () => ({ active: true }) }
+    }
+    calls.push({ url: String(url), options })
+    const answer = queue.shift()
+    if (answer === undefined) throw new Error('unexpected poll')
+    return answer()
+  }
+  const jsonResponse = (snapshot) => ({
+    status: 200,
+    ok: true,
+    headers: { get: () => 'application/json' },
+    json: async () => snapshot,
+  })
+  try {
+    const ctx = {
+      effect(fn) { fn(); return () => {} },
+      inject: (services, fn) => { if (services.includes('commandUi')) fn({ get: () => undefined, effect: f => f() }) },
+      get(name) {
+        if (name === 'sidebarRightTabs') return { register: () => () => {} }
+        if (name === 'sidebarRight') return { openTab() {}, openTabIn() {} }
+        return undefined
+      },
+      locale: { register: () => {}, bind: () => (key => key) },
+      configForms: { get: () => ({ getSnapshot: () => undefined, subscribe: () => () => {} }) },
+      slots: { inject: (_n, fn) => fn(), register: (config, component) => { registered.push({ ...config, component }); return () => {} } },
+    }
+    const bundle = definition.factory(customRequire, ctx)
+    bundle.apply(ctx)
+    const Body = registered.find(entry => entry.name === 'sidebar.right.pane.tab')?.component
+    const render = () => {
+      shim.begin()
+      const element = Body({ sessionId: 's-304', visible: true, tab: {} })
+      return element.type({ ...element.props })
+    }
+    const snapshot = {
+      sessionId: 's-304',
+      active: true,
+      revision: '1-r1',
+      seats: [{ tier: 'plan', model: 'm', effort: 'high' }],
+      steps: [],
+      calls: [],
+      reviewHistory: [],
+      budget: { allow: true, maxChildren: 2, maxDepth: 1, source: 'default' },
+      derived: { calls: false, reviews: false, plan: false, gate: false },
+      updatedAt: 1,
+    }
+
+    queue.push(() => jsonResponse(snapshot))
+    render()
+    for (let i = 0; i < 6; i += 1) await tick()
+    const shown = render()
+    assert.ok(collectTexts(shown).includes('orchSeats'))
+
+    // Ask again: the hook must carry the last revision, and a 304 must leave the
+    // rendered snapshot in place instead of blanking the panel.
+    const fire = () => { render(); for (const fn of [...documentState.listeners]) fn() }
+    // Queue the 304 before the poll starts: the fetch handler shifts it
+    // synchronously, and an empty queue would look like a failed request.
+    queue.push(() => ({ status: 304, ok: false, headers: { get: () => 'application/json' } }))
+    documentState.visibilityState = 'hidden'
+    fire()
+    documentState.visibilityState = 'visible'
+    fire()
+    await new Promise(resolve => setTimeout(resolve, 25))
+    assert.ok(calls.length >= 2, 'the panel must poll again')
+    assert.match(calls[1].url, /sinceRev=1-r1/)
+    for (let i = 0; i < 6; i += 1) await tick()
+    const after304 = collectTexts(render())
+    assert.ok(after304.includes('orchSeats'), 'a 304 must keep the previous snapshot on screen')
+    assert.ok(!after304.includes('orchUnavailable'))
   } finally {
     shim.unmountAll()
     if (prevFetch === undefined) delete globalThis.fetch

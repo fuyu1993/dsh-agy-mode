@@ -96,3 +96,34 @@ test('plain text output is preserved for the fallback instead of vanishing', () 
   assert.equal(out.result, undefined)
   assert.match(out.raw, /just prose/)
 })
+
+test('step updates expose one live activity line instead of accumulating the stream', () => {
+  const seen = []
+  const parser = createStreamParser({ onActivity: activity => seen.push(activity) })
+  parser.push(`${STEP_TEXT}\n`)
+  // The parser never consumes the stream: the runtime drains it in chunks, so a
+  // second push of a later step must replace the activity rather than append.
+  parser.push(`${STEP_DONE}\n`)
+  const latest = parser.activity()
+  assert.equal(latest.index, 1)
+  assert.equal(latest.state, 'DONE')
+  assert.equal(latest.type, 'agent_response')
+  // A whitespace-only delta carries no activity text; the step facts stand alone.
+  assert.equal(latest.text, undefined)
+  assert.equal(seen.length, 2)
+  assert.equal(seen[0].text, 'ok')
+  assert.deepEqual(seen[1], latest)
+  assert.deepEqual(parser.finish().activity, latest)
+})
+
+test('a step update text delta is flattened and clipped', () => {
+  const delta = `line one\nline two ${'x'.repeat(400)}`
+  const parser = createStreamParser()
+  parser.push(`${JSON.stringify({ event: 'step_update', step_update: { step_index: 2, state: 'ACTIVE', step_type: 'tool_call', text_delta: delta } })}\n`)
+  const activity = parser.activity()
+  assert.equal(activity.index, 2)
+  assert.equal(activity.type, 'tool_call')
+  assert.ok(!activity.text.includes('\n'))
+  assert.ok(activity.text.length <= 161)
+  assert.match(activity.text, /…$/)
+})

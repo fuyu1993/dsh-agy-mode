@@ -97,6 +97,30 @@ export function readBehaviorDefaults(config) {
   }
 }
 
+/** Default timeout for the `agy_review` preflight command, in seconds. */
+export const PREFLIGHT_DEFAULT_SECONDS = 180
+
+/**
+ * Publish the preflight command that runs before an `agy_review`.
+ *
+ * An empty command means "no preflight", not "run an empty shell line": the
+ * review must reach agy exactly as it did before this field existed.
+ * @param config - this row's config, whose fields may be volatile references.
+ * @returns `{ command?, timeoutSeconds }`.
+ */
+export function readPreflight(config) {
+  const rawCommand = unwrap(config?.preflightCommand)
+  const rawTimeout = unwrap(config?.preflightTimeoutSeconds)
+  const command = typeof rawCommand === 'string' && rawCommand.trim().length > 0 ? rawCommand.trim() : undefined
+  const timeoutSeconds = typeof rawTimeout === 'number' && Number.isFinite(rawTimeout)
+    ? Math.max(1, Math.min(3600, Math.trunc(rawTimeout)))
+    : PREFLIGHT_DEFAULT_SECONDS
+  return {
+    ...command === undefined ? {} : { command },
+    timeoutSeconds,
+  }
+}
+
 /**
  * Read a complete plain snapshot of the configuration row.
  * @param config - this row's config, whose fields may be volatile references.
@@ -112,6 +136,7 @@ export function readAllConfig(config) {
     },
     delegation: readDelegationDefaults(config) ?? { allow: true, maxChildren: 2, maxDepth: 1 },
     behavior: readBehaviorDefaults(config),
+    preflight: readPreflight(config),
     catalog: typeof catalogRaw === 'string' && catalogRaw.length > 0
       ? catalogRaw.split('\n').filter(id => id.length > 0)
       : [],
@@ -177,6 +202,8 @@ export function createReader(config) {
   }
   agyModeDefaults.delegation = () => readDelegationDefaults(config)
   agyModeDefaults.behavior = () => readBehaviorDefaults(config)
+  /** The preflight command and timeout that gate `agy_review`. */
+  agyModeDefaults.preflight = () => readPreflight(config)
   /**
    * The executable override, when the page configured one.
    *

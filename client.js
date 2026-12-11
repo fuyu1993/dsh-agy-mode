@@ -92,6 +92,12 @@ window.__ModuleLoader__.load({
       interruptOnMsg: '发新消息时中止运行中的 agy',
       interruptOnMsgHint: '等待 agy 回复期间如果你发送了新消息，立即终止旧的 agy 子进程并优先响应最新需求。',
       behaviorGlobalHint: '启动与打断是全局设置，保存后对所有会话生效。',
+      preflightTitle: '评审前本地预检',
+      preflightHint: '改了东西但本地检查还没过时，先别花 agy 的审核额度与等待时间。',
+      preflightCommand: '预检命令',
+      preflightPlaceholder: '留空 = 不预检；例如 pnpm test 或 npm run check',
+      preflightTimeout: '超时（秒）',
+      preflightNote: '命令会在评审目录里由插件自己执行：失败或超时直接把日志尾部退回修复，不调用 agy；通过则把真实验证摘要并入送审提示词。',
       quickTitle: '反重力快捷配置',
       quickSubagentsOn: '子代理',
       quickSubagentsOff: '禁子代理',
@@ -169,6 +175,20 @@ window.__ModuleLoader__.load({
       orchGateNoRequire: '收尾拦截关',
       orchGateUnresolved: '未解决的阻塞项',
       orchGateSettled: '没有未解决项',
+      orchGateAccepted: '已人工放行',
+      orchActivity: '当前活动',
+      orchActivityStep: '步骤',
+      orchConversation: '续接轮数',
+      orchInterrupt: '中止运行中的 agy',
+      orchResetConversation: '重置 agy 会话',
+      orchAcceptStalled: '接受现状放行',
+      orchResetRounds: '重置轮次继续修复',
+      orchAcceptReason: '放行原因（可选）',
+      orchControlFailed: '操作失败',
+      orchBusy: '处理中…',
+      orchCopy: '复制',
+      orchCopyFinding: '复制问题与修复建议',
+      orchCopied: '已复制',
       orchReviewPass: '通过',
       orchReviewNotes: '通过 · 有备注',
       orchReviewFail: '未通过',
@@ -250,6 +270,12 @@ window.__ModuleLoader__.load({
       interruptOnMsg: 'Abort running agy on new user message',
       interruptOnMsgHint: 'Stop an in-flight agy process immediately when you send a new message so the agent pivots right away.',
       behaviorGlobalHint: 'Startup and interruption are global settings; a save applies to every session.',
+      preflightTitle: 'Local preflight before review',
+      preflightHint: 'Do not spend an agy review on a tree whose local checks have not passed yet.',
+      preflightCommand: 'Preflight command',
+      preflightPlaceholder: 'Empty = no preflight; e.g. pnpm test or npm run check',
+      preflightTimeout: 'Timeout (seconds)',
+      preflightNote: 'The plugin runs the command itself in the review directory: a failure or timeout returns the log tail without calling agy, and a pass folds the real verification summary into the review prompt.',
       quickTitle: 'Antigravity quick config',
       quickSubagentsOn: 'subagents',
       quickSubagentsOff: 'no subagents',
@@ -327,6 +353,20 @@ window.__ModuleLoader__.load({
       orchGateNoRequire: 'closing gate off',
       orchGateUnresolved: 'Unresolved blockers',
       orchGateSettled: 'Nothing unresolved',
+      orchGateAccepted: 'accepted',
+      orchActivity: 'activity',
+      orchActivityStep: 'step',
+      orchConversation: 'turns',
+      orchInterrupt: 'Interrupt running agy',
+      orchResetConversation: 'Reset agy conversation',
+      orchAcceptStalled: 'Accept as-is',
+      orchResetRounds: 'Reset rounds and continue',
+      orchAcceptReason: 'Reason (optional)',
+      orchControlFailed: 'Action failed',
+      orchBusy: 'working…',
+      orchCopy: 'Copy',
+      orchCopyFinding: 'Copy problem and fix',
+      orchCopied: 'Copied',
       orchReviewPass: 'PASS',
       orchReviewNotes: 'PASS · notes',
       orchReviewFail: 'FAIL',
@@ -469,6 +509,85 @@ window.__ModuleLoader__.load({
     }
 
     /** The bundle's configuration card on its Plugins page. */
+    /**
+     * The local gate in front of `agy_review`.
+     *
+     * The command is a shell line and is stored trimmed; the timeout is bounded
+     * to 5–3600 seconds so a typo cannot park a review for a day.
+     */
+    function PreflightFields({ t, value, writable, save }) {
+      const [draft, setDraft] = useState(undefined)
+      const [timeoutDraft, setTimeoutDraft] = useState(undefined)
+      const current = typeof value?.preflightCommand === 'string' ? value.preflightCommand : ''
+      const shown = draft ?? current
+      const timeout = typeof value?.preflightTimeoutSeconds === 'number' && Number.isFinite(value.preflightTimeoutSeconds)
+        ? Math.trunc(value.preflightTimeoutSeconds)
+        : 180
+      const shownTimeout = timeoutDraft ?? String(timeout)
+      const commit = () => {
+        if (draft !== undefined && draft !== current) void save('preflightCommand', draft.trim())
+        setDraft(undefined)
+        // Committing on blur/Enter (not on every keystroke) is what lets the
+        // field be cleared and retyped: a save disables it mid-edit otherwise.
+        if (timeoutDraft !== undefined) {
+          const parsed = Number.parseInt(String(timeoutDraft), 10)
+          setTimeoutDraft(undefined)
+          if (Number.isFinite(parsed)) {
+            const next = Math.max(5, Math.min(3600, parsed))
+            if (next !== timeout) void save('preflightTimeoutSeconds', next)
+          }
+        }
+      }
+      return h('div', { className: 'agy-tier' },
+        h('div', { className: 'agy-row' },
+          h('span', { className: 'agy-row-label' }, t.t('preflightTitle')),
+          h('span', { className: 'agy-hint' }, t.t('preflightHint')),
+        ),
+        h('div', { className: 'agy-grid-2' },
+          h('div', { className: 'agy-field' },
+            h('label', { className: 'agy-hint', htmlFor: 'agy-preflight-command' }, t.t('preflightCommand')),
+            h('input', {
+              id: 'agy-preflight-command',
+              className: 'agy-input',
+              type: 'text',
+              spellCheck: false,
+              autoComplete: 'off',
+              disabled: !writable,
+              placeholder: t.t('preflightPlaceholder'),
+              value: shown,
+              onChange: event => setDraft(event.target.value),
+              onBlur: commit,
+              onKeyDown: (event) => {
+                if (event.key !== 'Enter') return
+                event.preventDefault()
+                event.currentTarget.blur()
+              },
+            }),
+          ),
+          h('div', { className: 'agy-field' },
+            h('label', { className: 'agy-hint', htmlFor: 'agy-preflight-timeout' }, t.t('preflightTimeout')),
+            h('input', {
+              id: 'agy-preflight-timeout',
+              className: 'agy-input',
+              type: 'number',
+              min: 5,
+              max: 3600,
+              disabled: !writable,
+              value: shownTimeout,
+              onChange: (event) => setTimeoutDraft(event.target.value),
+              onBlur: commit,
+              onKeyDown: (event) => {
+                if (event.key !== 'Enter') return
+                event.preventDefault()
+                event.currentTarget.blur()
+              },
+            }),
+          ),
+        ),
+        h('span', { className: 'agy-hint' }, t.t('preflightNote')),
+      )
+    }
+
     function SettingsCard({ t }) {
       const form = t.form
       const snapshot = useForm(form)
@@ -623,6 +742,12 @@ window.__ModuleLoader__.load({
           ),
           h('span', { className: 'agy-hint' }, t.t('interruptOnMsgHint')),
         ),
+        h(PreflightFields, {
+          t,
+          value,
+          writable,
+          save,
+        }),
         h('div', { className: 'agy-actions' },
           h('button', { type: 'button', className: 'agy-btn', disabled: !writable, onClick: refreshModels }, t.t('listModels')),
           saving ? h('span', { className: 'agy-note' }, t.t('saving')) : null,
@@ -687,6 +812,31 @@ window.__ModuleLoader__.load({
         body: JSON.stringify(payload),
       })
       if (!response.ok) throw new Error(`HTTP ${response.status}`)
+      return response.json()
+    }
+
+    /**
+     * Run one manual orchestration control.
+     *
+     * Only the user can reach this: it is a click in the panel, never a tool the
+     * model can call. The Host route answers with a fresh snapshot, which the
+     * caller can apply immediately instead of waiting for the next poll.
+     */
+    async function postOrchestrationAction(sessionId, action, extra = {}) {
+      const response = await fetch(`${ROUTE}/orchestration`, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'content-type': 'application/json', accept: 'application/json' },
+        body: JSON.stringify({ sessionId, action, ...extra }),
+      })
+      if (!response.ok) {
+        let detail
+        try {
+          const body = await response.json()
+          detail = typeof body?.message === 'string' ? body.message : undefined
+        } catch {}
+        throw new Error(detail ?? `HTTP ${response.status}`)
+      }
       return response.json()
     }
 
@@ -759,6 +909,7 @@ window.__ModuleLoader__.load({
 .agy-tool-timer{flex:none;font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-tertiary,light-dark(#7b8291,#8f96a5))}
 .agy-tool-live-dot{width:7px;height:7px;border-radius:50%;flex:none;background:var(--dsw-alias-state-success-primary,light-dark(#1a7f4b,#5ac489));animation:agy-pulse 1.4s ease-in-out infinite}
 @keyframes agy-pulse{0%,100%{opacity:1}50%{opacity:.35}}
+.agy-tool-activity{padding:0 10px 2px;font-size:10px;line-height:15px;color:var(--dsw-alias-label-secondary,light-dark(#5c6270,#a8aebc));word-break:break-word}
 .agy-tool-body{display:flex;flex-direction:column;gap:8px;padding:10px 12px;border:1px solid var(--dsw-alias-border-secondary,light-dark(#e3e6ec,#2c313c));border-radius:8px;background:var(--dsw-alias-bg-layer-1,light-dark(#ffffff,#12151b))}
 .agy-tool-sec{font-size:11px;font-weight:600;color:var(--dsw-alias-label-secondary,light-dark(#5c6270,#a8aebc));margin-bottom:3px}
 .agy-tool-pre{margin:0;padding:8px;max-height:260px;overflow:auto;border-radius:6px;background:var(--dsw-alias-bg-layer-2,light-dark(#f7f8fa,#1a1e26));font-family:var(--dsw-alias-font-family-mono,ui-monospace,monospace);font-size:11px;line-height:16px;white-space:pre-wrap;word-break:break-word}
@@ -801,6 +952,19 @@ window.__ModuleLoader__.load({
 .agy-orch-gate[data-state="fail"]{border-color:var(--dsw-alias-state-danger-primary,light-dark(#b3261e,#e0736b))}
 .agy-orch-gate[data-state="reviewing"]{border-color:var(--dsw-alias-brand-primary,#247bbf)}
 .agy-orch-gate[data-state="stalled"]{border-color:var(--dsw-alias-state-warning-primary,light-dark(#b45309,#d9a441))}
+.agy-orch-gate[data-state="accepted"]{border-color:var(--dsw-alias-state-success-primary,light-dark(#1a7f4b,#5ac489))}
+.agy-orch-gate[data-state="accepted"] .agy-orch-gate-state{color:var(--dsw-alias-state-success-primary,light-dark(#1a7f4b,#5ac489))}
+.agy-orch-activity{display:flex;align-items:baseline;gap:6px;flex-wrap:wrap;padding:5px 8px;border:1px dashed var(--dsw-alias-brand-primary,#247bbf);border-radius:7px;background:light-dark(#f2f8fe,#101a24);font-size:10px;line-height:15px}
+.agy-orch-activity-dot{flex:none;width:6px;height:6px;border-radius:50%;background:var(--dsw-alias-brand-primary,#247bbf);animation:agy-pulse 1.4s ease-in-out infinite}
+.agy-orch-activity-label{flex:none;color:var(--dsw-alias-label-secondary,light-dark(#5c6270,#a8aebc))}
+.agy-orch-activity-text{flex:1 1 auto;min-width:0;word-break:break-word;color:var(--dsw-alias-label-primary,light-dark(#0f1115,#f9fafb))}
+.agy-orch-controls{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.agy-orch-control{height:24px;padding:0 8px;border:1px solid var(--dsw-alias-border-primary,light-dark(#d7dbe3,#353b48));border-radius:6px;background:var(--dsw-alias-bg-layer-1,light-dark(#ffffff,#12151b));color:inherit;font:inherit;font-size:11px;cursor:pointer}
+.agy-orch-control:hover:not(:disabled){background:var(--dsw-alias-bg-layer-3,light-dark(#eef1f6,#21262f))}
+.agy-orch-control:disabled{opacity:.55;cursor:not-allowed}
+.agy-orch-control:focus-visible{outline:2px solid var(--dsw-alias-brand-primary,#247bbf);outline-offset:1px}
+.agy-orch-reason{height:24px;flex:1 1 140px;min-width:100px;padding:0 6px;border:1px solid var(--dsw-alias-border-primary,light-dark(#d7dbe3,#353b48));border-radius:6px;background:var(--dsw-alias-bg-layer-1,light-dark(#ffffff,#12151b));color:inherit;font:inherit;font-size:11px}
+.agy-orch-control-error{font-size:10px;color:var(--dsw-alias-state-danger-primary,light-dark(#b3261e,#e0736b))}
 .agy-orch-gate-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .agy-orch-gate-state{font-weight:600;font-size:12px}
 .agy-orch-gate[data-state="clean"] .agy-orch-gate-state{color:var(--dsw-alias-state-success-primary,light-dark(#1a7f4b,#5ac489))}
@@ -812,6 +976,8 @@ window.__ModuleLoader__.load({
 .agy-orch-sev[data-sev="blocker"],.agy-orch-sev[data-sev="major"]{color:var(--dsw-alias-state-danger-primary,light-dark(#b3261e,#e0736b));background:light-dark(#fdecea,#2c1517)}
 .agy-orch-sev[data-sev="minor"],.agy-orch-sev[data-sev="nit"]{color:var(--dsw-alias-state-warning-primary,light-dark(#b45309,#d9a441));background:light-dark(#fef3c7,#2b2110)}
 .agy-orch-finding-text{flex:1 1 auto;min-width:0;word-break:break-word}
+.agy-orch-copy{flex:none;align-self:flex-start;padding:0 5px;border:1px solid var(--dsw-alias-border-primary,light-dark(#d7dbe3,#353b48));border-radius:5px;background:transparent;color:var(--dsw-alias-label-tertiary,light-dark(#7b8291,#8f96a5));font:inherit;font-size:9px;cursor:pointer}
+.agy-orch-copy:hover{background:var(--dsw-alias-bg-layer-2,light-dark(#f7f8fa,#1a1e26))}
 .agy-orch-finding-loc{font-family:var(--dsw-alias-font-family-mono,ui-monospace,monospace);color:var(--dsw-alias-label-tertiary,light-dark(#7b8291,#8f96a5))}
 .agy-orch-review{display:flex;flex-direction:column;gap:6px}
 .agy-orch-review-head{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
@@ -996,10 +1162,53 @@ window.__ModuleLoader__.load({
       return fillTemplate(template, { cycle, round })
     }
 
+    /**
+     * One live activity line, e.g. `步骤 3 · agent_response · 正在读取…`.
+     *
+     * The state and type are not translated: they are the CLI's own vocabulary,
+     * and a translated copy would read as a different event than the log shows.
+     * @param activity - `{ index?, state?, type?, text? }` from the runtime.
+     * @param dict - locale lookup (`key => string`).
+     */
+    function formatActivity(activity, dict) {
+      if (activity === null || typeof activity !== 'object') return ''
+      const lookup = key => (typeof dict === 'function' ? dict(key) : key)
+      const facts = []
+      if (typeof activity.index === 'number' && Number.isFinite(activity.index)) {
+        facts.push(`${lookup('orchActivityStep')} ${activity.index}`)
+      }
+      if (typeof activity.type === 'string' && activity.type.length > 0) facts.push(activity.type)
+      if (typeof activity.state === 'string' && activity.state.length > 0) facts.push(activity.state)
+      const text = typeof activity.text === 'string' ? activity.text : ''
+      return [facts.join(' · '), text].filter(part => part.length > 0).join(' · ')
+    }
+
+    /**
+     * A finding as clipboard text: `[severity] file:line problem` + fix.
+     *
+     * Pure so the exact paste into a follow-up question is pinned by a test; the
+     * panel's copy button only supplies the clipboard.
+     * @param finding - one normalized finding.
+     */
+    function findingClipboardText(finding) {
+      if (finding === null || typeof finding !== 'object') return ''
+      const severity = typeof finding.severity === 'string' && finding.severity.length > 0 ? finding.severity : 'major'
+      const location = typeof finding.file === 'string' && finding.file.length > 0
+        ? `${finding.file}${typeof finding.line === 'number' ? `:${finding.line}` : ''} `
+        : ''
+      const problem = typeof finding.problem === 'string' ? finding.problem : ''
+      const fix = typeof finding.fix === 'string' && finding.fix.length > 0 ? `\nfix: ${finding.fix}` : ''
+      return `[${severity}] ${location}${problem}${fix}`
+    }
+
     /** Parse `agy_review`'s rendered text back into verdict, summary, findings, and footer. */
     function parseReviewText(rawText) {
       const lines = String(rawText ?? '').split(/\r?\n/)
-      const head = lines[0] ?? ''
+      // A configured preflight prefixes the rendered text with its summary line,
+      // so the verdict header is not necessarily line 0. Without this the card
+      // showed no verdict and folded the header into the summary.
+      const headIndex = lines.findIndex(line => /^agy review:\s*(?:PASS|FAIL)\b/i.test(line))
+      const head = lines[headIndex === -1 ? 0 : headIndex] ?? ''
       let verdictKind = 'unknown'
       if (/^agy review:\s*PASS with notes/i.test(head)) verdictKind = 'notes'
       else if (/^agy review:\s*PASS\b/i.test(head)) verdictKind = 'pass'
@@ -1010,7 +1219,7 @@ window.__ModuleLoader__.load({
       let foot = ''
       let current = undefined
       let seenFinding = false
-      for (let i = 1; i < lines.length; i += 1) {
+      for (let i = (headIndex === -1 ? 0 : headIndex) + 1; i < lines.length; i += 1) {
         const line = lines[i]
         const findingMatch = line.match(/^- \[(blocker|major|minor|nit)\]\s+(.+)$/i)
         if (findingMatch !== null) {
@@ -1260,7 +1469,7 @@ window.__ModuleLoader__.load({
       // `name`, `inject` and `apply`, and these are worth pinning without a
       // live GUI (dialog host choice, review index clamping, keyboard toggle,
       // 404 classification).
-      internals: { pickDialogHost, clampReviewIndex, toggleOnKey, isSessionMissing404, formatCount, fillTemplate, severityLabel, scopeLabel, formatTokenBits, formatReviewCycleLabel },
+      internals: { pickDialogHost, clampReviewIndex, toggleOnKey, isSessionMissing404, formatCount, fillTemplate, severityLabel, scopeLabel, formatTokenBits, formatReviewCycleLabel, formatActivity, findingClipboardText, parseReviewText },
 
       apply(ctx) {
         ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'agy-mode:dictionaries')
@@ -1600,12 +1809,17 @@ window.__ModuleLoader__.load({
         }
 
         /** Inline chat tool card for `agy_consult` and `agy_review` (elapsed time + collapsible verdict). */
-        function AgyToolView({ toolName, block, useDisclosure }) {
+        function AgyToolView({ toolName, block, useDisclosure, sessionId }) {
           const disclosure = typeof useDisclosure === 'function' ? useDisclosure() : { expanded: false, toggle: () => {} }
           const done = block !== undefined && block !== null && 'kind' in block
           const running = !done
           const startedAtRef = useRef(Date.now())
           const [now, setNow] = useState(() => Date.now())
+          // The live phase of the running call, read from the same snapshot the
+          // panel polls. Only while the card is running: a finished card must not
+          // keep a poll alive, and the request goes through the Host's revision
+          // cache when the panel is polling too.
+          const live = useOrchestrationSnapshot(running ? sessionId : undefined, running)
 
           const parsedArgs = (() => {
             if (!done) {
@@ -1647,6 +1861,7 @@ window.__ModuleLoader__.load({
             const modelText = [parsedArgs.model, parsedArgs.effort].filter(Boolean).join(' / ')
             const metaParts = [modelText, t('toolRunning')]
             if (secs >= 15) metaParts.push(t('toolInterruptHint'))
+            const activityText = formatActivity(live?.snapshot?.live?.activity, key => t(key))
             return h('div', { className: 'agy-tool' },
               h('div', { className: 'agy-tool-head agy-tool-head-static agy-tool-head-stack', role: 'status' },
                 h('span', { className: 'agy-tool-live-dot', 'aria-hidden': true }),
@@ -1655,6 +1870,9 @@ window.__ModuleLoader__.load({
                 h('span', { className: 'agy-tool-meta' }, metaParts.filter(Boolean).join(' · ')),
                 h('span', { className: 'agy-tool-timer' }, duration(Math.max(1000, elapsedMs))),
               ),
+              activityText.length === 0
+                ? null
+                : h('div', { className: 'agy-tool-activity' }, `${t('orchActivity')}: ${activityText}`),
             )
           }
 
@@ -1751,6 +1969,7 @@ window.__ModuleLoader__.load({
           if (state === 'dirty') return t('orchGateDirty')
           if (state === 'reviewing') return t('orchGateReviewing')
           if (state === 'stalled') return t('orchGateStalled')
+          if (state === 'accepted') return t('orchGateAccepted')
           if (state === 'fail') return t('orchGateFail')
           return t('orchGateDirty')
         }
@@ -1766,20 +1985,46 @@ window.__ModuleLoader__.load({
           return h('span', { className: 'agy-orch-verdict', 'data-verdict': 'pass' }, t('orchReviewPass'))
         }
 
-        /** One finding row: severity, optional location, problem text. */
+        /** One finding row: severity, optional location, problem text, and a copy action. */
         function FindingRow({ finding }) {
+          const [copied, setCopied] = useState(false)
+          // The same row index can be reused for a different finding (another
+          // review round), and a stale "copied" there would claim the new text
+          // was copied when it never was.
+          useEffect(() => {
+            setCopied(false)
+          }, [finding?.problem, finding?.file, finding?.line])
           const severity = typeof finding?.severity === 'string' && finding.severity.length > 0
             ? finding.severity
             : 'major'
           const location = typeof finding?.file === 'string' && finding.file.length > 0
             ? `${finding.file}${typeof finding.line === 'number' ? `:${finding.line}` : ''}`
             : undefined
+          const copy = () => {
+            // A host without the async clipboard API (an old webview, a test
+            // double) must not throw on a click that cannot work.
+            const clipboard = typeof navigator !== 'undefined' ? navigator?.clipboard : undefined
+            if (clipboard === undefined || typeof clipboard.writeText !== 'function') return
+            const payload = findingClipboardText(finding)
+            if (payload.length === 0) return
+            void Promise.resolve(clipboard.writeText(payload)).then(
+              () => setCopied(true),
+              () => {},
+            )
+          }
           return h('div', { className: 'agy-orch-finding' }, [
             h('span', { className: 'agy-orch-sev', key: 'sev', 'data-sev': severity }, severityLabel(severity, key => t(key))),
             h('span', { className: 'agy-orch-finding-text', key: 'text' }, [
               location === undefined ? null : h('span', { className: 'agy-orch-finding-loc', key: 'loc' }, `${location} `),
               h('span', { key: 'p' }, typeof finding?.problem === 'string' ? finding.problem : ''),
             ]),
+            h('button', {
+              type: 'button',
+              className: 'agy-orch-copy',
+              key: 'copy',
+              title: t('orchCopyFinding'),
+              onClick: copy,
+            }, copied === true ? t('orchCopied') : t('orchCopy')),
           ])
         }
 
@@ -1825,6 +2070,10 @@ window.__ModuleLoader__.load({
           if (gate === undefined || gate === null) return null
           const state = typeof gate.state === 'string' ? gate.state : 'dirty'
           const unresolved = Array.isArray(gate.unresolved) ? gate.unresolved : []
+          const acceptedReason = state === 'accepted' && typeof gate.accepted?.reason === 'string'
+            && gate.accepted.reason.length > 0
+            ? gate.accepted.reason
+            : undefined
           const facts = []
           if (typeof gate.rounds === 'number' && gate.rounds > 0) {
             facts.push(`${gate.rounds}/${typeof gate.maxRounds === 'number' ? gate.maxRounds : '?'} ${t('orchGateRounds')}`)
@@ -1839,12 +2088,66 @@ window.__ModuleLoader__.load({
               ...facts.map((fact, index) => h('span', { className: 'agy-orch-fact', key: `f${index}` }, fact)),
               gate.derived === true ? h('span', { className: 'agy-orch-derived', key: 'derived' }, t('orchDerived')) : null,
             ]),
+            acceptedReason === undefined
+              ? null
+              : h('div', { className: 'agy-orch-sub', key: 'accepted' }, `${t('orchGateAccepted')}: ${acceptedReason}`),
             unresolved.length === 0
               ? h('div', { className: 'agy-orch-sub', key: 'settled' }, t('orchGateSettled'))
               : h('div', { key: 'unresolved' }, [
                   h('div', { className: 'agy-orch-sub', key: 'title' }, `${t('orchGateUnresolved')} (${unresolved.length})`),
                   ...unresolved.map((finding, index) => h(FindingRow, { key: `u${index}`, finding })),
                 ]),
+          ])
+        }
+
+        /**
+         * The panel's manual controls.
+         *
+         * Deliberately not a tool: interrupting a run, dropping the agy
+         * conversation and ruling on a stalled gate are user decisions, and DSH
+         * must never be able to make them on the user's behalf. Every button here
+         * posts one action; the Host route calls the preset runtime directly.
+         */
+        function GateControls({ gate, live, conversation, onAction, busy, error }) {
+          const [reason, setReason] = useState('')
+          if (typeof onAction !== 'function') return null
+          const running = live?.status === 'running'
+          const stalled = gate?.state === 'stalled'
+          const turns = typeof conversation?.turns === 'number' ? conversation.turns : undefined
+          const maxTurns = typeof conversation?.maxTurns === 'number' ? conversation.maxTurns : undefined
+          const hasConversation = turns !== undefined
+          if (!running && !stalled && !hasConversation) return null
+          const disabled = busy === true
+          const control = (key, label, action, extra) => h('button', {
+            type: 'button',
+            className: 'agy-orch-control',
+            key,
+            disabled,
+            onClick: () => onAction(action, extra),
+          }, label)
+          return h('div', { className: 'agy-orch-controls' }, [
+            hasConversation
+              ? h('span', { className: 'agy-orch-fact', key: 'conv' },
+                  `${t('orchConversation')} ${formatCount(turns)}/${formatCount(maxTurns)}`)
+              : null,
+            hasConversation ? control('reset-conv', t('orchResetConversation'), 'reset-conversation') : null,
+            running ? control('interrupt', t('orchInterrupt'), 'interrupt') : null,
+            stalled
+              ? h('input', {
+                  className: 'agy-orch-reason',
+                  key: 'reason',
+                  value: typeof reason === 'string' ? reason : '',
+                  maxLength: 300,
+                  placeholder: t('orchAcceptReason'),
+                  onChange: (event) => setReason(String(event?.target?.value ?? '')),
+                })
+              : null,
+            stalled ? control('accept', t('orchAcceptStalled'), 'accept-stalled', { reason: typeof reason === 'string' ? reason : '' }) : null,
+            stalled ? control('reset-rounds', t('orchResetRounds'), 'reset-rounds') : null,
+            busy === true ? h('span', { className: 'agy-orch-sub', key: 'busy' }, t('orchBusy')) : null,
+            typeof error === 'string' && error.length > 0
+              ? h('span', { className: 'agy-orch-control-error', key: 'error' }, `${t('orchControlFailed')}: ${error}`)
+              : null,
           ])
         }
 
@@ -2059,7 +2362,7 @@ window.__ModuleLoader__.load({
          * whole rendering testable from a fixture and keeps the polling hook the
          * only stateful part.
          */
-        function OrchestrationPanelView({ snapshot, now, onOpenSettings, reviewIndex }) {
+        function OrchestrationPanelView({ snapshot, now, onOpenSettings, reviewIndex, onAction, actionBusy, actionError }) {
           const seats = Array.isArray(snapshot?.seats) ? snapshot.seats : []
           const steps = Array.isArray(snapshot?.steps) ? snapshot.steps : []
           const calls = Array.isArray(snapshot?.calls) ? snapshot.calls : []
@@ -2077,6 +2380,7 @@ window.__ModuleLoader__.load({
           )
           const usage = snapshot?.usage
           const live = snapshot?.live?.status === 'running'
+          const activityText = live ? formatActivity(snapshot?.live?.activity, key => t(key)) : ''
           const derived = snapshot?.derived
           const derivedAny = derived !== undefined && derived !== null
             && (derived.calls === true || derived.reviews === true || derived.plan === true || derived.gate === true)
@@ -2099,6 +2403,13 @@ window.__ModuleLoader__.load({
                 : null,
               derivedAny ? h('span', { className: 'agy-orch-derived', key: 'derived' }, t('orchDerived')) : null,
             ]),
+            activityText.length === 0
+              ? null
+              : h('div', { className: 'agy-orch-activity', key: 'activity' }, [
+                  h('span', { className: 'agy-orch-activity-dot', key: 'dot', 'aria-hidden': true }),
+                  h('span', { className: 'agy-orch-activity-label', key: 'label' }, `${t('orchActivity')}:`),
+                  h('span', { className: 'agy-orch-activity-text', key: 'text' }, activityText),
+                ]),
             h('div', { className: 'agy-orch-sec', key: 'seats' }, [
               h('div', { className: 'agy-orch-sec-head', key: 'head' }, [
                 h('span', { className: 'agy-orch-sec-title', key: 'title' }, t('orchSeats')),
@@ -2117,6 +2428,15 @@ window.__ModuleLoader__.load({
                     h('span', { className: 'agy-orch-sec-title', key: 'title' }, t('orchGate')),
                   ]),
                   h(GateSection, { key: 'body', gate: snapshot.gate }),
+                  h(GateControls, {
+                    key: 'controls',
+                    gate: snapshot.gate,
+                    live: snapshot.live,
+                    conversation: snapshot.conversation,
+                    onAction,
+                    busy: actionBusy,
+                    error: actionError,
+                  }),
                 ]),
             snapshot?.plan === undefined || snapshot?.plan === null
             || typeof snapshot?.plan?.text !== 'string' || snapshot.plan.text.length === 0
@@ -2224,6 +2544,11 @@ window.__ModuleLoader__.load({
             let cancelled = false
             let timer
             let controller
+            // The Host's snapshot revision, carried across polls so an unchanged
+            // task answers 304 instead of resending a payload every two seconds.
+            // Reset with the effect, which is what a session switch / retry does.
+            let revision
+            let lastLive = false
             const isHidden = () => typeof document !== 'undefined' && document.visibilityState === 'hidden'
             const abortInFlight = () => {
               try { controller?.abort() } catch {}
@@ -2248,12 +2573,21 @@ window.__ModuleLoader__.load({
               controller = typeof AbortController === 'function' ? new AbortController() : undefined
               const mine = controller
               try {
-                const response = await fetch(`/api/agy-mode/orchestration?sessionId=${encodeURIComponent(sessionId)}`, {
+                const since = typeof revision === 'string' && revision.length > 0
+                  ? `&sinceRev=${encodeURIComponent(revision)}`
+                  : ''
+                const response = await fetch(`/api/agy-mode/orchestration?sessionId=${encodeURIComponent(sessionId)}${since}`, {
                   cache: 'no-store',
                   credentials: 'same-origin',
                   ...(controller === undefined ? {} : { signal: controller.signal }),
                 })
                 if (cancelled) return
+                if (response.status === 304) {
+                  // Nothing changed: keep the snapshot already on screen and
+                  // reschedule on the cadence its last `live` answer earned.
+                  schedule(lastLive ? ORCH_POLL_LIVE_MS : ORCH_POLL_IDLE_MS)
+                  return
+                }
                 if (response.status === 404) {
                   // Two different 404s share this status: a JSON
                   // "session not found" is a quietly-empty panel; anything
@@ -2273,6 +2607,8 @@ window.__ModuleLoader__.load({
                 const snapshot = await response.json()
                 if (cancelled) return
                 const live = snapshot?.live?.status === 'running' || snapshot?.turnOpen === true
+                if (typeof snapshot?.revision === 'string' && snapshot.revision.length > 0) revision = snapshot.revision
+                lastLive = live
                 setData({ loaded: true, forSession: sessionId, snapshot, unavailable: false })
                 schedule(live ? ORCH_POLL_LIVE_MS : ORCH_POLL_IDLE_MS)
               } catch (error) {
@@ -2344,7 +2680,23 @@ window.__ModuleLoader__.load({
           const live = snapshot?.live?.status === 'running'
           const activeSteps = Array.isArray(snapshot?.steps) && snapshot.steps.some(step => step?.state === 'ACTIVE')
           const [now, setNow] = useState(() => Date.now())
+          const [actionState, setActionState] = useState({ busy: false, error: undefined })
           const closedRef = useRef(false)
+
+          const runAction = async (action, extra) => {
+            if (typeof sessionId !== 'string' || sessionId.length === 0) return
+            setActionState({ busy: true, error: undefined })
+            try {
+              await postOrchestrationAction(sessionId, action, extra ?? {})
+              // Pull the fresh snapshot now instead of waiting out the poll: the
+              // whole point of these buttons is immediate feedback.
+              data.retry()
+            } catch (error) {
+              setActionState(prev => ({ ...prev, error: String(error?.message ?? error) }))
+            } finally {
+              setActionState(prev => ({ ...prev, busy: false }))
+            }
+          }
 
           useEffect(() => {
             // This component instance is reused when the sidebar switches to
@@ -2352,6 +2704,9 @@ window.__ModuleLoader__.load({
             // non-agy session would suppress the automatic close for every
             // later one.
             closedRef.current = false
+            // A control error belongs to the task it happened in; carrying it
+            // into the next session reads as a fresh failure.
+            setActionState({ busy: false, error: undefined })
           }, [sessionId])
 
           useEffect(() => {
@@ -2399,6 +2754,9 @@ window.__ModuleLoader__.load({
               snapshot,
               now,
               onOpenSettings: () => store.openDialog(sessionId, hostId),
+              onAction: runAction,
+              actionBusy: actionState?.busy === true,
+              actionError: typeof actionState?.error === 'string' ? actionState.error : undefined,
             }),
             h(QuickConfigDialogHost, { hostId }),
           )
@@ -2472,6 +2830,9 @@ window.__ModuleLoader__.load({
                 now: Date.now(),
                 onOpenSettings: options?.onOpenSettings,
                 reviewIndex: options?.reviewIndex,
+                onAction: options?.onAction,
+                actionBusy: options?.actionBusy,
+                actionError: options?.actionError,
               })
               const offBody = ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({
                 name: 'sidebar.right.pane.tab',
@@ -2571,20 +2932,26 @@ window.__ModuleLoader__.load({
           name: 'tool.call.toolview',
           key: 'agy_consult',
           locale: NS,
+          // The card reads the live activity for its session, so the slot must
+          // hand the session id down; without `inject` the prop is undefined.
+          inject: sessionId => ({ sessionId }),
         }, (props) => h(AgyToolView, {
           toolName: 'agy_consult',
           block: props?.block,
           useDisclosure: props?.useDisclosure,
+          sessionId: props?.sessionId,
         })))
 
         ctx.slots.inject('tool.call.toolview', () => ctx.slots.register({
           name: 'tool.call.toolview',
           key: 'agy_review',
           locale: NS,
+          inject: sessionId => ({ sessionId }),
         }, (props) => h(AgyToolView, {
           toolName: 'agy_review',
           block: props?.block,
           useDisclosure: props?.useDisclosure,
+          sessionId: props?.sessionId,
         })))
 
         // `/agy` slash command (works both before and during a conversation).

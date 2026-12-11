@@ -25,15 +25,19 @@
 /** Bytes of non-stream output kept for the fallback path. */
 const RAW_FALLBACK_LIMIT = 4 * 1024 * 1024
 
+/** How much of one `text_delta` the live activity keeps. */
+const MAX_ACTIVITY_TEXT = 160
+
 /**
  * A stateful NDJSON reader for one `agy` invocation.
  *
  * Feed it the whole stdout with `push()` once the process exits, then call
  * `finish()`. Chunk boundaries are arbitrary — `push` may be handed half a line,
  * three lines, or a line split mid-UTF-8 — so the incomplete tail is carried
- * across calls rather than parsed. A live console used to be built from
- * `step_update` events as they arrived; nothing consumes it since the runtime
- * dashboard was removed, so the stream is read once and only its result is kept.
+ * across calls rather than parsed. The one live fact kept from `step_update`
+ * is the latest activity line
+ * (`activity()` / `onActivity`), so the orchestration panel can show *what agy
+ * is doing right now* instead of spinning for minutes on a high-effort call.
  *
  * @param options - `{ onParseError }` reports a line that was not JSON, which is
  *   how a CLI that answered in an older format is recognised.
@@ -41,10 +45,13 @@ const RAW_FALLBACK_LIMIT = 4 * 1024 * 1024
  *   A `response` that happens to be JSON is only unwrapped when it is: an
  *   unstructured consult that answers `{"ok":true}` must return that text, not
  *   an empty answer with the object moved into `structured`.
+ * @param options.onActivity - called for every `step_update`, with the latest
+ *   activity reduced to `{ index?, state?, type?, text? }`.
  */
 export function createStreamParser(options = {}) {
   const onParseError = typeof options.onParseError === 'function' ? options.onParseError : undefined
   const expectStructured = options.expectStructured === true
+  const onActivity = typeof options.onActivity === 'function' ? options.onActivity : undefined
 
   /** Incomplete trailing line, carried between `push` calls. */
   let pending = ''
@@ -58,6 +65,8 @@ export function createStreamParser(options = {}) {
   const errors = []
   /** Non-stream output, kept whole for the legacy/plain fallback. */
   let raw = ''
+  /** The newest `step_update`, reduced to what the panel shows. */
+  let activity
 
   const handleEvent = (object) => {
     // The `result` event usually repeats the id, but a CLI build that omits it
@@ -81,6 +90,22 @@ export function createStreamParser(options = {}) {
         resultConversation,
         { expectStructured },
       )
+      return
+    }
+    if (object.event === 'step_update') {
+      // The panel only needs one line per step change. `text_delta` is the
+      // incremental model output, so retaining the whole stream here would turn
+      // a long answer into the panel's most expensive field.
+      const step = object.step_update
+      if (step === null || typeof step !== 'object') return
+      const delta = typeof step.text_delta === 'string' ? step.text_delta.replace(/\s+/g, ' ').trim() : ''
+      activity = {
+        ...typeof step.step_index === 'number' ? { index: step.step_index } : {},
+        ...typeof step.state === 'string' ? { state: step.state } : {},
+        ...typeof step.step_type === 'string' ? { type: step.step_type } : {},
+        ...delta.length === 0 ? {} : { text: delta.length > MAX_ACTIVITY_TEXT ? `${delta.slice(0, MAX_ACTIVITY_TEXT)}…` : delta },
+      }
+      onActivity?.(activity)
       return
     }
     if (object.event === 'error') {
@@ -160,10 +185,11 @@ export function createStreamParser(options = {}) {
       result,
       errors: errors.length > 0 ? errors : undefined,
       raw: raw.length > 0 ? raw : undefined,
+      activity,
     }
   }
 
-  return { push, finish }
+  return { push, finish, activity: () => activity }
 }
 
 /**

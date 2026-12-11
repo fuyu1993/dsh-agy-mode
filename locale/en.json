@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Antigravity planner mode",
-    "description": "An agent mode that inherits Standard: the Antigravity CLI plans, reviews and signs off on quality while DSH carries out the work. Persisted defaults for three agy tiers and subagent delegation apply immediately, and can be switched before or during a conversation via the quick config pill, /agy, or this plugin's page.",
+    "description": "Antigravity planner mode: the local Antigravity CLI (agy) plans, reviews and signs off while DSH executes. Three agy tiers and the subagent budget persist; a local preflight gate runs before reviews, and the sidebar panel shows live activity plus manual controls for interrupts, conversation reset and gate rulings.",
     "detail": "docs/DETAIL.md"
   }
 }
