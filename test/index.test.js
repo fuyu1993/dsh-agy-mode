@@ -970,19 +970,19 @@ test('readTier unwraps volatile references and drops empty choices', async () =>
     planModel: { get: () => model },
     planEffort: { get: () => effort },
   }
-  assert.deepEqual(readTier(live, 'plan'), { model: 'gemini-4-hydrogen', effort: 'high' })
+  assert.deepEqual(readTier(live, 'plan'), { enabled: true, model: 'gemini-4-hydrogen', effort: 'high' })
 
   // The same object, after an in-place edit: the reader follows it.
   model = 'gemini-4-carbon'
   effort = 'xhigh'
-  assert.deepEqual(readTier(live, 'plan'), { model: 'gemini-4-carbon', effort: 'xhigh' })
+  assert.deepEqual(readTier(live, 'plan'), { enabled: true, model: 'gemini-4-carbon', effort: 'xhigh' })
 
   // Empty means "CLI default" and must reach agy as no flag at all, not "".
-  assert.deepEqual(readTier({ planModel: { get: () => '' }, planEffort: { get: () => '' } }, 'plan'), {})
+  assert.deepEqual(readTier({ planModel: { get: () => '' }, planEffort: { get: () => '' } }, 'plan'), { enabled: true })
   // An unknown effort is dropped rather than forwarded to --effort.
-  assert.deepEqual(readTier({ planEffort: { get: () => 'turbo' } }, 'plan'), {})
+  assert.deepEqual(readTier({ planEffort: { get: () => 'turbo' } }, 'plan'), { enabled: true })
   // A plain (non-volatile) value still works, for a row that is not volatile.
-  assert.deepEqual(readTier({ consultModel: 'gemini-3.8-flash' }, 'consult'), { model: 'gemini-3.8-flash' })
+  assert.deepEqual(readTier({ consultModel: 'gemini-3.8-flash' }, 'consult'), { enabled: true, model: 'gemini-3.8-flash' })
 
   const reader = createReader(live)
   assert.equal(typeof reader('plan'), 'object')
@@ -1259,7 +1259,7 @@ test('the configuration row supplies a reader even when the caller passes none',
   })
   const reader = services.get(DEFAULTS_SERVICE)
   assert.equal(typeof reader, 'function', 'a missing reader must not register undefined')
-  assert.deepEqual(reader('plan'), { present: true, model: 'only-model', effort: 'medium' })
+  assert.deepEqual(reader('plan'), { present: true, enabled: true, model: 'only-model', effort: 'medium' })
 })
 
 test('collectDiff skips an untracked symlink instead of quoting its target', async () => {
@@ -2462,4 +2462,170 @@ test('a clean repository is fingerprinted without a git diff call', async () => 
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
+})
+
+test('a switched-off plan tier refuses agy_consult without spawning, quick still runs', async () => {
+  const { ctx, callTool, spawned } = makeMockCtx({
+    spawnHandler: () => ({ exitCode: 0, stdout: STREAM_OK }),
+  })
+  apply(ctx, { retries: 0 })
+  const agent = makeAgent({ id: 'root-off-plan', depth: 0 }).agent
+
+  await callTool('agy_routes', { planEnabled: false }, agent)
+  await assert.rejects(
+    () => callTool('agy_consult', { prompt: 'plan it' }, agent),
+    /turned off in the Antigravity quick config/,
+  )
+  assert.equal(spawned.length, 0, 'a refused call must not spawn agy')
+
+  // Closing planning must not drag the review fallback down with it, and the
+  // quick tier is a separate switch entirely.
+  const quick = await callTool('agy_consult', { prompt: 'quick one', mode: 'quick' }, agent)
+  assert.equal(quick.isError, false)
+  assert.equal(spawned.length, 1)
+})
+
+test('a switched-off review tier blocks agy_review and silences the closing nudge', async () => {
+  const { createRuntimeState } = await import('../config-runtime.js')
+  const runtimeState = createRuntimeState()
+  const { ctx, callTool, spawned, stopTurn } = makeMockCtx({
+    runtimeState,
+    spawnHandler: () => ({ exitCode: 0, stdout: STREAM_OK }),
+  })
+  apply(ctx, { retries: 0 })
+  const root = makeAgent({ id: 'root-off-review', depth: 0 })
+
+  await callTool('agy_routes', { reviewEnabled: false }, root.agent)
+  // Even the prose-critique mode of agy_consult belongs to the review tier.
+  await assert.rejects(
+    () => callTool('agy_consult', { prompt: 'critique', mode: 'review' }, root.agent),
+    /review \(agy_review\) tier is turned off/,
+  )
+  await assert.rejects(
+    () => callTool('agy_review', { work: 'did it' }, root.agent),
+    /review \(agy_review\) tier is turned off/,
+  )
+  assert.equal(spawned.length, 0, 'a refused review must not spawn agy')
+
+  // The record the panel reads says the closing gate is inert.
+  const record = runtimeState.getRecord('root-off-review')
+  assert.equal(record.requireReview, false)
+  assert.equal(record.gate.requireReview, false)
+
+  // A mutation still dirties the gate (so re-enabling finds the work), but
+  // the closing turn is not steered into a review that will be refused.
+  const outcome = await callTool('write', { file_path: 'a.js', content: 'x' }, root.agent)
+  assert.equal(outcome.isError, false)
+  await stopTurn(root.agent, 1)
+  assert.equal(root.steered.length, 0, 'review off must not nudge into a refused call')
+})
+
+test('the startup variable names switched-off tiers and all-off stays coherent', async () => {
+  const { createReader } = await import('../config-model.js')
+  const reader = createReader({
+    planModel: { get: () => 'gemini-4-neon' },
+    planEffort: { get: () => 'high' },
+    defaultAllowSubagents: { get: () => true },
+    defaultMaxChildren: { get: () => 2 },
+    defaultMaxDepth: { get: () => 1 },
+    skipStartupQuestions: { get: () => true },
+  })
+  const vars = new Map()
+  const contexts = []
+  const systemPrompt = {
+    variable: (name, fn) => { vars.set(name, fn); return () => vars.delete(name) },
+    context: (entry) => { contexts.push(entry); return () => {} },
+  }
+  const { ctx, callTool } = makeMockCtx()
+  const baseGet = ctx.get
+  ctx.get = name => (name === 'agyModeDefaults' ? reader : (name === 'systemPrompt' ? systemPrompt : baseGet(name)))
+  apply(ctx)
+  const provider = vars.get('agy_startup_policy')
+  const root = makeAgent({ id: 'root-policy-off', depth: 0 })
+
+  await callTool('agy_routes', { planEnabled: false, reviewEnabled: false }, root.agent)
+  const text = provider({ agent: root.agent, scope: root.agent })
+  assert.match(text, /plan=DISABLED \(do not call\)/)
+  assert.match(text, /review=DISABLED \(do not call\)/)
+  assert.match(text, /planning is off: do not call/)
+  assert.match(text, /review is off: do not call/)
+  // Planning is off, so the opening line must not promise an unqualified
+  // agy_consult call even though quick is still on.
+  assert.match(text, /working yourself/)
+  assert.doesNotMatch(text, /calling `agy_consult`/)
+
+  await callTool('agy_routes', { consultEnabled: false }, root.agent)
+  const allOff = provider({ agent: root.agent })
+  assert.match(allOff, /consult=DISABLED \(do not call\)/)
+  assert.match(allOff, /working yourself/, 'all-off must not instruct an agy_consult call')
+  assert.doesNotMatch(allOff, /calling `agy_consult`/)
+})
+
+test('reviews advance cycle after a pass and renumber within the next cycle', async () => {
+  const { createRuntimeState } = await import('../config-runtime.js')
+  const runtimeState = createRuntimeState()
+  const reviewOk = {
+    exitCode: 0,
+    stdout: '{"event":"result","result":{"conversation_id":"c2","status":"SUCCESS","response":"","structured_output":{"verdict":"pass","summary":"ok","findings":[]},"usage":{"input_tokens":10,"output_tokens":2}}}\n',
+  }
+  const reviewFail = {
+    exitCode: 0,
+    stdout: '{"event":"result","result":{"conversation_id":"c2","status":"SUCCESS","response":"","structured_output":{"verdict":"fail","summary":"no","findings":[{"severity":"major","problem":"bad"}]},"usage":{"input_tokens":10,"output_tokens":2}}}\n',
+  }
+  // Sequence: fail, fail, pass (closes cycle 1), then fail in cycle 2. Only
+  // the review spawn (`--json-schema`) consumes the queue; the review's own
+  // git probes must not eat a verdict. Exhaustion fails loudly instead of
+  // silently repeating the last verdict.
+  const queue = [reviewFail, reviewFail, reviewOk, reviewFail]
+  let reviewIndex = 0
+  const { ctx, callTool } = makeMockCtx({
+    runtimeState,
+    spawnHandler: (opts) => {
+      if (!opts.argv.includes('--json-schema')) return { exitCode: 0, stdout: '', stderr: '' }
+      const next = queue[reviewIndex]
+      reviewIndex += 1
+      if (next === undefined) throw new Error('review queue exhausted: more agy_review spawns than expected')
+      return next
+    },
+  })
+  apply(ctx, { retries: 0 })
+  const agent = makeAgent({ id: 'root-cycles', depth: 0 }).agent
+  for (let i = 0; i < 4; i += 1) await callTool('agy_review', { work: 'w' }, agent)
+
+  const record = runtimeState.getRecord('root-cycles')
+  assert.deepEqual(record.reviews.map(r => [r.cycle, r.round, r.verdict]), [
+    [1, 1, 'fail'],
+    [1, 2, 'fail'],
+    [1, 3, 'pass'],
+    [2, 1, 'fail'],
+  ])
+})
+
+test('startup variable does not promise agy_consult when only review is on', async () => {
+  const { createReader } = await import('../config-model.js')
+  const reader = createReader({
+    planModel: { get: () => 'gemini-4-neon' },
+    planEffort: { get: () => 'high' },
+    defaultAllowSubagents: { get: () => true },
+    defaultMaxChildren: { get: () => 2 },
+    defaultMaxDepth: { get: () => 1 },
+    skipStartupQuestions: { get: () => true },
+  })
+  const vars = new Map()
+  const systemPrompt = {
+    variable: (name, fn) => { vars.set(name, fn); return () => vars.delete(name) },
+    context: () => () => {},
+  }
+  const { ctx, callTool } = makeMockCtx()
+  const baseGet = ctx.get
+  ctx.get = name => (name === 'agyModeDefaults' ? reader : (name === 'systemPrompt' ? systemPrompt : baseGet(name)))
+  apply(ctx)
+  const provider = vars.get('agy_startup_policy')
+  const root = makeAgent({ id: 'root-policy-review-only', depth: 0 })
+
+  await callTool('agy_routes', { planEnabled: false, consultEnabled: false }, root.agent)
+  const text = provider({ agent: root.agent })
+  assert.match(text, /review=\(cli default\) \/ \(model default\)/)
+  assert.match(text, /working yourself/)
+  assert.doesNotMatch(text, /calling `agy_consult`/)
 })

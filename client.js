@@ -116,10 +116,11 @@ window.__ModuleLoader__.load({
       cmdGroupReview: '切换审核档模型 (review)',
       toolRunning: '思考中',
       toolInterruptHint: '发送新消息可随时打断',
-      toolPass: 'PASS',
-      toolPassNotes: 'PASS · 有备注',
-      toolFail: 'FAIL',
+      toolPass: '通过',
+      toolPassNotes: '通过 · 有备注',
+      toolFail: '未通过',
       toolError: '失败',
+      toolFixLabel: '修复建议：',
       toolFindings: '项问题',
       toolBlocking: '项阻塞',
       toolPromptLabel: '请求内容',
@@ -168,9 +169,23 @@ window.__ModuleLoader__.load({
       orchGateNoRequire: '收尾拦截关',
       orchGateUnresolved: '未解决的阻塞项',
       orchGateSettled: '没有未解决项',
-      orchReviewPass: 'PASS',
-      orchReviewNotes: 'PASS · 备注',
-      orchReviewFail: 'FAIL',
+      orchReviewPass: '通过',
+      orchReviewNotes: '通过 · 有备注',
+      orchReviewFail: '未通过',
+      orchReviewCycle: '第 {cycle} 轮 · 第 {round} 次评审',
+      orchReviewCycleShort: '第{cycle}轮·第{round}次',
+      sevBlocker: '阻塞',
+      sevMajor: '严重',
+      sevMinor: '次要',
+      sevNit: '细微',
+      orchScopeDiff: '变更 diff',
+      orchScopeRepo: '全仓',
+      orchTokIn: '输入',
+      orchTokOut: '输出',
+      orchTokCached: '命中缓存',
+      orchTokThinking: '思考',
+      orchSeatDisabled: '已关闭',
+      tierEnabledLabel: '启用',
       orchPlanExpand: '展开计划',
       orchPlanCollapse: '收起计划',
       orchBudgetAllow: '允许子代理',
@@ -263,6 +278,7 @@ window.__ModuleLoader__.load({
       toolPassNotes: 'PASS · notes',
       toolFail: 'FAIL',
       toolError: 'failed',
+      toolFixLabel: 'fix: ',
       toolFindings: 'finding(s)',
       toolBlocking: 'blocking',
       toolPromptLabel: 'Request',
@@ -314,6 +330,20 @@ window.__ModuleLoader__.load({
       orchReviewPass: 'PASS',
       orchReviewNotes: 'PASS · notes',
       orchReviewFail: 'FAIL',
+      orchReviewCycle: 'Round {cycle} · Review #{round}',
+      orchReviewCycleShort: 'R{cycle}·#{round}',
+      sevBlocker: 'blocker',
+      sevMajor: 'major',
+      sevMinor: 'minor',
+      sevNit: 'nit',
+      orchScopeDiff: 'diff',
+      orchScopeRepo: 'repo',
+      orchTokIn: 'in',
+      orchTokOut: 'out',
+      orchTokCached: 'cached',
+      orchTokThinking: 'thinking',
+      orchSeatDisabled: 'off',
+      tierEnabledLabel: 'Enabled',
       orchPlanExpand: 'Expand plan',
       orchPlanCollapse: 'Collapse plan',
       orchBudgetAllow: 'subagents allowed',
@@ -370,6 +400,7 @@ window.__ModuleLoader__.load({
       const current = value?.[`${tier.id}Model`]
       const shown = draft ?? (typeof current === 'string' ? current : '')
       const effortValue = value?.[`${tier.id}Effort`]
+      const enabled = value?.[`${tier.id}Enabled`] !== false
       const listId = `agy-models-${tier.id}`
 
       const commitModel = async () => {
@@ -381,6 +412,15 @@ window.__ModuleLoader__.load({
       }
 
       return h('div', { className: 'agy-tier' },
+        h('label', { className: 'agy-check' },
+          h('input', {
+            type: 'checkbox',
+            checked: enabled,
+            disabled: !writable,
+            onChange: (event) => save(`${tier.id}Enabled`, event.target.checked),
+          }),
+          h('span', null, t('tierEnabledLabel')),
+        ),
         h('div', { className: 'agy-row' },
           h('span', { className: 'agy-row-label' }, t(tier.labelKey)),
           h('span', { className: 'agy-hint' }, t(tier.hintKey)),
@@ -394,7 +434,7 @@ window.__ModuleLoader__.load({
             list: catalog.length > 0 ? listId : undefined,
             spellCheck: false,
             autoComplete: 'off',
-            disabled: !writable,
+            disabled: !writable || !enabled,
             placeholder: t('modelPlaceholder'),
             value: shown,
             onChange: (event) => setDraft(event.target.value),
@@ -416,7 +456,7 @@ window.__ModuleLoader__.load({
           h('select', {
             id: `agy-${tier.id}-effort`,
             className: 'agy-select',
-            disabled: !writable,
+            disabled: !writable || !enabled,
             value: typeof effortValue === 'string' ? effortValue : '',
             onChange: (event) => save(`${tier.id}Effort`, event.target.value),
           },
@@ -693,7 +733,10 @@ window.__ModuleLoader__.load({
 .agy-quick-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding-inline-end:28px}
 .agy-quick-title{font-size:14px;font-weight:600}
 .agy-quick-sec{display:flex;flex-direction:column;gap:8px;padding:10px 12px;border:1px solid var(--dsw-alias-border-secondary,light-dark(#e3e6ec,#2c313c));border-radius:10px;background:var(--dsw-alias-bg-layer-2,light-dark(#f7f8fa,#1a1e26))}
-.agy-quick-tier{display:grid;grid-template-columns:64px minmax(0,1fr) 104px;align-items:center;gap:8px}
+.agy-quick-tier{display:grid;grid-template-columns:96px minmax(0,1fr) 104px;align-items:center;gap:8px}
+.agy-quick-tier-label{display:flex;align-items:center;gap:6px;cursor:pointer;min-width:0}
+.agy-quick-tier-label .agy-row-label{min-width:0}
+.agy-tier-toggle{margin:0;accent-color:var(--dsw-alias-brand-primary,#247bbf)}
 .agy-quick-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
 .agy-btn-primary{background:var(--dsw-alias-brand-primary,#247bbf);border-color:var(--dsw-alias-brand-primary,#247bbf);color:#fff}
 .agy-btn-primary:hover:not(:disabled){opacity:.9;background:var(--dsw-alias-brand-primary,#247bbf)}
@@ -726,8 +769,11 @@ window.__ModuleLoader__.load({
 .agy-tool-sev-minor,.agy-tool-sev-nit{color:var(--dsw-alias-state-warning-primary,light-dark(#b45309,#d9a441));background:light-dark(#fef3c7,#2b2110)}
 .agy-tool-fix{color:var(--dsw-alias-label-secondary,light-dark(#5c6270,#a8aebc));padding-inline-start:6px}
 .agy-tool-chev{flex:none;transition:transform .12s;font-size:11px;color:var(--dsw-alias-label-tertiary,light-dark(#7b8291,#8f96a5))}
-.agy-orch{display:flex;flex-direction:column;gap:12px;padding:12px 14px 16px;font-size:12px;line-height:18px;color:var(--dsw-alias-label-primary,light-dark(#0f1115,#f9fafb))}
-.agy-orch-status{display:flex;flex-direction:column;padding:18px 16px;font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary,light-dark(#5c6270,#a8aebc))}
+/* The host pane clips overflow and hands scrolling to each tab: own the
+   scroll here, or long content (many steps) is cut off with no way down. */
+.agy-orch{display:flex;flex-direction:column;flex:1 1 auto;min-height:0;height:100%;box-sizing:border-box;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;gap:12px;padding:12px 14px 16px;font-size:12px;line-height:18px;color:var(--dsw-alias-label-primary,light-dark(#0f1115,#f9fafb))}
+.agy-orch>*{flex:none}
+.agy-orch-status{display:flex;flex-direction:column;flex:1 1 auto;min-height:0;height:100%;box-sizing:border-box;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;padding:18px 16px;font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary,light-dark(#5c6270,#a8aebc))}
 .agy-orch-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .agy-orch-title{font-size:13px;font-weight:600}
 .agy-orch-mode{padding:0 6px;border-radius:4px;font-size:10px;font-weight:600;font-family:var(--dsw-alias-font-family-mono,ui-monospace,monospace);color:var(--dsw-alias-brand-primary,#247bbf);background:var(--dsw-alias-bg-layer-2,light-dark(#f7f8fa,#1a1e26));border:1px solid var(--dsw-alias-border-secondary,light-dark(#e3e6ec,#2c313c))}
@@ -742,6 +788,8 @@ window.__ModuleLoader__.load({
 .agy-orch-sub{font-size:11px;line-height:16px;color:var(--dsw-alias-label-tertiary,light-dark(#7b8291,#8f96a5))}
 .agy-orch-seats{display:flex;flex-direction:column;gap:4px}
 .agy-orch-seat{display:flex;align-items:center;gap:8px;width:100%;box-sizing:border-box;padding:5px 8px;border:1px solid var(--dsw-alias-border-secondary,light-dark(#e3e6ec,#2c313c));border-radius:7px;background:var(--dsw-alias-bg-layer-2,light-dark(#f7f8fa,#1a1e26));color:inherit;font:inherit;font-size:11px;text-align:left;cursor:pointer}
+.agy-orch-seat[data-enabled="false"]{opacity:.55}
+.agy-orch-seat[data-enabled="false"] .agy-orch-seat-model{text-decoration:line-through}
 .agy-orch-seat:hover{background:var(--dsw-alias-bg-layer-3,light-dark(#eef1f6,#21262f))}
 .agy-orch-seat[data-live="true"]{border-color:var(--dsw-alias-state-success-primary,light-dark(#1a7f4b,#5ac489))}
 .agy-orch-seat-label{flex:none;width:34px;font-weight:600;color:var(--dsw-alias-label-secondary,light-dark(#5c6270,#a8aebc))}
@@ -783,7 +831,10 @@ window.__ModuleLoader__.load({
 .agy-orch-link{align-self:flex-start;padding:0;border:none;background:transparent;color:var(--dsw-alias-brand-primary,#247bbf);font:inherit;font-size:11px;cursor:pointer}
 .agy-orch-calls{display:flex;flex-direction:column;gap:3px}
 .agy-orch-call{display:flex;flex-direction:column;border-radius:6px}
-.agy-orch-call-head{display:flex;align-items:center;gap:6px;padding:4px 6px;border-radius:6px;font-size:11px}
+.agy-orch-call-head{display:flex;align-items:center;flex-wrap:wrap;gap:6px;padding:4px 6px;border-radius:6px;font-size:11px}
+.agy-orch-call-metrics{display:flex;flex-wrap:wrap;gap:6px;padding:0 6px 4px 24px;font-size:10px}
+.agy-orch-cache{padding:0 6px;border-radius:999px;background:var(--dsw-alias-bg-layer-2,light-dark(#f2f4f7,#1a1e26));color:var(--dsw-alias-label-secondary,light-dark(#5c6270,#a8aebc))}
+.agy-orch-cache[data-hit="true"]{background:var(--dsw-alias-state-success-surface,light-dark(#e8f6ee,#12281d));color:var(--dsw-alias-state-success-primary,light-dark(#1a7f4b,#5ac489));font-weight:600}
 .agy-orch-call[data-state="running"] .agy-orch-call-head{background:var(--dsw-alias-bg-layer-2,light-dark(#f7f8fa,#1a1e26))}
 .agy-orch-call[data-state="error"] .agy-orch-call-head{cursor:pointer}
 .agy-orch-call-tier{flex:none;font-weight:600;font-size:10px;color:var(--dsw-alias-label-secondary,light-dark(#5c6270,#a8aebc))}
@@ -870,6 +921,79 @@ window.__ModuleLoader__.load({
         : ''
       if (contentType.length > 0 && !contentType.includes('application/json')) return false
       return body?.error === 'session not found'
+    }
+
+    /** Compact number formatting for token counts and round counts. */
+    function formatCount(value) {
+      if (typeof value !== 'number' || !Number.isFinite(value)) return '0'
+      if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1)}M`
+      if (value >= 1_000) return `${(value / 1_000).toFixed(1)}k`
+      return String(Math.round(value))
+    }
+
+    /** Fill `{name}` placeholders in a locale template. */
+    function fillTemplate(template, values) {
+      return String(template ?? '').replace(/\{(\w+)\}/g, (_match, key) => String(values?.[key] ?? ''))
+    }
+
+    /** Display label for a finding severity (data attributes stay English). */
+    function severityLabel(severity, dict) {
+      const lookup = key => (typeof dict === 'function' ? dict(key) : key)
+      switch (severity) {
+        case 'blocker': return lookup('sevBlocker')
+        case 'major': return lookup('sevMajor')
+        case 'minor': return lookup('sevMinor')
+        case 'nit': return lookup('sevNit')
+        default: return severity === undefined || severity === null ? '' : String(severity)
+      }
+    }
+
+    /** Display label for a review scope. */
+    function scopeLabel(scope, dict) {
+      const lookup = key => (typeof dict === 'function' ? dict(key) : key)
+      if (scope === 'diff') return lookup('orchScopeDiff')
+      if (scope === 'repo') return lookup('orchScopeRepo')
+      return typeof scope === 'string' ? scope : ''
+    }
+
+    /**
+     * Token bits for one call or the task total.
+     *
+     * Cached is a subset of input (`cache_read_tokens` ⊂ `input_tokens`),
+     * so the share is capped at 100%. A zero cached count still renders
+     * whenever input was counted: "no data" and "no hits" must not look
+     * the same. Each bit is `{ text }`, plus `{ cache: true, hit }` for the
+     * cache-hit badge.
+     * @param tokens - `{ input, output, cached, thinking }` or undefined.
+     * @param dict - locale lookup (`key => string`).
+     */
+    function formatTokenBits(tokens, dict) {
+      if (tokens === undefined || tokens === null) return []
+      const lookup = key => (typeof dict === 'function' ? dict(key) : key)
+      const input = typeof tokens.input === 'number' ? tokens.input : 0
+      const bits = [{ text: `${formatCount(input)} ${lookup('orchTokIn')}` }]
+      if (typeof tokens.cached === 'number') {
+        const pct = input > 0 ? Math.min(100, Math.round((tokens.cached / input) * 100)) : 0
+        bits.push({
+          text: `${lookup('orchTokCached')} ${pct}% (${formatCount(tokens.cached)})`,
+          cache: true,
+          hit: tokens.cached > 0,
+        })
+      }
+      bits.push({ text: `${formatCount(tokens.output)} ${lookup('orchTokOut')}` })
+      if (typeof tokens.thinking === 'number' && tokens.thinking > 0) {
+        bits.push({ text: `${formatCount(tokens.thinking)} ${lookup('orchTokThinking')}` })
+      }
+      return bits
+    }
+
+    /** "第 X 轮 · 第 Y 次评审" for one review entry (full and short forms). */
+    function formatReviewCycleLabel(entry, dict, short = false) {
+      const cycle = typeof entry?.cycle === 'number' && entry.cycle >= 1 ? Math.trunc(entry.cycle) : 1
+      const round = typeof entry?.round === 'number' && entry.round >= 1 ? Math.trunc(entry.round) : 1
+      const lookup = key => (typeof dict === 'function' ? dict(key) : key)
+      const template = short ? lookup('orchReviewCycleShort') : lookup('orchReviewCycle')
+      return fillTemplate(template, { cycle, round })
     }
 
     /** Parse `agy_review`'s rendered text back into verdict, summary, findings, and footer. */
@@ -1136,7 +1260,7 @@ window.__ModuleLoader__.load({
       // `name`, `inject` and `apply`, and these are worth pinning without a
       // live GUI (dialog host choice, review index clamping, keyboard toggle,
       // 404 classification).
-      internals: { pickDialogHost, clampReviewIndex, toggleOnKey, isSessionMissing404 },
+      internals: { pickDialogHost, clampReviewIndex, toggleOnKey, isSessionMissing404, formatCount, fillTemplate, severityLabel, scopeLabel, formatTokenBits, formatReviewCycleLabel },
 
       apply(ctx) {
         ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'agy-mode:dictionaries')
@@ -1186,7 +1310,15 @@ window.__ModuleLoader__.load({
         function QuickConfigPill({ sessionId, placement }) {
           const state = useConfigState(sessionId)
           if (state?.active !== true) return null
-          const plan = state.effective?.tiers?.plan ?? {}
+          // The pill names the first runnable tier; a switched-off plan must
+          // not keep advertising itself as the route.
+          const tiers = state.effective?.tiers ?? {}
+          const plan = tiers.plan ?? {}
+          const firstOn = ['plan', 'consult', 'review']
+            .map(id => tiers[id] ?? {})
+            .find(tier => tier.enabled !== false)
+          const pillModel = firstOn?.model ?? plan.model
+          const allOff = firstOn === undefined
           const del = state.effective?.delegation ?? { allow: true, maxChildren: 2 }
           const hasOverride = !state.isBlank && (state.session?.hasRoutes || state.session?.hasBudget)
           const subText = del.allow
@@ -1200,7 +1332,7 @@ window.__ModuleLoader__.load({
           },
             hasOverride ? h('span', { className: 'agy-pill-dot', 'aria-hidden': true }) : null,
             h('span', { className: 'agy-pill-tag' }, 'agy'),
-            h('span', { className: 'agy-pill-model' }, shortModel(plan.model)),
+            h('span', { className: 'agy-pill-model' }, allOff ? t('orchSeatDisabled') : shortModel(pillModel)),
             h('span', { className: 'agy-pill-sub' }, `· ${subText}`),
           )
         }
@@ -1232,10 +1364,13 @@ window.__ModuleLoader__.load({
             setDraft({
               planModel: state.effective?.tiers?.plan?.model ?? '',
               planEffort: state.effective?.tiers?.plan?.effort ?? '',
+              planEnabled: state.effective?.tiers?.plan?.enabled !== false,
               consultModel: state.effective?.tiers?.consult?.model ?? '',
               consultEffort: state.effective?.tiers?.consult?.effort ?? '',
+              consultEnabled: state.effective?.tiers?.consult?.enabled !== false,
               reviewModel: state.effective?.tiers?.review?.model ?? '',
               reviewEffort: state.effective?.tiers?.review?.effort ?? '',
+              reviewEnabled: state.effective?.tiers?.review?.enabled !== false,
               allow: state.effective?.delegation?.allow !== false,
               maxChildren: state.effective?.delegation?.maxChildren ?? 2,
               maxDepth: state.effective?.delegation?.maxDepth ?? 1,
@@ -1271,9 +1406,9 @@ window.__ModuleLoader__.load({
                 scope: isSessionScope ? 'session' : 'global',
                 alsoSaveDefault: isSessionScope ? alsoDefault : true,
                 tiers: {
-                  plan: { model: draft.planModel, effort: draft.planEffort },
-                  consult: { model: draft.consultModel, effort: draft.consultEffort },
-                  review: { model: draft.reviewModel, effort: draft.reviewEffort },
+                  plan: { model: draft.planModel, effort: draft.planEffort, enabled: draft.planEnabled },
+                  consult: { model: draft.consultModel, effort: draft.consultEffort, enabled: draft.consultEnabled },
+                  review: { model: draft.reviewModel, effort: draft.reviewEffort, enabled: draft.reviewEnabled },
                 },
                 delegation: {
                   allow: draft.allow,
@@ -1338,13 +1473,23 @@ window.__ModuleLoader__.load({
                 h('div', { className: 'agy-quick-sec' },
                   ...TIERS.map(tier => {
                     const listId = `agy-quick-models-${tier.id}`
+                    const tierOn = draft[`${tier.id}Enabled`] !== false
                     return h('div', { key: tier.id, className: 'agy-quick-tier' },
-                      h('span', { className: 'agy-row-label' }, t(tier.labelKey)),
+                      h('label', { className: 'agy-quick-tier-label' },
+                        h('input', {
+                          type: 'checkbox',
+                          className: 'agy-tier-toggle',
+                          checked: tierOn,
+                          onChange: (event) => setDraft(prev => ({ ...prev, [`${tier.id}Enabled`]: event.target.checked })),
+                        }),
+                        h('span', { className: 'agy-row-label' }, t(tier.labelKey)),
+                      ),
                       h('div', null,
                         h('input', {
                           className: 'agy-input',
                           type: 'text',
                           list: catalog.length > 0 ? listId : undefined,
+                          disabled: !tierOn,
                           placeholder: t('modelPlaceholder'),
                           value: draft[`${tier.id}Model`],
                           onChange: (event) => setDraft(prev => ({ ...prev, [`${tier.id}Model`]: event.target.value })),
@@ -1355,6 +1500,7 @@ window.__ModuleLoader__.load({
                       ),
                       h('select', {
                         className: 'agy-select',
+                        disabled: !tierOn,
                         value: draft[`${tier.id}Effort`],
                         onChange: (event) => setDraft(prev => ({ ...prev, [`${tier.id}Effort`]: event.target.value })),
                       },
@@ -1564,10 +1710,10 @@ window.__ModuleLoader__.load({
                     h('div', { className: 'agy-tool-sec' }, `${t('toolFindingsLabel')} (${parsedReview.findings.length})`),
                     ...parsedReview.findings.map((item, idx) => h('div', { key: idx, className: 'agy-tool-finding' },
                       h('div', { className: 'agy-tool-finding-head' },
-                        h('span', { className: `agy-tool-sev agy-tool-sev-${item.severity}` }, item.severity),
+                        h('span', { className: `agy-tool-sev agy-tool-sev-${item.severity}` }, severityLabel(item.severity, key => t(key))),
                         h('span', null, item.problem),
                       ),
-                      item.fix ? h('div', { className: 'agy-tool-fix' }, `fix: ${item.fix}`) : null,
+                      item.fix ? h('div', { className: 'agy-tool-fix' }, `${t('toolFixLabel')}${item.fix}`) : null,
                     )),
                   )
                   : null,
@@ -1591,14 +1737,6 @@ window.__ModuleLoader__.load({
         // -------------------------------------------------------------------------
         // Right-sidebar orchestration panel: seats, gate, plan, reviews, calls, steps
         // -------------------------------------------------------------------------
-
-        /** Compact number formatting for token counts and round counts. */
-        function formatCount(value) {
-          if (typeof value !== 'number' || !Number.isFinite(value)) return '0'
-          if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1)}M`
-          if (value >= 1_000) return `${(value / 1_000).toFixed(1)}k`
-          return String(Math.round(value))
-        }
 
         /** Human label for where a seat's route came from. */
         function seatSourceLabel(source) {
@@ -1637,7 +1775,7 @@ window.__ModuleLoader__.load({
             ? `${finding.file}${typeof finding.line === 'number' ? `:${finding.line}` : ''}`
             : undefined
           return h('div', { className: 'agy-orch-finding' }, [
-            h('span', { className: 'agy-orch-sev', key: 'sev', 'data-sev': severity }, severity),
+            h('span', { className: 'agy-orch-sev', key: 'sev', 'data-sev': severity }, severityLabel(severity, key => t(key))),
             h('span', { className: 'agy-orch-finding-text', key: 'text' }, [
               location === undefined ? null : h('span', { className: 'agy-orch-finding-loc', key: 'loc' }, `${location} `),
               h('span', { key: 'p' }, typeof finding?.problem === 'string' ? finding.problem : ''),
@@ -1656,6 +1794,7 @@ window.__ModuleLoader__.load({
           const label = tier === 'plan' ? t('tierPlanBadge') : (tier === 'consult' ? t('tierQuickBadge') : t('tierReviewBadge'))
           const model = typeof seat?.model === 'string' && seat.model.length > 0 ? seat.model : t('orchNoModel')
           const effort = typeof seat?.effort === 'string' ? seat.effort : undefined
+          const enabled = seat?.enabled !== false
           const last = seat?.lastUsed
           const lastText = last === undefined
             ? undefined
@@ -1665,13 +1804,14 @@ window.__ModuleLoader__.load({
             className: 'agy-orch-seat',
             'data-tier': tier ?? 'consult',
             'data-live': seat?.live === true,
-            title: [model, effort, lastText === undefined ? undefined : `${t('orchLastUsed')} ${lastText}`]
+            'data-enabled': enabled,
+            title: [enabled ? undefined : t('orchSeatDisabled'), model, effort, lastText === undefined ? undefined : `${t('orchLastUsed')} ${lastText}`]
               .filter(Boolean).join(' · '),
             onClick: onOpen,
           }, [
             h('span', { className: 'agy-orch-seat-label', key: 'label' }, label),
             h('span', { className: 'agy-orch-seat-model', key: 'model' }, model),
-            effort === undefined ? null : h('span', { className: 'agy-orch-effort', key: 'effort' }, effort),
+            enabled && effort === undefined ? null : h('span', { className: 'agy-orch-effort', key: 'effort' }, enabled ? effort : t('orchSeatDisabled')),
             h('span', {
               className: 'agy-orch-src',
               key: 'src',
@@ -1716,10 +1856,10 @@ window.__ModuleLoader__.load({
           if (active === undefined || active === null) return null
           const findings = Array.isArray(active.findings) ? active.findings : []
           const meta = [
+            formatReviewCycleLabel(active, key => t(key)),
             typeof active.model === 'string' ? active.model : undefined,
             typeof active.ms === 'number' ? duration(active.ms) : undefined,
-            typeof active.round === 'number' ? `#${active.round}` : undefined,
-            typeof active.scope === 'string' ? active.scope : undefined,
+            typeof active.scope === 'string' ? scopeLabel(active.scope, key => t(key)) : undefined,
           ].filter(Boolean)
           return h('div', { className: 'agy-orch-review' }, [
             h('div', { className: 'agy-orch-review-head', key: 'head' }, [
@@ -1743,10 +1883,10 @@ window.__ModuleLoader__.load({
                   className: 'agy-orch-trail-chip',
                   'data-active': trailIndex === index,
                   'data-verdict': entry?.verdict === 'fail' ? 'fail' : (entry?.notes === true ? 'notes' : 'pass'),
-                  title: [typeof entry?.round === 'number' ? `#${entry.round}` : undefined, entry?.summary]
+                  title: [formatReviewCycleLabel(entry, key => t(key)), entry?.summary]
                     .filter(Boolean).join(' '),
                   onClick: () => onSelect(trailIndex),
-                }, typeof entry?.round === 'number' ? `#${entry.round}` : String(trailIndex + 1))))
+                }, formatReviewCycleLabel(entry, key => t(key), true))))
               : null,
           ])
         }
@@ -1796,15 +1936,9 @@ window.__ModuleLoader__.load({
           const tier = call?.tier === 'plan' ? t('tierPlanBadge') : (call?.tier === 'consult' ? t('tierQuickBadge') : t('tierReviewBadge'))
           const model = [call?.model, call?.effort].filter(Boolean).join(' · ')
           const tokens = call?.tokens
-          // Same shape as the host's `costLine`: cached is a subset of input
-          // (`cache_read_tokens` ⊂ `input_tokens`), so the share is capped.
-          const tokenBits = tokens === undefined || tokens === null
-            ? []
-            : [
-                `${formatCount(tokens.input)} in${typeof tokens.cached === 'number' && tokens.input > 0 ? ` (${Math.min(100, Math.round((tokens.cached / tokens.input) * 100))}% cached)` : ''}`,
-                `${formatCount(tokens.output)} out`,
-                ...(typeof tokens.thinking === 'number' && tokens.thinking > 0 ? [`${formatCount(tokens.thinking)} thinking`] : []),
-              ]
+          // Metrics live on their own wrapping sub-row: in a narrow sidebar
+          // the single head line otherwise clips the token spans entirely.
+          const tokenBits = formatTokenBits(tokens, key => t(key))
           const error = typeof call?.error === 'string' && call.error.length > 0 ? call.error : undefined
           const state = call?.state === 'error'
             ? 'error'
@@ -1830,7 +1964,6 @@ window.__ModuleLoader__.load({
               h('span', { className: 'agy-orch-call-tier', key: 'tier', 'data-tier': call?.tier ?? 'consult' }, tier),
               model.length === 0 ? null : h('span', { className: 'agy-orch-call-model', key: 'model' }, model),
               typeof call?.ms === 'number' ? h('span', { className: 'agy-orch-call-ms', key: 'ms' }, duration(call.ms)) : null,
-              ...tokenBits.map((bit, tokenIndex) => h('span', { className: 'agy-orch-call-tokens', key: `k${tokenIndex}` }, bit)),
               h('span', {
                 className: 'agy-orch-call-state',
                 key: 'state',
@@ -1838,6 +1971,17 @@ window.__ModuleLoader__.load({
                 title: state === 'error' ? t('orchCallError') : state === 'running' ? t('orchLive') : '',
               }, state === 'error' ? '✗' : state === 'running' ? '◌' : state === 'canceled' ? '–' : '✓'),
             ]),
+            tokenBits.length === 0
+              ? null
+              : h('div', { className: 'agy-orch-call-metrics', key: 'metrics' },
+                tokenBits.map((bit, tokenIndex) => bit.cache === true
+                  ? h('span', {
+                      className: 'agy-orch-cache',
+                      key: `k${tokenIndex}`,
+                      'data-hit': bit.hit === true,
+                    }, bit.text)
+                  : h('span', { className: 'agy-orch-call-tokens', key: `k${tokenIndex}` }, bit.text)),
+              ),
             error !== undefined && open ? h('pre', { className: 'agy-orch-call-error', key: 'error' }, error) : null,
           ])
         }
@@ -1943,9 +2087,7 @@ window.__ModuleLoader__.load({
             ? []
             : [
                 `${formatCount(usage.calls)} ${t('orchCallsUnit')}`,
-                `${formatCount(usage.input)} in${typeof usage.cached === 'number' && usage.input > 0 ? ` (${Math.min(100, Math.round((usage.cached / usage.input) * 100))}% cached)` : ''}`,
-                `${formatCount(usage.output)} out`,
-                ...(typeof usage.thinking === 'number' && usage.thinking > 0 ? [`${formatCount(usage.thinking)} thinking`] : []),
+                ...formatTokenBits(usage, key => t(key)).map(bit => bit.text),
               ]
           return h('div', { className: 'agy-orch' }, [
             h('div', { className: 'agy-orch-head', key: 'head' }, [

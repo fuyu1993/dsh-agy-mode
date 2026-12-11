@@ -42,7 +42,11 @@ export const unwrap = value => (value !== undefined && value !== null && typeof 
 export function readTier(config, tier) {
   const modelValue = unwrap(config?.[`${tier}Model`])
   const effortValue = unwrap(config?.[`${tier}Effort`])
+  const enabledValue = unwrap(config?.[`${tier}Enabled`])
   return {
+    // Missing means enabled: an older row (or a bare fixture) that has no
+    // `*Enabled` field must keep every tier runnable.
+    enabled: enabledValue !== false,
     ...typeof modelValue === 'string' && modelValue.length > 0 ? { model: modelValue } : {},
     ...typeof effortValue === 'string' && AGY_EFFORTS.includes(effortValue) ? { effort: effortValue } : {},
   }
@@ -141,7 +145,11 @@ export function effectiveTier(defaults, sessionRoutes, tier) {
   }
   const model = pick('model')
   const effort = pick('effort')
+  // `enabled` never inherits through the review→plan fallback: turning
+  // planning off must not silently turn the review gate off with it.
+  const enabled = specific?.enabled !== undefined ? specific.enabled : base.enabled
   return {
+    enabled: enabled !== false,
     ...model === undefined ? {} : { model },
     ...effort === undefined ? {} : { effort },
   }

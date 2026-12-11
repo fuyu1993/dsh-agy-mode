@@ -270,3 +270,11 @@ test('two stores are independent, and createRuntimeState exposes the API', () =>
   runtime.setRoutes('root-1', { plan: { model: 'm' } })
   assert.deepEqual(runtime.getRoutes('root-1'), { plan: { model: 'm' } })
 })
+
+test('recordReview persists the acceptance cycle alongside the round', () => {
+  const store = createOrchestrationStore()
+  store.recordReview('root-1', { verdict: 'fail', summary: 'no', findings: [], round: 2, cycle: 3 })
+  const [review] = store.getRecord('root-1').reviews
+  assert.equal(review.round, 2)
+  assert.equal(review.cycle, 3)
+})

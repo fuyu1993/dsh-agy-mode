@@ -272,3 +272,51 @@ test('a refreshModels request runs the Host probe instead of a polled nonce', as
     assert.equal(probes, 1)
   }, { configBridge: bridge })
 })
+
+test('tier enabled switches persist globally, override per session, and clear with the session', async () => {
+  const config = {
+    planModel: 'gemini-4-hydrogen',
+    planEffort: 'high',
+    consultModel: 'gemini-3.8-flash',
+    consultEffort: 'low',
+    reviewModel: 'gemini-4-hydrogen',
+    reviewEffort: 'high',
+    defaultAllowSubagents: true,
+    defaultMaxChildren: 2,
+    defaultMaxDepth: 1,
+    skipStartupQuestions: true,
+    interruptOnUserMessage: true,
+  }
+  const runtimeState = createRuntimeState()
+  const sessions = makeSessions()
+  const ctx = { get: name => (name === 'sessions' ? sessions : undefined) }
+  const configBridge = makeBridge(config, runtimeState)
+
+  await withServer(async ({ base }) => {
+    const post = async (body) => {
+      const res = await fetch(`${base}/config`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      })
+      assert.equal(res.status, 200)
+      return res.json()
+    }
+
+    // Global off: a blank (new) session inherits it…
+    const blankOff = await post({ scope: 'global', tiers: { plan: { enabled: false } } })
+    assert.equal(blankOff.effective.tiers.plan.enabled, false)
+    assert.equal(config.planEnabled, false)
+    // …and turning planning off never inherits into review.
+    assert.equal(blankOff.effective.tiers.review.enabled, true)
+
+    // Session-scoped on: wins for that task only, global row untouched.
+    const sessOn = await post({ sessionId: 'sess-active', scope: 'session', tiers: { plan: { enabled: true } } })
+    assert.equal(sessOn.effective.tiers.plan.enabled, true)
+    assert.equal(config.planEnabled, false)
+
+    // Clearing the session falls back to the (still off) global default.
+    const cleared = await post({ sessionId: 'sess-active', scope: 'global', clearSession: true })
+    assert.equal(cleared.effective.tiers.plan.enabled, false)
+  }, { ctx, configBridge })
+})

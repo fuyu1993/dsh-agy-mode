@@ -71,13 +71,27 @@ const model = (fallback, tier) => z.string()
   .volatile()
   .description(`${tier} 档的模型 id。留空使用 CLI 默认模型；以强度结尾的 id（如 …-high）自带强度，优先于强度字段。`)
 
+/**
+ * Whether one tier may run at all.
+ *
+ * Default true, so an older profile that has never written the field keeps
+ * today's behaviour: every tier stays runnable. Turning a tier off blocks
+ * its tool before any subprocess starts (see `isTierEnabled` in `index.js`).
+ * @param tier - the tier's Chinese label, for the field description.
+ */
+const tierEnabled = tier => z.boolean().default(true).volatile()
+  .description(`是否允许${tier}档调用。关闭后对应工具直接报错并由 DSH 直接处理；不影响其他档。`)
+
 export const Config = z.object({
   planModel: model('gemini-4-hydrogen', '规划'),
   planEffort: effort('high'),
+  planEnabled: tierEnabled('规划'),
   consultModel: model('gemini-3.8-flash', '快问'),
   consultEffort: effort('low'),
+  consultEnabled: tierEnabled('快问'),
   reviewModel: model('gemini-4-hydrogen', '审核'),
   reviewEffort: effort('high'),
+  reviewEnabled: tierEnabled('审核'),
   /** Default subagent delegation switches, persisted so new tasks need not re-ask. */
   defaultAllowSubagents: z.boolean().default(true).volatile()
     .description('新任务默认允许派发子代理。'),

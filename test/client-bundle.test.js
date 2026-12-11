@@ -610,8 +610,10 @@ test('the panel shows cached share and thinking tokens when the snapshot carries
   const out = { classes: [], texts: [] }
   renderTree(body.component.preview(snapshot), out)
   const joined = out.texts.join(' ')
-  assert.match(joined, /50% cached/, 'the per-call cached share must render')
-  assert.match(joined, /2\.5k thinking/, 'per-call thinking tokens must render')
+  // Token bits now go through locale keys (orchTokCached/orchTokThinking),
+  // so the stub locale renders the key names; percentages stay literal.
+  assert.match(joined, /orchTokCached 50% \(1\.0k\)/, 'the per-call cached share must render')
+  assert.match(joined, /2\.5k orchTokThinking/, 'per-call thinking tokens must render')
 })
 
 test('the settings card model chips follow the focused tier (FIX-18)', () => {
@@ -772,7 +774,7 @@ function loadBundleWithHooks(extraSandbox = {}) {
   }
   const customRequire = (specifier) => {
     if (specifier === 'react') return react
-    if (specifier === 'react-dom') return { createPortal: () => null }
+    if (specifier === 'react-dom') return { createPortal: (children) => children }
     throw new Error(`client-modules: require("${specifier}") missed the module table`)
   }
   return { definition, customRequire, shim, react }
@@ -1039,4 +1041,272 @@ test('CallRow and StepRow expand from the keyboard, and the footer hint renders 
   textWalk(tree)
   assert.ok(texts.includes('orchOpenFailedHint'), `expected the open-failed hint, got: ${texts.join('|')}`)
   void tabs
+})
+
+test('the orchestration panel owns its scroll and never clips it under the host pane (v0.8.3)', () => {
+  // The host `.tabBody` is `overflow:hidden` by design, so the panel root
+  // must be the scroller: full-height, main-axis shrinkable, wrapping its
+  // own overflow. Without `>*{flex:none}` the flex column would squash
+  // inner scrollers (plan text) instead of scrolling as a whole.
+  const loaded = loadBundle()
+  const { definition, seedRequire } = loaded
+  const injected = []
+  const ctx = {
+    effect(fn) { fn(); return () => {} },
+    locale: { register: () => {}, bind: () => (key => key) },
+    configForms: { get: () => ({ getSnapshot: () => ({}), subscribe: () => () => {} }) },
+    slots: { inject: (_n, fn) => fn(), register: () => () => {} },
+  }
+  const exportsObject = definition.factory(seedRequire, ctx)
+  const sandboxDocument = loaded.sandbox.document
+  sandboxDocument.createElement = () => { const node = { style: {}, textContent: '', setAttribute() {}, remove() {} }; injected.push(node); return node }
+  sandboxDocument.head = { appendChild: () => {} }
+  exportsObject.apply(ctx)
+  const css = injected.map(node => node.textContent).join('\n')
+
+  for (const selector of ['.agy-orch{', '.agy-orch-status{']) {
+    const start = css.indexOf(selector)
+    assert.ok(start >= 0, `${selector} must exist`)
+    const rule = css.slice(start, css.indexOf('}', start))
+    assert.match(rule, /min-height:0/, `${selector} must shrink inside the flex pane`)
+    assert.match(rule, /overflow-y:auto/, `${selector} must own the vertical scroll`)
+    assert.match(rule, /overscroll-behavior:contain/, `${selector} must not chain scroll to the page`)
+  }
+  assert.match(css, /\.agy-orch>\*\{flex:none\}/, 'panel children must not be squashed instead of scrolled')
+  assert.match(css, /\.agy-orch-call-metrics\{[^}]*flex-wrap:wrap/, 'call metrics must wrap in a narrow sidebar')
+  assert.match(css, /\.agy-orch-cache\[data-hit="true"\]/, 'cache hits need their highlight rule')
+})
+
+test('pure formatters: cycle labels, severity, scope and token bits', () => {
+  const { definition, seedRequire } = loadBundle()
+  const exportsObject = definition.factory(seedRequire, { get: () => undefined })
+  const { formatReviewCycleLabel, severityLabel, scopeLabel, formatTokenBits } = exportsObject.internals
+  const dict = key => ({
+    orchReviewCycle: '第 {cycle} 轮 · 第 {round} 次评审',
+    orchReviewCycleShort: '第{cycle}轮·第{round}次',
+    sevBlocker: '阻塞', sevMajor: '严重', sevMinor: '次要', sevNit: '细微',
+    orchScopeDiff: '变更 diff', orchScopeRepo: '全仓',
+    orchTokIn: '输入', orchTokOut: '输出', orchTokCached: '命中缓存', orchTokThinking: '思考',
+  })[key] ?? key
+
+  assert.equal(formatReviewCycleLabel({ cycle: 2, round: 3 }, dict), '第 2 轮 · 第 3 次评审')
+  assert.equal(formatReviewCycleLabel({ cycle: 2, round: 3 }, dict, true), '第2轮·第3次')
+  assert.equal(formatReviewCycleLabel({}, dict), '第 1 轮 · 第 1 次评审')
+  assert.equal(severityLabel('major', dict), '严重')
+  assert.equal(severityLabel('unknown-sev', dict), 'unknown-sev')
+  assert.equal(scopeLabel('repo', dict), '全仓')
+
+  const bits = formatTokenBits({ input: 2_000, output: 40, cached: 0, thinking: 0 }, dict)
+  assert.deepEqual(bits.map(bit => bit.text), ['2.0k 输入', '命中缓存 0% (0)', '40 输出'])
+  assert.equal(bits[1].hit, false, 'a counted zero must render but not highlight')
+  const hitBits = formatTokenBits({ input: 2_000, output: 40, cached: 1_000, thinking: 2_500 }, dict)
+  assert.equal(hitBits[1].text, '命中缓存 50% (1.0k)')
+  assert.equal(hitBits[1].hit, true)
+})
+
+test('the panel renders review cycle, localized severity and a disabled seat (v0.8.3)', () => {
+  const { definition, seedRequire } = loadBundle()
+  const registered = []
+  const tabs = []
+  const dictionaries = {}
+  // Capture the real dictionaries the bundle registers, then bind zh for
+  // real: the previous stub (`key => key`) let English verdicts slip past.
+  const ctx = makeCtxWithSidebar({ registered, tabs })
+  ctx.locale = {
+    register: (_ns, dicts) => { Object.assign(dictionaries, dicts) },
+    bind: () => (key => dictionaries.zh?.[key] ?? key),
+  }
+  const exportsObject = definition.factory(seedRequire, ctx)
+  exportsObject.apply(ctx)
+  assert.ok(dictionaries.zh && dictionaries.en, 'both dictionaries must register')
+
+  const body = registered.find(entry => entry.name === 'sidebar.right.pane.tab')
+  const snapshot = {
+    sessionId: 'session-83',
+    active: true,
+    seats: [{ tier: 'review', enabled: false, model: 'gemini-4-hydrogen', effort: 'high', modelSource: 'default', effortSource: 'default' }],
+    calls: [],
+    review: {
+      verdict: 'fail', cycle: 2, round: 3, scope: 'diff', summary: 'still bad',
+      findings: [{ severity: 'major', problem: 'Null crash', file: 'src/app.js', line: 12 }],
+    },
+    reviewHistory: [
+      { verdict: 'pass', cycle: 1, round: 1, summary: 'first ok', findings: [] },
+      {
+        verdict: 'fail', cycle: 2, round: 3, scope: 'diff', summary: 'still bad',
+        findings: [
+          { severity: 'blocker', problem: 'Crash', file: 'src/a.js', line: 1 },
+          { severity: 'major', problem: 'Null crash', file: 'src/app.js', line: 12 },
+          { severity: 'minor', problem: 'Edge case' },
+          { severity: 'nit', problem: 'Typo' },
+        ],
+      },
+    ],
+  }
+  const out = { classes: [], texts: [], props: [] }
+  const walk = (node) => {
+    if (node === null || node === undefined || typeof node !== 'object') return
+    if (Array.isArray(node)) { node.forEach(walk); return }
+    if (typeof node.type === 'function') { walk(node.type({ ...node.props })); return }
+    if (typeof node.props?.className === 'string') out.classes.push(node.props.className)
+    if (node.props !== undefined) out.props.push(node.props)
+    if (typeof node.type === 'string') {
+      for (const child of node.children ?? []) {
+        if (typeof child === 'string' || typeof child === 'number') out.texts.push(String(child))
+        else walk(child)
+      }
+    } else {
+      walk(node.children)
+    }
+  }
+  walk(body.component.preview(snapshot, { reviewIndex: 1 }))
+  const joined = out.texts.join(' ')
+
+  // Chinese verdicts/severities from the real zh dictionary.
+  for (const expected of ['未通过', '通过', '阻塞', '严重', '次要', '细微', '变更 diff', '已关闭', '第 2 轮 · 第 3 次评审']) {
+    assert.ok(joined.includes(expected), `zh render must include ${expected}, got: ${joined.slice(0, 400)}`)
+  }
+  for (const leaked of ['FAIL', 'PASS', 'major', 'minor', 'nit', 'blocker']) {
+    assert.equal(joined.includes(leaked), false, `raw English ${leaked} must not leak into the zh render`)
+  }
+  // The disabled seat carries its state as a prop, not a class.
+  const seat = out.props.find(props => props['data-tier'] === 'review' && props.className?.includes('agy-orch-seat'))
+  assert.ok(seat, 'the review seat must render')
+  assert.equal(seat['data-enabled'], false)
+  // English dictionary stays English.
+  assert.equal(dictionaries.en.orchReviewFail, 'FAIL')
+  assert.equal(dictionaries.en.sevMajor, 'major')
+})
+
+test('the quick-config dialog can switch a tier off and saves enabled=false (v0.8.3)', async () => {
+  // Stateful hooks mount of the hero host: open the dialog through the
+  // pill's own onClick, untick the review tier, and check both the disabled
+  // inputs and the exact payload handed to POST /config.
+  const dialogDocument = {
+    addEventListener() {},
+    removeEventListener() {},
+    createElement: () => ({ setAttribute() {}, appendChild() {}, remove() {}, style: {}, textContent: '' }),
+    head: { appendChild() {}, removeChild() {} },
+    body: {},
+  }
+  const { definition, customRequire, shim } = loadBundleWithHooks({ document: dialogDocument })
+  const registered = []
+  const saved = []
+  const configPayload = {
+    ok: true,
+    active: true,
+    isBlank: true,
+    rootId: undefined,
+    writable: true,
+    defaults: { tiers: {}, delegation: { allow: true, maxChildren: 2, maxDepth: 1 }, behavior: {} },
+    session: { hasRoutes: false, routes: null, hasBudget: false, budget: null },
+    effective: {
+      tiers: {
+        plan: { model: 'm-plan', effort: 'high', enabled: true },
+        consult: { model: 'm-consult', effort: 'low', enabled: true },
+        review: { model: 'm-review', effort: 'high', enabled: true },
+      },
+      delegation: { allow: true, maxChildren: 2, maxDepth: 1 },
+      behavior: { skipStartupQuestions: true, interruptOnUserMessage: true },
+    },
+    catalog: [],
+    catalogAt: '',
+    efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+  }
+  const prevFetch = globalThis.fetch
+  globalThis.fetch = async () => ({
+    ok: true,
+    status: 200,
+    headers: { get: () => 'application/json' },
+    json: async () => configPayload,
+  })
+  // Capture POST bodies by wrapping the module-level postConfig path: the
+  // dialog saves through fetch POST /api/agy-mode/config.
+  const realFetch = globalThis.fetch
+  globalThis.fetch = async (url, options = {}) => {
+    if (String(url).includes('/config') && options.method === 'POST') {
+      saved.push(JSON.parse(options.body))
+      return {
+        ok: true,
+        status: 200,
+        headers: { get: () => 'application/json' },
+        json: async () => configPayload,
+      }
+    }
+    return realFetch(url, options)
+  }
+
+  try {
+    const ctx = {
+      effect(fn) { fn(); return () => {} },
+      inject: (services, fn) => { if (services.includes('commandUi')) fn({ get: () => undefined, effect: f => f() }) },
+      get: () => undefined,
+      locale: { register: () => {}, bind: () => (key => key) },
+      configForms: { get: () => ({ getSnapshot: () => ({}), subscribe: () => () => {} }) },
+      slots: { inject: (_n, fn) => fn(), register: (config, component) => { registered.push({ ...config, component }); return () => {} } },
+    }
+    const bundle = definition.factory(customRequire, ctx)
+    bundle.apply(ctx)
+    const hero = registered.find(entry => entry.name === 'conversation.hero.options')
+    assert.ok(hero, 'the hero slot must register the pill + dialog host')
+
+    const collect = () => {
+      shim.begin()
+      const out = { toggles: [], inputs: [], buttons: [] }
+      const walk = (node) => {
+        if (node === null || node === undefined || typeof node !== 'object') return
+        if (Array.isArray(node)) { node.forEach(walk); return }
+        if (typeof node.type === 'function') { walk(node.type({ ...node.props })); return }
+        if (typeof node.props?.className === 'string' && node.props.className.includes('agy-tier-toggle')) {
+          out.toggles.push(node)
+        }
+        if (node.props?.type === 'text' || node.props?.type === undefined) {
+          if (typeof node.props?.className === 'string' && node.props.className.includes('agy-input')) out.inputs.push(node)
+        }
+        if (node.props?.type === 'button') out.buttons.push(node)
+        walk(node.children)
+      }
+      walk(hero.component({ sessionId: 's-pop' }))
+      return out
+    }
+
+    // Pill click opens the dialog (state lives in the store closure). The
+    // config load is async (useEffect -> fetch -> notify -> re-render), so
+    // let several turns land before collecting.
+    for (let i = 0; i < 5; i += 1) {
+      await new Promise(resolve => setImmediate(resolve))
+      collect()
+    }
+    const before = collect()
+    const pill = before.buttons.find(button => typeof button.props?.onClick === 'function')
+    assert.ok(pill, `the hero pill must render, buttons=${before.buttons.length} toggles=${before.toggles.length}`)
+    pill.props.onClick()
+
+    // Dialog state lands through the store's async load + notify cycle;
+    // collect a few renders until the owner host picks the dialog up.
+    for (let i = 0; i < 4; i += 1) { await new Promise(resolve => setImmediate(resolve)); collect() }
+    const opened = collect()
+    assert.equal(opened.toggles.length, 3, 'one enable toggle per tier')
+    const reviewToggle = opened.toggles[2]
+    assert.equal(reviewToggle.props.checked, true)
+    reviewToggle.props.onChange({ target: { checked: false } })
+
+    const after = collect()
+    assert.equal(after.toggles[2].props.checked, false, 'unticking must flip the draft')
+    const reviewInputs = after.inputs.filter(input => String(input.props.value ?? '').includes('m-review'))
+    assert.ok(reviewInputs.length >= 1, 'the review model input must render')
+    assert.ok(reviewInputs.every(input => input.props.disabled === true), 'a switched-off tier disables its inputs')
+
+    const saveButton = after.buttons.find(button => typeof button.props?.onClick === 'function' && button.props.className?.includes('agy-btn-primary'))
+    assert.ok(saveButton, 'the save button must render')
+    await saveButton.props.onClick()
+    assert.equal(saved.length, 1, 'exactly one save POST must fire')
+    assert.equal(saved[0].tiers.review.enabled, false, 'the payload must carry reviewEnabled=false')
+    assert.equal(saved[0].tiers.plan.enabled, true)
+    assert.equal(saved[0].scope, 'global', 'a blank session saves to the global defaults')
+  } finally {
+    shim.unmountAll()
+    if (prevFetch === undefined) delete globalThis.fetch
+    else globalThis.fetch = prevFetch
+  }
 })

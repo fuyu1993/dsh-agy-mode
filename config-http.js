@@ -200,7 +200,7 @@ export function inspectSession(ctx, sessionId) {
   return { preset, isBlank, rootId: rootSessionIdOf(ctx, session) ?? sessionId }
 }
 
-/** Normalize one tier override input (`{ model?, effort? }`). */
+/** Normalize one tier override input (`{ model?, effort?, enabled? }`). */
 function normalizeTierInput(raw) {
   if (raw === undefined || raw === null || typeof raw !== 'object') return undefined
   const out = {}
@@ -209,6 +209,7 @@ function normalizeTierInput(raw) {
     const trimmed = raw.effort.trim()
     if (trimmed === '' || AGY_EFFORTS.includes(trimmed)) out.effort = trimmed
   }
+  if (typeof raw.enabled === 'boolean') out.enabled = raw.enabled
   return out
 }
 
@@ -340,6 +341,7 @@ export function createConfigHandler(options) {
               if (normalized === undefined) continue
               if (normalized.model !== undefined) next[tier].model = normalized.model
               if (normalized.effort !== undefined) next[tier].effort = normalized.effort
+              if (normalized.enabled !== undefined) next[tier].enabled = normalized.enabled
             }
             configBridge.runtimeState?.setRoutes(info.rootId, next)
           }
@@ -365,6 +367,7 @@ export function createConfigHandler(options) {
               if (normalized === undefined) continue
               if (normalized.model !== undefined) patch[`${tier}Model`] = normalized.model
               if (normalized.effort !== undefined) patch[`${tier}Effort`] = normalized.effort
+              if (normalized.enabled !== undefined) patch[`${tier}Enabled`] = normalized.enabled
             }
           }
           const normalizedBudget = normalizeDelegationInput(body.delegation)

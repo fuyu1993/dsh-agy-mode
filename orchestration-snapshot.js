@@ -421,7 +421,100 @@ export function reviewsFromEvents(events, options = {}) {
       derived: true,
     })
   }
-  return reviews.slice(-limit)
+  return annotateReviewCycles(reviews).slice(-limit)
+}
+
+/**
+ * Backfill `(cycle, round)` onto every review, oldest first.
+ *
+ * A review's `round` counts attempts inside one acceptance cycle; the cycle
+ * numbers those rounds task-wide (1 = first acceptance round). Runtime
+ * records carry both. Event-log derivations often lack `round` (passes never
+ * printed one) and never carry `cycle`, and live records written before this
+ * field existed lack `cycle` too — so sequential derivation fills every gap:
+ * a pass closes the cycle, and a `round` restarting at 1 also opens a new
+ * one. Explicit numbers always win and resync the cursors.
+ * @param reviews - review entries, oldest first (not mutated).
+ * @returns new entries with numeric `cycle` and `round`.
+ */
+export function annotateReviewCycles(reviews) {
+  if (!Array.isArray(reviews) || reviews.length === 0) return []
+  let cycle = 1
+  let attempt = 0
+  const out = []
+  let prevWasPass = false
+  let first = true
+  for (const review of reviews) {
+    const verdict = review?.verdict
+    const hasCycle = typeof review?.cycle === 'number' && review.cycle >= 1
+    const hasRound = typeof review?.round === 'number' && review.round >= 1
+    const restarts = hasRound && review.round === 1 && !first
+    if (hasCycle) {
+      cycle = Math.trunc(review.cycle)
+      attempt = hasRound ? Math.trunc(review.round) : attempt + 1
+    } else if (prevWasPass || restarts) {
+      cycle += 1
+      attempt = hasRound ? Math.trunc(review.round) : 1
+    } else {
+      attempt = hasRound ? Math.trunc(review.round) : attempt + 1
+    }
+    if (attempt < 1) attempt = 1
+    out.push({ ...review, cycle, round: attempt })
+    prevWasPass = verdict === 'pass'
+    first = false
+  }
+  return out
+}
+
+/**
+ * Recover task-level token usage from the event log's newest `agy so far:` line.
+ *
+ * The in-memory record carries exact usage; after a restart only the cost
+ * footer that rode along with each answer survives. That footer is the
+ * cumulative total (`N call(s), X in (Y% cached), Z out[, T thinking]`), so
+ * the newest one is the task total. Scale suffixes (k/M) are approximated —
+ * the hit rate derives from the cached/input pair, which survives scaling.
+ * @param events - the session's events, oldest first.
+ */
+export function usageFromEvents(events) {
+  if (!Array.isArray(events) || events.length === 0) return undefined
+  let names = new Map()
+  let latest
+  const scale = (raw, suffix) => {
+    const value = Number.parseFloat(raw)
+    if (!Number.isFinite(value)) return 0
+    if (suffix === 'k' || suffix === 'K') return Math.round(value * 1_000)
+    if (suffix === 'M' || suffix === 'm') return Math.round(value * 1_000_000)
+    return Math.round(value)
+  }
+  const pattern = /agy so far:\s*(\d+(?:\.\d+)?)([kKMm]?)\s+(?:call\(s\)|calls?)\s*,\s*(\d+(?:\.\d+)?)([kKMm]?)\s+in(?:\s*\((\d+)%\s*cached\))?\s*,\s*(\d+(?:\.\d+)?)([kKMm]?)\s+out(?:\s*,\s*(\d+(?:\.\d+)?)([kKMm]?)\s+thinking)?/i
+  const parseCostLine = (text) => {
+    const match = pattern.exec(String(text ?? ''))
+    if (match === null) return undefined
+    const input = scale(match[3], match[4])
+    return {
+      calls: scale(match[1], match[2]),
+      input,
+      output: scale(match[6], match[7]),
+      cached: match[5] === undefined ? 0 : Math.round((input * Number.parseInt(match[5], 10)) / 100),
+      thinking: match[8] === undefined ? 0 : scale(match[8], match[9]),
+    }
+  }
+  for (const event of events) {
+    if (event?.type === 'tool/call') {
+      const data = event.data
+      if (typeof data?.callId === 'string' && typeof data?.name === 'string') names.set(data.callId, data.name)
+      continue
+    }
+    if (event?.type !== 'tool/result') continue
+    const callId = event.data?.message?.toolCallId
+    const name = typeof callId === 'string' ? names.get(callId) : undefined
+    if (name !== 'agy_consult' && name !== 'agy_review') continue
+    if (event.data?.message?.isError === true) continue
+    const parsed = parseCostLine(toolResultText(event.data?.message))
+    if (parsed !== undefined) latest = parsed
+  }
+  return latest
 }
 
 /**
@@ -587,6 +680,7 @@ export function buildSeats(input = {}) {
     }
     return {
       tier,
+      enabled: effective.enabled !== false,
       ...effective.model === undefined ? {} : { model: effective.model },
       ...effective.effort === undefined ? {} : { effort: effective.effort },
       modelSource: sourceOf('model'),
@@ -664,6 +758,9 @@ export function buildOrchestrationSnapshot(input = {}) {
     reviews = reviewsFromEvents(events)
     derived.reviews = reviews.length > 0
   }
+  // Number cycles/rounds before slicing the trail: trimming first would
+  // renumber the survivors as if they were the task's first reviews.
+  reviews = annotateReviewCycles(reviews)
 
   let plan = record?.plan
   if (plan === undefined) {
@@ -671,12 +768,28 @@ export function buildOrchestrationSnapshot(input = {}) {
     derived.plan = plan !== undefined
   }
 
-  let gate = normalizeGate(record?.gate, { maxRounds: input.maxRounds, requireReview: input.requireReview })
+  // Review switched off must read as "closing gate off" even before the
+  // runtime's next sync publishes it. An omitted input.requireReview (the
+  // restarted-session path, where no record carries one) stays omitted
+  // rather than collapsing to false.
+  const reviewEnabled = effectiveTier(defaults, input.routes, 'review').enabled !== false
+  const effectiveRequireReview = !reviewEnabled
+    ? false
+    : (typeof input.requireReview === 'boolean' ? input.requireReview : undefined)
+  let usage = record?.usage
+  if (usage === undefined) usage = usageFromEvents(events)
+
+  let gate = normalizeGate(record?.gate, { maxRounds: input.maxRounds, requireReview: effectiveRequireReview })
   if (gate === undefined) {
-    gate = gateFromEvents(events, { maxRounds: input.maxRounds, requireReview: input.requireReview })
+    gate = gateFromEvents(events, { maxRounds: input.maxRounds, requireReview: effectiveRequireReview })
     // A fallback that produced nothing is not a derived gate: claiming one made
     // a brand-new session show "来自会话日志" for a gate nobody ever issued.
     derived.gate = gate !== undefined
+  }
+  // A live record may still carry requireReview: true from before the tier
+  // was switched off; the switch wins immediately, not at the next sync.
+  if (!reviewEnabled && gate !== undefined && gate.requireReview !== false) {
+    gate = { ...gate, requireReview: false }
   }
 
   const seats = buildSeats({
@@ -708,7 +821,7 @@ export function buildOrchestrationSnapshot(input = {}) {
     ...reviewHistory.length === 0 ? {} : { reviewHistory },
     ...gate === undefined ? {} : { gate },
     ...calls.length === 0 ? {} : { calls },
-    ...record?.usage === undefined ? {} : { usage: record.usage },
+    ...usage === undefined ? {} : { usage },
     budget,
     derived,
     updatedAt: typeof input.now === 'number' ? input.now : Date.now(),

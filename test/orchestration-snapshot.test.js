@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 
 import {
+  annotateReviewCycles,
   briefOfArguments,
   buildOrchestrationSnapshot,
   buildSeats,
@@ -14,6 +15,7 @@ import {
   resolveDelegation,
   reviewsFromEvents,
   todosFromEvents,
+  usageFromEvents,
 } from '../orchestration-snapshot.js'
 
 /** One review as `renderReview` prints it, findings strongest first. */
@@ -327,4 +329,97 @@ test('an empty session does not claim a derived gate', () => {
   })
   assert.equal(dirty.derived.gate, true)
   assert.equal(dirty.gate.state, 'dirty')
+})
+
+test('annotateReviewCycles numbers cycles and backfills missing rounds', () => {
+  const seq = [
+    { verdict: 'fail', round: 1 },
+    { verdict: 'fail', round: 2 },
+    { verdict: 'pass' },
+    { verdict: 'fail', round: 1 },
+    { verdict: 'pass' },
+  ]
+  assert.deepEqual(annotateReviewCycles(seq).map(r => [r.cycle, r.round]), [
+    [1, 1], [1, 2], [1, 3], [2, 1], [2, 2],
+  ])
+  // Explicit cycle/round win and resync the cursors for what follows.
+  const stamped = [
+    { verdict: 'fail', cycle: 3, round: 2 },
+    { verdict: 'fail' },
+  ]
+  assert.deepEqual(annotateReviewCycles(stamped).map(r => [r.cycle, r.round]), [[3, 2], [3, 3]])
+  assert.deepEqual(annotateReviewCycles([]), [])
+})
+
+test('reviewsFromEvents annotates derived reviews before slicing', () => {
+  const reviews = reviewsFromEvents(EVENTS)
+  // REVIEW_FAIL is printed as round 2; the annotation keeps the explicit
+  // number and opens cycle 1 for it.
+  assert.deepEqual(reviews.map(r => [r.cycle, r.round]), [[1, 2]])
+})
+
+test('buildSeats reports a switched-off tier as disabled', () => {
+  const seats = buildSeats({
+    defaults: { tiers: { plan: { enabled: false }, consult: {}, review: {} } },
+    calls: [],
+  })
+  assert.equal(seats.find(seat => seat.tier === 'plan').enabled, false)
+  assert.equal(seats.find(seat => seat.tier === 'consult').enabled, true)
+  // Disabling plan must not drag review down through the inheritance path.
+  assert.equal(seats.find(seat => seat.tier === 'review').enabled, true)
+})
+
+test('usageFromEvents recovers the newest cost footer', () => {
+  // The newest footer in EVENTS is the review's (2 calls, 1.2k in); the
+  // earlier consult footer (1 call, 900 in) must not win.
+  const usage = usageFromEvents(EVENTS)
+  assert.deepEqual(usage, { calls: 2, input: 1200, output: 40, cached: 0, thinking: 0 })
+  assert.equal(usageFromEvents([]), undefined)
+})
+
+test('buildOrchestrationSnapshot marks requireReview off when review is disabled', () => {
+  const defaults = {
+    tiers: { review: { enabled: false } },
+    delegation: { allow: true, maxChildren: 2, maxDepth: 1 },
+  }
+  const snap = buildOrchestrationSnapshot({
+    sessionId: 's', preset: 'agy', events: EVENTS, defaults, requireReview: true,
+  })
+  assert.equal(snap.gate.requireReview, false)
+})
+
+test('buildOrchestrationSnapshot keeps requireReview omitted until review is switched off', () => {
+  const defaults = {
+    tiers: { review: { enabled: true } },
+    delegation: { allow: true, maxChildren: 2, maxDepth: 1 },
+  }
+  // Restarted session: no record, no explicit requireReview input. The
+  // derived gate must not claim the closing gate is off.
+  const snap = buildOrchestrationSnapshot({ sessionId: 's', preset: 'agy', events: EVENTS, defaults })
+  assert.equal(snap.gate.requireReview, undefined)
+
+  // A live record that still says requireReview: true yields immediately
+  // when review is switched off, without waiting for the next sync.
+  const withRecord = buildOrchestrationSnapshot({
+    sessionId: 's',
+    preset: 'agy',
+    events: [],
+    defaults: { tiers: { review: { enabled: false } }, delegation: defaults.delegation },
+    record: { gate: { state: 'clean', requireReview: true }, live: { status: 'idle' } },
+  })
+  assert.equal(withRecord.gate.requireReview, false)
+})
+
+test('usageFromEvents recovers cached share and thinking from the newest footer only', () => {
+  const events = [
+    { type: 'tool/call', data: { callId: 'c1', name: 'agy_consult', arguments: '{}' }, time: 1 },
+    { type: 'tool/result', data: { message: { toolCallId: 'c1', content: [{ type: 'text', text: 'done\n\nagy so far: 1 call(s), 1.0k in (90% cached), 10 out' }] } }, time: 2 },
+    // Prose that merely resembles the footer shape must not win over the
+    // anchored cost line.
+    { type: 'tool/call', data: { callId: 'c2', name: 'agy_consult', arguments: '{}' }, time: 3 },
+    { type: 'tool/result', data: { message: { toolCallId: 'c2', content: [{ type: 'text', text: 'I made 9 calls, 5k in, 7k out in prose' }] } }, time: 4 },
+    { type: 'tool/call', data: { callId: 'r1', name: 'agy_review', arguments: '{}' }, time: 5 },
+    { type: 'tool/result', data: { message: { toolCallId: 'r1', content: [{ type: 'text', text: 'agy review: PASS\n\nscope: diff · agy so far: 2 call(s), 2.0k in (50% cached), 40 out, 2.5k thinking' }] } }, time: 6 },
+  ]
+  assert.deepEqual(usageFromEvents(events), { calls: 2, input: 2000, output: 40, cached: 1000, thinking: 2500 })
 })

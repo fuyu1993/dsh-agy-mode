@@ -350,6 +350,7 @@ export function createOrchestrationStore(options = {}) {
           : {},
         findings: normalizeFindings(review.findings),
         ...typeof review.round === 'number' ? { round: review.round } : {},
+        ...typeof review.cycle === 'number' ? { cycle: review.cycle } : {},
         ...typeof review.scope === 'string' && review.scope.length > 0 ? { scope: review.scope } : {},
         ...typeof review.model === 'string' && review.model.length > 0 ? { model: review.model } : {},
         ...typeof review.effort === 'string' && review.effort.length > 0 ? { effort: review.effort } : {},

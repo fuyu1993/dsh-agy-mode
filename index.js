@@ -191,9 +191,12 @@ export function summarise(text, limit = 24000) {
 export function tokenSummary(usage) {
   if (usage === null || typeof usage !== 'object') return undefined
   const number = value => (typeof value === 'number' && Number.isFinite(value) ? value : 0)
+  // The CLI has spelled the cached-read count a few ways across versions;
+  // read all of them so a rename never silently zeroes the hit rate.
+  const cachedTokens = usage.cache_read_tokens ?? usage.cache_read_input_tokens ?? usage.cached_tokens
   const input = number(usage.input_tokens)
   const output = number(usage.output_tokens)
-  const cached = number(usage.cache_read_tokens)
+  const cached = number(cachedTokens)
   const thinking = number(usage.thinking_tokens)
   if (input === 0 && output === 0 && cached === 0 && thinking === 0) return undefined
   return { input, output, cached, thinking }
@@ -502,6 +505,10 @@ export function apply(ctx, config = {}) {
         epoch: 0,
         unresolved: undefined,
         rounds: 0,
+        // Acceptance cycle: 1-based count of review rounds since the last
+        // pass (or re-arm). `rounds` resets on every pass, so without this
+        // the panel's history repeats #1/#2 across cycles and collides.
+        cycle: 1,
         nudgedTurn: undefined,
         stalled: false,
         findings: undefined,
@@ -555,7 +562,7 @@ export function apply(ctx, config = {}) {
     spend.calls += 1
     spend.input += number(usage.input_tokens)
     spend.output += number(usage.output_tokens)
-    spend.cached += number(usage.cache_read_tokens)
+    spend.cached += number(usage.cache_read_tokens ?? usage.cache_read_input_tokens ?? usage.cached_tokens)
     spend.thinking += number(usage.thinking_tokens)
     boundedSet(spends, rootId, spend)
   }
@@ -933,12 +940,15 @@ export function apply(ctx, config = {}) {
   function syncOrchestration(rootId) {
     if (!orchestrationReady || rootId === undefined) return
     const spend = spends.get(rootId)
+    // Review switched off: the closing gate is inert for this task, and the
+    // panel must say so rather than show a live "require review" fact.
+    const effectiveRequireReview = requireReview && isTierEnabled(rootId, 'review')
     sharedRuntimeState.syncRoot(rootId, {
-      gate: snapshotGate(gateOf(rootId), { maxRounds: maxReviewRounds, requireReview }),
+      gate: snapshotGate(gateOf(rootId), { maxRounds: maxReviewRounds, requireReview: effectiveRequireReview }),
       ...spend === undefined ? {} : { usage: { ...spend } },
       budget: effectiveDelegationBudget(rootId),
       maxRounds: maxReviewRounds,
-      requireReview,
+      requireReview: effectiveRequireReview,
     })
   }
 
@@ -993,17 +1003,31 @@ export function apply(ctx, config = {}) {
       const plan = resolveTierRoute(rootId, 'plan')
       const consult = resolveTierRoute(rootId, 'consult')
       const review = resolveTierRoute(rootId, 'review')
-      const fmt = tier => `${tier.model ?? '(cli default)'} / ${tier.effort ?? '(model default)'}`
+      const fmt = tier => tier.enabled === false
+        ? 'DISABLED (do not call)'
+        : `${tier.model ?? '(cli default)'} / ${tier.effort ?? '(model default)'}`
       const budget = effectiveDelegationBudget(rootId)
       const budgetLine = budget === undefined
         ? 'not configured yet'
         : (budget.allow ? `allowed (max ${budget.maxChildren} concurrent, depth ${budget.maxDepth})` : 'disabled')
+      // Name the switched-off tiers explicitly: a route line alone is easy
+      // to skim past, and the model must not call a refused tier.
+      const offRules = []
+      if (plan.enabled === false) offRules.push('planning is off: do not call `agy_consult` in plan mode; handle planning yourself or ask the user.')
+      if (consult.enabled === false) offRules.push('quick consult is off: do not call `agy_consult` with mode: "quick".')
+      if (review.enabled === false) offRules.push('review is off: do not call `agy_review` (or `agy_consult` with mode: "review"); the closing gate is inert, verify the work yourself.')
+      // The opening instruction names agy_consult unqualified, so it may
+      // only promise that call when the plan tier itself is runnable.
+      const openVerb = plan.enabled !== false
+        ? 'proceed directly to inspecting the workspace and calling `agy_consult`'
+        : 'proceed directly to inspecting the workspace and working yourself'
       if (shouldSkipStartupQuestions() && budget !== undefined) {
         return [
           'Active Antigravity defaults are already configured and persisted:',
           `- agy routes: plan=${fmt(plan)}, consult=${fmt(consult)}, review=${fmt(review)}`,
           `- delegation budget: ${budgetLine}`,
-          'Do NOT ask the user to confirm models, reasoning efforts, or delegation budget before starting work — proceed directly to inspecting the workspace and calling `agy_consult`. Only call `ask_user_question` when the task itself has material ambiguity or user-owned product choices you cannot discover by inspection. The user can change models or budgets at any time via the header/hero control, `/agy`, or by asking you.',
+          ...offRules.map(rule => `- ${rule}`),
+          `Do NOT ask the user to confirm models, reasoning efforts, or delegation budget before starting work — ${openVerb}. Only call \`ask_user_question\` when the task itself has material ambiguity or user-owned product choices you cannot discover by inspection. The user can change models or budgets at any time via the header/hero control, \`/agy\`, or by asking you.`,
         ].join('\n')
       }
       return [
@@ -1011,6 +1035,7 @@ export function apply(ctx, config = {}) {
         '1. agy model & reasoning effort,',
         '2. subagent delegation budget (allowed, max concurrent, max depth),',
         '3. any task requirements or ambiguities you cannot discover by inspection.',
+        ...offRules.map(rule => `- ${rule}`),
         'Then call `agy_routes` (if changed) and `agy_delegation_budget` with their answers.',
       ].join('\n')
     })
@@ -1079,7 +1104,9 @@ export function apply(ctx, config = {}) {
     // published at once: a review that runs for a while must show up as
     // "reviewing" in the panel rather than only after it finishes.
     let reviewInFlight = false
-    if (entryGate !== undefined && execution.name === 'agy_review') {
+    // A tier switched off never starts: do not flash a "reviewing" gate for
+    // a call the tool itself is about to refuse.
+    if (entryGate !== undefined && execution.name === 'agy_review' && isTierEnabled(rootId, 'review')) {
       entryGate.reviews += 1
       reviewInFlight = true
       syncOrchestration(rootId)
@@ -1126,6 +1153,7 @@ export function apply(ctx, config = {}) {
           gate.dirtyCwds.delete(reviewedCwd)
           gate.unresolved = undefined
           gate.rounds = 0
+          gate.cycle = (typeof gate.cycle === 'number' && gate.cycle >= 1 ? gate.cycle : 1) + 1
           gate.stalled = false
           gate.findings = undefined
           // The reviewed state is the new baseline: a later review in this task
@@ -1172,6 +1200,7 @@ export function apply(ctx, config = {}) {
       if (gate.stalled) {
         gate.stalled = false
         gate.rounds = 0
+        gate.cycle = (typeof gate.cycle === 'number' && gate.cycle >= 1 ? gate.cycle : 1) + 1
       }
       syncOrchestration(rootId)
     }
@@ -1201,6 +1230,10 @@ export function apply(ctx, config = {}) {
   if (requireReview) {
     ctx.effect(() => ctx.on('agent/turn-stopping', async ({ agent, turn }) => {
       if (agent.session.header.parentSession !== undefined && depthOf(agent) > 0) return
+      // Review tier switched off: demanding a review that will be refused
+      // would loop. Dirty tracking above still runs, so re-enabling the
+      // tier later finds the unreviewed work waiting.
+      if (!isTierEnabled(rootIdOf(agent), 'review')) return
       const gate = gateOf(rootIdOf(agent))
       if (gate.dirtyCwds.size === 0 && gate.unresolved === undefined) return
       if (gate.nudgedTurn === turn) return
@@ -1394,6 +1427,8 @@ export function apply(ctx, config = {}) {
     const tierBase = {
       model: hosted.model ?? (answered ? undefined : base.model),
       effort: hosted.effort ?? (answered ? undefined : base.effort),
+      // Missing (older row / bare fixture) means enabled.
+      enabled: hosted.enabled !== false,
     }
     const override = rootId === undefined ? undefined : routes.get(rootId)
     if (override === undefined) return tierBase
@@ -1404,10 +1439,28 @@ export function apply(ctx, config = {}) {
       if (fallback !== undefined && fallback[field] !== undefined) return fallback[field] || undefined
       return tierBase[field]
     }
+    // `enabled` deliberately stays out of `pick`: inheriting it through the
+    // review→plan fallback would let turning planning off silently disable
+    // the review gate as well.
+    const enabled = specific?.enabled !== undefined ? specific.enabled : tierBase.enabled
     return {
       model: pick('model'),
       effort: pick('effort'),
+      enabled: enabled !== false,
     }
+  }
+
+  /** Whether one tier may run for this task. Missing config means enabled. */
+  function isTierEnabled(rootId, purpose) {
+    return resolveTierRoute(rootId, purpose).enabled !== false
+  }
+
+  /** Human line for a refused call, naming the tier and how to re-enable it. */
+  function tierDisabledMessage(purpose) {
+    const label = purpose === 'plan' ? 'planning (agy_consult)'
+      : purpose === 'consult' ? 'quick consult (agy_consult mode: "quick")'
+        : 'review (agy_review)'
+    return `The ${label} tier is turned off in the Antigravity quick config for this task, so this call was not started. Do not retry it: carry out this step directly with your own tools, or ask the user to re-enable the tier (quick config in the session header / hero, or /agy).`
   }
 
   /**
@@ -1795,6 +1848,10 @@ export function apply(ctx, config = {}) {
     async execute(args, exec) {
       const mode = args.mode ?? 'plan'
       const purpose = mode === 'quick' ? 'consult' : (mode === 'review' ? 'review' : 'plan')
+      // Tier switched off in quick config: refuse before any subprocess so
+      // the caller handles this step directly instead of burning a call.
+      const rootId = exec.agent === undefined ? undefined : rootIdOf(exec.agent)
+      if (!isTierEnabled(rootId, purpose)) throw new Error(tierDisabledMessage(purpose))
       const prompt = mode === 'review'
         ? `Review the work described below as a skeptical senior engineer. Report concrete defects, risks and missing tests with file paths and line numbers. Do not modify any file.\n\n${args.prompt}`
         : args.prompt
@@ -1887,6 +1944,10 @@ export function apply(ctx, config = {}) {
     },
     timeoutMs: 60 * 60 * 1000,
     async execute(args, exec) {
+      // Tier switched off in quick config: refuse before collecting a diff
+      // or starting a subprocess, so no review is flashed in the panel.
+      const reviewRootId = exec.agent === undefined ? undefined : rootIdOf(exec.agent)
+      if (!isTierEnabled(reviewRootId, 'review')) throw new Error(tierDisabledMessage('review'))
       // Validate a caller-named directory BEFORE collecting anything: the diff
       // walk runs `git` there and reads untracked files, so refusing later (in
       // `runAgy`) would already have touched a directory this session may not
@@ -2077,6 +2138,7 @@ export function apply(ctx, config = {}) {
       const verdict = resolveVerdict(structured)
       const summary = typeof structured.summary === 'string' ? structured.summary : ''
       const round = gate === undefined ? 1 : gate.rounds + 1
+      const cycle = gate === undefined ? 1 : (typeof gate.cycle === 'number' && gate.cycle >= 1 ? gate.cycle : 1)
       const review = { verdict, summary, findings }
 
       // Gate state is settled by the `tools/execute` middleware, which also
@@ -2095,6 +2157,7 @@ export function apply(ctx, config = {}) {
         summary,
         findings,
         round,
+        cycle,
         scope,
         model: result.model,
         effort: result.effort,
@@ -2174,6 +2237,9 @@ export function apply(ctx, config = {}) {
       consultEffort: { type: 'string', enum: AGY_EFFORTS, description: 'Reasoning effort for quick lookups.' },
       reviewModel: { type: 'string', description: 'Model id for `agy_review`. Omit to inherit planModel.' },
       reviewEffort: { type: 'string', enum: AGY_EFFORTS, description: 'Reasoning effort for `agy_review`. Omit to inherit planEffort.' },
+      planEnabled: { type: 'boolean', description: 'Whether the planning tier may run for this task. False blocks agy_consult (plan mode) before any subprocess starts.' },
+      consultEnabled: { type: 'boolean', description: 'Whether the quick tier may run for this task. False blocks agy_consult with mode "quick".' },
+      reviewEnabled: { type: 'boolean', description: 'Whether the review tier may run for this task. False blocks agy_review and the closing gate.' },
     }),
     output: {
       schema: objectSchema({
@@ -2190,20 +2256,28 @@ export function apply(ctx, config = {}) {
           throw new Error(`unknown reasoning effort ${JSON.stringify(args[key])}; use one of ${AGY_EFFORTS.join(', ')}`)
         }
       }
+      for (const key of ['planEnabled', 'consultEnabled', 'reviewEnabled']) {
+        if (args[key] !== undefined && typeof args[key] !== 'boolean') {
+          throw new Error(`${key} must be a boolean`)
+        }
+      }
       const rootId = rootIdOf(exec.agent)
       const prev = routes.get(rootId) ?? {}
       const next = {
         plan: {
           model: args.planModel ?? prev.plan?.model,
           effort: args.planEffort ?? prev.plan?.effort,
+          enabled: args.planEnabled ?? prev.plan?.enabled,
         },
         consult: {
           model: args.consultModel ?? prev.consult?.model,
           effort: args.consultEffort ?? prev.consult?.effort,
+          enabled: args.consultEnabled ?? prev.consult?.enabled,
         },
         review: {
           model: args.reviewModel ?? prev.review?.model,
           effort: args.reviewEffort ?? prev.review?.effort,
+          enabled: args.reviewEnabled ?? prev.review?.enabled,
         },
       }
       boundedSet(routes, rootId, next)
@@ -2211,6 +2285,7 @@ export function apply(ctx, config = {}) {
       // now, not at the next gate transition.
       syncOrchestration(rootId)
       const fmt = (tier) => {
+        if (tier.enabled === false) return 'DISABLED'
         const resolved = reconcileEffort(tier.model, tier.effort)
         return `${resolved.model ?? '(cli default)'} / ${resolved.effort ?? resolved.implied ?? '(model default)'}`
       }
