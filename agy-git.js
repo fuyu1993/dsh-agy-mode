@@ -97,13 +97,54 @@ export function clipToUnits(text, limit, note = '…[truncated {n}]') {
   return `${text.slice(0, cut)}${suffix}`
 }
 
-/** Unquote a `git status --porcelain` path when git C-quotes special characters. */
+/**
+ * Unquote a `git status --porcelain` path when git C-quotes special characters.
+ *
+ * With the default `core.quotepath=true`, git escapes every byte outside ASCII
+ * as `\NNN` octal, so a Chinese path arrives as `"\344\270\255..."`. Decoding
+ * only the C escapes left those bytes as literal backslash text, which then
+ * failed `lstat` and was dropped from fingerprints and diffs. Consecutive octal
+ * escapes are therefore collected as bytes and decoded as UTF-8 together;
+ * mixing them into the string one at a time would split a multi-byte character.
+ * @param raw - one path as git printed it, possibly quoted.
+ */
 function unquoteGitPath(raw) {
   const trimmed = raw.trim()
   if (!(trimmed.startsWith('"') && trimmed.endsWith('"'))) return trimmed
-  return trimmed
-    .slice(1, -1)
-    .replace(/\\([\\"tnr])/g, (_m, ch) => ({ '\\': '\\', '"': '"', t: '\t', n: '\n', r: '\r' }[ch] ?? ch))
+  const inner = trimmed.slice(1, -1)
+  const simple = { '\\': '\\', '"': '"', t: '\t', n: '\n', r: '\r', a: '\x07', b: '\b', f: '\f', v: '\v' }
+  let out = ''
+  /** Bytes of one run of octal escapes, decoded together as UTF-8. */
+  let octets = []
+  const flushOctets = () => {
+    if (octets.length === 0) return
+    out += Buffer.from(octets).toString('utf8')
+    octets = []
+  }
+  for (let index = 0; index < inner.length; index += 1) {
+    const char = inner[index]
+    if (char !== '\\') {
+      flushOctets()
+      out += char
+      continue
+    }
+    const next = inner.slice(index + 1, index + 4)
+    if (/^[0-7]{3}$/.test(next)) {
+      octets.push(Number.parseInt(next, 8) & 0xff)
+      index += 3
+      continue
+    }
+    flushOctets()
+    const escaped = inner[index + 1]
+    if (escaped === undefined) {
+      out += '\\'
+      break
+    }
+    out += simple[escaped] ?? escaped
+    index += 1
+  }
+  flushOctets()
+  return out
 }
 
 /** Parse `git status --porcelain -uall` output into display lines and untracked paths. */
@@ -274,6 +315,16 @@ export async function collectUntrackedDiffs(cwd, untracked, budgetUnits, measure
     return { text: '', omitted: [...wanted], skippedNoise: noisy.length }
   }
   const root = resolve(cwd)
+  // `resolve` is not a canonical form: on macOS `/tmp/x` is a symlink to
+  // `/private/tmp/x`, so a symlinked `cwd` made every ordinary file look like a
+  // symlink (its real path differed from `resolve(cwd, relPath)`) and get
+  // skipped. Compare against the real root instead.
+  let realRoot
+  try {
+    realRoot = await realpath(cwd)
+  } catch {
+    realRoot = root
+  }
   const blocks = []
   const omitted = []
   let remaining = budgetUnits
@@ -316,7 +367,7 @@ export async function collectUntrackedDiffs(cwd, untracked, budgetUnits, measure
       // since. Checking after `readFile` would have read the target first and
       // then discarded it, which is the wrong order for the thing being avoided.
       const real = await realpath(absPath)
-      if (real !== absPath) {
+      if (real !== resolve(realRoot, relPath)) {
         omitted.push(`${relPath} (symlink)`)
         continue
       }

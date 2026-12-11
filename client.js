@@ -900,12 +900,56 @@ window.__ModuleLoader__.load({
       clearTimeout(handle)
     }
 
+    /**
+     * Which mounted quick-config host should render the dialog for a session.
+     *
+     * The dialog used to be handed to a host id picked from the command's own
+     * idea of where it runs (`header:<sid>`), which is not mounted on a home /
+     * blank session — the dialog opened into nothing. The hosts register
+     * themselves instead, and the pick prefers the surface that is actually
+     * there for this session.
+     * @param mounted - Set of mounted host ids.
+     * @param sessionId - the session the dialog was opened for.
+     */
+    function pickDialogHost(mounted, sessionId) {
+      const hosts = mounted instanceof Set ? mounted : new Set(Array.isArray(mounted) ? mounted : [])
+      const sid = typeof sessionId === 'string' && sessionId.length > 0 ? sessionId : undefined
+      const candidates = []
+      if (sid !== undefined) {
+        candidates.push(`header:${sid}`, `hero:${sid}`, `orchestration:${sid}`, `sidebar:${sid}`)
+        for (const hostId of hosts) {
+          if (typeof hostId === 'string' && hostId.endsWith(`:${sid}`)) candidates.push(hostId)
+        }
+      }
+      candidates.push('sidebar-global')
+      for (const hostId of hosts) candidates.push(hostId)
+      for (const candidate of candidates) {
+        if (hosts.has(candidate)) return candidate
+      }
+      return undefined
+    }
+
+    /**
+     * Clamp the selected review round into the list actually rendered.
+     *
+     * A task can hold more rounds than the next task the reused panel shows, so
+     * a remembered index would point past the end and the review section would
+     * disappear. `-1` means "no review to show".
+     */
+    function clampReviewIndex(raw, length) {
+      if (typeof length !== 'number' || !Number.isFinite(length) || length <= 0) return -1
+      const value = typeof raw === 'number' && Number.isFinite(raw) ? raw : length - 1
+      return Math.min(Math.max(0, Math.trunc(value)), length - 1)
+    }
+
     /** Shared client store for agy config, session preset state, and modal hosts. */
     function createConfigStore(ctx) {
       const cache = new Map()
       const inflight = new Map()
       const listeners = new Set()
       let dialogState = { open: false, sessionId: undefined, hostId: undefined }
+      /** Host ids currently mounted, so the dialog can be handed to one that is. */
+      const mountedHosts = new Set()
       let sidebarReady = false
       let version = 0
 
@@ -960,8 +1004,18 @@ window.__ModuleLoader__.load({
         isActive: (sessionId) => cache.get(keyOf(sessionId))?.active === true,
         load,
         save,
+        registerHost(hostId) {
+          if (typeof hostId !== 'string' || hostId.length === 0) return () => {}
+          mountedHosts.add(hostId)
+          // An open dialog with no owner yet claims the first host that mounts.
+          if (dialogState.open && dialogState.hostId === undefined) {
+            dialogState = { ...dialogState, hostId }
+            notify()
+          }
+          return () => { mountedHosts.delete(hostId) }
+        },
         openDialog(sessionId, hostId) {
-          dialogState = { open: true, sessionId, hostId }
+          dialogState = { open: true, sessionId, hostId: hostId ?? pickDialogHost(mountedHosts, sessionId) }
           void load(sessionId, true)
           notify()
         },
@@ -1020,6 +1074,10 @@ window.__ModuleLoader__.load({
       // `configForms` is the only data path for the Plugins page; the quick
       // configuration UI reaches the Host through `/api/agy-mode`.
       inject: ['slots', 'locale', 'configForms'],
+      // Pure decisions exposed for `node --test`: the loader consumes only
+      // `name`, `inject` and `apply`, and these two are worth pinning without a
+      // live GUI (dialog host choice, review index clamping).
+      internals: { pickDialogHost, clampReviewIndex },
 
       apply(ctx) {
         ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'agy-mode:dictionaries')
@@ -1095,6 +1153,11 @@ window.__ModuleLoader__.load({
           const dialog = configStore.getDialog()
           const isOwner = dialog.open && (dialog.hostId === hostId || (dialog.hostId === undefined && hostId === 'sidebar-global'))
           const state = isOwner ? configStore.peek(dialog.sessionId) : undefined
+
+          // Register while mounted, so `openDialog` can hand the dialog to a
+          // host that actually exists on this screen (a blank home session has
+          // only the hero host, not the session header).
+          useEffect(() => configStore.registerHost(hostId), [hostId])
 
           const [draft, setDraft] = useState(undefined)
           const [alsoDefault, setAlsoDefault] = useState(false)
@@ -1793,9 +1856,14 @@ window.__ModuleLoader__.load({
             ? snapshot.reviewHistory
             : (snapshot?.review === undefined || snapshot?.review === null ? [] : [snapshot.review])
           const [selectedRound, setSelectedRound] = useState(undefined)
-          const index = typeof reviewIndex === 'number'
-            ? reviewIndex
-            : (typeof selectedRound === 'number' ? selectedRound : history.length - 1)
+          // A reused panel must not keep the previous task's round selection:
+          // switching from a three-round task to a one-round task used to point
+          // `history[index]` past the end, hiding the review section entirely.
+          useEffect(() => { setSelectedRound(undefined) }, [snapshot?.sessionId])
+          const index = clampReviewIndex(
+            typeof reviewIndex === 'number' ? reviewIndex : selectedRound,
+            history.length,
+          )
           const usage = snapshot?.usage
           const live = snapshot?.live?.status === 'running'
           const derived = snapshot?.derived
@@ -2035,6 +2103,14 @@ window.__ModuleLoader__.load({
           const closedRef = useRef(false)
 
           useEffect(() => {
+            // This component instance is reused when the sidebar switches to
+            // another session. Without the reset, closing the panel once for a
+            // non-agy session would suppress the automatic close for every
+            // later one.
+            closedRef.current = false
+          }, [sessionId])
+
+          useEffect(() => {
             if (!live && !activeSteps) return () => {}
             if (typeof setInterval !== 'function') return () => {}
             const timer = setInterval(() => setNow(Date.now()), 1000)
@@ -2047,7 +2123,7 @@ window.__ModuleLoader__.load({
             const close = tab?.actions?.close
             if (typeof close === 'function') close()
             return () => {}
-          }, [inactive, tab])
+          }, [inactive, tab, sessionId])
 
           if (inactive) return h('div', { className: 'agy-orch-status' }, t('orchInactiveMode'))
           if (typeof sessionId !== 'string' || sessionId.length === 0) {
@@ -2344,10 +2420,10 @@ window.__ModuleLoader__.load({
                   return
                 }
                 if (option.id === '__open_dialog__') {
-                  // The dialog is rendered by the host that owns it. Without an
-                  // owner it never appears, so name the header host explicitly:
-                  // that is the one mounted wherever `/agy` is available.
-                  configStore.openDialog(sid, typeof sid === 'string' && sid.length > 0 ? `header:${sid}` : undefined)
+                  // Let the store pick a mounted host: the header host is not
+                  // rendered on a home / blank session, and naming it there was
+                  // why the dialog opened into nothing.
+                  configStore.openDialog(sid)
                   return
                 }
                 const st = configStore.peek(sid)

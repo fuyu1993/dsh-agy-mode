@@ -4,7 +4,7 @@ import { createServer } from 'node:http'
 
 import { createRuntimeState } from '../config-runtime.js'
 import { readAllConfig } from '../config-model.js'
-import { createConfigHandler, ROUTE_PREFIX, rejectionFor } from '../config-http.js'
+import { createConfigHandler, ROUTE_PREFIX, rejectionFor, sameOrigin } from '../config-http.js'
 
 /**
  * Bind the handler on a real ephemeral loopback port.
@@ -81,6 +81,27 @@ test('without a connection service only a loopback peer is served', () => {
   assert.equal(rejectionFor(ctx, { socket: { remoteAddress: '::1' } }), undefined)
   assert.equal(rejectionFor(ctx, { socket: { remoteAddress: '::ffff:127.0.0.1' } }), undefined)
   assert.equal(rejectionFor(ctx, { socket: { remoteAddress: '192.168.1.20' } }), 403)
+  // A missing remote address is not evidence of a loopback caller.
+  assert.equal(rejectionFor(ctx, {}), 403)
+  assert.equal(rejectionFor(ctx, { socket: {} }), 403)
+})
+
+test('sameOrigin fills in the scheme default port on both sides before comparing', () => {
+  const request = (origin, host, extra = {}) => ({ headers: { origin, host, ...extra } })
+
+  // The origin omits the default port; the server listens on another one.
+  assert.equal(sameOrigin(request('http://127.0.0.1', '127.0.0.1:8080')), false)
+  assert.equal(sameOrigin(request('http://127.0.0.1:8080', '127.0.0.1:8080')), true)
+  assert.equal(sameOrigin(request('http://127.0.0.1', '127.0.0.1:80')), true)
+  assert.equal(sameOrigin(request('http://127.0.0.1', '127.0.0.1')), true)
+  assert.equal(sameOrigin(request('https://example.com', 'example.com:443')), true)
+  assert.equal(sameOrigin(request('https://example.com:443', 'example.com')), true)
+  assert.equal(sameOrigin(request('https://example.com', 'example.com:8443')), false)
+  // IPv6 hosts are bracketed on both sides.
+  assert.equal(sameOrigin(request('http://[::1]:8080', '[::1]:8080')), true)
+  assert.equal(sameOrigin(request('http://[::1]', '[::1]:80')), true)
+  assert.equal(sameOrigin(request('http://[::1]', '[::1]:8080')), false)
+  assert.equal(sameOrigin(request('http://127.0.0.1:80', '127.0.0.1:8080', { 'sec-fetch-site': 'cross-site' })), false)
 })
 
 test('an unknown action is a 404, not a crash', async () => {
@@ -218,6 +239,21 @@ test('an Origin of null is refused, and a same-origin write on a paired host is 
     })
     assert.equal(sameOrigin.status, 200)
     assert.equal(config.skipStartupQuestions, false)
+  }, { configBridge: makeBridge(config) })
+})
+
+test('an Origin that omits the port cannot write to a server on another port', async () => {
+  // `Sec-Fetch-Site` is only `same-site` across ports, so the Origin/Host port
+  // comparison is the guard that has to catch this.
+  const config = { skipStartupQuestions: true }
+  await withServer(async ({ base }) => {
+    const response = await fetch(`${base}/config`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: 'http://127.0.0.1' },
+      body: JSON.stringify({ scope: 'global', behavior: { skipStartupQuestions: false } }),
+    })
+    assert.equal(response.status, 403)
+    assert.equal(config.skipStartupQuestions, true)
   }, { configBridge: makeBridge(config) })
 })
 

@@ -95,6 +95,15 @@ export const Config = z.object({
   modelCatalog: z.string().default('').volatile(),
   /** When the catalog was read, so the page can say how fresh it is. */
   modelCatalogAt: z.string().default('').volatile(),
+  /**
+   * Optional executable override for an `agy` outside PATH.
+   *
+   * Both this row's model probe and the planner row's calls read it through
+   * `agyModeDefaults.command()`, so the page lists the models of the binary the
+   * tools actually run. Empty means `agy` from PATH.
+   */
+  command: z.string().default('').volatile()
+    .description('agy 可执行文件路径。留空使用 PATH 中的 agy；「重新读取本机模型」与工具调用共用此路径。'),
   /** Set by the page's refresh control; any change triggers one probe. */
   modelProbeNonce: z.string().default('').volatile(),
 })

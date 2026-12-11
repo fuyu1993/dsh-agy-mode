@@ -49,9 +49,34 @@ test('the --json-schema result is unwrapped as structured output', () => {
 test('structured output stringified into response is still recognised', () => {
   // A CLI that honours the schema but reports it as prose would otherwise hand
   // agy_review a string where it expects findings.
-  const normalised = normaliseResult({ status: 'SUCCESS', response: '{"verdict":"pass"}' })
+  const normalised = normaliseResult(
+    { status: 'SUCCESS', response: '{"verdict":"pass"}' },
+    undefined,
+    { expectStructured: true },
+  )
   assert.deepEqual(normalised.structured, { verdict: 'pass' })
   assert.equal(normalised.response, '')
+})
+
+test('an unstructured JSON answer stays text instead of being unwrapped', () => {
+  // Without `--json-schema`, `{"ok":true}` is the answer. Unwrapping it used to
+  // blank the response, so `agy_consult` returned an empty text.
+  const parser = createStreamParser()
+  parser.push('{"event":"result","result":{"status":"SUCCESS","response":"{\\"ok\\":true}"}}\n')
+  const out = parser.finish()
+  assert.equal(out.result.response, '{"ok":true}')
+  assert.equal(out.result.structured, undefined)
+})
+
+test('a result without conversation_id falls back to the init event', () => {
+  // The id is what lets a follow-up resume instead of re-exploring the repo.
+  const parser = createStreamParser()
+  parser.push([
+    '{"event":"init","conversation_id":"init-77"}',
+    '{"event":"init","conversation_id":"init-ignored"}',
+    '{"event":"result","result":{"status":"SUCCESS","response":"ok"}}',
+  ].join('\n') + '\n')
+  assert.equal(parser.finish().result?.conversationId, 'init-77')
 })
 
 test('a legacy single-object response is normalised, not mistaken for a stream', () => {

@@ -13,7 +13,7 @@
  * @module dsh-agy-mode/config-runtime
  */
 
-import { createReader, parseModelCatalog, readAllConfig } from './config-model.js'
+import { createReader, parseModelCatalog, readAllConfig, unwrap } from './config-model.js'
 import { createConfigHandler, ROUTE_PREFIX } from './config-http.js'
 import { createOrchestrationStore } from './orchestration-store.js'
 import { createOrchestrationHandler } from './orchestration-http.js'
@@ -113,17 +113,29 @@ export function mountConfig(ctx, config = {}, options = {}) {
   let disposed = false
   /** In-flight probes, so unloading the row aborts them instead of orphaning a process. */
   const inflight = new Set()
+
+  // One lifecycle effect owns `disposed` and the probes. It used to be folded
+  // into `track()`, which every effect shares: when the web-server route effect
+  // unloaded and remounted on its own (a reload), it set `disposed = true` for
+  // the whole row and every later settings write was silently refused.
+  ctx.effect(() => {
+    disposed = false
+    return () => {
+      disposed = true
+      for (const controller of inflight) {
+        try { controller.abort() } catch {}
+      }
+      inflight.clear()
+    }
+  }, 'agy-mode.lifecycle')
+
   const track = (fn, label) => {
     // Registered as an effect so Cordis disposes it with the row; the tests
-    // pass an `effect` that simply runs the factory.
+    // pass an `effect` that simply runs the factory. Each tracked effect only
+    // disposes what it created.
     ctx.effect(() => {
       const dispose = fn()
       return () => {
-        disposed = true
-        for (const controller of inflight) {
-          try { controller.abort() } catch {}
-        }
-        inflight.clear()
         if (typeof dispose === 'function') dispose()
       }
     }, label)
@@ -198,11 +210,18 @@ export function mountConfig(ctx, config = {}, options = {}) {
   const probeModels = async () => {
     const subprocess = ctx.get('subprocess')
     if (subprocess === undefined) return false
+    // `agy` from PATH is only the default: a CLI installed outside PATH is
+    // configured on this row, and the probe must resolve the same executable the
+    // planner row would run instead of a hardcoded name.
+    const configured = unwrap(config?.command)
+    const command = typeof configured === 'string' && configured.trim().length > 0
+      ? configured.trim()
+      : (typeof options.command === 'string' && options.command.trim().length > 0 ? options.command.trim() : 'agy')
     const controller = new AbortController()
     inflight.add(controller)
     const timer = setTimeout(() => controller.abort(), probeTimeoutMs)
     try {
-      const executable = await subprocess.resolveExecutable('agy', undefined, controller.signal)
+      const executable = await subprocess.resolveExecutable(command, undefined, controller.signal)
       const handle = subprocess.spawn({
         argv: [executable, 'models'],
         cwd: options.cwd ?? process.cwd(),

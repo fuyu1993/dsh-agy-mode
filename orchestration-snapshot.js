@@ -648,7 +648,9 @@ export function buildOrchestrationSnapshot(input = {}) {
   let gate = normalizeGate(record?.gate, { maxRounds: input.maxRounds, requireReview: input.requireReview })
   if (gate === undefined) {
     gate = gateFromEvents(events, { maxRounds: input.maxRounds, requireReview: input.requireReview })
-    derived.gate = true
+    // A fallback that produced nothing is not a derived gate: claiming one made
+    // a brand-new session show "来自会话日志" for a gate nobody ever issued.
+    derived.gate = gate !== undefined
   }
 
   const seats = buildSeats({

@@ -37,9 +37,14 @@ const RAW_FALLBACK_LIMIT = 4 * 1024 * 1024
  *
  * @param options - `{ onParseError }` reports a line that was not JSON, which is
  *   how a CLI that answered in an older format is recognised.
+ * @param options.expectStructured - whether the caller passed `--json-schema`.
+ *   A `response` that happens to be JSON is only unwrapped when it is: an
+ *   unstructured consult that answers `{"ok":true}` must return that text, not
+ *   an empty answer with the object moved into `structured`.
  */
 export function createStreamParser(options = {}) {
   const onParseError = typeof options.onParseError === 'function' ? options.onParseError : undefined
+  const expectStructured = options.expectStructured === true
 
   /** Incomplete trailing line, carried between `push` calls. */
   let pending = ''
@@ -47,14 +52,35 @@ export function createStreamParser(options = {}) {
   let streamSeen = false
   /** The final `result` payload, normalised. */
   let result
+  /** `conversation_id` carried by the first `init` event, as a resume fallback. */
+  let initConversation
   /** Diagnostics carried out of `error` events. */
   const errors = []
   /** Non-stream output, kept whole for the legacy/plain fallback. */
   let raw = ''
 
   const handleEvent = (object) => {
+    // The `result` event usually repeats the id, but a CLI build that omits it
+    // leaves the conversation unresumable unless `init` is remembered.
+    if (object.event === 'init') {
+      if (initConversation === undefined
+        && typeof object.conversation_id === 'string'
+        && object.conversation_id.length > 0) {
+        initConversation = object.conversation_id
+      }
+      return
+    }
     if (object.event === 'result') {
-      result = normaliseResult(object.result ?? object, object.conversation_id)
+      // An empty id on `result` is as good as a missing one: fall back to what
+      // `init` carried rather than storing an unusable conversation id.
+      const resultConversation = typeof object.conversation_id === 'string' && object.conversation_id.length > 0
+        ? object.conversation_id
+        : initConversation
+      result = normaliseResult(
+        object.result ?? object,
+        resultConversation,
+        { expectStructured },
+      )
       return
     }
     if (object.event === 'error') {
@@ -101,7 +127,7 @@ export function createStreamParser(options = {}) {
       if (object !== null && typeof object === 'object') {
         // A whole JSON document may arrive as one line; normalise it now so the
         // caller does not have to special-case the legacy format.
-        result ??= normaliseResult(object, object.conversation_id)
+        result ??= normaliseResult(object, object.conversation_id, { expectStructured })
       }
     }
   }
@@ -123,7 +149,7 @@ export function createStreamParser(options = {}) {
       try {
         const document = JSON.parse(raw)
         if (document !== null && typeof document === 'object' && typeof document.event !== 'string') {
-          result = normaliseResult(document, document.conversation_id)
+          result = normaliseResult(document, document.conversation_id, { expectStructured })
         }
       } catch {
         // Genuinely prose, not a JSON document; `raw` is the answer.
@@ -150,17 +176,23 @@ export function createStreamParser(options = {}) {
  *
  * @param payload - the result body.
  * @param fallbackConversation - `conversation_id` from an enclosing `init` event.
+ * @param options.expectStructured - only unwrap a JSON `response` when the call
+ *   asked for structured output. Otherwise the text is the answer, and clearing
+ *   it would hand `agy_consult` an empty result for a perfectly good reply.
  */
-export function normaliseResult(payload, fallbackConversation) {
+export function normaliseResult(payload, fallbackConversation, options = {}) {
   if (payload === null || typeof payload !== 'object') return undefined
+  const expectStructured = options.expectStructured === true
   const conversationId = typeof payload.conversation_id === 'string' && payload.conversation_id.length > 0
     ? payload.conversation_id
     : (typeof fallbackConversation === 'string' && fallbackConversation.length > 0 ? fallbackConversation : undefined)
 
   let structured = payload.structured_output
   let response = typeof payload.response === 'string' ? payload.response : ''
-  // A schema-shaped object stringified into `response` still counts as structured.
-  if (structured === undefined && response.trim().startsWith('{')) {
+  // A schema-shaped object stringified into `response` still counts as
+  // structured — but only when the call actually asked for a schema. Without
+  // one, a JSON answer is prose, and moving it out of `response` loses it.
+  if (expectStructured && structured === undefined && response.trim().startsWith('{')) {
     try {
       const parsed = JSON.parse(response)
       if (parsed !== null && typeof parsed === 'object') {

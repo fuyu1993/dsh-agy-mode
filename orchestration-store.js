@@ -270,11 +270,20 @@ export function createOrchestrationStore(options = {}) {
       const live = record.live
       const current = live !== undefined && live.status === 'running'
         && (live.callId === undefined || live.callId === callId)
-      return patchRecord(rootId, {
-        calls,
-        // Only the call that owns the live marker may clear it: with two calls
-        // queued, the first finishing must not report the task as idle.
-        ...current
+      let livePatch = {}
+      if (current) {
+        // The live marker belongs to whichever call began last, and a queued
+        // call overwrites it. When that queued call ends first, pointing the
+        // marker at "idle" would hide the call still doing the work — so find
+        // the newest call that is still running and hand the marker back.
+        let running
+        for (let index = calls.length - 1; index >= 0; index -= 1) {
+          if (calls[index].state === 'running') {
+            running = calls[index]
+            break
+          }
+        }
+        livePatch = running === undefined
           ? {
               live: {
                 status: 'idle',
@@ -286,7 +295,23 @@ export function createOrchestrationStore(options = {}) {
                 ...typeof live.effort === 'string' ? { effort: live.effort } : {},
               },
             }
-          : {},
+          : {
+              live: {
+                status: 'running',
+                tier: running.tier,
+                mode: running.mode,
+                callId: running.id,
+                since: running.startedAt,
+                ...typeof running.model === 'string' ? { model: running.model } : {},
+                ...typeof running.effort === 'string' ? { effort: running.effort } : {},
+              },
+            }
+      }
+      return patchRecord(rootId, {
+        calls,
+        // Only the call that owns the live marker may change it: with two calls
+        // queued, a sibling finishing must not rewrite the marker at all.
+        ...livePatch,
       })
     },
 

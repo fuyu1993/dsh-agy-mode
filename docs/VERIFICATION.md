@@ -24,6 +24,19 @@
 - 运行时发布：一次 `agy_consult` 之后记录里有 done 调用、token 与计划；`agy_review` 之后有评审条目与 `clean` 闸门；失败的调用记录为 `error` 且不再是 running。
 - 客户端编排页：Tab 以 `dsh-agy-mode/orchestration` 注册且**不带 guide 条目**、body 与 title 两个 slot 注册、`preview` 能从一个快照渲染出席位/闸门/裁定/计划/清单/调用/预算/步骤八个区块，插件页入口只在右侧栏可用时出现。
 
+### 0.8.1
+
+修复与加固收口：完成 `docs/OPTIMIZATION.md` 的 P0/P1（`FIX-01` ~ `FIX-17`），`npm test` 从 117 项增至 **140 项**，`npm run check:drift` 仍逐条一致。
+
+- **答复与续接。** `normaliseResult` 只在传了 `--json-schema` 时把 JSON `response` 解包为 `structured`；无 schema 的 JSON 答复按文本返回。`init` 事件的 `conversation_id` 被保留，作为 `result` 省略该字段时的兜底。
+- **路径。** `git status` / `diff` / `log` 统一带 `-c core.quotepath=false`；`unquoteGitPath` 按字节解码 `\NNN` 八进制序列，中文与空格的未跟踪文件能进入指纹与评审 diff。`collectUntrackedDiffs` 以 `realpath(cwd)` 为根比对，`runAgy` 的隐式 `cwd` 也做同样规范化，symlink 打开的会话不会每次冷启动。
+- **失败分类。** 未登录、`entitlement`、限流各自快速失败并保留会话；只有 502/503/504、`overloaded`、`temporarily unavailable` 才在同一会话上重试；只有 `conversation ... not found/invalid` 这类不可续接才丢弃会话并冷重试一次。`resolveExecutable` 失败也会关闭面板里那条调用。
+- **提示词。** `runAgy` 支持 `rebuildPrompt(limit)`；`agy_review` 在 `stdin→argv` 回退时按 argv 预算重建，只重裁 diff 段，需求、证据与评分规则保持在尾部。
+- **状态。** `agy_review` 开始即发布 `reviewing`，抛错或返回错误时递减并重新发布；空会话不再被标成「来自会话日志」；取消排队中的调用会把 `live` 指回仍在运行的那次；评审记录写入 `ms` 与 `tokens`。
+- **配置与界面。** `disposed` 改由单一生命周期 effect 维护，Web 路由重载不再永久锁住配置写盘；`probeModels` 与 planner 共用 `command`（可配置 PATH 外的 `agy`）；`/agy` 的完整配置弹窗按已挂载宿主选择渲染位置（首页只有 hero 宿主）；编排面板切换会话时重置轮次选择与关闭守卫，并对轮次下标做钳制。
+
+本机没有在真实 GUI 里跑过 0.8.1 的界面项（弹窗宿主选择、轮次钳制、`reviewing` 实时状态）：这些用 `client.js` 的 `preview` / `internals` 与运行时记录在 vm / `node --test` 中验证，视觉与轮询仍需装进 profile 并重启 DSH 后确认。
+
 ### 0.8.0
 
 新增右侧边栏的**编排面板**（只读视图），以及支撑它的共享记录、快照组装与 Host 路由。`npm test` 从 73 项增至 **117 项**，`npm run check:drift` 仍逐条一致。

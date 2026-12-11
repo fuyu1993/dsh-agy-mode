@@ -66,11 +66,13 @@ export function rejectionFor(ctx, req) {
     return undefined
   }
   const remote = req?.socket?.remoteAddress
-  if (typeof remote === 'string') {
-    const loopback = remote === '::1' || remote === '127.0.0.1' || remote.startsWith('127.') || remote.startsWith('::ffff:127.')
-    if (!loopback) return 403
-  }
-  return undefined
+  // Fail closed. A request double, a socket-less transport or a test harness
+  // that forgets `remoteAddress` is not evidence of a loopback caller, and
+  // treating it as one would publish the model routes to anything that can
+  // reach the port.
+  if (typeof remote !== 'string' || remote.length === 0) return 403
+  const loopback = remote === '::1' || remote === '127.0.0.1' || remote.startsWith('127.') || remote.startsWith('::ffff:127.')
+  return loopback ? undefined : 403
 }
 
 /** Read a query parameter, ignoring empty values. */
@@ -87,7 +89,7 @@ function param(url, name) {
  * hardcoded loopback allow-list would both reject a legitimate paired remote
  * session and accept `Origin: null`, which a sandboxed iframe can send.
  */
-function sameOrigin(req) {
+export function sameOrigin(req) {
   if (String(req?.headers?.['sec-fetch-site'] ?? '').toLowerCase() === 'cross-site') return false
   const origin = req?.headers?.origin
   if (typeof origin !== 'string' || origin.length === 0) return true
@@ -103,10 +105,23 @@ function sameOrigin(req) {
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false
   const host = String(req?.headers?.host ?? '').toLowerCase()
   if (host.length === 0) return false
-  // The Origin header omits the port when it is the scheme default, so compare
-  // hostnames and only fall back to the full host when a port is present.
-  if (parsed.port.length > 0) return `${parsed.hostname}:${parsed.port}`.toLowerCase() === host
-  return parsed.hostname.toLowerCase() === host.replace(/:\d+$/, '')
+  // Compare hostname *and* port, filling in the scheme default on both sides.
+  // The Origin header omits a default port, so stripping the port off `Host`
+  // (as this did) let `Origin: http://127.0.0.1` (port 80) write to a server on
+  // `127.0.0.1:8080`; `Sec-Fetch-Site` is only `same-site` across ports and
+  // does not catch it either. Parsing `Host` through `URL` also normalizes the
+  // bracketed IPv6 form (`[::1]:8080`) the same way `parsed.hostname` does.
+  const defaultPort = parsed.protocol === 'https:' ? '443' : '80'
+  let hostUrl
+  try {
+    hostUrl = new URL(`${parsed.protocol}//${host}`)
+  } catch {
+    return false
+  }
+  const originPort = parsed.port.length > 0 ? parsed.port : defaultPort
+  const hostPort = hostUrl.port.length > 0 ? hostUrl.port : defaultPort
+  return parsed.hostname.toLowerCase() === hostUrl.hostname.toLowerCase()
+    && originPort === hostPort
 }
 
 /** Read and parse one bounded JSON body. */

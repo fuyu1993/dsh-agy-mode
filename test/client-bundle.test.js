@@ -377,3 +377,56 @@ test('the Plugins page footer only offers the panel when the sidebar is availabl
   renderTree(card.component({}), out)
   assert.ok(out.classes.includes('agy-orch-settings'))
 })
+
+test('the quick-config dialog picks a mounted host instead of the header host by name', () => {
+  // `/agy` used to hand the dialog to `header:<sid>`, which is not mounted on a
+  // home / blank session, so the dialog opened into nothing.
+  const { definition, seedRequire } = loadBundle()
+  const exportsObject = definition.factory(seedRequire, { get: () => undefined })
+  const { pickDialogHost } = exportsObject.internals
+
+  assert.equal(pickDialogHost(new Set(['hero:s1']), 's1'), 'hero:s1')
+  assert.equal(pickDialogHost(new Set(['hero:s1', 'header:s1', 'orchestration:s1']), 's1'), 'header:s1')
+  assert.equal(pickDialogHost(new Set(['hero:']), undefined), 'hero:')
+  assert.equal(pickDialogHost(new Set(['sidebar-global']), 's1'), 'sidebar-global')
+  // A host mounted for another session is still a better owner than none.
+  assert.equal(pickDialogHost(new Set(['header:other']), 's1'), 'header:other')
+  assert.equal(pickDialogHost(new Set(), 's1'), undefined)
+})
+
+test('the review-trail index is clamped to the rounds the task actually has', () => {
+  const { definition, seedRequire } = loadBundle()
+  const exportsObject = definition.factory(seedRequire, { get: () => undefined })
+  const { clampReviewIndex } = exportsObject.internals
+
+  assert.equal(clampReviewIndex(2, 1), 0)
+  assert.equal(clampReviewIndex(5, 3), 2)
+  assert.equal(clampReviewIndex(-3, 4), 0)
+  assert.equal(clampReviewIndex(undefined, 2), 1)
+  assert.equal(clampReviewIndex(0, 0), -1)
+})
+
+test('a stale review index from a bigger task still renders the new task review', () => {
+  // Three rounds selected, then the panel is reused for a one-round task:
+  // `history[index]` used to be undefined and the whole review section vanished.
+  const { definition, seedRequire } = loadBundle()
+  const registered = []
+  const tabs = []
+  const ctx = makeCtxWithSidebar({ registered, tabs })
+  const exportsObject = definition.factory(seedRequire, ctx)
+  exportsObject.apply(ctx)
+  const body = registered.find(entry => entry.name === 'sidebar.right.pane.tab')
+
+  const snapshot = {
+    sessionId: 'session-2',
+    active: true,
+    seats: [],
+    calls: [],
+    review: { verdict: 'pass', summary: 'new task passed', findings: [], round: 1 },
+    reviewHistory: [{ verdict: 'pass', summary: 'new task passed', findings: [], round: 1 }],
+  }
+  const out = { classes: [], texts: [] }
+  renderTree(body.component.preview(snapshot, { reviewIndex: 2 }), out)
+  assert.ok(out.classes.includes('agy-orch-review'))
+  assert.ok(out.texts.includes('new task passed'))
+})

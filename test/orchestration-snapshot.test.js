@@ -275,3 +275,22 @@ test('briefOfArguments prefers the review-specific fields', () => {
   assert.equal(briefOfArguments('bash', {}), '')
   assert.equal(briefOfArguments('bash', undefined), '')
 })
+
+test('an empty session does not claim a derived gate', () => {
+  const defaults = { tiers: {}, delegation: { allow: true, maxChildren: 2, maxDepth: 1 } }
+  // A brand-new task has no gate at all; the fallback returning undefined must
+  // not be labelled "来自会话日志" (which only a real derivation may claim).
+  const empty = buildOrchestrationSnapshot({ sessionId: 's', preset: 'agy', events: [], defaults })
+  assert.equal(empty.gate, undefined)
+  assert.equal(empty.derived.gate, false)
+
+  // One unreviewed mutation does derive a dirty gate.
+  const dirty = buildOrchestrationSnapshot({
+    sessionId: 's',
+    preset: 'agy',
+    events: [{ type: 'tool/call', data: { callId: 'w1', name: 'write', arguments: '{}' }, time: 10 }],
+    defaults,
+  })
+  assert.equal(dirty.derived.gate, true)
+  assert.equal(dirty.gate.state, 'dirty')
+})

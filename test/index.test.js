@@ -23,6 +23,7 @@ import {
   transientHint,
   workspaceSnapshot,
 } from '../index.js'
+import { collectUntrackedDiffs, porcelainPath } from '../agy-git.js'
 
 function makeAgent({ id = 'root-1', parentSession = undefined, depth = 0, cwd = process.cwd() } = {}) {
   const steered = []
@@ -215,6 +216,20 @@ test('parsePorcelainStatus preserves leading status spaces and extracts untracke
   const parsed = parsePorcelainStatus(raw)
   assert.equal(parsed.files.length, 4)
   assert.deepEqual(parsed.untracked, ['new dir/file.js', 'spaced name.js'])
+})
+
+test('parsePorcelainStatus decodes git octal UTF-8 escapes into real paths', () => {
+  // With the default core.quotepath=true, git prints a Chinese name as
+  // `"\344\270\255..."`. Those bytes used to survive as literal backslash text,
+  // so `lstat` failed and the file was dropped from fingerprints and diffs.
+  const raw = '?? "\\344\\270\\255\\346\\226\\207 \\346\\226\\207\\344\\273\\266.txt"\n'
+  const parsed = parsePorcelainStatus(raw)
+  assert.deepEqual(parsed.untracked, ['中文 文件.txt'])
+  // Mixed text and octal runs decode together, bytes first then ASCII.
+  assert.equal(
+    porcelainPath('M  "\\344\\270\\255a b"'),
+    '中a b',
+  )
 })
 
 test('prioritizeAndClipDiff keeps source files ahead of lockfiles', () => {
@@ -469,6 +484,95 @@ test('collectDiff includes untracked files, skips binaries, and captures mid-tas
     assert.match(lastPrompt, /sub\/bin\.dat \(binary\)/)
   } finally {
     rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('a CJK filename with a space reaches the review diff', async () => {
+  // Default `core.quotepath=true` prints the path as octal escapes, which used
+  // to fail `lstat` and drop the file from the review entirely.
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-agy-cjk-'))
+  try {
+    execFileSync('git', ['init'], { cwd: dir })
+    execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: dir })
+    execFileSync('git', ['config', 'user.name', 'Test'], { cwd: dir })
+    writeFileSync(join(dir, 'base.js'), 'export const base = 1\n')
+    execFileSync('git', ['add', '.'], { cwd: dir })
+    execFileSync('git', ['commit', '-m', 'init'], { cwd: dir })
+
+    const root = makeAgent({ id: 'root-cjk', depth: 0, cwd: dir })
+    let prompt = ''
+    const { ctx, callTool } = makeMockCtx({
+      spawnHandler: withRealGit((opts) => {
+        prompt = promptFromSpawn(opts)
+        return {
+          exitCode: 0,
+          stdout: JSON.stringify({
+            status: 'SUCCESS', conversation_id: 'c-cjk', num_turns: 1, response: '',
+            structured_output: { verdict: 'pass', summary: 'ok', findings: [] },
+          }),
+          stderr: '',
+        }
+      }),
+    })
+    apply(ctx, { retries: 0 })
+
+    // Capture the task baseline, then add the CJK deliverable.
+    await callTool('bash', { command: 'true' }, root.agent)
+    writeFileSync(join(dir, '中文 文件.txt'), '内容\n')
+    await callTool('agy_review', { requirements: 'r', evidence: 'e' }, root.agent)
+
+    assert.match(prompt, /中文 文件\.txt/)
+    assert.match(prompt, /\+内容/)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('collectUntrackedDiffs treats a symlinked cwd as the workspace root', async () => {
+  // `/tmp` on macOS is a symlink, so the old `resolve(cwd)` comparison marked
+  // every ordinary file as a symlink and skipped it.
+  const real = mkdtempSync(join(tmpdir(), 'dsh-agy-real-'))
+  const holder = mkdtempSync(join(tmpdir(), 'dsh-agy-link-'))
+  const link = join(holder, 'work')
+  try {
+    symlinkSync(real, link)
+    writeFileSync(join(real, 'ordinary.js'), 'export const ok = true\n')
+    const result = await collectUntrackedDiffs(link, ['ordinary.js'], 64 * 1024)
+    assert.match(result.text, /diff --git a\/ordinary\.js/)
+    assert.deepEqual(result.omitted, [])
+  } finally {
+    rmSync(real, { recursive: true, force: true })
+    rmSync(holder, { recursive: true, force: true })
+  }
+})
+
+test('an implicit symlinked cwd and an explicit one share one conversation', async () => {
+  const real = mkdtempSync(join(tmpdir(), 'dsh-agy-cwd-real-'))
+  const holder = mkdtempSync(join(tmpdir(), 'dsh-agy-cwd-link-'))
+  const link = join(holder, 'work')
+  try {
+    symlinkSync(real, link)
+    const root = makeAgent({ id: 'root-sym', depth: 0, cwd: link })
+    const { ctx, callTool, spawned } = makeMockCtx({
+      spawnHandler: () => ({
+        exitCode: 0,
+        stdout: JSON.stringify({ status: 'SUCCESS', conversation_id: 'conv-sym', num_turns: 1, response: 'ok' }),
+        stderr: '',
+      }),
+    })
+    apply(ctx, { retries: 0 })
+
+    // First call takes the session cwd (symlinked); the second names the same
+    // directory explicitly and canonicalizes differently without the fix.
+    await callTool('agy_consult', { prompt: 'first' }, root.agent)
+    await callTool('agy_consult', { prompt: 'second', cwd: link }, root.agent)
+
+    assert.equal(spawned.length, 2)
+    const second = spawned[1].argv
+    assert.equal(second[second.indexOf('--conversation') + 1], 'conv-sym')
+  } finally {
+    rmSync(real, { recursive: true, force: true })
+    rmSync(holder, { recursive: true, force: true })
   }
 })
 
@@ -1101,6 +1205,38 @@ test('a missing or signed-out agy leaves the catalog alone instead of throwing',
   assert.deepEqual(writes, [])
 })
 
+test('the model probe resolves the configured command instead of a hardcoded agy', async () => {
+  // A CLI installed outside PATH is configured on the row; the probe must read
+  // the same executable the planner row runs.
+  const { mountConfig } = await import('../config-runtime.js')
+  const writes = []
+  const settings = {
+    writable: true,
+    describe: () => [{ ns: 'agy-planner-config', revision: 1, value: {} }],
+    async update(ns, patch) { writes.push(patch) },
+  }
+  const seen = []
+  const subprocess = {
+    async resolveExecutable(cmd) { seen.push(cmd); return cmd },
+    spawn() {
+      return {
+        done: Promise.resolve({ exitCode: 0 }),
+        collected: { stdout: { readFrom: () => ({ text: 'model-a\tModel A\n' }) } },
+      }
+    },
+  }
+  const { ctx } = makeMountCtx({ settings, subprocess })
+  const runtime = mountConfig(ctx, { command: '/opt/antigravity/bin/agy' }, {
+    reader: () => ({}),
+    schedule: () => 0,
+    cancel: () => {},
+  })
+
+  assert.equal(await runtime.probeModels(), true)
+  assert.deepEqual(seen, ['/opt/antigravity/bin/agy'])
+  assert.equal(writes.find(write => write.modelCatalog !== undefined)?.modelCatalog, 'model-a')
+})
+
 test('unloading the configuration row removes the reader', async () => {
   const { mountConfig, DEFAULTS_SERVICE } = await import('../config-runtime.js')
   const { ctx, services, cleanups } = makeMountCtx()
@@ -1379,6 +1515,41 @@ test('the config and orchestration routes are registered on a web server and dis
   for (const cleanup of cleanups) cleanup()
 })
 
+test('a web-server route reload does not lock later configuration writes', async () => {
+  // The route effects unload and remount on their own when the web server
+  // reloads. They used to share the row's `disposed` flag, so one reload made
+  // every later settings write return false.
+  const { mountConfig } = await import('../config-runtime.js')
+  const writes = []
+  const settings = {
+    writable: true,
+    describe: () => [{ ns: 'agy-planner-config', revision: 1, value: {} }],
+    async update(ns, patch) { writes.push(patch) },
+  }
+  const subprocess = {
+    async resolveExecutable(cmd) { return cmd },
+    spawn() {
+      return {
+        done: Promise.resolve({ exitCode: 0 }),
+        collected: { stdout: { readFrom: () => ({ text: '' }) } },
+      }
+    },
+  }
+  const { ctx, services, cleanups } = makeConfigCtx({ spare: 'webServer', subprocess })
+  services.set('settings', settings)
+  const runtime = mountConfig(ctx, {}, { reader: () => ({}), schedule: () => 0, cancel: () => {} })
+
+  // The two route registrations are the last effects created; run just those,
+  // as a web-server reload would, and keep the row itself mounted.
+  const total = cleanups.length
+  cleanups[total - 1]()
+  cleanups[total - 2]()
+
+  const saved = await runtime.publish('planModel', 'gemini-4-neon')
+  assert.equal(saved, true)
+  assert.deepEqual(writes.at(-1), { planModel: 'gemini-4-neon' })
+})
+
 // --- runAgy on the stream-json path ---
 
 /** One NDJSON stream, as agy emits it. */
@@ -1433,6 +1604,149 @@ test('a failing CLI call rejects with its exit code and hint', async () => {
   apply(ctx, { retries: 0 })
   const agent = makeAgent({ id: 'root-e', depth: 0 }).agent
   await assert.rejects(() => callTool('agy_consult', { prompt: 'x' }, agent), /exited with code 1/)
+})
+
+test('agy_consult keeps a JSON answer as text when no schema was requested', async () => {
+  // Moving a JSON `response` into `structured` and blanking the text made an
+  // unstructured call return `{ text: '' }` for a perfectly good answer.
+  const { ctx, callTool } = makeMockCtx({
+    spawnHandler: () => ({
+      exitCode: 0,
+      stdout: '{"event":"result","result":{"status":"SUCCESS","conversation_id":"c-json","response":"{\\"ok\\":true}\\n"}}\n',
+    }),
+  })
+  apply(ctx, { retries: 0 })
+  const agent = makeAgent({ id: 'root-json', depth: 0 }).agent
+  const outcome = await callTool('agy_consult', { prompt: 'reply in json' }, agent)
+  assert.equal(outcome.isError, false)
+  assert.equal(outcome.value.text, '{"ok":true}')
+})
+
+test('a resolveExecutable failure closes the recorded call and returns to idle', async () => {
+  const { createRuntimeState } = await import('../config-runtime.js')
+  const runtimeState = createRuntimeState()
+  const { ctx, callTool } = makeMockCtx({ runtimeState })
+  ctx.subprocess.resolveExecutable = async () => { throw new Error('agy is not on PATH') }
+  apply(ctx, { retries: 0 })
+  const agent = makeAgent({ id: 'root-exe', depth: 0 }).agent
+
+  await assert.rejects(() => callTool('agy_consult', { prompt: 'x' }, agent), /agy is not on PATH/)
+  const record = runtimeState.getRecord('root-exe')
+  assert.equal(record.calls.length, 1)
+  assert.equal(record.calls[0].state, 'error')
+  assert.match(record.calls[0].error, /agy is not on PATH/)
+  assert.equal(record.live.status, 'idle')
+})
+
+test('a signed-out failure keeps the conversation and fails without a cold retry', async () => {
+  let spawns = 0
+  const { ctx, callTool, spawned } = makeMockCtx({
+    spawnHandler: () => {
+      spawns += 1
+      if (spawns === 1 || spawns === 3) {
+        return {
+          exitCode: 0,
+          stdout: JSON.stringify({ status: 'SUCCESS', conversation_id: 'conv-auth', num_turns: 1, response: 'ok' }),
+          stderr: '',
+        }
+      }
+      return { exitCode: 1, stdout: '', stderr: 'error: not logged into Antigravity' }
+    },
+  })
+  apply(ctx, { retries: 0 })
+  const agent = makeAgent({ id: 'root-auth', depth: 0 }).agent
+
+  await callTool('agy_consult', { prompt: 'one' }, agent)
+  await assert.rejects(() => callTool('agy_consult', { prompt: 'two' }, agent), /Sign in once/)
+  assert.equal(spawns, 2, 'a signed-out call must fail fast, not start a cold retry')
+  // Signing in later must continue the same conversation, not a cold start.
+  await callTool('agy_consult', { prompt: 'three' }, agent)
+  const third = spawned[2].argv
+  assert.equal(third[third.indexOf('--conversation') + 1], 'conv-auth')
+})
+
+test('a throttled call fails fast and keeps the conversation for the retry', async () => {
+  let spawns = 0
+  const { ctx, callTool, spawned } = makeMockCtx({
+    spawnHandler: () => {
+      spawns += 1
+      if (spawns === 1 || spawns === 3) {
+        return {
+          exitCode: 0,
+          stdout: JSON.stringify({ status: 'SUCCESS', conversation_id: 'conv-limit', num_turns: 1, response: 'ok' }),
+          stderr: '',
+        }
+      }
+      return { exitCode: 1, stdout: '', stderr: 'HTTP 429: rate limit exceeded, try again later' }
+    },
+  })
+  apply(ctx, { retries: 2 })
+  const agent = makeAgent({ id: 'root-limit', depth: 0 }).agent
+
+  await callTool('agy_consult', { prompt: 'one' }, agent)
+  await assert.rejects(() => callTool('agy_consult', { prompt: 'two' }, agent), /rate-limited this call/)
+  assert.equal(spawns, 2, 'a throttle must not be retried after 400ms')
+  // Waiting out the limit and retrying must continue the same conversation.
+  await callTool('agy_consult', { prompt: 'three' }, agent)
+  const third = spawned[2].argv
+  assert.equal(third[third.indexOf('--conversation') + 1], 'conv-limit')
+})
+
+test('an entitlement failure keeps the conversation and fails without retrying', async () => {
+  let spawns = 0
+  const { ctx, callTool, spawned } = makeMockCtx({
+    spawnHandler: () => {
+      spawns += 1
+      if (spawns === 1 || spawns === 3) {
+        return {
+          exitCode: 0,
+          stdout: JSON.stringify({ status: 'SUCCESS', conversation_id: 'conv-ent', num_turns: 1, response: 'ok' }),
+          stderr: '',
+        }
+      }
+      return { exitCode: 1, stdout: '', stderr: 'error: no entitlement for model gemini-4-neon' }
+    },
+  })
+  apply(ctx, { retries: 2 })
+  const agent = makeAgent({ id: 'root-ent', depth: 0 }).agent
+
+  await callTool('agy_consult', { prompt: 'one' }, agent)
+  await assert.rejects(() => callTool('agy_consult', { prompt: 'two' }, agent), /entitlement problem/)
+  assert.equal(spawns, 2, 'an entitlement failure is not a transient gateway error')
+  await callTool('agy_consult', { prompt: 'three' }, agent)
+  const third = spawned[2].argv
+  assert.equal(third[third.indexOf('--conversation') + 1], 'conv-ent')
+})
+
+test('a transient 503 retries the same conversation instead of starting cold', async () => {
+  let spawns = 0
+  const { ctx, callTool, spawned } = makeMockCtx({
+    spawnHandler: () => {
+      spawns += 1
+      if (spawns === 1 || spawns === 3) {
+        return {
+          exitCode: 0,
+          stdout: JSON.stringify({
+            status: 'SUCCESS',
+            conversation_id: 'conv-503',
+            num_turns: 1,
+            response: spawns === 1 ? 'first' : 'second',
+          }),
+          stderr: '',
+        }
+      }
+      return { exitCode: 1, stdout: '', stderr: 'HTTP 503 temporarily unavailable' }
+    },
+  })
+  apply(ctx, { retries: 1 })
+  const agent = makeAgent({ id: 'root-503', depth: 0 }).agent
+
+  await callTool('agy_consult', { prompt: 'one' }, agent)
+  const retried = await callTool('agy_consult', { prompt: 'two' }, agent)
+  assert.equal(retried.value.text, 'second')
+  assert.equal(spawns, 3)
+  const retryArgv = spawned[2].argv
+  assert.equal(retryArgv[retryArgv.indexOf('--conversation') + 1], 'conv-503')
 })
 
 test('a truncated stream is an error rather than being reported as prose', async () => {
@@ -1505,6 +1819,11 @@ test('the runtime publishes calls, the plan, reviews and the gate to the orchest
   assert.equal(record.gate.state, 'clean')
   assert.equal(record.requireReview, true)
   assert.equal(record.maxRounds, 3)
+  // The review card shows single-round cost, so the trail carries duration and
+  // token accounting (the store already reserved both fields).
+  assert.equal(typeof record.reviews[0].ms, 'number')
+  assert.ok(record.reviews[0].ms >= 0)
+  assert.deepEqual(record.reviews[0].tokens, { input: 10, output: 2, cached: 0, thinking: 0 })
 })
 
 test('a failed agy call is recorded as an error instead of staying running', async () => {
@@ -1525,6 +1844,29 @@ test('a failed agy call is recorded as an error instead of staying running', asy
   assert.equal(record.live.status, 'idle')
   // A failed call is not a plan.
   assert.equal(record.plan, undefined)
+})
+
+test('the panel sees the gate as reviewing while agy_review runs', async () => {
+  const { createRuntimeState } = await import('../config-runtime.js')
+  const runtimeState = createRuntimeState()
+  let during
+  const { ctx, callTool } = makeMockCtx({
+    runtimeState,
+    spawnHandler: () => {
+      // Read the record from inside the review's own spawn: this is the state
+      // the sidebar's poll would have returned mid-review.
+      during = runtimeState.getRecord('root-inflight')?.gate?.state
+      return { exitCode: 1, stdout: '', stderr: 'review crashed' }
+    },
+  })
+  apply(ctx, { retries: 0 })
+  const agent = makeAgent({ id: 'root-inflight', depth: 0 }).agent
+
+  await assert.rejects(() => callTool('agy_review', { work: 'w' }, agent), /exited with code 1/)
+  assert.equal(during, 'reviewing')
+  // A thrown review must release the counter and republish, not leave the
+  // panel stuck on "审核中".
+  assert.notEqual(runtimeState.getRecord('root-inflight')?.gate?.state, 'reviewing')
 })
 
 test('turn-stopping emits a DSH v4 folded plugin:agy-mode notice instead of a user bubble', async () => {
@@ -1842,6 +2184,68 @@ test('diffMaxBytes caps the diff sent to agy even when stdin could carry more', 
   }
 })
 
+test('a stdin→argv fallback rebuilds the prompt so the review tail survives', async () => {
+  // The stdin budget is larger than the argv one. Falling back used to clip the
+  // already-built prompt from its end, which is exactly where the requirement,
+  // the evidence and the rubric sit.
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-agy-argv-'))
+  try {
+    execFileSync('git', ['init'], { cwd: dir })
+    execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: dir })
+    execFileSync('git', ['config', 'user.name', 'Test'], { cwd: dir })
+    writeFileSync(join(dir, 'app.js'), 'export const a = 1\n')
+    writeFileSync(join(dir, 'big.js'), 'export const big = 0\n')
+    execFileSync('git', ['add', '.'], { cwd: dir })
+    execFileSync('git', ['commit', '-m', 'init'], { cwd: dir })
+    // A tracked file modified into a diff larger than every platform's argv cap,
+    // still inside the stdin cap configured below. (An untracked file this large
+    // is omitted by design, so it has to be tracked first.)
+    writeFileSync(join(dir, 'big.js'), `export const big = '${'x'.repeat(PROMPT_LIMIT_BYTES + 80_000)}'\n`)
+
+    const root = makeAgent({ id: 'root-argv', depth: 0, cwd: dir })
+    const seen = []
+    const { ctx, callTool } = makeMockCtx({
+      spawnHandler: withRealGit((opts) => {
+        seen.push(opts)
+        if (seen.length === 1) {
+          return { exitCode: 1, stdout: '', stderr: 'error: flag provided but not defined: -input-format' }
+        }
+        return {
+          exitCode: 0,
+          stdout: JSON.stringify({
+            status: 'SUCCESS', conversation_id: 'c-argv', num_turns: 1, response: '',
+            structured_output: { verdict: 'pass', summary: 'ok', findings: [] },
+          }),
+          stderr: '',
+        }
+      }),
+    })
+    apply(ctx, {
+      retries: 0,
+      maxPromptBytes: PROMPT_LIMIT_BYTES + 200_000,
+      diffMaxBytes: PROMPT_LIMIT_BYTES + 200_000,
+    })
+
+    await callTool('agy_review', {
+      requirements: 'REQUIREMENT-MARKER-71',
+      evidence: 'EVIDENCE-MARKER-93',
+    }, root.agent)
+
+    assert.equal(seen.length, 2)
+    assert.equal(seen[1].argv.includes('--print'), true)
+    // Prove the scenario: the stdin attempt's prompt is past the argv cap, so a
+    // naive end-clip would have thrown the tail away.
+    assert.ok(promptUnits(seen[0].stdio.stdin.data) > PROMPT_LIMIT_BYTES)
+    const prompt = seen[1].argv[seen[1].argv.indexOf('--print') + 1]
+    assert.match(prompt, /Must satisfy: REQUIREMENT-MARKER-71/)
+    assert.match(prompt, /How they verified it: EVIDENCE-MARKER-93/)
+    assert.match(prompt, /The verdict is "pass" when nothing at blocker or major severity remains/)
+    assert.ok(promptUnits(prompt) <= PROMPT_LIMIT_BYTES, `argv prompt over the platform cap: ${promptUnits(prompt)}`)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
 test('a repository with no commit still reviews a staged change', async () => {
   // `git diff` alone reports unstaged work only, so a fresh repo whose files
   // were `git add`ed looked unchanged to the review.
@@ -1993,7 +2397,7 @@ test('a clean repository is fingerprinted without a git diff call', async () => 
     apply(ctx)
 
     await callTool('bash', { command: 'true' }, root.agent)
-    const diffs = spawned.filter(opts => opts.argv[0] === 'git' && opts.argv[2] === 'diff')
+    const diffs = spawned.filter(opts => opts.argv[0] === 'git' && opts.argv.includes('diff'))
     assert.deepEqual(diffs, [])
   } finally {
     rmSync(dir, { recursive: true, force: true })

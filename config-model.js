@@ -169,6 +169,17 @@ export function createReader(config) {
   }
   agyModeDefaults.delegation = () => readDelegationDefaults(config)
   agyModeDefaults.behavior = () => readBehaviorDefaults(config)
+  /**
+   * The executable override, when the page configured one.
+   *
+   * Both halves resolve the CLI here: the planner row runs it, and the Host
+   * row probes `agy models` with it. Returning undefined means the static
+   * fallback ('agy' on PATH) applies.
+   */
+  agyModeDefaults.command = () => {
+    const raw = unwrap(config?.command)
+    return typeof raw === 'string' && raw.trim().length > 0 ? raw.trim() : undefined
+  }
   agyModeDefaults.all = () => readAllConfig(config)
   return agyModeDefaults
 }

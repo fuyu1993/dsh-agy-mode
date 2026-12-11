@@ -57,6 +57,24 @@ test('a finishing call never reports a queued sibling as idle', () => {
   assert.equal(store.getRecord('root-1').live.status, 'idle')
 })
 
+test('cancelling the queued call hands the live marker back to the running one', () => {
+  const store = createOrchestrationStore({ nextId: (() => { let n = 0; return () => `c${++n}` })() })
+  const first = store.beginCall('root-1', { tier: 'plan', mode: 'plan' })
+  const second = store.beginCall('root-1', { tier: 'review', mode: 'review' })
+
+  // `beginCall` pointed the marker at the queued call; cancelling that call must
+  // not make the task look idle while the first one is still working.
+  store.endCall('root-1', second, { ok: false, error: 'interrupted' })
+  let record = store.getRecord('root-1')
+  assert.equal(record.live.status, 'running')
+  assert.equal(record.live.callId, first)
+
+  store.endCall('root-1', first, { ok: true })
+  record = store.getRecord('root-1')
+  assert.equal(record.live.status, 'idle')
+  assert.equal(record.live.callId, first)
+})
+
 test('recordPlan keeps the newest text and drops an empty answer', () => {
   const store = createOrchestrationStore()
   store.recordPlan('root-1', { text: '   ' })
