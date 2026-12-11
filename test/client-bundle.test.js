@@ -2,6 +2,10 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 
+// The bundle cannot `require` a server module, so its scene-preset copy is
+// duplicated and this suite pins it to the real one (V1-UX-01).
+import { SCENE_PRESETS } from '../config-model.js'
+
 /**
  * Load `client.js` the way DSH's client loader does.
  *
@@ -618,7 +622,8 @@ test('the panel shows cached share and thinking tokens when the snapshot carries
   const joined = out.texts.join(' ')
   // Token bits now go through locale keys (orchTokCached/orchTokThinking),
   // so the stub locale renders the key names; percentages stay literal.
-  assert.match(joined, /orchTokCached 50% \(1\.0k\)/, 'the per-call cached share must render')
+  // cached/(input+cached): 1.0k of 3.0k total input is 33% (V1-FIX-05).
+  assert.match(joined, /orchTokCached 33% \(1\.0k\)/, 'the per-call cached share must render')
   assert.match(joined, /2\.5k orchTokThinking/, 'per-call thinking tokens must render')
 })
 
@@ -1106,7 +1111,8 @@ test('pure formatters: cycle labels, severity, scope and token bits', () => {
   assert.deepEqual(bits.map(bit => bit.text), ['2.0k 输入', '命中缓存 0% (0)', '40 输出'])
   assert.equal(bits[1].hit, false, 'a counted zero must render but not highlight')
   const hitBits = formatTokenBits({ input: 2_000, output: 40, cached: 1_000, thinking: 2_500 }, dict)
-  assert.equal(hitBits[1].text, '命中缓存 50% (1.0k)')
+  // 1000 cached against 2000 uncached input is 1000/3000 ≈ 33%, not 50%.
+  assert.equal(hitBits[1].text, '命中缓存 33% (1.0k)')
   assert.equal(hitBits[1].hit, true)
 })
 
@@ -1660,4 +1666,372 @@ test('the panel renders plan versions, finding evolution and a soft budget warni
   assert.match(text, /reviewAdaptive · docs-only/)
   assert.match(text, /costGuardWarn: 3\/2 calls/)
   assert.ok(out.classes.includes('agy-orch-evolution'))
+})
+
+test('the plugin page applies a scene in one atomic config write (V1-UX-01)', async () => {
+  // One click must reach POST /config once with the whole `tiers` object — the
+  // same payload the quick dialog uses — instead of up to nine `form.set`
+  // calls, each of which re-composed the profile.
+  const { definition, customRequire, shim } = loadBundleWithHooks()
+  const registered = []
+  const posts = []
+  const formWrites = []
+  const configPayload = {
+    ok: true,
+    active: true,
+    writable: true,
+    defaults: { tiers: {}, delegation: { allow: true, maxChildren: 2, maxDepth: 1 }, behavior: {} },
+    session: { hasRoutes: false, routes: null, hasBudget: false, budget: null },
+    effective: { tiers: {}, delegation: { allow: true, maxChildren: 2, maxDepth: 1 }, behavior: {} },
+    // No `presets`: the page must fall back to its own copy.
+    stats: { today: { calls: 2, input: 1500, output: 60, cached: 500, thinking: 300, cacheHitPct: 25 }, week: { calls: 2, input: 1500, output: 60, cached: 500, thinking: 300, cacheHitPct: 25 } },
+  }
+  const prevFetch = globalThis.fetch
+  globalThis.fetch = async (url, options = {}) => {
+    posts.push({ url: String(url), body: options.body === undefined ? undefined : JSON.parse(options.body) })
+    return { status: 200, ok: true, headers: { get: () => 'application/json' }, json: async () => configPayload }
+  }
+  const form = {
+    getSnapshot: () => ({ value: { planModel: 'gemini-4-hydrogen', adaptiveReview: false }, writable: true }),
+    subscribe: () => () => {},
+    set: async (field, next) => { formWrites.push({ field, next }) },
+  }
+  try {
+    const ctx = {
+      effect(fn) { fn(); return () => {} },
+      inject: (services, fn) => { if (services.includes('commandUi')) fn({ get: () => undefined, effect: f => f() }) },
+      get: () => undefined,
+      locale: { register: () => {}, bind: () => (key => key) },
+      configForms: { get: () => form },
+      slots: { inject: (_n, fn) => fn(), register: (config, component) => { registered.push({ ...config, component }); return () => {} } },
+    }
+    const bundle = definition.factory(customRequire, ctx)
+    bundle.apply(ctx)
+    const entry = registered.find(item => item.name === 'plugins.bundle.config')
+    assert.ok(entry)
+
+    // Find the "strict" scene button and click it.
+    shim.begin()
+    let tree = entry.component({})
+    // Let the initial config read settle so `remote` carries the stats.
+    for (let i = 0; i < 4; i += 1) await new Promise(resolve => setImmediate(resolve))
+    const findButton = (root, label) => {
+      let found
+      const walk = (node) => {
+        if (found !== undefined || node === null || node === undefined || typeof node !== 'object') return
+        if (Array.isArray(node)) { node.forEach(walk); return }
+        if (typeof node.type === 'function') { walk(node.type({ ...node.props })); return }
+        if (node.props?.type === 'button' && Array.isArray(node.children) && node.children.includes(label)) found = node
+        walk(node.children)
+      }
+      walk(root)
+      return found
+    }
+    const strict = findButton(tree, 'presetStrict')
+    assert.ok(strict, 'the built-in scene list must render without a serverside presets field')
+    strict.props.onClick()
+    for (let i = 0; i < 6; i += 1) await new Promise(resolve => setImmediate(resolve))
+
+    const configPosts = posts.filter(call => call.url.includes('/api/agy-mode/config') && call.body !== undefined)
+    assert.equal(configPosts.length, 1, `a scene must write once, got ${configPosts.length}`)
+    assert.equal(configPosts[0].body.scope, 'global')
+    assert.deepEqual(configPosts[0].body.tiers, {
+      plan: { model: 'gemini-4-hydrogen', effort: 'xhigh' },
+      consult: { model: 'gemini-4-hydrogen', effort: 'medium' },
+      review: { model: 'gemini-4-hydrogen', effort: 'xhigh' },
+    })
+    // A scene chooses models only; re-enabling a tier the user switched off
+    // would be the old behaviour this fix removed.
+    assert.equal('enabled' in configPosts[0].body.tiers.plan, false)
+    assert.deepEqual(formWrites, [], 'the scene must not write nine form fields')
+
+    // The usage block renders thinking and can be refreshed on demand.
+    shim.begin()
+    tree = entry.component({})
+    const texts = []
+    const collect = (node) => {
+      if (node === null || node === undefined || typeof node !== 'object') return
+      if (Array.isArray(node)) { node.forEach(collect); return }
+      if (typeof node.type === 'function') { collect(node.type({ ...node.props })); return }
+      for (const child of node.children ?? []) {
+        if (typeof child === 'string' || typeof child === 'number') texts.push(String(child))
+        else collect(child)
+      }
+    }
+    collect(tree)
+    const joined = texts.join(' ')
+    assert.match(joined, /300 statsThinking/, 'thinking tokens must be shown in the usage block')
+    const refresh = findButton(tree, 'statsRefresh')
+    assert.ok(refresh, 'the usage block needs a manual refresh')
+    // Count only the GETs, and change what the route will answer: the assertion
+    // is that the click issues a NEW read and the block re-renders the new
+    // numbers, not merely that some request ever happened.
+    const gets = () => posts.filter(call => call.url.includes('/api/agy-mode/config') && call.body === undefined)
+    const before = gets().length
+    configPayload.stats = {
+      today: { calls: 9, input: 9000, output: 90, cached: 1000, thinking: 700, cacheHitPct: 10 },
+      week: { calls: 9, input: 9000, output: 90, cached: 1000, thinking: 700, cacheHitPct: 10 },
+    }
+    shim.begin()
+    refresh.props.onClick()
+    for (let i = 0; i < 8; i += 1) await new Promise(resolve => setImmediate(resolve))
+    assert.ok(gets().length > before, 'clicking refresh must issue a new config read')
+    shim.begin()
+    tree = entry.component({})
+    const refreshed = []
+    const collect2 = (node) => {
+      if (node === null || node === undefined || typeof node !== 'object') return
+      if (Array.isArray(node)) { node.forEach(collect2); return }
+      if (typeof node.type === 'function') { collect2(node.type({ ...node.props })); return }
+      for (const child of node.children ?? []) {
+        if (typeof child === 'string' || typeof child === 'number') refreshed.push(String(child))
+        else collect2(child)
+      }
+    }
+    collect2(tree)
+    assert.match(refreshed.join(' '), /9 statsCalls/, 'the refreshed usage block must show the new call count')
+    assert.match(refreshed.join(' '), /700 statsThinking/, 'the refreshed usage block must show the new thinking tokens')
+  } finally {
+    shim.unmountAll()
+    if (prevFetch === undefined) delete globalThis.fetch
+    else globalThis.fetch = prevFetch
+  }
+})
+
+test('the built-in scene presets match the server copy exactly', () => {
+  const { definition, seedRequire } = loadBundle()
+  const bundle = definition.factory(seedRequire, { get: () => undefined })
+  assert.deepEqual(bundle.internals.SCENE_PRESETS, SCENE_PRESETS)
+})
+
+test('one snapshot channel serves every surface of a session (V1-UX-02)', async () => {
+  // The hub is the thing that used to be duplicated: each surface held its own
+  // timer and its own `revision`. Assert the contract directly and against the
+  // singleton the whole bundle uses, so a second poll cannot hide behind the
+  // React hook shim.
+  const tick = () => new Promise(resolve => setImmediate(resolve))
+  const { definition, seedRequire } = loadBundle()
+  const ctx = {
+    effect(fn) { fn(); return () => {} },
+    locale: { register: () => {}, bind: () => (key => key) },
+    configForms: { get: () => ({ getSnapshot: () => ({}), subscribe: () => () => {} }) },
+    slots: { inject: (_n, fn) => fn(), register: () => () => {} },
+  }
+  const bundle = definition.factory(seedRequire, ctx)
+  bundle.apply(ctx)
+  const hub = bundle.internals.snapshotHub
+  assert.ok(hub, 'the bundle must expose the shared channel hub it polls through')
+
+  const polls = []
+  const held = []
+  const prevFetch = globalThis.fetch
+  globalThis.fetch = (url, options = {}) => {
+    polls.push({ url: String(url), signal: options.signal })
+    // Hold the request open so "does a second surface start its own poll?" is
+    // observable while the first is still in flight.
+    return new Promise((resolve, reject) => {
+      options.signal?.addEventListener?.('abort', () => {
+        const error = new Error('aborted')
+        error.name = 'AbortError'
+        reject(error)
+      })
+      held.push(() => resolve({
+        status: 200,
+        ok: true,
+        headers: { get: () => 'application/json' },
+        json: async () => ({
+          sessionId: 's-hub',
+          active: true,
+          revision: '7-r7',
+          live: { status: 'running' },
+          seats: [],
+          steps: [],
+          calls: [],
+          reviewHistory: [],
+          derived: { calls: false, reviews: false, plan: false, gate: false },
+          updatedAt: 1,
+        }),
+      }))
+    })
+  }
+  try {
+    const seenA = []
+    const seenB = []
+    const detachA = hub.attach('s-hub', true, (data) => seenA.push(data))
+    assert.equal(polls.length, 1, 'the first surface starts one poll')
+    // A second surface joins the SAME channel while that request is in flight.
+    const detachB = hub.attach('s-hub', true, (data) => seenB.push(data))
+    assert.equal(polls.length, 1, 'joining a live channel must not start a second request')
+    assert.equal(seenB.length, 1, 'the joiner receives the channel’s current data at once')
+
+    // Let the held answer land: one payload reaches both surfaces.
+    held.shift()()
+    for (let i = 0; i < 6; i += 1) await tick()
+    assert.equal(seenB.at(-1)?.snapshot?.revision, '7-r7')
+    assert.equal(seenA.at(-1)?.snapshot?.revision, '7-r7')
+
+    // A manual control asks for one full reload, not one per surface.
+    hub.refresh('s-hub')
+    assert.equal(polls.length, 2, 'refresh must issue exactly one request for the channel')
+    assert.equal(polls[1].url.includes('sinceRev'), false, 'a refresh clears the revision for a full payload')
+
+    // Detaching one surface keeps the channel alive.
+    detachA()
+    for (let i = 0; i < 4; i += 1) await tick()
+    hub.refresh('s-hub')
+    assert.equal(polls.length, 3, 'a channel with one subscriber still polls')
+
+    // The cached snapshot survives the last detach: a re-joining surface reads
+    // it instead of blinking back to "loading".
+    detachB()
+    const cached = hub.peek('s-hub')
+    assert.equal(cached?.snapshot?.revision, '7-r7', 'an idle channel keeps its snapshot')
+    const seenC = []
+    const detachC = hub.attach('s-hub', true, (data) => seenC.push(data))
+    assert.equal(seenC[0]?.snapshot?.revision, '7-r7', 'a re-mount reads the cached snapshot first')
+    detachC()
+  } finally {
+    if (prevFetch === undefined) delete globalThis.fetch
+    else globalThis.fetch = prevFetch
+  }
+})
+
+test('a running tool card can interrupt the call directly (V1-UX-02)', async () => {
+  const { definition, customRequire, shim } = loadBundleWithHooks()
+  const registered = []
+  const actions = []
+  const prevFetch = globalThis.fetch
+  globalThis.fetch = async (url, options = {}) => {
+    if (String(url).includes('/orchestration') && options.method === 'POST') {
+      actions.push(JSON.parse(options.body))
+      return { status: 200, ok: true, headers: { get: () => 'application/json' }, json: async () => ({ ok: true }) }
+    }
+    return {
+      status: 200,
+      ok: true,
+      headers: { get: () => 'application/json' },
+      json: async () => ({ sessionId: 's-abort', active: true, seats: [], steps: [], calls: [], reviewHistory: [] }),
+    }
+  }
+  try {
+    const ctx = {
+      effect(fn) { fn(); return () => {} },
+      inject: (services, fn) => { if (services.includes('commandUi')) fn({ get: () => undefined, effect: f => f() }) },
+      get: () => undefined,
+      locale: { register: () => {}, bind: () => (key => key) },
+      configForms: { get: () => ({ getSnapshot: () => ({}), subscribe: () => () => {} }) },
+      slots: { inject: (_n, fn) => fn(), register: (config, component) => { registered.push({ ...config, component }); return () => {} } },
+    }
+    const bundle = definition.factory(customRequire, ctx)
+    bundle.apply(ctx)
+    const consult = registered.find(item => item.name === 'tool.call.toolview' && item.key === 'agy_consult')
+    shim.begin()
+    const card = consult.component({
+      sessionId: 's-abort',
+      block: { args: { text: () => undefined } },
+      useDisclosure: () => ({ expanded: false, toggle: () => {} }),
+    })
+    const findButton = (root, label) => {
+      let found
+      const walk = (node) => {
+        if (found !== undefined || node === null || node === undefined || typeof node !== 'object') return
+        if (Array.isArray(node)) { node.forEach(walk); return }
+        if (typeof node.type === 'function') { walk(node.type({ ...node.props })); return }
+        if (node.props?.type === 'button' && Array.isArray(node.children) && node.children.includes(label)) found = node
+        walk(node.children)
+      }
+      walk(root)
+      return found
+    }
+    const abort = findButton(card, 'toolAbort')
+    assert.ok(abort, 'a running card must offer the interrupt control')
+    assert.equal(abort.props.disabled, false)
+    shim.begin()
+    abort.props.onClick()
+    for (let i = 0; i < 4; i += 1) await new Promise(resolve => setImmediate(resolve))
+    assert.deepEqual(actions, [{ sessionId: 's-abort', action: 'interrupt' }])
+  } finally {
+    shim.unmountAll()
+    if (prevFetch === undefined) delete globalThis.fetch
+    else globalThis.fetch = prevFetch
+  }
+})
+
+test('the channel hub evicts idle leftovers without cancelling the session being opened (V1-UX-02)', async () => {
+  // Two failure modes this pins:
+  //  - a long-lived subscribed session at the front must not pin idle channels
+  //    behind it out of the `MAX_CHANNELS` eviction scan;
+  //  - the brand-new channel must not be evicted by its own insertion, which
+  //    would hand `attach()` a cancelled, unmapped channel stuck on "loading".
+  const tick = () => new Promise(resolve => setImmediate(resolve))
+  const { definition, seedRequire } = loadBundle()
+  const ctx = {
+    effect(fn) { fn(); return () => {} },
+    locale: { register: () => {}, bind: () => (key => key) },
+    configForms: { get: () => ({ getSnapshot: () => ({}), subscribe: () => () => {} }) },
+    slots: { inject: (_n, fn) => fn(), register: () => () => {} },
+  }
+  const bundle = definition.factory(seedRequire, ctx)
+  bundle.apply(ctx)
+  const hub = bundle.internals.snapshotHub
+  assert.ok(hub)
+
+  const polls = []
+  const prevFetch = globalThis.fetch
+  globalThis.fetch = async (url) => {
+    const sid = /sessionId=([^&]+)/.exec(String(url))?.[1] ?? 'unknown'
+    polls.push(sid)
+    return {
+      status: 200,
+      ok: true,
+      headers: { get: () => 'application/json' },
+      json: async () => ({
+        sessionId: sid,
+        active: true,
+        revision: `1-${sid}`,
+        live: { status: 'idle' },
+        seats: [],
+        steps: [],
+        calls: [],
+        reviewHistory: [],
+        derived: { calls: false, reviews: false, plan: false, gate: false },
+        updatedAt: 1,
+      }),
+    }
+  }
+  const detachers = []
+  try {
+    // An idle channel parked behind a subscribed one.
+    detachers.push(hub.attach('s-a', true, () => {}))
+    const parked = hub.attach('s-idle', true, () => {})
+    parked()
+    // Fill the map to the cap with subscribed sessions.
+    for (const id of ['s-b', 's-c', 's-d', 's-e', 's-f', 's-g']) {
+      detachers.push(hub.attach(id, true, () => {}))
+    }
+    for (let i = 0; i < 8; i += 1) await tick()
+    // The next session needs room, so the idle one behind s-a is dropped...
+    detachers.push(hub.attach('s-h', true, () => {}))
+    for (let i = 0; i < 6; i += 1) await tick()
+    assert.equal(hub.peek('s-idle'), undefined, 'an idle channel behind an active head must be evicted')
+    assert.ok(hub.peek('s-h'), 'the session being opened must survive its own insertion')
+
+    // Now every open channel is subscribed: opening one more must not cancel it.
+    const extra = []
+    const extraDetach = hub.attach('s-extra', true, (data) => extra.push(data))
+    detachers.push(extraDetach)
+    for (let i = 0; i < 8; i += 1) await tick()
+    assert.ok(hub.peek('s-extra'), 'a new channel must not self-evict when every open channel is in use')
+    assert.equal(extra.at(-1)?.snapshot?.revision, '1-s-extra', 'its own response must land instead of being dropped')
+    assert.ok(polls.includes('s-extra'), 'its poll must actually reach the route')
+    // ...and it stays addressable, so a manual control can refresh it.
+    const before = polls.length
+    hub.refresh('s-extra')
+    for (let i = 0; i < 4; i += 1) await tick()
+    assert.ok(polls.length > before, 'the surviving channel must still be reachable for a refresh')
+  } finally {
+    for (const detach of detachers) detach()
+    if (prevFetch === undefined) delete globalThis.fetch
+    else globalThis.fetch = prevFetch
+  }
 })

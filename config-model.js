@@ -149,14 +149,24 @@ export const SCENE_PRESETS = [
   },
 ]
 
-/** How the adaptive review policy is read (FEAT-08). */
+/**
+ * How the adaptive review policy is read (FEAT-08, V1-FIX-02).
+ *
+ * `adaptiveReview` covers the docs-only path; a small *source* change needs its
+ * own `adaptiveTinyCode` opt-in, because a five-line edit to an auth check is
+ * not a low-risk change. `adaptiveDocsMaxLines` puts a ceiling on the docs
+ * branch so a mass documentation rewrite cannot be judged on the cheap tier.
+ */
 export function readReviewPolicy(config) {
-  const adaptive = unwrap(config?.adaptiveReview) === true
-  const rawLines = unwrap(config?.adaptiveMaxLines)
-  const adaptiveMaxLines = typeof rawLines === 'number' && Number.isFinite(rawLines)
-    ? Math.max(5, Math.min(200, Math.trunc(rawLines)))
-    : 30
-  return { adaptiveReview: adaptive, adaptiveMaxLines }
+  const wholeNumber = (raw, min, max, fallback) => (typeof raw === 'number' && Number.isFinite(raw)
+    ? Math.max(min, Math.min(max, Math.trunc(raw)))
+    : fallback)
+  return {
+    adaptiveReview: unwrap(config?.adaptiveReview) === true,
+    adaptiveTinyCode: unwrap(config?.adaptiveTinyCode) === true,
+    adaptiveMaxLines: wholeNumber(unwrap(config?.adaptiveMaxLines), 5, 200, 30),
+    adaptiveDocsMaxLines: wholeNumber(unwrap(config?.adaptiveDocsMaxLines), 10, 20_000, 400),
+  }
 }
 
 /** Soft per-task spend limits (FEAT-09). */
@@ -202,13 +212,19 @@ export function readRepoPolicy(config) {
  *
  * Soft by design: the panel marks it, the tool output warns, and no call is
  * refused. `0` means "no limit", not "zero allowed".
- * @param spend - `{ calls, input, output }`, or undefined before any call.
+ *
+ * `thinking` counts toward the token total (V1-FIX-03): at `high` and above it
+ * is a large share of what the call actually billable, so leaving it out let a
+ * task cross its budget without any warning.
+ * @param spend - `{ calls, input, output, thinking }`, or undefined before any call.
  * @param limits - `{ softCallLimit, softTokenLimit }`.
  */
 export function evaluateCostGuard(spend, limits = {}) {
   if (spend === null || typeof spend !== 'object') return undefined
   const calls = typeof spend.calls === 'number' ? spend.calls : 0
-  const tokens = (typeof spend.input === 'number' ? spend.input : 0) + (typeof spend.output === 'number' ? spend.output : 0)
+  const tokens = (typeof spend.input === 'number' ? spend.input : 0)
+    + (typeof spend.output === 'number' ? spend.output : 0)
+    + (typeof spend.thinking === 'number' ? spend.thinking : 0)
   const callLimit = typeof limits.softCallLimit === 'number' ? limits.softCallLimit : 0
   const tokenLimit = typeof limits.softTokenLimit === 'number' ? limits.softTokenLimit : 0
   const overCalls = callLimit > 0 && calls > callLimit

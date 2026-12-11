@@ -482,6 +482,12 @@ export function annotateReviewCycles(reviews) {
  * cumulative total (`N call(s), X in (Y% cached), Z out[, T thinking]`), so
  * the newest one is the task total. Scale suffixes (k/M) are approximated —
  * the hit rate derives from the cached/input pair, which survives scaling.
+ *
+ * The footer's `X in` is the *uncached* input, and `Y% cached` is
+ * `cached / (input + cached)` (V1-FIX-05), so the cached count comes back as
+ * `input * Y / (100 - Y)`. A footer written by a build that used the old
+ * `cached / input` formula therefore parses high; the estimate is only used
+ * for the restored total, and every live call carries exact numbers.
  * @param events - the session's events, oldest first.
  */
 export function usageFromEvents(events) {
@@ -500,11 +506,12 @@ export function usageFromEvents(events) {
     const match = pattern.exec(String(text ?? ''))
     if (match === null) return undefined
     const input = scale(match[3], match[4])
+    const share = match[5] === undefined ? undefined : Math.min(99, Math.max(0, Number.parseInt(match[5], 10)))
     return {
       calls: scale(match[1], match[2]),
       input,
       output: scale(match[6], match[7]),
-      cached: match[5] === undefined ? 0 : Math.round((input * Number.parseInt(match[5], 10)) / 100),
+      cached: share === undefined ? 0 : Math.round((input * share) / (100 - share)),
       thinking: match[8] === undefined ? 0 : scale(match[8], match[9]),
     }
   }

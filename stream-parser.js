@@ -246,3 +246,65 @@ export function normaliseResult(payload, fallbackConversation, options = {}) {
     usage: payload.usage === null || typeof payload.usage !== 'object' ? undefined : payload.usage,
   }
 }
+
+/** The four counters the plugin keeps, read from one raw `usage` payload. */
+export function usageCounters(usage) {
+  if (usage === null || typeof usage !== 'object') return undefined
+  const number = value => (typeof value === 'number' && Number.isFinite(value) ? value : 0)
+  return {
+    input: number(usage.input_tokens),
+    output: number(usage.output_tokens),
+    // The CLI has spelled the cached-read count a few ways across versions.
+    cached: number(usage.cache_read_tokens ?? usage.cache_read_input_tokens ?? usage.cached_tokens),
+    thinking: number(usage.thinking_tokens),
+  }
+}
+
+/** Turn the four counters back into the payload shape `agy` reports. */
+function usagePayload(counters) {
+  return {
+    input_tokens: counters.input,
+    output_tokens: counters.output,
+    cache_read_tokens: counters.cached,
+    thinking_tokens: counters.thinking,
+  }
+}
+
+/**
+ * This call's own share of a usage payload.
+ *
+ * A resumed conversation (`--conversation`) reports the **whole conversation's**
+ * cumulative usage in `result.usage` on current CLI builds, while a single
+ * `step_update` carries only that step's increment. Adding the cumulative total
+ * to a running total therefore counts earlier calls again — the task footer,
+ * the day buckets and the soft-budget check were all inflated (V1-FIX-06).
+ *
+ * The caller passes the counters it recorded the last time it counted this
+ * conversation; the difference is what belongs to this call. Anything that
+ * looks like a reset (a missing watermark, a smaller number than before) is
+ * treated as a fresh conversation and counted in full, because over-reporting
+ * a reset is recoverable while under-reporting a real call is not.
+ *
+ * @param usage - the raw usage payload from this call.
+ * @param previous - `{ input, output, cached, thinking }` already counted for
+ *   the same conversation, if any.
+ * @returns the raw-shaped payload for this call alone, or `usage` unchanged.
+ */
+export function netUsage(usage, previous) {
+  const counters = usageCounters(usage)
+  if (counters === undefined) return usage
+  const prior = previous !== null && typeof previous === 'object' ? previous : undefined
+  if (prior === undefined) return usage
+  const fields = ['input', 'output', 'cached', 'thinking']
+  const reset = fields.some((field) => {
+    const before = typeof prior[field] === 'number' && Number.isFinite(prior[field]) ? prior[field] : 0
+    return counters[field] < before
+  })
+  if (reset) return usage
+  const delta = {}
+  for (const field of fields) {
+    const before = typeof prior[field] === 'number' && Number.isFinite(prior[field]) ? prior[field] : 0
+    delta[field] = Math.max(0, counters[field] - before)
+  }
+  return usagePayload(delta)
+}

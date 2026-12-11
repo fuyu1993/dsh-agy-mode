@@ -50,9 +50,23 @@ test('guardrails, review policy and repo policy clamp their inputs', () => {
   })
   assert.deepEqual(readReviewPolicy({ adaptiveReview: true, adaptiveMaxLines: 999 }), {
     adaptiveReview: true,
+    adaptiveTinyCode: false,
     adaptiveMaxLines: 200,
+    adaptiveDocsMaxLines: 400,
   })
-  assert.deepEqual(readReviewPolicy({}), { adaptiveReview: false, adaptiveMaxLines: 30 })
+  assert.deepEqual(readReviewPolicy({}), {
+    adaptiveReview: false,
+    adaptiveTinyCode: false,
+    adaptiveMaxLines: 30,
+    adaptiveDocsMaxLines: 400,
+  })
+  // The tiny-code switch is separate and opt-in; the docs ceiling is clamped.
+  assert.deepEqual(readReviewPolicy({ adaptiveTinyCode: true, adaptiveDocsMaxLines: 1 }), {
+    adaptiveReview: false,
+    adaptiveTinyCode: true,
+    adaptiveMaxLines: 30,
+    adaptiveDocsMaxLines: 10,
+  })
   assert.deepEqual(readRepoPolicy({}), { allowRepoConfig: true, allowRepoPreflight: false })
   assert.deepEqual(readRepoPolicy({ allowRepoConfig: false, allowRepoPreflight: true }), {
     allowRepoConfig: false,
@@ -80,6 +94,22 @@ test('cost guard fires only above a positive limit and never at zero', () => {
   })
   assert.equal(evaluateCostGuard({ calls: 1, input: 1, output: 1 }, { softCallLimit: 10 }), undefined)
   assert.equal(evaluateCostGuard(undefined, { softCallLimit: 1 }), undefined)
+})
+
+test('thinking tokens count toward the soft token limit (V1-FIX-03)', () => {
+  // Under the limit on I/O alone, over it once `thinking` is included — the
+  // case the old formula missed, and the common one at high/xhigh effort.
+  const spend = { calls: 2, input: 1000, output: 400, thinking: 5000 }
+  assert.equal(evaluateCostGuard({ calls: 2, input: 1000, output: 400 }, { softTokenLimit: 5000 }), undefined)
+  assert.deepEqual(evaluateCostGuard(spend, { softTokenLimit: 5000 }), {
+    exceeded: true,
+    tokens: { used: 6400, limit: 5000 },
+  })
+  // A payload without `thinking` (an older persisted total) still adds up.
+  assert.deepEqual(evaluateCostGuard({ calls: 1, input: 10, output: 5 }, { softTokenLimit: 14 }), {
+    exceeded: true,
+    tokens: { used: 15, limit: 14 },
+  })
 })
 
 test('readAllConfig exposes every policy block', () => {

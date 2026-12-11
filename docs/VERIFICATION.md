@@ -36,6 +36,21 @@
 - **成本护栏与累计用量（FEAT-09）。** `softCallLimit` / `softTokenLimit` 只提醒不拦截，工具结果追加 `⚠ agy budget warning`；快照带 `costGuard` 供面板标黄；config 路由返回今日/7 天统计，插件页展示。测试覆盖阈值、0=关闭、工具结果与面板。
 - **计划版本与问题演进（FEAT-10）。** `recordPlan` 保留最近 5 版（兼容旧的单条 `plan`），事件日志也能还原多版；同一验收轮次内按文件+行距+文本相似度做贪婪 1:1 匹配，标 `新增/仍存在` 并列出 `已消除`，跨轮次不比较。测试覆盖版本裁剪、事件还原、匹配与跨回合清空。
 
+### 1.0.1
+
+边界修复与高频体验优化（`docs/V1.0_CHECKLIST.md` 的 `V1-FIX-01`~`06`、`V1-UX-01`~`02`）。`npm test` 251 项，`npm run check:drift` 一致。
+
+- **子目录送审的基线（V1-FIX-01）。** `baseHeads` 的键从「调用传入的 `cwd`」改为「该目录所属仓库的根」：`ensureBaseHead` / `advanceBase` / `agy_review` 三处共用 `baselineDir()`，用向上找 `.git` 的方式归一（不额外 spawn `git`，因为它跑在每次写调用与预检之前），并保留旧键回退，升级不丢已记录的基线。测试在真实仓库里于根目录改文件+提交，再从 `packages/a` 送审，断言提示词里出现 `working tree + commits since <起始 HEAD>` 与该提交。
+- **`.dsh-agy.json` 可信判定（V1-FIX-01）。** 拿不到本任务基线时不再默认 `trusted = true`，而是 fail-closed：`trusted` 必须同时满足「该文件在工作区干净」且「`git diff baseHead -- .dsh-agy.json` 为空」。降级原因写进警告文本（`changed-since-baseline` / `dirty` / `no-task-baseline` / `git-failed`），让面板与提示词能说清为什么规则没生效。测试覆盖两条路径：根目录提交过该文件后从子目录送审（`changed-since-baseline`），以及干净仓库里本任务尚未写过基线时直接送审（`no-task-baseline`）；两者都断言规则段消失、仓库预检不执行、警告点名原因。
+- **自适应快审的档位（V1-FIX-02）。** 拆成两档：`adaptiveReview` 只放行纯文档改动（默认 ≤ 400 行、≤ 20 个文件，`adaptiveDocsMaxLines` 可调），极小源码改动需要单独的 `adaptiveTinyCode`（默认关闭，`adaptiveMaxLines` 默认 30 行）。测试覆盖「默认不因行数少降级」、开关单独生效、文档超行数/超文件数被拒，以及提交进来的代码仍能阻止文档误降级。
+- **软预算计入思考（V1-FIX-03）。** `evaluateCostGuard` 的 token 口径改为 输入+输出+思考，配置描述同步；测试用「I/O 未超、加上 thinking 才超」的样本断言 `exceeded` 触发，并保留旧持久化统计（无 `thinking` 字段）仍可累加。
+- **续接轮换（V1-FIX-04）。** 会话条目同时记 `invocations`，`turns = max(invocations, num_turns)`，轮换判断取 `max(turns, invocations)`：CLI 把 `num_turns` 报成累计值还是单次轮数，都会在 `maxConversationTurns` 处换新会话（评审时发现只读 `invocations` 会让「累计 `num_turns` 已超限、`invocations` 还很小」的场景永不轮换，已改为两者取大）。测试两条：每次 `num_turns: 1`、上限 3、连续 4 次调用后第 4 次不带 `--conversation`；以及 `num_turns: 5` 已超上限 3 时第 2 次就冷启动。
+- **缓存命中率（V1-FIX-05）。** 全链路统一为 `cached/(input+cached)` 并去掉 `Math.min(100, …)`：`costLine`、`state-store.getStats().cacheHitPct`、客户端 `formatTokenBits`、事件日志反解析（`input * pct / (100 - pct)`）四处一致。测试用实测样本 `input: 28502 / cached: 57416` 断言 67% 而非 100%，并把历史断言从 50% 更新为 33%、60% → 38%、67% → 40%。
+- **续接用量记账（V1-FIX-06）。** `stream-parser.netUsage()` 用会话条目上的累计水位线只截取本次增量；`recordSpend`、工具返回的 `usage`/`tokens`、调用行与日桶全部改用增量，水位线随会话条目一起持久化，重启后也不会重复计费。水位线缺失或数值回落（CLI 重置）时按全量计，宁可多报也不漏计。测试覆盖连续两次调用累计/增量换算、任务总计等于两次增量之和、以及重启后沿用同一水位线。
+- **插件页一键场景（V1-UX-01）。** 场景按钮改为一次 `POST /api/agy-mode/config`（`scope: "global"` + 整个 `tiers`），与快捷弹窗、`/agy` 同一原子路径；不再逐字段写九次，也不再强制把三档 `enabled` 重置为 true。场景列表在 `remote.presets` 缺失时用内置常量兜底，`client-bundle.test.js` 断言这份副本与 `config-model.js` 的 `SCENE_PRESETS` 完全一致。测试用 hook shim 真正点一次按钮，断言只发 1 个 POST、`form.set` 调用为 0、payload 里没有 `enabled`。
+- **累计用量刷新（V1-UX-01）。** 用量区块补「刷新用量」按钮并展示思考 token；测试点击后断言 config 路由被重新读取、文本里出现 thinking 数值。
+- **单轮询与工具卡中止（V1-UX-02）。** 新增 `createSnapshotHub()`：每个会话一条通道（计时器、在途请求、`revision`、最后快照），面板与运行中工具卡按引用订阅，最后一个订阅者离开才停表并 abort；空闲通道保留快照与 `revision`（重挂载先拿缓存、不闪 loading），只有被 `MAX_CHANNELS` 淘汰才真正关闭。`load()` 在每次 `await` 后校验「本次请求仍是当前请求」，被 `refresh()` 或隐藏中止取代的响应不会写状态、也不会重新起表。面板的人工控制改走 `refresh()`（清掉 `revision` 强制拿全量）。原 `useOrchestrationSnapshot` 的窗口可见性、304、404 分类与 AbortError 处理全部保留（既有 FIX-20 用例不改仍绿）。运行中的工具卡头部新增「中止」按钮，直接 `POST orchestration { action: 'interrupt' }`（没有会话 id 时不渲染）。测试直接对共享通道断言：第二个订阅者加入不新增请求、一次 `refresh()` 只发一个请求、最后一个订阅者离开后通道仍保留快照、重新挂载先读到缓存；另有「点中止发出正确 POST」用例，以及通道上限用例：空闲通道位于活跃通道之后时仍会被淘汰，而第 9 个仍在用的会话不会被自己的插入动作误淘汰（这条用两个故意回退过的实现验证过会变红）。
+
 本机没有在真实 GUI 里跑过 1.0.0 的界面项（场景按钮、策略字段、统计/自检、计划版本切换、演化徽章）：以挂载渲染与逻辑测试覆盖，视觉仍需装进 profile 并重启 DSH 后确认。
 
 ### 0.9.0
@@ -210,7 +225,7 @@
 - **一个任务一个会话。** 一次 `plan` 调用后接一次 `quick` 调用，现在续接同一会话；更早的版本分开记 key，两次都冷启动。
 - **各档独立路由。** `planModel: gemini-4-hydrogen` / `planEffort: high` 与 `consultModel: gemini-3.8-flash` / `consultEffort: low` 时，两次调用以完全对应的 argv 启动。
 - **Diff 范围。** 有真实工作区改动时，`agy_review` 报 `scope: diff`，判定真实 diff，且不给 `work` 参数也能通过。指向非 git 目录时回落到 `repo` 并要求描述，而不是审一个空集。
-- **成本记账。** agy 的 usage 里 `total = input + output`，所以 `cache_read_tokens` 是 `input_tokens` 的**子集**，两者不能相加。第一版相加后打印了 `161% cached`；现在比例封顶 100，总数正确（实测两次调用 24.7k 输入 / 36% 命中缓存）。
+- **成本记账（1.0.1 更正）。** 0.3.0 时按「`total = input + output`，`cache_read_tokens` 是 `input_tokens` 的子集」推断，并因此把比例封顶 100。`agy` 1.5.28（`gemini-4-hydrogen --effort high`）的实测否定了这个推断：一次多步 `--json-schema` 调用返回 `input_tokens: 28502`、`cache_read_tokens: 57416`、`output_tokens: 5607`、`total_tokens: 34109`，**缓存读取与未命中输入是并列的两半**，真实命中率 `57416 / (28502 + 57416) ≈ 67%`。旧公式会算出 201% 再被 `Math.min(100, …)` 掩盖成虚假的 100%，因此 1.0.1 改为 `cached/(input+cached)` 并去掉封顶。同一次实测还确认续接调用的 `result.usage` 是整条会话的累计值（第二次续接 `input: 29624`，其中本次只有 15604），插件按水位线只记增量。
 
 ### 模型 id 自带强度
 

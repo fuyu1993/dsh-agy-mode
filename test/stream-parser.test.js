@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
-import { createStreamParser, normaliseResult } from '../stream-parser.js'
+import { createStreamParser, netUsage, normaliseResult, usageCounters } from '../stream-parser.js'
 
 // Every sample below is captured output from `agy` 1.5.18 on this machine, not
 // an invented shape: an event format is exactly the kind of thing that drifts,
@@ -136,4 +136,32 @@ test('the init event reports how many tools the CLI exposed', () => {
   ].join('\n') + '\n')
   const out = parser.finish()
   assert.equal(out.initToolsCount, 3)
+})
+
+test('usage counters read the documented fields and their aliases', () => {
+  assert.deepEqual(
+    usageCounters({ input_tokens: 1, output_tokens: 2, cache_read_tokens: 3, thinking_tokens: 4 }),
+    { input: 1, output: 2, cached: 3, thinking: 4 },
+  )
+  // Older/newer builds spelled the cached-read count differently.
+  assert.equal(usageCounters({ cache_read_input_tokens: 7 }).cached, 7)
+  assert.equal(usageCounters({ cached_tokens: 8 }).cached, 8)
+  assert.equal(usageCounters(undefined), undefined)
+})
+
+test('netUsage keeps only what one resumed call added (V1-FIX-06)', () => {
+  // Shape measured on agy 1.5.28: the continuation reports the conversation
+  // total, while the plugin has already counted the earlier calls.
+  const cumulative = { input_tokens: 29624, output_tokens: 1647, cache_read_tokens: 18732, thinking_tokens: 300 }
+  const previous = { input: 15604, output: 1420, cached: 10352, thinking: 200 }
+  assert.deepEqual(netUsage(cumulative, previous), {
+    input_tokens: 14020, output_tokens: 227, cache_read_tokens: 8380, thinking_tokens: 100,
+  })
+  // No watermark: the whole payload is this call's (a cold start).
+  assert.equal(netUsage(cumulative, undefined), cumulative)
+  // A reset (the new total is smaller) is counted in full instead of going
+  // negative: over-reporting a reset is recoverable, losing real spend is not.
+  assert.deepEqual(netUsage({ input_tokens: 10, output_tokens: 1 }, previous), { input_tokens: 10, output_tokens: 1 })
+  // A payload with no usage at all passes through untouched.
+  assert.equal(netUsage(undefined, previous), undefined)
 })

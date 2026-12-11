@@ -79,7 +79,7 @@ config-runtime.js（Host）─┘                 │
 - **共享记录**（`orchestration-store.js`）挂在 `agyRuntimeState` 上，和 `agy_routes` / `agy_delegation_budget` 用同一份对象：preset 侧写调用、计划、评审、闸门、实时活动与会话轮数，Host 侧的路由读它。记录是有上限的快照（40 次调用 / 24 轮评审 / 200 个任务根），读出去的是深拷贝，所以两侧不会通过引用互相改坏。**不落盘**——重启后由日志还原。
 - **快照组装**（`orchestration-snapshot.js`）是纯函数：`buildOrchestrationSnapshot({ events, record, defaults, routes, budget, … })`。内存记录在就用记录，否则从会话事件日志还原调用轨迹、评审轮次、计划与闸门，并在 `derived` 里逐项标记来源。闸门的派生版会变弱（读文件也会像改动），所以路由把 `derived.gate` 交给客户端，面板上标「来自会话日志」。
 - **路由**（`orchestration-http.js`）做两件事：`GET` 返回快照，`POST` 执行面板的手动控制。两者沿用 config 路由的鉴权（`connection.requestRejection`，没有该服务时只认 loopback），`POST` 额外做同源校验。快照带 `revision = 记录修订号-快照摘要`，`sinceRev` 相同直接回 `304`；摘要覆盖整份快照，所以记录一写（调用、闸门、活动）、席位路由/预算/默认改动、子代理增减或模式切换都会让它失效。子会话的请求会先归到任务根——一页编排只属于一个任务。参数缺 `sessionId` 是 400，会话不存在是 404，没有 bridge 是 503，没有运行时控制是 409。
-- **客户端**（`client.js`）注册 `sidebar.right.pane.tab` 与 `.title`，`kind` 是 `agy-mode/orchestration`，`id` 是 `dsh-agy-mode/orchestration`。**不带 `guide` 条目**：右侧栏的 guide 是全局的，挂上去等于在每个模式里都广告一个本模式才能用的页面。入口只有三处模式内入口（标题栏 `◈ 编排`、`/agy` 命令首项、插件页底部按钮）。
+- **客户端**（`client.js`）用 `createSnapshotHub()` 做**每会话一条轮询通道**（计时器、在途请求、`revision` 与最后快照都在通道里，面板与运行中工具卡按引用订阅，最后一个订阅者离开才停表并 abort），再注册 `sidebar.right.pane.tab` 与 `.title`，`kind` 是 `agy-mode/orchestration`，`id` 是 `dsh-agy-mode/orchestration`。**不带 `guide` 条目**：右侧栏的 guide 是全局的，挂上去等于在每个模式里都广告一个本模式才能用的页面。入口只有三处模式内入口（标题栏 `◈ 编排`、`/agy` 命令首项、插件页底部按钮）。
 
 模式门控有三层：
 
@@ -93,7 +93,7 @@ config-runtime.js（Host）─┘                 │
 
 ## 任务状态持久化
 
-`state-store.js` 把任务级状态写到 `$DSH_HOME/agy-mode-state.json`（原子写、250ms 去抖、200 个任务根 / 400 条基线 / 30 天统计的裁剪）。保存的是：会话 id 与轮数、任务开始前的 HEAD、累计花费、每日用量、路由与预算覆盖、最近一次 CLI `init` 观测到的工具数。不保存闸门轮次、运行中的调用与非 Git 文件快照——前者是瞬时状态，后者是整棵树，重启后重新采样更省事。
+`state-store.js` 把任务级状态写到 `$DSH_HOME/agy-mode-state.json`（原子写、250ms 去抖、200 个任务根 / 400 条基线 / 30 天统计的裁剪）。保存的是：会话 id、轮数与调用次数（`invocations`）、该会话已计入的累计用量水位线（`usage`）、任务开始前的 HEAD、累计花费、每日用量、路由与预算覆盖、最近一次 CLI `init` 观测到的工具数。不保存闸门轮次、运行中的调用与非 Git 文件快照——前者是瞬时状态，后者是整棵树，重启后重新采样更省事。
 
 挂载点选在 Host 行的 `createRuntimeState()`：它比 preset 子行活得久，config 路由与预设侧读到同一份对象。预设侧启动时把持久化值灌进自己的同步 Map，之后每次写都镜像回存储；存储对外只发深拷贝，否则预设侧对花费的 `+= 1` 会直接改到存储，下一次写入时重复计数（这也是测试里专门钉住的一条）。
 
@@ -103,14 +103,15 @@ config-runtime.js（Host）─┘                 │
 
 - `allowedRoots` 在该文件里被明确忽略。agy 以 `--dangerously-skip-permissions` 只读运行，能读任何被指向的目录；如果 agent 能通过改仓库文件扩大这个范围，会话沙箱就形同虚设。放宽目录只能来自插件页。
 - `preflightCommand` 只有用户显式打开开关、且 `.dsh-agy.json` 没有被本次改动修改时才执行。更一般地，只要该文件出现在本次改动里，它的预检、忽略与降权规则全部不生效，提示词会说明“该文件在本次任务中被修改过”。rubric/focus 一并丢弃，避免被改过的规则影响评审。
+- 可信判定是 fail-closed 的（1.0.1）：`trusted` 必须同时满足「该文件在工作区干净」与「`git diff baseHead -- .dsh-agy.json` 为空」，`baseHead` 是**按仓库根归一**的任务基线（`baselineDir()`）。拿不到基线时不会退回「信任」，而是把规则全部关掉并把原因（`changed-since-baseline` / `dirty` / `no-task-baseline` / `git-failed`）写进警告。归一的动机是：任务在仓库根提交、而 `agy_review` 收到 `cwd: .../packages/a` 时，旧的按调用目录建键会查不到基线（diff 丢提交、策略文件被误信）。`baselineDir()` 用向上找 `.git` 的方式实现，不额外 spawn `git`，因为它跑在每次写调用与预检之前。
 
 `ignoreGlobs` 命中的文件不进 diff、不读未跟踪内容，并在提示词里报跳过数量；`downweightGlobs` 只影响大 diff 被裁剪的先后，不改变内容是否送审。
 
 ## 自适应快审与成本护栏
 
-`adaptiveReview`（默认关闭）只对首轮、diff 模式、无显式 model/effort、无截图/产物、diff 未被裁剪、未改敏感文件（配置、锁文件、CI、`.dsh-agy.json`）的文档或极小改动把审核路由到 consult 档。流程本身不变：同一个 `REVIEW_SCHEMA`、同一个 `resolveVerdict`、同一个收尾闸门，只是模型换了；`renderReview` 的 footer、评审记录与面板都会注明 `adaptive: consult (…)`，不会静默降级。
+`adaptiveReview`（默认关闭）只对首轮、diff 模式、无显式 model/effort、无截图/产物、diff 未被裁剪、未改敏感文件（配置、锁文件、CI、`.dsh-agy.json`）的**纯文档**改动把审核路由到 consult 档，且文档本身有上限（默认 ≤ 400 行、≤ 20 个文件，`adaptiveDocsMaxLines` 可调）。极小**源码**改动是另一个开关 `adaptiveTinyCode`（默认关闭，`adaptiveMaxLines` 默认 30 行）：几行改动不等于低风险，鉴权、条件判断与 SQL 都可能只有几行，所以默认不因行数少降档。流程本身不变：同一个 `REVIEW_SCHEMA`、同一个 `resolveVerdict`、同一个收尾闸门，只是模型换了；`renderReview` 的 footer、评审记录与面板都会注明 `adaptive: consult (…)`，不会静默降级。
 
-`softCallLimit` / `softTokenLimit` 是软上限：超过后工具结果追加 `⚠ agy budget warning`，快照带 `costGuard` 供面板标黄，但调用不会被拒绝。每日用量同时写入持久化文档，插件页展示今日与近 7 天累计。
+`softCallLimit` / `softTokenLimit` 是软上限：超过后工具结果追加 `⚠ agy budget warning`，快照带 `costGuard` 供面板标黄，但调用不会被拒绝。token 口径是**输入+输出+思考**（1.0.1 起），因为高强度档位下 `thinking` 占比很大。每日用量同时写入持久化文档，插件页展示今日与近 7 天累计（含思考）并带手动刷新。
 
 ## 手动自检
 
@@ -178,7 +179,7 @@ config-runtime.js（Host）─┘                 │
 
 会话按任务根节点归属，三档共用：规划、快查与审核面对的是同一个代码库，分开只会让 agy 把自己读过的再读一遍。换目录、超过 `maxConversationTurns`、或 CLI 无法续接时，会话会被丢弃（无法续接的那次改为冷启动重试，而不是让任务失败）。
 
-花费按任务累计，并以 `agy so far: N call(s), X in (Y% cached), Z out` 回报。agy 的账里 `cache_read_tokens` 是 `input_tokens` 的**子集**（`total = input + output`），所以两者从不相加。
+花费按任务累计，并以 `agy so far: N call(s), X in (Y% cached), Z out[, T thinking]` 回报。`X` 只是**未命中缓存**的新输入，`cache_read_tokens` 是并列的另一半（实测 `input: 28502 / cache_read: 57416`），所以命中率是 `cached/(input+cached)`、不做 100% 封顶；`thinking` 计入总量与软预算。续接调用（`--conversation`）的 `result.usage` 是整条会话的累计值，插件按会话条目上的水位线（`stream-parser.netUsage()`）只记本次增量，水位线随之持久化。
 
 ### 模型 id 自带强度
 

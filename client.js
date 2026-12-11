@@ -45,6 +45,49 @@ window.__ModuleLoader__.load({
       { id: 'review', labelKey: 'tierReview', hintKey: 'tierReviewHint' },
     ]
 
+    /**
+     * Scene presets, mirrored from `config-model.js` for the plugin page.
+     *
+     * The page used to render these buttons from the config response only, so a
+     * failed first request removed them entirely. The bundle cannot `require` a
+     * server module, so the list is duplicated here and `client-bundle.test.js`
+     * asserts the two copies are identical — drift is caught by the suite, not
+     * by a user noticing a stale scene.
+     */
+    const SCENE_PRESETS = [
+      {
+        id: 'frugal',
+        tiers: {
+          plan: { model: 'gemini-3.8-flash', effort: 'medium' },
+          consult: { model: 'gemini-3.8-flash', effort: 'low' },
+          review: { model: 'gemini-3.8-flash', effort: 'medium' },
+        },
+      },
+      {
+        id: 'balanced',
+        tiers: {
+          plan: { model: 'gemini-4-hydrogen', effort: 'high' },
+          consult: { model: 'gemini-3.8-flash', effort: 'low' },
+          review: { model: 'gemini-4-hydrogen', effort: 'high' },
+        },
+      },
+      {
+        id: 'strict',
+        tiers: {
+          plan: { model: 'gemini-4-hydrogen', effort: 'xhigh' },
+          consult: { model: 'gemini-4-hydrogen', effort: 'medium' },
+          review: { model: 'gemini-4-hydrogen', effort: 'xhigh' },
+        },
+      },
+    ]
+
+    /**
+     * The one live channel hub (V1-UX-02), created where its dependencies are
+     * in scope and exposed through `internals` so a test can assert channel
+     * sharing without driving React.
+     */
+    let snapshotHub
+
     /** Right-sidebar page identity for the orchestration panel. */
     const ORCH_TAB_ID = 'dsh-agy-mode/orchestration'
     const ORCH_TAB_KIND = 'agy-mode/orchestration'
@@ -118,6 +161,8 @@ window.__ModuleLoader__.load({
       statsWeek: '近 7 天',
       statsCalls: '次调用',
       statsCached: '缓存命中',
+      statsThinking: '思考',
+      statsRefresh: '刷新用量',
       statsEmpty: '还没有调用记录；持久化状态启用后会跨重启累计。',
       doctorTitle: '环境自检',
       doctorHint: '手动运行一次：可执行文件、版本、登录、CLI 能力与暴露工具数，不消耗 agy 额度。',
@@ -135,8 +180,10 @@ window.__ModuleLoader__.load({
       cliDisableSlash: '透传 --disable-slash-commands',
       cliPassRoots: '把额外目录以 --add-dir 透传',
       cliAllowedRoots: '额外可读目录（每行一个）',
-      adaptiveReview: '仅文档/极小改动自动降级快问档评审',
-      adaptiveMaxLines: '降级行数上限',
+      adaptiveReview: '仅文档改动自动降级快问档评审',
+      adaptiveTinyCode: '同时放行极小源码改动（几行≠低风险，默认关闭）',
+      adaptiveMaxLines: '极小源码改动行数上限',
+      adaptiveDocsMaxLines: '文档分支行数上限',
       softCallLimit: '单任务调用软上限（0=不提醒）',
       softTokenLimit: '单任务 token 软上限（0=不提醒）',
       reviewAdaptive: '降级快审',
@@ -156,6 +203,8 @@ window.__ModuleLoader__.load({
       cmdGroupReview: '切换审核档模型 (review)',
       toolRunning: '思考中',
       toolInterruptHint: '发送新消息可随时打断',
+      toolAbort: '中止',
+      toolAborting: '中止中…',
       toolPass: '通过',
       toolPassNotes: '通过 · 有备注',
       toolFail: '未通过',
@@ -334,6 +383,8 @@ window.__ModuleLoader__.load({
       statsWeek: 'Last 7 days',
       statsCalls: 'calls',
       statsCached: 'cache hit',
+      statsThinking: 'thinking',
+      statsRefresh: 'Refresh usage',
       statsEmpty: 'No calls recorded yet; with the durable state enabled this survives restarts.',
       doctorTitle: 'Environment check',
       doctorHint: 'Runs once on demand: executable, version, login, CLI capabilities and exposed tool count. Spends no agy quota.',
@@ -351,8 +402,10 @@ window.__ModuleLoader__.load({
       cliDisableSlash: 'Pass --disable-slash-commands',
       cliPassRoots: 'Pass extra roots as --add-dir',
       cliAllowedRoots: 'Extra readable roots (one per line)',
-      adaptiveReview: 'Auto-downgrade docs/tiny changes to the quick tier',
-      adaptiveMaxLines: 'Downgrade line ceiling',
+      adaptiveReview: 'Auto-downgrade docs-only changes to the quick tier',
+      adaptiveTinyCode: 'Also allow tiny source changes (few lines ≠ low risk; off by default)',
+      adaptiveMaxLines: 'Tiny-source line ceiling',
+      adaptiveDocsMaxLines: 'Docs-branch line ceiling',
       softCallLimit: 'Soft call limit per task (0 = off)',
       softTokenLimit: 'Soft token limit per task (0 = off)',
       reviewAdaptive: 'adaptive',
@@ -372,6 +425,8 @@ window.__ModuleLoader__.load({
       cmdGroupReview: 'Switch review model',
       toolRunning: 'thinking',
       toolInterruptHint: 'send a message to interrupt',
+      toolAbort: 'Stop',
+      toolAborting: 'Stopping…',
       toolPass: 'PASS',
       toolPassNotes: 'PASS · notes',
       toolFail: 'FAIL',
@@ -671,8 +726,11 @@ window.__ModuleLoader__.load({
       const [note, setNote] = useState(undefined)
       const [remote, setRemote] = useState(undefined)
       const [doctor, setDoctor] = useState(undefined)
+      const [statsBusy, setStatsBusy] = useState(false)
       // The plugin page is not a session surface: the statistics and scene
-      // presets ride on one explicit config read, not on polling.
+      // presets ride on one explicit config read, not on polling. The usage
+      // block can be refreshed on demand instead (V1-UX-01), which is the only
+      // thing that ever changes while this page stays open.
       useEffect(() => {
         let alive = true
         void fetchConfig().then((data) => { if (alive) setRemote(data) }, () => {})
@@ -730,13 +788,53 @@ window.__ModuleLoader__.load({
         }
       }
 
+      /**
+       * Apply a scene in ONE write.
+       *
+       * The old handler called `form.set` up to nine times, so one click drove
+       * nine DSH profile re-compositions and left a half-applied scene behind if
+       * one of them failed (V1-UX-01). The config route already merges a whole
+       * `tiers` object atomically — the quick dialog and `/agy` use it — so the
+       * page does the same. `enabled` is deliberately not part of the payload: a
+       * scene chooses models, it must not silently re-enable a tier the user
+       * switched off.
+       */
       const applyPreset = async (preset) => {
-        for (const tier of TIERS) {
-          const route = preset?.tiers?.[tier.id]
-          if (route === undefined) continue
-          if (typeof route.model === 'string') await save(`${tier.id}Model`, route.model)
-          if (typeof route.effort === 'string') await save(`${tier.id}Effort`, route.effort)
-          await save(`${tier.id}Enabled`, true)
+        if (preset === undefined) return
+        setSaving(true)
+        setNote(undefined)
+        try {
+          const tiers = {}
+          for (const tier of TIERS) {
+            const route = preset.tiers?.[tier.id]
+            if (route === undefined) continue
+            const entry = {}
+            if (typeof route.model === 'string') entry.model = route.model
+            if (typeof route.effort === 'string') entry.effort = route.effort
+            if (Object.keys(entry).length > 0) tiers[tier.id] = entry
+          }
+          if (Object.keys(tiers).length === 0) return
+          await postConfig({ scope: 'global', tiers })
+          // One read back: the page's own snapshot comes from the form, and the
+          // scene also changes what `/agy` and the panel show.
+          setRemote(await fetchConfig())
+          setNote('ok')
+        } catch {
+          setNote('err')
+        } finally {
+          setSaving(false)
+        }
+      }
+
+      /** Re-read the cumulative usage block on demand (V1-UX-01). */
+      const refreshStats = async () => {
+        setStatsBusy(true)
+        try {
+          setRemote(await fetchConfig())
+        } catch {
+          setNote('err')
+        } finally {
+          setStatsBusy(false)
         }
       }
 
@@ -777,23 +875,24 @@ window.__ModuleLoader__.load({
           save,
           onFocusTier: (tierId) => { setFocusedTier(tierId) },
         })),
-        remote?.presets !== undefined && remote.presets.length > 0
-          ? h('div', { className: 'agy-tier' },
-              h('div', { className: 'agy-row' },
-                h('span', { className: 'agy-row-label' }, t.t('presetTitle')),
-                h('span', { className: 'agy-hint' }, t.t('presetHint')),
-              ),
-              h('div', { className: 'agy-actions' },
-                ...remote.presets.map(preset => h('button', {
-                  key: preset.id,
-                  type: 'button',
-                  className: 'agy-btn',
-                  disabled: !writable,
-                  onClick: () => { void applyPreset(preset) },
-                }, presetLabel(preset.id, t.t))),
-              ),
-            )
-          : null,
+        h('div', { className: 'agy-tier' },
+          h('div', { className: 'agy-row' },
+            h('span', { className: 'agy-row-label' }, t.t('presetTitle')),
+            h('span', { className: 'agy-hint' }, t.t('presetHint')),
+          ),
+          h('div', { className: 'agy-actions' },
+            // The built-in list is the fallback, so a failed first config read
+            // no longer removes the buttons (V1-UX-01).
+            ...(Array.isArray(remote?.presets) && remote.presets.length > 0 ? remote.presets : SCENE_PRESETS)
+              .map(preset => h('button', {
+                key: preset.id,
+                type: 'button',
+                className: 'agy-btn',
+                disabled: !writable,
+                onClick: () => { void applyPreset(preset) },
+              }, presetLabel(preset.id, t.t))),
+          ),
+        ),
         h('div', { className: 'agy-tier' },
           h('div', { className: 'agy-row' },
             h('span', { className: 'agy-row-label' }, t.t('delegationTitle')),
@@ -892,9 +991,23 @@ window.__ModuleLoader__.load({
               remote?.stats === undefined
                 ? t.t('statsEmpty')
                 : (() => {
-                    const format = (bucket, label) => `${label}: ${bucket.calls} ${t.t('statsCalls')} · ${bucket.input}/${bucket.output} · ${bucket.cacheHitPct}% ${t.t('statsCached')}`
+                    // `cacheHitPct` is cached/(input+cached) — `input` is the
+                    // uncached share (V1-FIX-05) — and thinking is shown because
+                    // it is counted in the spend and the soft limit (V1-FIX-03).
+                    const format = (bucket, label) => {
+                      const thinking = typeof bucket.thinking === 'number' && bucket.thinking > 0
+                        ? ` · ${bucket.thinking} ${t.t('statsThinking')}`
+                        : ''
+                      return `${label}: ${bucket.calls} ${t.t('statsCalls')} · ${bucket.input}/${bucket.output}${thinking} · ${bucket.cacheHitPct}% ${t.t('statsCached')}`
+                    }
                     return [format(remote.stats.today, t.t('statsToday')), format(remote.stats.week, t.t('statsWeek'))].join('  |  ')
                   })()),
+            h('button', {
+              type: 'button',
+              className: 'agy-btn',
+              disabled: statsBusy,
+              onClick: () => { void refreshStats() },
+            }, statsBusy ? t.t('saving') : t.t('statsRefresh')),
           ),
         ),
         h('div', { className: 'agy-tier' },
@@ -1113,6 +1226,9 @@ window.__ModuleLoader__.load({
 .agy-tool-title{font-family:var(--dsw-alias-font-family-mono,ui-monospace,monospace);font-weight:600;flex:none}
 .agy-tool-meta{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dsw-alias-label-secondary,light-dark(#5c6270,#a8aebc))}
 .agy-tool-timer{flex:none;font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-tertiary,light-dark(#7b8291,#8f96a5))}
+.agy-tool-abort{flex:none;margin-left:auto;padding:1px 8px;font-size:10px;line-height:16px;border-radius:6px;cursor:pointer;color:var(--dsw-alias-label-secondary,light-dark(#5c6270,#a8aebc));background:transparent;border:1px solid var(--dsw-alias-border-secondary,light-dark(#e3e6ec,#2c313c))}
+.agy-tool-abort:hover:enabled{color:var(--dsw-alias-state-error-primary,light-dark(#b4241f,#e5736d));border-color:currentColor}
+.agy-tool-abort:disabled{opacity:.55;cursor:default}
 .agy-tool-live-dot{width:7px;height:7px;border-radius:50%;flex:none;background:var(--dsw-alias-state-success-primary,light-dark(#1a7f4b,#5ac489));animation:agy-pulse 1.4s ease-in-out infinite}
 @keyframes agy-pulse{0%,100%{opacity:1}50%{opacity:.35}}
 .agy-tool-activity{padding:0 10px 2px;font-size:10px;line-height:15px;color:var(--dsw-alias-label-secondary,light-dark(#5c6270,#a8aebc));word-break:break-word}
@@ -1334,11 +1450,13 @@ window.__ModuleLoader__.load({
     /**
      * Token bits for one call or the task total.
      *
-     * Cached is a subset of input (`cache_read_tokens` ⊂ `input_tokens`),
-     * so the share is capped at 100%. A zero cached count still renders
-     * whenever input was counted: "no data" and "no hits" must not look
-     * the same. Each bit is `{ text }`, plus `{ cache: true, hit }` for the
-     * cache-hit badge.
+     * `input` is the *uncached* new input and `cached` is a sibling count of
+     * cache reads, not a subset of it, so the share is cached/(input+cached)
+     * (V1-FIX-05). It is deliberately not clamped: the earlier `Math.min(100,…)`
+     * turned every multi-step `agy_review` into a fake 100% instead of showing
+     * the real ratio. A zero cached count still renders whenever input was
+     * counted: "no data" and "no hits" must not look the same. Each bit is
+     * `{ text }`, plus `{ cache: true, hit }` for the cache-hit badge.
      * @param tokens - `{ input, output, cached, thinking }` or undefined.
      * @param dict - locale lookup (`key => string`).
      */
@@ -1348,11 +1466,13 @@ window.__ModuleLoader__.load({
       const input = typeof tokens.input === 'number' ? tokens.input : 0
       const bits = [{ text: `${formatCount(input)} ${lookup('orchTokIn')}` }]
       if (typeof tokens.cached === 'number') {
-        const pct = input > 0 ? Math.min(100, Math.round((tokens.cached / input) * 100)) : 0
+        const cached = typeof tokens.cached === 'number' && Number.isFinite(tokens.cached) ? tokens.cached : 0
+        const total = input + cached
+        const pct = total > 0 ? Math.round((cached / total) * 100) : 0
         bits.push({
-          text: `${lookup('orchTokCached')} ${pct}% (${formatCount(tokens.cached)})`,
+          text: `${lookup('orchTokCached')} ${pct}% (${formatCount(cached)})`,
           cache: true,
-          hit: tokens.cached > 0,
+          hit: cached > 0,
         })
       }
       bits.push({ text: `${formatCount(tokens.output)} ${lookup('orchTokOut')}` })
@@ -1584,11 +1704,23 @@ window.__ModuleLoader__.load({
           }),
           h('span', null, t.t('adaptiveReview')),
         ),
-        h('div', { className: 'agy-grid-2' },
-          numeric('adaptiveMaxLines', t.t('adaptiveMaxLines'), 5, 200, 30),
-          numeric('softCallLimit', t.t('softCallLimit'), 0, 500, 0),
+        // Separate from the docs switch: a few changed lines in an auth check
+        // is not a low-risk change (V1-FIX-02).
+        h('label', { className: 'agy-check' },
+          h('input', {
+            type: 'checkbox',
+            checked: value?.adaptiveTinyCode === true,
+            disabled: !writable,
+            onChange: (event) => save('adaptiveTinyCode', event.target.checked),
+          }),
+          h('span', null, t.t('adaptiveTinyCode')),
         ),
         h('div', { className: 'agy-grid-2' },
+          numeric('adaptiveMaxLines', t.t('adaptiveMaxLines'), 5, 200, 30),
+          numeric('adaptiveDocsMaxLines', t.t('adaptiveDocsMaxLines'), 10, 20000, 400),
+        ),
+        h('div', { className: 'agy-grid-2' },
+          numeric('softCallLimit', t.t('softCallLimit'), 0, 500, 0),
           numeric('softTokenLimit', t.t('softTokenLimit'), 0, 50_000_000, 0),
         ),
       )
@@ -1802,7 +1934,14 @@ window.__ModuleLoader__.load({
       // `name`, `inject` and `apply`, and these are worth pinning without a
       // live GUI (dialog host choice, review index clamping, keyboard toggle,
       // 404 classification).
-      internals: { pickDialogHost, clampReviewIndex, toggleOnKey, isSessionMissing404, formatCount, fillTemplate, severityLabel, scopeLabel, formatTokenBits, formatReviewCycleLabel, formatActivity, findingClipboardText, parseReviewText, presetLabel },
+      internals: {
+        pickDialogHost, clampReviewIndex, toggleOnKey, isSessionMissing404, formatCount, fillTemplate,
+        severityLabel, scopeLabel, formatTokenBits, formatReviewCycleLabel, formatActivity,
+        findingClipboardText, parseReviewText, presetLabel, SCENE_PRESETS,
+        // A getter, not a snapshot: the hub is created later in `apply`'s setup
+        // and this object literal is evaluated first.
+        get snapshotHub() { return snapshotHub },
+      },
 
       apply(ctx) {
         ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'agy-mode:dictionaries')
@@ -2187,6 +2326,10 @@ window.__ModuleLoader__.load({
           const running = !done
           const startedAtRef = useRef(Date.now())
           const [now, setNow] = useState(() => Date.now())
+          // The manual interrupt lives on the running card (V1-UX-02): waiting
+          // out a six-minute high-effort review must not require typing a new
+          // message, which would also discard the call's answer.
+          const [abortState, setAbortState] = useState('idle')
           // The live phase of the running call, read from the same snapshot the
           // panel polls. Only while the card is running: a finished card must not
           // keep a poll alive, and the request goes through the Host's revision
@@ -2227,13 +2370,26 @@ window.__ModuleLoader__.load({
             return () => clearInterval(tick)
           }, [running])
 
+          const abortCall = async () => {
+            if (abortState !== 'idle') return
+            if (typeof sessionId !== 'string' || sessionId.length === 0) return
+            setAbortState('busy')
+            try {
+              await postOrchestrationAction(sessionId, 'interrupt')
+              setAbortState('sent')
+            } catch {
+              setAbortState('idle')
+            }
+          }
+
           if (running) {
             const elapsedMs = Math.max(0, now - startedAtRef.current)
             const secs = Math.floor(elapsedMs / 1000)
             const modelText = [parsedArgs.model, parsedArgs.effort].filter(Boolean).join(' / ')
             const metaParts = [modelText, t('toolRunning')]
-            if (secs >= 15) metaParts.push(t('toolInterruptHint'))
+            if (secs >= 15 && abortState === 'idle') metaParts.push(t('toolInterruptHint'))
             const activityText = formatActivity(live?.snapshot?.live?.activity, key => t(key))
+            const canAbort = typeof sessionId === 'string' && sessionId.length > 0
             return h('div', { className: 'agy-tool' },
               h('div', { className: 'agy-tool-head agy-tool-head-static agy-tool-head-stack', role: 'status' },
                 h('span', { className: 'agy-tool-live-dot', 'aria-hidden': true }),
@@ -2241,6 +2397,15 @@ window.__ModuleLoader__.load({
                 h('span', { className: 'agy-tool-title' }, toolName),
                 h('span', { className: 'agy-tool-meta' }, metaParts.filter(Boolean).join(' · ')),
                 h('span', { className: 'agy-tool-timer' }, duration(Math.max(1000, elapsedMs))),
+                h('button', {
+                  type: 'button',
+                  className: 'agy-tool-abort',
+                  // No session id means no route to POST to: hide the control
+                  // rather than offer a button that silently does nothing.
+                  hidden: !canAbort,
+                  disabled: !canAbort || abortState !== 'idle',
+                  onClick: () => { void abortCall() },
+                }, abortState === 'idle' ? t('toolAbort') : t('toolAborting')),
               ),
               activityText.length === 0
                 ? null
@@ -2949,126 +3114,276 @@ window.__ModuleLoader__.load({
           ])
         }
 
-        /** Poll one session's snapshot; pause while the tab is hidden. */
+        /**
+         * One poll channel per session, shared by every surface showing it.
+         *
+         * The orchestration panel and a running `AgyToolView` used to keep a
+         * `useOrchestrationSnapshot` each, so the same session was polled twice
+         * every two seconds and each copy kept its own `revision`, defeating the
+         * Host's 304 answer (V1-UX-02). A channel owns the timer, the in-flight
+         * request, the revision and the last snapshot; subscribers only read it
+         * and count as references, so the channel stops the moment the last one
+         * goes away.
+         */
+        function createSnapshotHub() {
+          /** Keep the map bounded: a long-lived page must not retain every session. */
+          const MAX_CHANNELS = 8
+          const channels = new Map()
+
+          const hidden = () => {
+            try {
+              return typeof document !== 'undefined' && document.visibilityState === 'hidden'
+            } catch {
+              return false
+            }
+          }
+
+          const anyVisible = (channel) => {
+            for (const entry of channel.subscribers) {
+              if (entry.visible) return true
+            }
+            return false
+          }
+
+          const notify = (channel) => {
+            for (const entry of channel.subscribers) {
+              try { entry.listener(channel.data) } catch {}
+            }
+          }
+
+          const abortInFlight = (channel) => {
+            try { channel.controller?.abort() } catch {}
+            channel.controller = undefined
+          }
+
+          const stopTimer = (channel) => {
+            if (channel.timer === undefined) return
+            cancelLater(channel.timer)
+            channel.timer = undefined
+          }
+
+          const schedule = (channel, delay) => {
+            if (channel.subscribers.size === 0) return
+            stopTimer(channel)
+            channel.timer = later(() => {
+              channel.timer = undefined
+              void load(channel)
+            }, delay)
+          }
+
+          const load = async (channel) => {
+            const { sessionId } = channel
+            if (channel.subscribers.size === 0) return
+            if (!anyVisible(channel) || hidden()) return
+            if (typeof fetch !== 'function') {
+              channel.data = { loaded: true, forSession: sessionId, snapshot: null, unavailable: true }
+              notify(channel)
+              return
+            }
+            // Supersede any request still settling: abort it first so its late
+            // result cannot overwrite this one's, and keep the slot identity so
+            // its `finally` cannot clear our controller.
+            abortInFlight(channel)
+            channel.controller = typeof AbortController === 'function' ? new AbortController() : undefined
+            const mine = channel.controller
+            // Every `await` below re-checks this. A response that was superseded
+            // by `refresh()` (a panel control) or aborted because the window hid
+            // must not write state or re-arm the timer, or a stale payload
+            // overwrites a newer one and the poll keeps running while hidden.
+            const current = () => channel.cancelled !== true && (mine === undefined || channel.controller === mine)
+            try {
+              const since = typeof channel.revision === 'string' && channel.revision.length > 0
+                ? `&sinceRev=${encodeURIComponent(channel.revision)}`
+                : ''
+              const response = await fetch(`/api/agy-mode/orchestration?sessionId=${encodeURIComponent(sessionId)}${since}`, {
+                cache: 'no-store',
+                credentials: 'same-origin',
+                ...(channel.controller === undefined ? {} : { signal: channel.controller.signal }),
+              })
+              if (!current()) return
+              if (response.status === 304) {
+                // Nothing changed: keep the snapshot on screen and reschedule on
+                // the cadence its last answer earned.
+                schedule(channel, channel.lastLive ? ORCH_POLL_LIVE_MS : ORCH_POLL_IDLE_MS)
+                return
+              }
+              if (response.status === 404) {
+                // Two different 404s share this status: a JSON "session not
+                // found" is a quietly-empty panel; anything else is an older
+                // host that never registered the route, which must surface the
+                // restart hint instead.
+                let body
+                try { body = await response.json() } catch { body = undefined }
+                if (!current()) return
+                if (isSessionMissing404(response, body)) {
+                  channel.data = { loaded: true, forSession: sessionId, snapshot: null, unavailable: false }
+                  notify(channel)
+                  schedule(channel, ORCH_POLL_IDLE_MS)
+                  return
+                }
+                throw new Error('HTTP 404')
+              }
+              if (!response.ok) throw new Error(`HTTP ${response.status}`)
+              const snapshot = await response.json()
+              if (!current()) return
+              const live = snapshot?.live?.status === 'running' || snapshot?.turnOpen === true
+              if (typeof snapshot?.revision === 'string' && snapshot.revision.length > 0) channel.revision = snapshot.revision
+              channel.lastLive = live
+              channel.data = { loaded: true, forSession: sessionId, snapshot, unavailable: false }
+              notify(channel)
+              schedule(channel, live ? ORCH_POLL_LIVE_MS : ORCH_POLL_IDLE_MS)
+            } catch (error) {
+              if (!current()) return
+              // Aborted because the window hid (or the channel tore down): not
+              // an error — becoming visible again reloads.
+              if (error?.name === 'AbortError') return
+              channel.data = { loaded: true, forSession: sessionId, snapshot: null, unavailable: true }
+              notify(channel)
+              schedule(channel, ORCH_POLL_ERROR_MS)
+            } finally {
+              if (channel.controller === mine) channel.controller = undefined
+            }
+          }
+
+          /** Start or stop the channel's work to match its subscribers. */
+          const rebalance = (channel) => {
+            if (channel.subscribers.size === 0) {
+              stopTimer(channel)
+              abortInFlight(channel)
+              return
+            }
+            if (!anyVisible(channel) || hidden()) {
+              stopTimer(channel)
+              abortInFlight(channel)
+              return
+            }
+            // A surface that became visible polls immediately instead of
+            // waiting out the cadence it missed.
+            if (channel.controller === undefined && channel.timer === undefined) schedule(channel, 0)
+          }
+
+          const onVisibility = (channel) => () => rebalance(channel)
+
+          const channelFor = (sessionId) => {
+            const existing = channels.get(sessionId)
+            if (existing !== undefined) {
+              // Refresh LRU order so the active session is never the one dropped.
+              channels.delete(sessionId)
+              channels.set(sessionId, existing)
+              return existing
+            }
+            const channel = {
+              sessionId,
+              subscribers: new Set(),
+              timer: undefined,
+              controller: undefined,
+              revision: undefined,
+              lastLive: false,
+              // Set only when this channel is evicted from the map: an idle
+              // channel keeps its cache and is reused by the next attach.
+              cancelled: false,
+              data: { loaded: false, forSession: sessionId, snapshot: undefined, unavailable: false },
+              visibilityListener: undefined,
+            }
+            // Make room BEFORE inserting: the new channel has no subscribers
+            // yet, so a scan after insertion would match it as an idle candidate
+            // and evict the very channel this call is about to hand out.
+            while (channels.size >= MAX_CHANNELS) {
+              // A channel with a live surface is never dropped: it is the one
+              // the user is looking at. Scan for the oldest *idle* one rather
+              // than only the head — a long-lived subscribed session at the
+              // front must not pin every idle channel behind it.
+              let evicted = false
+              for (const [key, candidate] of channels) {
+                if (candidate.subscribers.size > 0) continue
+                channels.delete(key)
+                candidate.cancelled = true
+                stopTimer(candidate)
+                abortInFlight(candidate)
+                evicted = true
+                break
+              }
+              // Every channel is in use: the map may exceed the cap, which is
+              // what "as many as the user actually has open" means.
+              if (!evicted) break
+            }
+            channels.set(sessionId, channel)
+            return channel
+          }
+
+          return {
+            /** The last snapshot known for a session, without subscribing. */
+            peek(sessionId) {
+              return typeof sessionId === 'string' ? channels.get(sessionId)?.data : undefined
+            },
+            /**
+             * Attach one surface.
+             * @param sessionId - the session to watch.
+             * @param visible - false leaves the channel idle unless another
+             *   subscriber is showing it.
+             * @param listener - called with the channel's data on every change.
+             * @returns a function that detaches this surface.
+             */
+            attach(sessionId, visible, listener) {
+              if (typeof sessionId !== 'string' || sessionId.length === 0) return () => {}
+              const channel = channelFor(sessionId)
+              const entry = { visible: visible !== false, listener }
+              channel.subscribers.add(entry)
+              if (channel.visibilityListener === undefined && typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+                channel.visibilityListener = onVisibility(channel)
+                document.addEventListener('visibilitychange', channel.visibilityListener)
+              }
+              // Hand over whatever the channel already knows: a second surface
+              // must not open in its loading state while the first has data.
+              listener(channel.data)
+              if (channel.controller === undefined && channel.timer === undefined) {
+                if (entry.visible && !hidden()) void load(channel)
+              }
+              return () => {
+                channel.subscribers.delete(entry)
+                if (channel.subscribers.size > 0) {
+                  rebalance(channel)
+                  return
+                }
+                // The last surface left: stop the timer and the in-flight
+                // request. The channel itself stays in the map (bounded by
+                // `MAX_CHANNELS`) so its snapshot and `revision` survive a
+                // sidebar tab switch or a quick re-mount instead of blinking
+                // back to "loading" and losing the 304 reuse.
+                stopTimer(channel)
+                abortInFlight(channel)
+                if (channel.visibilityListener !== undefined) {
+                  if (typeof document !== 'undefined') document.removeEventListener?.('visibilitychange', channel.visibilityListener)
+                  channel.visibilityListener = undefined
+                }
+              }
+            },
+            /** Force an immediate, full reload (a manual control just ran). */
+            refresh(sessionId) {
+              const channel = typeof sessionId === 'string' ? channels.get(sessionId) : undefined
+              if (channel === undefined) return
+              // A manual control changed the task, so the cached revision is
+              // stale by definition: ask for a full payload.
+              channel.revision = undefined
+              stopTimer(channel)
+              void load(channel)
+            },
+          }
+        }
+
+        snapshotHub = createSnapshotHub()
+
+        /** Poll one session's snapshot through the shared hub; pause while hidden. */
         function useOrchestrationSnapshot(sessionId, visible) {
-          const [data, setData] = useState({
-            loaded: false,
-            forSession: undefined,
-            snapshot: undefined,
-            unavailable: false,
-          })
-          const [refreshToken, setRefreshToken] = useState(0)
+          const [data, setData] = useState(() => snapshotHub.peek(sessionId))
 
           useEffect(() => {
             if (typeof sessionId !== 'string' || sessionId.length === 0) {
               setData({ loaded: true, forSession: undefined, snapshot: null, unavailable: false })
               return () => {}
             }
-            if (visible === false) return () => {}
-            if (typeof fetch !== 'function') {
-              setData({ loaded: true, forSession: sessionId, snapshot: null, unavailable: true })
-              return () => {}
-            }
-            let cancelled = false
-            let timer
-            let controller
-            // The Host's snapshot revision, carried across polls so an unchanged
-            // task answers 304 instead of resending a payload every two seconds.
-            // Reset with the effect, which is what a session switch / retry does.
-            let revision
-            let lastLive = false
-            const isHidden = () => typeof document !== 'undefined' && document.visibilityState === 'hidden'
-            const abortInFlight = () => {
-              try { controller?.abort() } catch {}
-              controller = undefined
-            }
-            setData(previous => previous.forSession === sessionId && previous.loaded
-              ? { ...previous, unavailable: false }
-              : { loaded: false, forSession: sessionId, snapshot: undefined, unavailable: false })
-
-            function schedule(delay) {
-              if (cancelled) return
-              if (timer !== undefined) cancelLater(timer)
-              timer = later(() => { void load() }, delay)
-            }
-
-            async function load() {
-              if (cancelled || isHidden()) return
-              // Supersede any request still settling: abort it first so its
-              // late result cannot overwrite this one's, and keep the slot
-              // identity so its `finally` cannot clear our controller.
-              abortInFlight()
-              controller = typeof AbortController === 'function' ? new AbortController() : undefined
-              const mine = controller
-              try {
-                const since = typeof revision === 'string' && revision.length > 0
-                  ? `&sinceRev=${encodeURIComponent(revision)}`
-                  : ''
-                const response = await fetch(`/api/agy-mode/orchestration?sessionId=${encodeURIComponent(sessionId)}${since}`, {
-                  cache: 'no-store',
-                  credentials: 'same-origin',
-                  ...(controller === undefined ? {} : { signal: controller.signal }),
-                })
-                if (cancelled) return
-                if (response.status === 304) {
-                  // Nothing changed: keep the snapshot already on screen and
-                  // reschedule on the cadence its last `live` answer earned.
-                  schedule(lastLive ? ORCH_POLL_LIVE_MS : ORCH_POLL_IDLE_MS)
-                  return
-                }
-                if (response.status === 404) {
-                  // Two different 404s share this status: a JSON
-                  // "session not found" is a quietly-empty panel; anything
-                  // else is an older host that never registered the route,
-                  // which must surface the restart hint instead.
-                  let body
-                  try { body = await response.json() } catch { body = undefined }
-                  if (cancelled) return
-                  if (isSessionMissing404(response, body)) {
-                    setData({ loaded: true, forSession: sessionId, snapshot: null, unavailable: false })
-                    schedule(ORCH_POLL_IDLE_MS)
-                    return
-                  }
-                  throw new Error('HTTP 404')
-                }
-                if (!response.ok) throw new Error(`HTTP ${response.status}`)
-                const snapshot = await response.json()
-                if (cancelled) return
-                const live = snapshot?.live?.status === 'running' || snapshot?.turnOpen === true
-                if (typeof snapshot?.revision === 'string' && snapshot.revision.length > 0) revision = snapshot.revision
-                lastLive = live
-                setData({ loaded: true, forSession: sessionId, snapshot, unavailable: false })
-                schedule(live ? ORCH_POLL_LIVE_MS : ORCH_POLL_IDLE_MS)
-              } catch (error) {
-                if (cancelled) return
-                // Aborted because the window hid (or the effect tore down):
-                // not an error — `visibilitychange` back to visible reloads.
-                if (error?.name === 'AbortError') return
-                setData({ loaded: true, forSession: sessionId, snapshot: null, unavailable: true })
-                schedule(ORCH_POLL_ERROR_MS)
-              } finally {
-                if (controller === mine) controller = undefined
-              }
-            }
-
-            const onVisibility = () => {
-              if (typeof document === 'undefined') return
-              if (document.visibilityState === 'hidden') {
-                if (timer !== undefined) { cancelLater(timer); timer = undefined }
-                abortInFlight()
-              } else if (document.visibilityState === 'visible') {
-                schedule(0)
-              }
-            }
-            void load()
-            if (typeof document !== 'undefined') document.addEventListener?.('visibilitychange', onVisibility)
-            return () => {
-              cancelled = true
-              if (timer !== undefined) cancelLater(timer)
-              abortInFlight()
-              if (typeof document !== 'undefined') document.removeEventListener?.('visibilitychange', onVisibility)
-            }
-          }, [sessionId, refreshToken, visible])
+            return snapshotHub.attach(sessionId, visible !== false, (next) => setData(next))
+          }, [sessionId, visible])
 
           const state = data ?? {}
           return {
@@ -3077,7 +3392,7 @@ window.__ModuleLoader__.load({
             snapshot: state.snapshot,
             unavailable: state.unavailable === true,
             current: state.forSession === sessionId,
-            retry: () => setRefreshToken(token => token + 1),
+            retry: () => snapshotHub.refresh(sessionId),
           }
         }
 

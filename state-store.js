@@ -100,6 +100,24 @@ function emptyUsage() {
   return { calls: 0, input: 0, output: 0, cached: 0, thinking: 0 }
 }
 
+/**
+ * Share of all input tokens that came from the cache, as a whole percent.
+ *
+ * `agy` reports `input_tokens` as the *new* (uncached) input and
+ * `cache_read_tokens` as a sibling count of cache reads, so the two are
+ * mutually exclusive halves of the same total. Dividing by `input` alone (and
+ * clamping at 100%) turned every multi-step call into a fake 100% hit rate
+ * (V1-FIX-05).
+ * @param usage - `{ input, cached }` counters.
+ */
+export function cacheHitPct(usage) {
+  const input = typeof usage?.input === 'number' && Number.isFinite(usage.input) ? usage.input : 0
+  const cached = typeof usage?.cached === 'number' && Number.isFinite(usage.cached) ? usage.cached : 0
+  const total = input + cached
+  if (total <= 0) return 0
+  return Math.round((cached / total) * 100)
+}
+
 /** Read the persisted document, tolerating absent or corrupt files. */
 function readDocument(file) {
   if (file === undefined) return undefined
@@ -306,7 +324,9 @@ export function createStateStore(options = {}) {
       }
       const withRate = (usage) => ({
         ...usage,
-        cacheHitPct: usage.input > 0 ? Math.min(100, Math.round((usage.cached / usage.input) * 100)) : 0,
+        // `input` is the *uncached* new input and `cached` is a sibling count,
+        // not a subset of it (V1-FIX-05): the hit rate is cached/(input+cached).
+        cacheHitPct: cacheHitPct(usage),
       })
       return { today: withRate(totals.today), week: withRate(totals.week) }
     },

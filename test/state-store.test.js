@@ -55,7 +55,8 @@ test('the persisted document round-trips through a restart', () => withDir((dir)
   const stats = second.getStats(clock)
   assert.equal(stats.today.calls, 1)
   assert.equal(stats.week.input, 1000)
-  assert.equal(stats.today.cacheHitPct, 50)
+  // 500 cached against 1000 uncached input is 500/1500 ≈ 33% (V1-FIX-05).
+  assert.equal(stats.today.cacheHitPct, 33)
   assert.equal(second.info().persisted, true)
 }))
 
@@ -99,7 +100,8 @@ test('daily stats keep seven-day windows and bounded history', () => withDir((di
   const stats = day1.getStats(at(0))
   assert.equal(stats.today.calls, 2)
   assert.equal(stats.today.input, 150)
-  assert.equal(stats.today.cacheHitPct, 67)
+  // 100 cached against 150 uncached input is 100/250 = 40%.
+  assert.equal(stats.today.cacheHitPct, 40)
 
   // A store loaded with an older bucket only counts it inside the week window.
   store.recordUsage('r', { calls: 1, input: 1, output: 1 })

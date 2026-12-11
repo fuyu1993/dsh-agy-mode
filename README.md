@@ -135,7 +135,7 @@ dsh plugin --profile <profile> add /绝对路径/dsh-agy-mode
 | `retries` | `1` | 网关/限流这类瞬时失败的重试次数。 |
 | `requireReview` | `true` | 改成 `false` 关掉「改了东西就必须审核」的收尾拦截（`agy_review` 工具仍在）。 |
 
-`agy-planner-config` 行（Host 层）存插件页编辑的那批字段：`planModel` / `planEffort` / `consultModel` / `consultEffort` / `reviewModel` / `reviewEffort`，`defaultAllowSubagents` / `defaultMaxChildren` / `defaultMaxDepth`、`skipStartupQuestions`、`interruptOnUserMessage`，评审前预检 `preflightCommand` / `preflightTimeoutSeconds`，仓库配置开关 `allowRepoConfig` / `allowRepoPreflight`，CLI 联动 `disableSlashCommands` / `allowedRoots` / `passAllowedRootsToCli`，自适应评审 `adaptiveReview` / `adaptiveMaxLines`，以及软预算 `softCallLimit` / `softTokenLimit`。优先级：单次调用参数 > 本任务 `agy_routes` / `agy_delegation_budget` > 插件页默认 > 内置默认。
+`agy-planner-config` 行（Host 层）存插件页编辑的那批字段：`planModel` / `planEffort` / `consultModel` / `consultEffort` / `reviewModel` / `reviewEffort`，`defaultAllowSubagents` / `defaultMaxChildren` / `defaultMaxDepth`、`skipStartupQuestions`、`interruptOnUserMessage`，评审前预检 `preflightCommand` / `preflightTimeoutSeconds`，仓库配置开关 `allowRepoConfig` / `allowRepoPreflight`，CLI 联动 `disableSlashCommands` / `allowedRoots` / `passAllowedRootsToCli`，自适应评审 `adaptiveReview` / `adaptiveMaxLines` / `adaptiveTinyCode` / `adaptiveDocsMaxLines`，以及软预算 `softCallLimit` / `softTokenLimit`。优先级：单次调用参数 > 本任务 `agy_routes` / `agy_delegation_budget` > 插件页默认 > 内置默认。
 
 **`cwd` 校验**：agy 带 `--dangerously-skip-permissions` 只读运行，能读任何被指向的目录，而会话的沙箱策略不随之生效。所以 `cwd` 默认必须落在会话工作区内（`realpath` + `relative` 判定，兼容 `/tmp` → `/private/tmp` 软链与 Windows 盘符），越界会明确报错，要放行就配上面两项。
 
@@ -220,13 +220,13 @@ agy 若没返回结构化结果，插件**报错而不是猜**：拿不到判定
 
 ### 运行中进度与人工控制
 
-agy 跑高思考强度时，面板顶部会多一行**当前活动**：最新一条 `step_update` 的步骤号、类型、状态与一小段输出，工具卡片里也会同步显示。这些事实来自运行中对 stdout 的增量读取，不是等进程结束再补。
+agy 跑高思考强度时，面板顶部会多一行**当前活动**：最新一条 `step_update` 的步骤号、类型、状态与一小段输出，工具卡片里也会同步显示。这些事实来自运行中对 stdout 的增量读取，不是等进程结束再补。面板与运行中的工具卡共用**每会话一个轮询**（同一个计时器、同一份 `revision`），两者同时可见时网络层仍然每 2 秒只发一个请求，最后一个订阅者离开才停表。
 
 闸门下方（agy 运行中、有可续接会话、或闸门已停下时）出现控制按钮，全部只由你点击触发：
 
 | 控制 | 作用 |
 |---|---|
-| 中止运行中的 agy | 与「发新消息打断」走同一条中止路径，直接杀掉本任务所有在跑的 agy 子进程。 |
+| 中止运行中的 agy | 与「发新消息打断」走同一条中止路径，直接杀掉本任务所有在跑的 agy 子进程；运行中的工具卡片头部也有同样的「中止」按钮，不必发一条新消息。 |
 | 续接轮数 + 重置 agy 会话 | 显示 `续接 7/12 轮`；点击丢弃本任务会话，下一次 agy 调用冷启动。 |
 | 接受现状放行 | 仅在闸门 `已停下`（连续失败到上限）时出现，可填原因；放行会清掉未解决项并记录原因，之后再有真实改动会重新变脏。 |
 | 重置轮次继续修复 | 保留未解决项、轮数归零并进入新验收轮次，收尾提示会再次要求修复与复审。 |
@@ -289,13 +289,15 @@ agy 跑高思考强度时，面板顶部会多一行**当前活动**：最新一
 | 日常均衡 | `gemini-4-hydrogen` / high | `gemini-3.8-flash` / low | `gemini-4-hydrogen` / high |
 | 严格把关 | `gemini-4-hydrogen` / xhigh | `gemini-4-hydrogen` / medium | `gemini-4-hydrogen` / xhigh |
 
-在 `/agy` 里同样可以直接选场景；保存时按当前作用域生效（空白会话写全局默认，进行中的会话写本任务覆盖）。
+在 `/agy` 里同样可以直接选场景；保存时按当前作用域生效（空白会话写全局默认，进行中的会话写本任务覆盖）。插件页的一键场景是**一次原子写入**（与快捷弹窗、`/agy` 共用同一个 `POST /api/agy-mode/config`），不再逐字段写九次；场景只选模型与强度，不会把你手动关掉的档位重新打开。
 
 ### 自适应快审（默认关闭）
 
-打开 `adaptiveReview` 后，`agy_review` 会对**仅文档**或**极小改动**（默认 ≤ 30 行、≤ 3 个文件）使用快问档模型，但：
+打开 `adaptiveReview` 后，`agy_review` 会对**仅文档**改动使用快问档模型，但：
 
-- 仍走同一套 JSON Schema、同一套 blocker/major 判定与同一个收尾闸门，只是模型不同；
+- 文档分支有上限：默认 ≤ 400 行、≤ 20 个文件（`adaptiveDocsMaxLines` 可调）；超过上限的文档重构仍走审核档；
+- **源码不会因行数少而自动降级**：几行改动不等于低风险（鉴权、条件判断、SQL 都可能只有几行）。要放行极小源码改动，另外打开 `adaptiveTinyCode`（默认关闭，上限 `adaptiveMaxLines`，默认 ≤ 30 行、≤ 3 个文件）；
+- 两种情况都仍走同一套 JSON Schema、同一套 blocker/major 判定与同一个收尾闸门，只是模型不同；
 - 显式传了 `model` / `effort`、带截图或产物、失败后的复审、diff 被裁剪、改了配置/锁文件/CI 等敏感文件时，一律保持审核档；
 - 降级原因写进工具结果、评审记录与面板（`降级快审 · docs-only` / `降级快审 · 14 lines`）。
 
@@ -305,8 +307,9 @@ agy 跑高思考强度时，面板顶部会多一行**当前活动**：最新一
 
 ### 成本软上限与累计用量
 
-- `softCallLimit` / `softTokenLimit`（0 = 关闭）是**软**限制：超过后在工具结果与编排面板标黄提醒，不拦截调用。
-- 插件页显示今日与近 7 天的累计调用数、token 与缓存命中率；这些数字来自持久化状态，跨 DSH 重启累计。
+- `softCallLimit` / `softTokenLimit`（0 = 关闭）是**软**限制：超过后在工具结果与编排面板标黄提醒，不拦截调用。token 上限统计**输入 + 输出 + 思考**——高强度档位下 `thinking` 占比很大，漏算会让预算悄悄失效。
+- 插件页显示今日与近 7 天的累计调用数、token（含思考）、与缓存命中率，并带一个手动刷新按钮；这些数字来自持久化状态，跨 DSH 重启累计。
+- 缓存命中率的口径是 `cache_read / (input + cache_read)`：agy 的 `input_tokens` 只是**未命中缓存**的新输入，`cache_read_tokens` 是并列的另一半，不是它的子集。续接会话时 `result.usage` 是整条会话的累计值，插件按会话水位线只记本次增量，不会重复计费。
 
 ## 边界与限制
 
@@ -335,7 +338,7 @@ agy 跑高思考强度时，面板顶部会多一行**当前活动**：最新一
 
 见 [docs/VERIFICATION.md](docs/VERIFICATION.md)：记录了本机实测过什么、哪些还没验。
 
-简要：质量闸门用故意写错的代码测出 `fail` + blocker，用正确代码测出 `pass`；收尾拦截在「改过东西」时触发一次、同回合不重复、审核后不再触发、失败的工具调用不会误触发；五个工具与子任务预算的判定路径全部通过。1.0.0 起 `npm test` 共 **237 项**，覆盖 shell 指纹、审核期间并发改动、`cwd` 白名单、超大中文 diff 的字节截断与 `diffMaxBytes` 上限、无提交仓库的暂存改动、编辑器目录过滤、未跟踪符号链接的跳过、非 Git 工作区快照与截图路径校验、stdin 提示词与 `--print` 回退、用户新消息打断（含排队中的调用）、折叠 `notice` 形态、快捷配置接口（含跨站与 `Origin: null` 拒绝、非默认端口 Origin 拒绝、会话级行为开关落库）、`/agy` 命令（含快问档切换）与两个 toolview 的注册、审核通过后基线前移、干净仓库不再多跑 `git diff`，配置行的服务注册（`provide` 契约）、模型目录读取、按需刷新与卸载清理，以及编排层：共享记录的增删与上限、闸门快照的六种状态、快照从事件日志还原调用/评审/计划/闸门、路由的鉴权与方法门、子会话归到根任务、内存记录优先于日志、运行时的调用/计划/评审/闸门发布（含失败调用收尾），和客户端编排页的注册（无 guide 入口）、八个区块的渲染与插件页入口的显隐。0.8.1 的加固项也各有回归用例：无 `schema` 时 JSON 答复保留为文本、`init` 会话 id 回退、中文与空格路径进出 diff、登录/限流/503 的失败分类与会话保留、只有不可续接才冷启动、symlink `cwd` 的复用、`stdin→argv` 回退仍保留评审尾段、审核中状态的实时发布、队列取消后的 `live` 回弹、评审耗时与 tokens、配置写盘生命周期、自定义 CLI 路径、快捷配置宿主选择与评审轮次钳制。
+简要：质量闸门用故意写错的代码测出 `fail` + blocker，用正确代码测出 `pass`；收尾拦截在「改过东西」时触发一次、同回合不重复、审核后不再触发、失败的工具调用不会误触发；五个工具与子任务预算的判定路径全部通过。1.0.1 起 `npm test` 共 **251 项**，覆盖 shell 指纹、审核期间并发改动、`cwd` 白名单、超大中文 diff 的字节截断与 `diffMaxBytes` 上限、无提交仓库的暂存改动、编辑器目录过滤、未跟踪符号链接的跳过、非 Git 工作区快照与截图路径校验、stdin 提示词与 `--print` 回退、用户新消息打断（含排队中的调用）、折叠 `notice` 形态、快捷配置接口（含跨站与 `Origin: null` 拒绝、非默认端口 Origin 拒绝、会话级行为开关落库）、`/agy` 命令（含快问档切换）与两个 toolview 的注册、审核通过后基线前移、干净仓库不再多跑 `git diff`，配置行的服务注册（`provide` 契约）、模型目录读取、按需刷新与卸载清理，以及编排层：共享记录的增删与上限、闸门快照的六种状态、快照从事件日志还原调用/评审/计划/闸门、路由的鉴权与方法门、子会话归到根任务、内存记录优先于日志、运行时的调用/计划/评审/闸门发布（含失败调用收尾），和客户端编排页的注册（无 guide 入口）、八个区块的渲染与插件页入口的显隐。0.8.1 的加固项也各有回归用例：无 `schema` 时 JSON 答复保留为文本、`init` 会话 id 回退、中文与空格路径进出 diff、登录/限流/503 的失败分类与会话保留、只有不可续接才冷启动、symlink `cwd` 的复用、`stdin→argv` 回退仍保留评审尾段、审核中状态的实时发布、队列取消后的 `live` 回弹、评审耗时与 tokens、配置写盘生命周期、自定义 CLI 路径、快捷配置宿主选择与评审轮次钳制。
 
 预设漂移检测：`npm run check:drift` 会把本包 `cordis.patch.yml` 的插件清单与已安装 DSH 的 `preset-standard` 逐条比对（含分组子项），出现缺失、多余或改名的插件即报错退出非零。
 
@@ -367,5 +370,7 @@ npm run release       -- --notes notes.md   # 发布
 0.8.3 的小优化项也各有回归用例：三档启停开关（规划关拦截、审核关静默收尾、启动策略联动、全关不诱导调用）、编排面板自有纵向滚动且不被宿主窗格裁切、缓存命中徽章双行展示、评审「第几轮第几次」双计数与日志回退标注、评审裁定与严重级别中文化、快捷配置弹窗开关点击与落盘、任务总计的事件日志回退。
 
 1.0.0 的七项能力也各有回归用例：状态文件往返/损坏/裁剪与重启续接、深拷贝避免重复计费；仓库配置的可信与篡改路径、glob 与越界文件、可信/不可信预检；场景预设覆盖三档且不关档；`--disable-slash-commands`/`--add-dir` 透传与各自回退一次；自检零提示词且拒绝跨站；增量复审的变化/未变化列表；自适应快审的 docs-only/tiny/敏感文件/裁剪/显式模型分支；软预算提醒与面板 `costGuard`；计划版本裁剪与事件还原、问题演进的同轮匹配与跨轮清空。
+
+1.0.1 的八项边界修复与体验优化也各有回归用例：子目录送审仍以仓库根为基线且被本任务改过的 `.dsh-agy.json` 一律不可信；`baseHeads` 按仓库根归一；自适应快审拆成「文档分支 + 极小源码需显式开关」并给文档加上限；软预算计入思考 token；续接会话按调用次数与 `num_turns` 双计数轮换；缓存命中率改为 `cached/(input+cached)` 且不再被 `Math.min(100,…)` 掩盖；续接调用的 `result.usage` 只记净增量；插件页一键场景写一次、用量可手动刷新并显示思考 token；编排面板与运行中工具卡共用每会话一个轮询、工具卡可直接中止。
 
 0.9.0 的三项能力跃升也各有回归用例：预检命令失败时只跑预检、不启动 agy，超时同样不启动，超长日志保留尾部失败断言，通过时证据进入提示词与评审记录；运行中 `step_update` 增量发布为 `live.activity`，调用结束后 live 回 idle，排队兄弟结束会把活动交还；修订号是整套快照的摘要（记录、席位路由、预算、默认、子代理数与模式切换都会失效，未变才 304）；面板的实时活动行、四个控制按钮、finding 一键复制、放行原因与无 `onAction` 时不渲染死按钮；带预检前缀的评审文本仍能解析出判定与问题。

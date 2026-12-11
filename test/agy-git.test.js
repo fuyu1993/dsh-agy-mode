@@ -68,13 +68,45 @@ test('adaptive review only accepts docs-only or genuinely tiny changes', () => {
     diff: chunk('src/a.js', '-one\n+two\n-three\n+four'),
     omittedUntracked: [],
   }
-  assert.equal(classifyAdaptiveReview(tiny, { enabled: true, maxLines: 10 }).eligible, true)
+  // Few lines is not low risk (V1-FIX-02): source code needs its own opt-in.
+  const codeBySize = classifyAdaptiveReview(tiny, { enabled: true, maxLines: 10 })
+  assert.equal(codeBySize.eligible, false)
+  assert.equal(codeBySize.reason, 'code-needs-tiny-review-opt-in')
+  assert.equal(classifyAdaptiveReview(tiny, { enabled: true, maxLines: 10, tinyCode: true }).eligible, true)
+  // The opt-in switch alone does not enable the feature: `enabled` gates both.
+  assert.equal(classifyAdaptiveReview(tiny, { enabled: false, tinyCode: true }).eligible, false)
+  // ...and the docs path does not need the code opt-in.
+  assert.equal(classifyAdaptiveReview(docs, { enabled: true }).eligible, true)
 
   const big = {
     ...tiny,
     diff: chunk('src/a.js', Array.from({ length: 60 }, (_, i) => `-old${i}\n+new${i}`).join('\n')),
   }
-  assert.equal(classifyAdaptiveReview(big, { enabled: true, maxLines: 30 }).eligible, false)
+  assert.equal(classifyAdaptiveReview(big, { enabled: true, maxLines: 30, tinyCode: true }).eligible, false)
+
+  // The docs branch has size ceilings too: a mass documentation rewrite is not
+  // a small change and must keep the strong tier (V1-FIX-02).
+  const manyDocs = {
+    empty: false,
+    clipped: false,
+    files: Array.from({ length: 25 }, (_, i) => `M  docs/p${i}.md`),
+    diff: Array.from({ length: 25 }, (_, i) => chunk(`docs/p${i}.md`, '-a\n+b')).join(''),
+    omittedUntracked: [],
+  }
+  const cappedByFiles = classifyAdaptiveReview(manyDocs, { enabled: true })
+  assert.equal(cappedByFiles.eligible, false)
+  assert.equal(cappedByFiles.reason, 'docs-too-many-files')
+  const longDocs = {
+    empty: false,
+    clipped: false,
+    files: ['M  docs/guide.md'],
+    diff: chunk('docs/guide.md', Array.from({ length: 60 }, (_, i) => `-old${i}\n+new${i}`).join('\n')),
+    omittedUntracked: [],
+  }
+  const cappedByLines = classifyAdaptiveReview(longDocs, { enabled: true, docsMaxLines: 40 })
+  assert.equal(cappedByLines.eligible, false)
+  assert.equal(cappedByLines.reason, 'docs-too-large')
+  assert.equal(classifyAdaptiveReview(longDocs, { enabled: true }).eligible, true)
 
   // Never downgrade a change that could weaken tooling or the policy file.
   const config = { ...tiny, files: ['M  package.json'], diff: chunk('package.json', '-a\n+b') }
@@ -93,7 +125,7 @@ test('adaptive review only accepts docs-only or genuinely tiny changes', () => {
       + chunk('src/auth.js', Array.from({ length: 60 }, (_, i) => `-old${i}\n+new${i}`).join('\n')),
     omittedUntracked: [],
   }
-  assert.equal(classifyAdaptiveReview(committedCode, { enabled: true }).eligible, false)
+  assert.equal(classifyAdaptiveReview(committedCode, { enabled: true, tinyCode: true }).eligible, false)
   const committedConfig = {
     ...committedCode,
     diff: chunk('README.md', '-a\n+b') + chunk('package.json', '-a\n+b'),

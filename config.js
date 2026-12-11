@@ -147,14 +147,18 @@ export const Config = z.object({
     .description('提示词里透传 --disable-slash-commands，避免 diff 或 prompt 内容误触发 agy 的斜杠命令与 skill 展开。'),
   /** Adaptive review routing for tiny/doc-only changes. */
   adaptiveReview: z.boolean().default(false).volatile()
-    .description('允许仅文档或极小改动自动走快问档（Flash）评审，仍使用同一套 JSON Schema 与质量闸门。'),
+    .description('允许仅文档改动在阈值内自动走快问档（Flash）评审，仍使用同一套 JSON Schema 与质量闸门。'),
+  adaptiveTinyCode: z.boolean().default(false).volatile()
+    .description('单独放行“极小源码改动”的自适应降档。默认关闭：几行改动不等于低风险（鉴权、条件判断、SQL 都可能只有几行）。'),
   adaptiveMaxLines: z.number().default(30).volatile()
-    .description('自适应评审的“极小改动”行数上限（5–200）。'),
+    .description('自适应评审中“极小源码改动”的行数上限（5–200），仅在开启 adaptiveTinyCode 时生效。'),
+  adaptiveDocsMaxLines: z.number().default(400).volatile()
+    .description('自适应评审中文档分支的改动行数上限（10–20000）：超过上限的文档重构仍走强档评审。'),
   /** Soft per-task spend guardrails; warnings only, never blocks. */
   softCallLimit: z.number().default(0).volatile()
     .description('单任务 agy 调用次数的软上限，0 表示不提醒；超限只在工具结果与面板标黄，不拦截调用。'),
   softTokenLimit: z.number().default(0).volatile()
-    .description('单任务 agy token 的软上限（输入+输出），0 表示不提醒。'),
+    .description('单任务 agy token 的软上限（输入+输出+思考），0 表示不提醒。'),
 })
 
 /**

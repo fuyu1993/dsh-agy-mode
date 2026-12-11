@@ -331,7 +331,8 @@ test('the config payload carries scene presets and cumulative stats', async () =
     const body = await response.json()
     assert.deepEqual(body.presets.map(preset => preset.id), ['frugal', 'balanced', 'strict'])
     assert.equal(body.stats.today.calls, 1)
-    assert.equal(body.stats.today.cacheHitPct, 60)
+    // `cached` is a sibling of `input`, not a subset: 60/(100+60) ≈ 38%.
+    assert.equal(body.stats.today.cacheHitPct, 38)
     assert.equal(body.stats.week.input, 100)
     assert.equal(body.defaults.reviewPolicy.adaptiveReview, false)
     assert.equal(body.defaults.guardrails.softCallLimit, 0)

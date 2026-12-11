@@ -303,6 +303,13 @@ const DOC_BASENAME_RE = /^(?:README|CHANGELOG|CONTRIBUTING|LICENSE)(?:\.[^/]+)?$
 /** Files whose change could weaken policy, tooling or a build: never auto-downgraded. */
 const SENSITIVE_REVIEW_RE = /(?:^|\/)(?:\.dsh-agy\.json|package\.json|package-lock\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?|Cargo\.lock|poetry\.lock|Gemfile\.lock|composer\.lock|go\.sum|\.gitlab-ci\.yml)$|\.github\/|\.(?:ya?ml|toml|ini)$/i
 
+/** Default touched-file ceiling for a docs-only downgrade (a mass rewrite is not "tiny"). */
+export const ADAPTIVE_DOCS_MAX_FILES = 20
+/** Default changed-line ceiling for a docs-only downgrade. */
+export const ADAPTIVE_DOCS_MAX_LINES = 400
+/** Default touched-file ceiling for an opted-in tiny code downgrade. */
+export const ADAPTIVE_CODE_MAX_FILES = 3
+
 /** Whether one review path is documentation rather than code or config. */
 export function isDocFile(relPath) {
   const normalized = String(relPath ?? '').replace(/\\/g, '/')
@@ -323,14 +330,30 @@ export function isSensitiveReviewFile(relPath) {
  * a re-review after a failure, omitted files or a clipped diff all keep the
  * strong tier. The caller still enforces the tier switches and passes the same
  * schema and gate — only the model changes.
+ *
+ * Two separate switches, because "few lines" is not "low risk" (V1-FIX-02):
+ * documentation only downgrades under `enabled`, while source code needs the
+ * explicit `tinyCode` opt-in. The docs branch still has size ceilings — a mass
+ * documentation rewrite is not a small change.
+ *
  * @param collected - `collectDiff()`'s result.
- * @param options.enabled - the user's opt-in.
- * @param options.maxLines - changed-line ceiling for a `tiny` change.
- * @param options.maxFiles - touched-file ceiling for a `tiny` change.
+ * @param options.enabled - the user's opt-in for the docs path.
+ * @param options.tinyCode - separate opt-in for a small source change.
+ * @param options.maxLines - changed-line ceiling for an opted-in tiny change.
+ * @param options.maxFiles - touched-file ceiling for an opted-in tiny change.
+ * @param options.docsMaxLines - changed-line ceiling for the docs path.
+ * @param options.docsMaxFiles - touched-file ceiling for the docs path.
  */
 export function classifyAdaptiveReview(collected, options = {}) {
-  const maxLines = Number.isFinite(options.maxLines) ? Math.max(5, Math.min(200, Math.trunc(options.maxLines))) : 30
-  const maxFiles = Number.isFinite(options.maxFiles) ? Math.max(1, Math.trunc(options.maxFiles)) : 3
+  const bounded = (raw, fallback, min, max) => (Number.isFinite(raw)
+    ? Math.max(min, Math.min(max, Math.trunc(raw)))
+    : fallback)
+  const maxLines = bounded(options.maxLines, 30, 5, 200)
+  const maxFiles = bounded(options.maxFiles, ADAPTIVE_CODE_MAX_FILES, 1, 50)
+  const docsMaxLines = bounded(options.docsMaxLines, ADAPTIVE_DOCS_MAX_LINES, 10, 20_000)
+  const docsMaxFiles = bounded(options.docsMaxFiles, ADAPTIVE_DOCS_MAX_FILES, 1, 200)
+  // Source code never downgrades on size alone; only this explicit switch does.
+  const tinyCode = options.tinyCode === true
   if (options.enabled !== true) return { eligible: false }
   if (collected === undefined || collected === null || collected.empty === true) return { eligible: false }
   if (collected.clipped === true) return { eligible: false }
@@ -350,7 +373,12 @@ export function classifyAdaptiveReview(collected, options = {}) {
   const files = [...new Set([...fromStatus, ...fromDiff])].filter(path => path.length > 0)
   if (files.length === 0 || files.some(isSensitiveReviewFile)) return { eligible: false, files }
   const lines = countChangedLines(collected.diff)
-  if (files.every(isDocFile)) return { eligible: true, reason: 'docs-only', lines, files }
+  if (files.every(isDocFile)) {
+    if (files.length > docsMaxFiles) return { eligible: false, reason: 'docs-too-many-files', lines, files }
+    if (lines > docsMaxLines) return { eligible: false, reason: 'docs-too-large', lines, files }
+    return { eligible: true, reason: 'docs-only', lines, files }
+  }
+  if (!tinyCode) return { eligible: false, reason: 'code-needs-tiny-review-opt-in', lines, files }
   if (lines > 0 && lines <= maxLines && files.length <= maxFiles) {
     return { eligible: true, reason: `${lines} lines`, lines, files }
   }

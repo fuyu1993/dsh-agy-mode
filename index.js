@@ -33,7 +33,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { lstat, realpath, stat, unlink } from 'node:fs/promises'
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
-import { createStreamParser, normaliseResult } from './stream-parser.js'
+import { createStreamParser, netUsage, normaliseResult } from './stream-parser.js'
 import { snapshotGate } from './orchestration-store.js'
 import { evaluateCostGuard, readCliOptions, readGuardrails, readReviewPolicy } from './config-model.js'
 
@@ -499,6 +499,16 @@ export function apply(ctx, config = {}) {
   const baseHeads = new Map()
 
   /**
+   * Canonical directory → Git work-tree root, or `null` for a non-Git directory.
+   *
+   * `baseHeads` is keyed by the repository root rather than by the directory a
+   * call happened to use (V1-FIX-01): a task that commits at `/repo` and is then
+   * reviewed with `cwd: '/repo/packages/a'` must find that commit. Resolving the
+   * root once per canonical directory is enough to know the key.
+   */
+  const repoRoots = new Map()
+
+  /**
    * The diff each task last sent for review, per `rootId\0cwd` (FEAT-07).
    * In memory on purpose: after a restart the first review of a task is a full
    * one, while the durable conversation makes later rounds incremental again.
@@ -681,7 +691,11 @@ export function apply(ctx, config = {}) {
     const spend = spends.get(rootId)
     if (spend === undefined || spend.calls === 0) return undefined
     const scale = value => (value >= 1000 ? `${(value / 1000).toFixed(1)}k` : String(value))
-    const cached = spend.input > 0 ? ` (${Math.min(100, Math.round((spend.cached / spend.input) * 100))}% cached)` : ''
+    // `in` is the uncached new input; `cached` is a sibling count of cache
+    // reads, so the hit rate is cached/(input+cached) and is never clamped
+    // (V1-FIX-05). Clamping hid an impossible >100% instead of showing it.
+    const totalIn = spend.input + spend.cached
+    const cached = totalIn > 0 ? ` (${Math.round((spend.cached / totalIn) * 100)}% cached)` : ''
     const thinking = spend.thinking > 0 ? `, ${scale(spend.thinking)} thinking` : ''
     return `agy so far: ${spend.calls} call(s), ${scale(spend.input)} in${cached}, ${scale(spend.output)} out${thinking}`
   }
@@ -721,13 +735,67 @@ export function apply(ctx, config = {}) {
     return { exitCode, stdout: textOf(handle.collected.stdout), stderr: textOf(handle.collected.stderr) }
   }
 
+  /**
+   * The directory a task's review baseline is keyed by.
+   *
+   * A Git checkout normalizes to its work-tree root so a task that mutates at
+   * `/repo` and reviews from `/repo/packages/a` shares one baseline
+   * (V1-FIX-01). A non-Git workspace keeps its own directory, because there the
+   * snapshot *is* per directory. The answer is cached per canonical directory,
+   * so the extra `git` call happens once per checkout, not once per tool call.
+   *
+   * The root is found by walking up for a `.git` marker rather than by spawning
+   * `git rev-parse --show-toplevel`: this runs on every mutating call and before
+   * the review's preflight, where a subprocess that only answers a layout
+   * question is pure overhead (and the same walk `loadReviewRepoPolicy` does).
+   * @param cwd - canonical directory of the call.
+   */
+  async function baselineDir(cwd) {
+    if (cwd === undefined) return undefined
+    if (repoRoots.has(cwd)) return repoRoots.get(cwd) ?? cwd
+    const root = findRepoRootSync(cwd)
+    const canonicalRoot = root === undefined ? undefined : await canonicalCwd(root)
+    boundedSet(repoRoots, cwd, canonicalRoot ?? null)
+    return canonicalRoot ?? cwd
+  }
+
+  /** The map key one task's baseline is stored under. */
+  function baselineKey(rootId, dir) {
+    return `${rootId}\0${dir}`
+  }
+
+  /**
+   * Read a task's baseline for one directory.
+   *
+   * The raw-directory key is still consulted as a fallback so a state file
+   * written before this key was normalized keeps working instead of forcing one
+   * spurious full review.
+   * @param rootId - the task root.
+   * @param dir - canonical directory, already normalized when it is a checkout.
+   * @param rawCwd - the directory the caller used, for the legacy fallback.
+   */
+  function readBaseHead(rootId, dir, rawCwd) {
+    if (rootId === undefined || dir === undefined) return undefined
+    const normal = baseHeads.get(baselineKey(rootId, dir))
+    if (normal !== undefined) return normal
+    return rawCwd === undefined || rawCwd === dir ? undefined : baseHeads.get(baselineKey(rootId, rawCwd))
+  }
+
   /** Capture the initial HEAD commit (or non-Git file snapshot) before first mutation. */
   async function ensureBaseHead(rootId, cwd, signal) {
     if (rootId === undefined || cwd === undefined) return undefined
-    const key = `${rootId}\0${cwd}`
+    const dir = (await baselineDir(cwd)) ?? cwd
+    const key = baselineKey(rootId, dir)
     if (baseHeads.has(key)) return baseHeads.get(key)
+    // A baseline recorded under the pre-normalization key still counts, and is
+    // migrated so the durable state converges on the normalized key.
+    if (dir !== cwd && baseHeads.has(baselineKey(rootId, cwd))) {
+      const legacy = baseHeads.get(baselineKey(rootId, cwd))
+      rememberBaseHead(key, legacy)
+      return legacy
+    }
     try {
-      const head = await runCommand(['git', 'rev-parse', '--verify', 'HEAD'], cwd, signal, 4096)
+      const head = await runCommand(['git', 'rev-parse', '--verify', 'HEAD'], dir, signal, 4096)
       if (head.exitCode === 0) {
         const sha = head.stdout.trim()
         if (sha.length > 0) {
@@ -735,7 +803,7 @@ export function apply(ctx, config = {}) {
           return sha
         }
       }
-      const inGit = await runCommand(['git', 'rev-parse', '--is-inside-work-tree'], cwd, signal, 1024)
+      const inGit = await runCommand(['git', 'rev-parse', '--is-inside-work-tree'], dir, signal, 1024)
       if (inGit.exitCode === 0) return undefined
     } catch {
       // Not a git repo or git unavailable; fall through to non-Git snapshot.
@@ -758,15 +826,18 @@ export function apply(ctx, config = {}) {
    */
   async function advanceBase(rootId, cwd, signal) {
     if (rootId === undefined || cwd === undefined) return
-    const key = `${rootId}\0${cwd}`
+    // Same normalization as `ensureBaseHead`: the baseline belongs to the
+    // checkout, not to the directory this review was pointed at.
+    const dir = (await baselineDir(cwd)) ?? cwd
+    const key = baselineKey(rootId, dir)
     try {
-      const head = await runCommand(['git', 'rev-parse', '--verify', 'HEAD'], cwd, signal, 4096)
+      const head = await runCommand(['git', 'rev-parse', '--verify', 'HEAD'], dir, signal, 4096)
       if (head.exitCode === 0 && head.stdout.trim().length > 0) {
         rememberBaseHead(key, head.stdout.trim())
         baseSnapshots.delete(key)
         return
       }
-      const inGit = await runCommand(['git', 'rev-parse', '--is-inside-work-tree'], cwd, signal, 1024)
+      const inGit = await runCommand(['git', 'rev-parse', '--is-inside-work-tree'], dir, signal, 1024)
       if (inGit.exitCode === 0) return
     } catch {
       // Not a git checkout (or git is missing); fall through to the snapshot.
@@ -1141,29 +1212,47 @@ export function apply(ctx, config = {}) {
     // Fail closed: `trusted` requires positive Git provenance. A non-Git
     // directory, a missing git binary or a failing command cannot prove the
     // file was not written by this task, so its executable/ignore rules stay off.
+    //
+    // "No baseline" is not trust (V1-FIX-01). The previous revision answered
+    // `trusted = true` whenever `baseHead` was unknown, so a task that committed
+    // a `.dsh-agy.json` edit at the repository root and then reviewed from a
+    // subdirectory — whose key never held a baseline — had that file accepted as
+    // policy. Without a baseline there is no way to prove the file predates the
+    // task, so the rules are dropped and the warning says so.
     let trusted = false
-    try {
-      const status = await runCommand(
-        ['git', ...GIT_QUOTEPATH, 'status', '--porcelain', '-uall', '--', '.dsh-agy.json'],
-        root,
-        exec.signal,
-        4096,
-      )
-      if (status.exitCode === 0 && status.stdout.trim().length === 0) {
-        if (typeof baseHead === 'string') {
+    // No baseline means no provenance either: the task may have committed the
+    // edit, and the review directory alone cannot prove otherwise.
+    let provenance = 'no-task-baseline'
+    if (typeof baseHead === 'string') {
+      provenance = 'git-failed'
+      try {
+        const status = await runCommand(
+          ['git', ...GIT_QUOTEPATH, 'status', '--porcelain', '-uall', '--', '.dsh-agy.json'],
+          root,
+          exec.signal,
+          4096,
+        )
+        if (status.exitCode === 0 && status.stdout.trim().length === 0) {
           const since = await runCommand(
             ['git', ...GIT_QUOTEPATH, '--no-pager', 'diff', '--name-only', baseHead, '--', '.dsh-agy.json'],
             root,
             exec.signal,
             4096,
           )
-          trusted = since.exitCode === 0 && since.stdout.trim().length === 0
+          if (since.exitCode === 0) {
+            trusted = since.stdout.trim().length === 0
+            provenance = trusted ? 'clean' : 'changed-since-baseline'
+          } else {
+            provenance = 'git-failed'
+          }
         } else {
-          trusted = true
+          // A non-zero exit is a broken probe, not a dirty file: reporting
+          // "dirty" for a failed `git status` names the wrong cause.
+          provenance = status.exitCode === 0 ? 'dirty' : 'git-failed'
         }
+      } catch {
+        provenance = 'git-failed'
       }
-    } catch {
-      trusted = false
     }
     if (trusted) return { ...loaded, root, trusted: true }
     return {
@@ -1172,7 +1261,7 @@ export function apply(ctx, config = {}) {
       trusted: false,
       warnings: [
         ...loaded.warnings,
-        '.dsh-agy.json could not be proven unchanged by this task (no clean Git provenance); its preflight, ignore and downweight rules are not applied',
+        `.dsh-agy.json could not be proven unchanged by this task (${provenance}); its preflight, ignore and downweight rules are not applied`,
       ],
     }
   }
@@ -2254,9 +2343,20 @@ export function apply(ctx, config = {}) {
         }
 
         // Reuse the conversation only when enabled, same cwd, and under turn cap.
+        //
+        // `turns` is the max of two counters (V1-FIX-04): some CLI builds report
+        // `num_turns` as the conversation's cumulative total while others report
+        // the turn count of the single `--print` call (always 1). Either counter
+        // reaching the cap must rotate, so the larger of the two is used — an
+        // `invocations`-only reading would keep resuming a conversation whose
+        // reported turn count is already over the limit.
         const key = rootId
         const known = reuseConversations && key !== undefined ? conversations.get(key) : undefined
-        let resume = known !== undefined && known.cwd === cwd && known.turns < maxConversationTurns ? known.id : undefined
+        const counterOf = (value) => (typeof value === 'number' && Number.isFinite(value) ? value : 0)
+        const turnsUsed = known === undefined
+          ? 0
+          : Math.max(counterOf(known.turns), counterOf(known.invocations))
+        let resume = known !== undefined && known.cwd === cwd && turnsUsed < maxConversationTurns ? known.id : undefined
         if (key !== undefined && resume === undefined) {
           forgetConversation(key)
           syncOrchestration(key)
@@ -2407,15 +2507,45 @@ export function apply(ctx, config = {}) {
           if (result.status !== undefined && result.status !== 'SUCCESS') {
             throw new Error(`agy reported ${result.status}: ${summarise(result.response || output.stderr, 2000)}`)
           }
+          // A resumed call reports the whole conversation's cumulative usage on
+          // current CLI builds, so only the difference from the watermark
+          // recorded for that same conversation belongs to this call
+          // (V1-FIX-06). The watermark lives on the conversation entry, which is
+          // already persisted, so a restart does not re-count either.
+          const priorConversation = key === undefined ? undefined : conversations.get(key)
+          const cumulative = tokenSummary(result.usage)
+          const continued = priorConversation !== undefined
+            && resume !== undefined
+            && priorConversation.id === result.conversationId
+          const accountedUsage = netUsage(result.usage, continued ? priorConversation.usage : undefined)
+          // A continued call that reports no usage must not drop the watermark:
+          // the next resumed call would then lack a baseline and count the whole
+          // cumulative total again.
+          const nextWatermark = cumulative ?? (continued ? priorConversation.usage : undefined)
           if (reuseConversations && key !== undefined && typeof result.conversationId === 'string') {
+            const priorCalls = continued
+              ? (typeof priorConversation.invocations === 'number' && Number.isFinite(priorConversation.invocations)
+                ? priorConversation.invocations
+                : (typeof priorConversation.turns === 'number' ? priorConversation.turns : 0))
+              : 0
+            const invocations = priorCalls + 1
+            const reportedTurns = typeof result.numTurns === 'number' && Number.isFinite(result.numTurns)
+              ? result.numTurns
+              : 0
             rememberConversation(key, {
               id: result.conversationId,
-              turns: typeof result.numTurns === 'number' ? result.numTurns : 1,
+              // Whichever reading of `num_turns` this CLI build uses, the larger
+              // of the two counters reaches `maxConversationTurns` in time.
+              turns: Math.max(invocations, reportedTurns),
+              invocations,
               cwd,
+              // The cumulative counters of the whole conversation: what the next
+              // resumed call subtracts from what it reports.
+              ...nextWatermark === undefined ? {} : { usage: nextWatermark },
             })
           }
           if (rootId !== undefined) {
-            recordSpend(rootId, result.usage)
+            recordSpend(rootId, accountedUsage)
             // Publish at once so the panel's "续接 N/12 轮" counts the turn that
             // just happened, and the spend it reports includes that turn.
             syncOrchestration(rootId)
@@ -2423,9 +2553,9 @@ export function apply(ctx, config = {}) {
           // Shape the tool's return value here rather than in a shared helper:
           // `model`, `effort` and `costLine` are per-call, so a helper outside this
           // closure would have to take four parameters to do the same job.
-          const usage = result.usage === undefined ? undefined : JSON.stringify(result.usage)
+          const usage = accountedUsage === undefined ? undefined : JSON.stringify(accountedUsage)
           const cost = rootId === undefined ? undefined : costLine(rootId)
-          const tokens = tokenSummary(result.usage)
+          const tokens = tokenSummary(accountedUsage)
           const answer = typeof result.response === 'string' && result.response.length > 0 ? result.response : raw
           const plain = summarise(answer)
           // An empty answer with no structured output is a failure the caller
@@ -2619,8 +2749,13 @@ export function apply(ctx, config = {}) {
       if (args.cwd !== undefined) args = { ...args, cwd }
       const rootId = exec.agent === undefined ? undefined : rootIdOf(exec.agent)
       const gate = rootId === undefined ? undefined : gateOf(rootId)
-      const baseHead = rootId === undefined ? undefined : baseHeads.get(`${rootId}\0${cwd}`)
-      const baseSnapshot = rootId === undefined ? undefined : baseSnapshots.get(`${rootId}\0${cwd}`)
+      // The baseline is keyed by the checkout, not by this directory
+      // (V1-FIX-01), so a review of a subdirectory still sees the commits the
+      // task made at the repository root.
+      const baseline = rootId === undefined ? undefined : await baselineDir(cwd)
+      const baseHead = rootId === undefined ? undefined : readBaseHead(rootId, baseline, cwd)
+      const baseSnapshot = rootId === undefined ? undefined : baseSnapshots.get(`${rootId}\0${baseline ?? cwd}`)
+        ?? baseSnapshots.get(`${rootId}\0${cwd}`)
       // Repository policy (FEAT-04). Loaded before the diff so its ignore and
       // downweight globs can shape collection, and dropped when the change
       // touches the file itself.
@@ -2777,7 +2912,14 @@ export function apply(ctx, config = {}) {
         && scope === 'diff'
         && isTierEnabled(rootId, 'consult') && isTierEnabled(rootId, 'review')
       const adaptive = adaptiveAllowed
-        ? classifyAdaptiveReview(collected, { enabled: true, maxLines: reviewPolicy.adaptiveMaxLines })
+        ? classifyAdaptiveReview(collected, {
+            enabled: true,
+            // Source code needs its own opt-in (V1-FIX-02): few lines is not
+            // low risk, and the docs branch has its own size ceiling.
+            tinyCode: reviewPolicy.adaptiveTinyCode === true,
+            maxLines: reviewPolicy.adaptiveMaxLines,
+            docsMaxLines: reviewPolicy.adaptiveDocsMaxLines,
+          })
         : { eligible: false }
       const adaptiveLabel = adaptive.eligible ? `consult (${adaptive.reason})` : undefined
 

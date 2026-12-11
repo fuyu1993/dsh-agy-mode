@@ -454,7 +454,9 @@ test('usageFromEvents recovers cached share and thinking from the newest footer 
     { type: 'tool/call', data: { callId: 'r1', name: 'agy_review', arguments: '{}' }, time: 5 },
     { type: 'tool/result', data: { message: { toolCallId: 'r1', content: [{ type: 'text', text: 'agy review: PASS\n\nscope: diff · agy so far: 2 call(s), 2.0k in (50% cached), 40 out, 2.5k thinking' }] } }, time: 6 },
   ]
-  assert.deepEqual(usageFromEvents(events), { calls: 2, input: 2000, output: 40, cached: 1000, thinking: 2500 })
+  // `Y% cached` now means cached/(input+cached), so 50% of a 2.0k uncached
+  // input recovers 2.0k cached (V1-FIX-05).
+  assert.deepEqual(usageFromEvents(events), { calls: 2, input: 2000, output: 40, cached: 2000, thinking: 2500 })
 })
 
 test('plan history is kept and derives from events when no record exists', () => {
