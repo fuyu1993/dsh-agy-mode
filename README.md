@@ -77,6 +77,8 @@
 
 需要本机已装好并登录 `agy`（`agy --version` 有输出、`agy models` 能列模型）。
 
+支持的 DSH 版本写在 `engines.dsh`：`>=0.2.3-alpha.3 <0.3.0-0 || >=0.3.0-alpha.0 <0.4.0-0`。下界取 `0.2.3-alpha.3` 是因为预设里的 `tool-document` 行从这个版本才开始发布（`0.2.3-alpha.2` 及更早还是 `tool-office`，装了会在加载时找不到包）；上界停在 `0.4.0` 之前，因为 `0.4` 的插件接口尚未验证。运行中的版本不满足这个范围时，DSH 会直接跳过整个 bundle，插件页表现为未生效。
+
 ```bash
 # 从 npm 安装（推荐：插件页会显示「版本」栏，可查看并升级到新版本）
 dsh plugin --profile <你的 profile> add dsh-agy-mode
