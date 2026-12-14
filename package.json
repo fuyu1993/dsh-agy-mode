@@ -1,6 +1,6 @@
 {
   "name": "dsh-agy-mode",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "type": "module",
   "description": "反重力规划模式：本机反重力 CLI（agy）负责规划、评审与质量签收，DSH 负责执行。三档模型、子代理预算与任务状态持久化，仓库级 .dsh-agy.json 与一键场景、实时活动与人工控制、评审前本地预检、自适应快审与成本护栏，右侧栏编排面板可回看计划版本与问题演进。",
   "license": "MIT",
@@ -32,7 +32,9 @@
     "check:drift": "node scripts/check-preset-drift.mjs",
     "prepublishOnly": "node --test",
     "release": "scripts/release.sh",
-    "release:check": "scripts/release.sh --dry-run"
+    "release:check": "scripts/release.sh --dry-run",
+    "sync:client": "node scripts/sync-client-shared.mjs",
+    "check:client": "node scripts/sync-client-shared.mjs --check"
   },
   "exports": {
     ".": "./config.js",
@@ -51,7 +53,9 @@
     "./planner": "./index.js",
     "./stream-parser": "./stream-parser.js",
     "./state-store": "./state-store.js",
-    "./repo-config": "./repo-config.js"
+    "./repo-config": "./repo-config.js",
+    "./shared": "./shared.js",
+    "./review-parser": "./review-parser.js"
   },
   "files": [
     "scripts",
@@ -74,7 +78,9 @@
     "icon.svg",
     "package.json",
     "state-store.js",
-    "repo-config.js"
+    "repo-config.js",
+    "shared.js",
+    "review-parser.js"
   ],
   "dependencies": {
     "@deepseek-ai/schemastery": "^3.18.5"

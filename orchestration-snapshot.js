@@ -21,7 +21,15 @@
  */
 
 import { effectiveTier, evaluateCostGuard } from './config-model.js'
-import { MAX_PLAN_HISTORY, normalizeFindings, snapshotGate } from './orchestration-store.js'
+import { parseReviewTextCore } from './review-parser.js'
+import {
+  MAX_PLAN_HISTORY,
+  normalizeFindings,
+  normalizeRepoPolicy,
+  reviveGate,
+  snapshotGate,
+} from './orchestration-store.js'
+import { MUTATING_TOOLS } from './shared.js'
 
 /** How many events at the tail of the log are inspected. */
 export const MAX_EVENT_TAIL = 800
@@ -39,9 +47,6 @@ export const MAX_REVIEW_FINDINGS = 12
 export const MAX_DERIVED_PLAN_CHARS = 12_000
 /** How many checklist entries the panel lists. */
 export const MAX_TODOS = 20
-
-/** Tools that change the workspace, so an unreviewed call dirties the gate. */
-const MUTATING_TOOLS = new Set(['write', 'edit', 'apply_patch', 'str_replace_editor', 'bash', 'pwsh', 'terminal_send'])
 
 /** Argument fields worth showing as a step's one-line brief, best first. */
 const BRIEF_FIELDS = ['prompt', 'work', 'requirements', 'command', 'description', 'file_path', 'path', 'pattern', 'query', 'url']
@@ -245,77 +250,15 @@ export function buildSteps(windowEvents, options = {}) {
  *
  * The renderer is the only shape the event log keeps: the structured value is
  * replaced by its text before it is persisted, so a restarted panel reads the
- * same lines the model read.
+ * same lines the model read. The parsing itself lives in `review-parser.js`
+ * because the chat tool card needs the same rules and its copy had already
+ * drifted (CHORE-01); the server variant is the one that moves a trailing
+ * `(file:line)` into `file`/`line`.
  *
  * @param rawText - the tool result text.
  */
 export function parseReviewText(rawText) {
-  const lines = String(rawText ?? '').split(/\r?\n/)
-  // The rendered text may open with a preflight line (`✓ pnpm test in 3.2s`)
-  // before the verdict header. Anchoring on line 0 made every preflight-bearing
-  // review unparseable, which silently dropped the verdict from the event-log
-  // fallback. Find the header wherever it sits, then read the rest after it.
-  const headIndex = lines.findIndex(line => /^agy review:\s*(?:PASS|FAIL)\b/i.test(line))
-  const head = lines[headIndex === -1 ? 0 : headIndex] ?? ''
-  let verdict
-  let round
-  if (/^agy review:\s*PASS with notes/i.test(head)) verdict = 'pass_with_notes'
-  else if (/^agy review:\s*PASS\b/i.test(head)) verdict = 'pass'
-  else if (/^agy review:\s*FAIL\b/i.test(head)) verdict = 'fail'
-  const roundMatch = /\(round (\d+)\)/.exec(head)
-  if (roundMatch !== null) round = Number(roundMatch[1])
-
-  const findings = []
-  const summaryLines = []
-  let current
-  let seenFinding = false
-  let foot = ''
-  for (let index = (headIndex === -1 ? 0 : headIndex) + 1; index < lines.length; index += 1) {
-    const line = lines[index]
-    const findingMatch = /^- \[(blocker|major|minor|nit)\]\s+(.+)$/i.exec(line)
-    if (findingMatch !== null) {
-      seenFinding = true
-      current = { severity: findingMatch[1].toLowerCase(), problem: findingMatch[2].trim() }
-      findings.push(current)
-      continue
-    }
-    const fixMatch = /^\s+fix:\s+(.+)$/i.exec(line)
-    if (fixMatch !== null) {
-      if (current !== undefined) current.fix = fixMatch[1].trim()
-      continue
-    }
-    if (/^scope:\s+/i.test(line)) {
-      foot = line.trim()
-      continue
-    }
-    if (/^Fix every blocker and major/i.test(line)) continue
-    // A soft-budget warning is appended below the verdict, not part of the
-    // review prose: folding it into the summary would show it as agy's words.
-    if (/^⚠\s*agy budget warning:/i.test(line)) continue
-    if (!seenFinding && line.trim().length > 0) summaryLines.push(line.trim())
-  }
-  // `renderReview` appends the location as `- [major] problem (file:12)`;
-  // a finding whose location carries no line still parses as `- [minor] problem (file.js)`.
-  // A trailing parenthetical only counts as a location when it looks like a
-  // path and (for the line form) ends in `:digits` — otherwise it is prose
-  // such as `- [minor] Missing check (edge case)` and stays in the problem.
-  const looksLikePath = token => /^\S+$/.test(token) && (token.includes('/') || token.includes('\\') || /\.[A-Za-z0-9]{1,10}(?::\d+)?$/.test(token))
-  for (const finding of findings) {
-    const located = /^(.*)\s\(([^()]+?)(?::(\d+))?\)$/.exec(finding.problem)
-    if (located === null) continue
-    if (located[3] === undefined && !looksLikePath(located[2])) continue
-    finding.problem = located[1]
-    finding.file = located[2]
-    if (located[3] !== undefined) finding.line = Number(located[3])
-  }
-  return {
-    ...verdict === undefined ? {} : { verdict },
-    head,
-    summary: summaryLines.join(' '),
-    findings,
-    ...foot.length === 0 ? {} : { foot },
-    ...round === undefined ? {} : { round },
-  }
+  return parseReviewTextCore(rawText, { extractLocation: true })
 }
 
 /**
@@ -860,6 +803,8 @@ export function resolveDelegation(input = {}) {
  * @param input.maxRounds - the configured review round cap.
  * @param input.requireReview - whether the closing turn is policed.
  * @param input.conversation - the task's reusable agy conversation, if any.
+ * @param input.persistedGate - the gate the durable state kept, used only when
+ *   the live record carries none (a panel opened before the preset remounted).
  * @param input.now - clock override for tests.
  */
 export function buildOrchestrationSnapshot(input = {}) {
@@ -908,9 +853,16 @@ export function buildOrchestrationSnapshot(input = {}) {
   // footer shows. It never blocks a call.
   const costGuard = evaluateCostGuard(usage, defaults?.guardrails ?? {})
 
-  let gate = normalizeGate(record?.gate, { maxRounds: input.maxRounds, requireReview: effectiveRequireReview })
+  const gateOptions = { maxRounds: input.maxRounds, requireReview: effectiveRequireReview }
+  let gate = normalizeGate(record?.gate, gateOptions)
+  if (gate === undefined && input.persistedGate !== undefined) {
+    // V1-REL-01: the durable gate outlives the process. It is the runtime's own
+    // verdict, not a re-derivation from the event log, so it carries no
+    // `derived` badge.
+    gate = normalizeGate(reviveGate(input.persistedGate), gateOptions)
+  }
   if (gate === undefined) {
-    gate = gateFromEvents(events, { maxRounds: input.maxRounds, requireReview: effectiveRequireReview })
+    gate = gateFromEvents(events, gateOptions)
     // A fallback that produced nothing is not a derived gate: claiming one made
     // a brand-new session show "来自会话日志" for a gate nobody ever issued.
     derived.gate = gate !== undefined
@@ -959,6 +911,9 @@ export function buildOrchestrationSnapshot(input = {}) {
     ...usage === undefined ? {} : { usage },
     ...costGuard === undefined ? {} : { costGuard },
     budget,
+    ...record?.repoPolicy === undefined || record?.repoPolicy === null
+      ? {}
+      : { repoPolicy: normalizeRepoPolicy(record.repoPolicy) },
     derived,
     updatedAt: typeof input.now === 'number' ? input.now : Date.now(),
   }

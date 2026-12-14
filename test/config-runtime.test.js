@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -137,4 +137,50 @@ test('persistence is opt-in and survives a remount when enabled', () => {
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
+})
+
+test('doctor finds .dsh-agy.json at the checkout root and reports the live task status (V1-UX-03)', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-agy-doctor-repo-'))
+  try {
+    // Only the marker matters to the ancestor walk; no git binary is spawned.
+    mkdirSync(join(dir, '.git'))
+    const sub = join(dir, 'packages', 'a')
+    mkdirSync(sub, { recursive: true })
+    writeFileSync(join(dir, '.dsh-agy.json'), JSON.stringify({ rubric: ['no deps'], ignoreGlobs: ['vendor/**'] }))
+
+    const { runtime } = mount({ spawn: () => ({ exitCode: 0, stdout: '', stderr: '' }) })
+    const report = await runtime.doctor({ cwd: sub })
+    assert.equal(report.repoConfig.present, true)
+    assert.deepEqual(report.repoConfig.fields.sort(), ['ignoreGlobs', 'rubric'])
+    // Before any review, the doctor can only say what is on disk.
+    assert.equal(report.repoConfig.status, undefined)
+
+    // After a review, the runtime's verdict outranks a fresh read: only it knows
+    // whether this task's change touched the file.
+    runtime.runtimeState.syncRoot('root-rp', {
+      repoPolicy: {
+        status: 'degraded',
+        trusted: false,
+        provenance: 'changed-since-baseline',
+        warnings: ['the file could not be proven unchanged'],
+      },
+    })
+    const live = await runtime.doctor({ cwd: sub, rootId: 'root-rp' })
+    assert.equal(live.repoConfig.status, 'degraded')
+    assert.equal(live.repoConfig.provenance, 'changed-since-baseline')
+    assert.deepEqual(live.repoConfig.warnings, ['the file could not be proven unchanged'])
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('doctor says the repository policy is disabled rather than absent (V1-UX-03)', async () => {
+  const { runtime } = mount({
+    config: { allowRepoConfig: false },
+    spawn: () => ({ exitCode: 0, stdout: '', stderr: '' }),
+  })
+  const report = await runtime.doctor({ cwd: process.cwd() })
+  // A `.dsh-agy.json` may well exist here; with the switch off it is irrelevant,
+  // and "—" would suggest the checkout has no policy at all.
+  assert.deepEqual(report.repoConfig, { present: false, disabled: true })
 })

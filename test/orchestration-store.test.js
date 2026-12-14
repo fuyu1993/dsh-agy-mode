@@ -6,6 +6,8 @@ import {
   MAX_REVIEWS,
   createOrchestrationStore,
   normalizeFindings,
+  reviveGate,
+  serializeGate,
   snapshotGate,
 } from '../orchestration-store.js'
 import { createRuntimeState } from '../config-runtime.js'
@@ -401,4 +403,83 @@ test('a review keeps the adaptive-routing decision that produced it', () => {
     tier: 'consult',
     lines: 4,
   })
+})
+
+test('serializeGate keeps the durable half and drops in-flight and nudge state (V1-REL-01)', () => {
+  const gate = {
+    dirtyCwds: new Map([
+      ['/repo', { epoch: 3, reason: 'edit' }],
+      ['/repo/packages/a', { epoch: 4, reason: 'shell' }],
+    ]),
+    epoch: 4,
+    rounds: 2,
+    cycle: 3,
+    nudgedTurn: 7,
+    stalled: false,
+    reviews: 1,
+    unresolved: [{ severity: 'blocker', problem: 'x'.repeat(900), file: 'a.js', line: 2 }],
+    findings: [{ severity: 'minor', problem: 'nit' }],
+    accepted: { at: 1_000, reason: 'shipped' },
+  }
+  const persisted = serializeGate(gate)
+  assert.deepEqual(persisted.dirtyCwds.map(entry => entry[0]), ['/repo', '/repo/packages/a'])
+  assert.equal(persisted.rounds, 2)
+  assert.equal(persisted.cycle, 3)
+  assert.equal(persisted.stalled, false)
+  assert.equal(persisted.epoch, 4)
+  assert.equal('reviews' in persisted, false)
+  assert.equal('nudgedTurn' in persisted, false)
+  // The finding text is bounded, so a runaway description cannot bloat the file.
+  assert.ok(persisted.unresolved[0].problem.length <= 401)
+  assert.deepEqual(persisted.accepted, { at: 1_000, reason: 'shipped' })
+
+  const revived = reviveGate(persisted)
+  assert.ok(revived.dirtyCwds instanceof Map)
+  assert.equal(revived.dirtyCwds.size, 2)
+  // A fresh process has nothing in flight and nothing nudged.
+  assert.equal(revived.reviews, 0)
+  assert.equal(revived.nudgedTurn, undefined)
+  assert.equal(revived.unresolved[0].severity, 'blocker')
+  assert.equal(revived.findings[0].problem, 'nit')
+  // And the summary the panel reads still says the gate is shut.
+  const summary = snapshotGate(revived, { maxRounds: 3, requireReview: true })
+  assert.equal(summary.state, 'fail')
+  assert.equal(summary.rounds, 2)
+  assert.equal(summary.unresolved.length, 1)
+})
+
+test('syncRoot bounds the published repo policy and lets null clear it (V1-UX-03)', () => {
+  const store = createOrchestrationStore()
+  store.syncRoot('root-1', {
+    repoPolicy: {
+      status: 'trusted',
+      present: true,
+      fields: Array.from({ length: 12 }, (_, index) => `f${index}`),
+      warnings: Array.from({ length: 9 }, (_, index) => `warning ${index}`),
+      ignoredPaths: -3,
+    },
+  })
+  const record = store.getRecord('root-1')
+  // The config route and the doctor read this copy directly, so the caps must
+  // hold at write time, not only when the panel snapshot is assembled.
+  assert.equal(record.repoPolicy.fields.length, 8)
+  assert.equal(record.repoPolicy.warnings.length, 6)
+  assert.equal(record.repoPolicy.ignoredPaths, 0)
+  assert.equal(record.repoPolicy.status, 'trusted')
+
+  store.syncRoot('root-1', { repoPolicy: null })
+  assert.equal(store.getRecord('root-1').repoPolicy, null)
+})
+
+test('reviveGate tolerates a truncated or foreign document entry (V1-REL-01)', () => {
+  assert.equal(reviveGate(undefined), undefined)
+  assert.equal(reviveGate(null), undefined)
+  const revived = reviveGate({ dirtyCwds: [['/repo', {}], 'nonsense', , ['/other', { epoch: 'x' }]], rounds: -4, cycle: 0 })
+  // Two well-formed pairs survive; the string and the hole are dropped.
+  assert.equal(revived.dirtyCwds.size, 2)
+  assert.equal(revived.dirtyCwds.get('/other').epoch, 0)
+  assert.equal(revived.rounds, 0)
+  assert.equal(revived.cycle, 1)
+  assert.equal(revived.unresolved, undefined)
+  assert.equal(snapshotGate(revived).state, 'dirty')
 })

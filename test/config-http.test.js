@@ -383,3 +383,41 @@ test('the manual doctor requires POST, same origin and a Host implementation', a
     assert.equal((await response.json()).error, 'unavailable')
   }, { ctx, configBridge: makeBridge({}) })
 })
+
+test('the config payload carries what the task repo policy did, when known (V1-UX-03)', async () => {
+  const config = {}
+  const runtimeState = createRuntimeState()
+  const bridge = makeBridge(config, runtimeState)
+  const sessions = makeSessions()
+  const ctx = {
+    get(name) {
+      if (name === 'sessions') return { get: id => sessions.get(id) }
+      if (name === 'workingDirectory') return { get: () => undefined }
+      return undefined
+    },
+  }
+  // Never reviewed: the dialog must be able to tell "no review yet" (null) from
+  // "the checkout has no policy" (an absent-summary object).
+  runtimeState.syncRoot('sess-active', {
+    repoPolicy: {
+      status: 'degraded',
+      present: true,
+      trusted: false,
+      provenance: 'dirty',
+      warnings: ['the file could not be proven unchanged (dirty)'],
+    },
+  })
+  await withServer(async ({ base }) => {
+    const reviewed = await (await fetch(`${base}/config?sessionId=sess-active`)).json()
+    assert.equal(reviewed.session.repoPolicy.status, 'degraded')
+    assert.equal(reviewed.session.repoPolicy.provenance, 'dirty')
+    assert.deepEqual(reviewed.session.repoPolicy.warnings, ['the file could not be proven unchanged (dirty)'])
+
+    const neverReviewed = await (await fetch(`${base}/config?sessionId=sess-untouched`)).json()
+    assert.equal(neverReviewed.session.repoPolicy, null)
+  }, { ctx, configBridge: bridge })
+
+  // A summary the runtime never published reads as null, not as an empty object.
+  runtimeState.syncRoot('sess-active', { repoPolicy: null })
+  assert.equal(runtimeState.getRecord('sess-active').repoPolicy, null)
+})

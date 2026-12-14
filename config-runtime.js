@@ -19,6 +19,7 @@ import { createOrchestrationStore } from './orchestration-store.js'
 import { createOrchestrationHandler } from './orchestration-http.js'
 import { readRepoConfig } from './repo-config.js'
 import { createStateStore, resolveStateFile } from './state-store.js'
+import { MAX_TRACKED_ROOTS, boundedSet, findRepoRootSync } from './shared.js'
 
 /** Profile entry id; also the settings namespace the page reads. */
 export const ENTRY_ID = 'agy-planner-config'
@@ -30,17 +31,7 @@ export const DEFAULTS_SERVICE = 'agyModeDefaults'
 export const RUNTIME_STATE_SERVICE = 'agyRuntimeState'
 
 /** Maximum tracked task roots in the shared runtime state. */
-const MAX_RUNTIME_ROOTS = 200
-
-function boundedSet(map, key, value, maxEntries = MAX_RUNTIME_ROOTS) {
-  if (map.has(key)) map.delete(key)
-  map.set(key, value)
-  while (map.size > maxEntries) {
-    const oldest = map.keys().next().value
-    if (oldest === undefined) break
-    map.delete(oldest)
-  }
-}
+const MAX_RUNTIME_ROOTS = MAX_TRACKED_ROOTS
 
 /**
  * Create the shared Host-level per-task override store.
@@ -94,6 +85,11 @@ export function createRuntimeState(options = {}) {
     getConversation: rootId => store.getConversation(rootId),
     setConversation: (rootId, value) => store.setConversation(rootId, value),
     deleteConversation: rootId => store.deleteConversation(rootId),
+    // Review-gate state, so a restart in the middle of a rejected task does not
+    // reopen the closing gate (V1-REL-01).
+    getGate: rootId => store.getGate(rootId),
+    setGate: (rootId, value) => store.setGate(rootId, value),
+    deleteGate: rootId => store.deleteGate(rootId),
     getBaseHead: key => store.getBaseHead(key),
     setBaseHead: (key, value) => store.setBaseHead(key, value),
     getSpend: rootId => store.getSpend(rootId),
@@ -376,12 +372,56 @@ export function mountConfig(ctx, config = {}, options = {}) {
           : { status: 'error', message: text.trim().slice(0, 800) }
       }
       if (options.cwd !== undefined) {
-        const repo = await readRepoConfig(options.cwd)
-        report.repoConfig = {
-          present: repo.config !== undefined,
-          path: repo.path,
-          ...repo.config === undefined ? {} : { fields: Object.keys(repo.config) },
-          ...Array.isArray(repo.warnings) && repo.warnings.length > 0 ? { warnings: repo.warnings } : {},
+        // The repository policy lives at the checkout root, so a session whose
+        // cwd is a subdirectory must still find it — and the answer has to agree
+        // with what `agy_review` actually loaded (V1-UX-03).
+        const allowRepoConfig = readAllConfig(config).repo.allowRepoConfig !== false
+        if (!allowRepoConfig) {
+          report.repoConfig = { present: false, disabled: true }
+        } else {
+          // Same lookup order as `loadReviewRepoPolicy`: the review directory
+          // first, then the nearest checkout root. Reading the root first would
+          // report a root-level policy for a workspace that deliberately has its
+          // own (or none).
+          let root = options.cwd
+          let repo = await readRepoConfig(root)
+          if (repo.config === undefined && !(Array.isArray(repo.warnings) && repo.warnings.length > 0)) {
+            const repoRoot = findRepoRootSync(options.cwd)
+            if (repoRoot !== undefined && repoRoot !== options.cwd) {
+              const fromRoot = await readRepoConfig(repoRoot)
+              if (fromRoot.config !== undefined || (Array.isArray(fromRoot.warnings) && fromRoot.warnings.length > 0)) {
+                root = repoRoot
+                repo = fromRoot
+              }
+            }
+          }
+          // When a task already ran a review, the runtime's verdict about whether
+          // the file's rules applied is the truth; reading the file again cannot
+          // know the task's base commit.
+          const live = options.rootId === undefined
+            ? undefined
+            : runtimeState.getRecord?.(options.rootId)?.repoPolicy
+          // Keep both kinds of notice: a parse warning explains the file, the
+          // task's own warning explains whether its rules applied. Dropping the
+          // second because the first existed hid the downgrade this doctor is
+          // meant to surface.
+          const warnings = [...new Set([
+            ...Array.isArray(repo.warnings) ? repo.warnings : [],
+            ...live === undefined || live === null || !Array.isArray(live.warnings) ? [] : live.warnings,
+          ])]
+          report.repoConfig = {
+            present: repo.config !== undefined,
+            path: repo.path,
+            ...repo.config === undefined ? {} : { fields: Object.keys(repo.config) },
+            ...warnings.length === 0 ? {} : { warnings },
+            ...live === undefined || live === null
+              ? {}
+              : {
+                  status: live.status,
+                  ...typeof live.trusted === 'boolean' ? { trusted: live.trusted } : {},
+                  ...typeof live.provenance === 'string' ? { provenance: live.provenance } : {},
+                },
+          }
         }
       }
       return report

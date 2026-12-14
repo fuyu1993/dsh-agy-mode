@@ -556,3 +556,68 @@ test('a soft-budget warning never leaks into a review summary or a recovered pla
   const history = planHistoryFromEvents(events)
   assert.equal(history[0].text, 'Plan text')
 })
+
+test('a persisted gate is served when the live record carries none (V1-REL-01)', () => {
+  const snapshot = buildOrchestrationSnapshot({
+    sessionId: 'sess-persisted',
+    preset: 'agy',
+    events: [],
+    record: { sessionId: 'sess-persisted' },
+    defaults: { tiers: {}, delegation: { allow: true, maxChildren: 2, maxDepth: 1 } },
+    maxRounds: 3,
+    requireReview: true,
+    persistedGate: {
+      epoch: 2,
+      rounds: 2,
+      cycle: 2,
+      stalled: false,
+      dirtyCwds: [],
+      unresolved: [{ severity: 'major', problem: 'still broken' }],
+    },
+  })
+  assert.equal(snapshot.gate.state, 'fail')
+  assert.equal(snapshot.gate.rounds, 2)
+  assert.equal(snapshot.gate.unresolved.length, 1)
+  // The durable gate is the runtime's own verdict, not a re-derivation from the
+  // event log, so the panel must not badge it as derived.
+  assert.equal(snapshot.derived.gate, false)
+  assert.equal(snapshot.gate.requireReview, true)
+})
+
+test('the panel snapshot forwards a bounded repository-policy summary (V1-UX-03)', () => {
+  const snapshot = buildOrchestrationSnapshot({
+    sessionId: 'sess-policy',
+    preset: 'agy',
+    events: [],
+    record: {
+      sessionId: 'sess-policy',
+      repoPolicy: {
+        status: 'trusted',
+        present: true,
+        trusted: true,
+        provenance: 'clean',
+        fields: ['rubric', 'focus', 'ignoreGlobs', 'downweightGlobs', 'preflightCommand', 'extra1', 'extra2', 'extra3', 'extra4'],
+        ignoreGlobsCount: 2,
+        ignoredPaths: 4,
+        preflightActive: true,
+        warnings: Array.from({ length: 9 }, (_, index) => `warning ${index}`),
+      },
+    },
+    defaults: { tiers: {}, delegation: { allow: true, maxChildren: 2, maxDepth: 1 } },
+  })
+  assert.equal(snapshot.repoPolicy.status, 'trusted')
+  // The record is polled every two seconds; the summary is bounded on the way out.
+  assert.equal(snapshot.repoPolicy.fields.length, 8)
+  assert.equal(snapshot.repoPolicy.warnings.length, 6)
+  assert.equal(snapshot.repoPolicy.ignoredPaths, 4)
+  assert.equal(snapshot.repoPolicy.preflightActive, true)
+
+  const none = buildOrchestrationSnapshot({
+    sessionId: 'sess-none',
+    preset: 'agy',
+    events: [],
+    record: { sessionId: 'sess-none' },
+    defaults: { tiers: {}, delegation: { allow: true, maxChildren: 2, maxDepth: 1 } },
+  })
+  assert.equal('repoPolicy' in none, false)
+})

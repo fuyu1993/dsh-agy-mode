@@ -31,6 +31,9 @@ import { createHash } from 'node:crypto'
 
 import { inspectSession, readJsonBody, rejectionFor, rootSessionIdOf, sameOrigin, sendJson } from './config-http.js'
 import { buildOrchestrationSnapshot, readSessionEvents } from './orchestration-snapshot.js'
+// CHORE-02: one implementation, shared with the preset runtime's delegation guard.
+import { liveDescendants } from './shared.js'
+export { liveDescendants }
 
 /** Exact path of the panel's snapshot route. */
 export const ORCHESTRATION_PATH = '/api/agy-mode/orchestration'
@@ -48,36 +51,6 @@ function param(url, name) {
 function serviceOf(ctx, name) {
   try {
     return ctx?.get?.(name)
-  } catch {
-    return undefined
-  }
-}
-
-/**
- * How many live subagent sessions the task has.
- *
- * Returns `undefined` — not zero — when the `agents` service is not available:
- * "unknown" and "none" look the same in the panel otherwise, and a wrong zero
- * would suggest delegations were counted and found absent.
- */
-export function liveDescendants(ctx, rootId) {
-  if (typeof rootId !== 'string' || rootId.length === 0) return undefined
-  const agents = serviceOf(ctx, 'agents')
-  if (agents === undefined || typeof agents.list !== 'function') return undefined
-  try {
-    const seen = new Set([rootId])
-    for (let added = true; added;) {
-      added = false
-      for (const agent of agents.list()) {
-        const header = agent?.session?.header
-        if (header === undefined) continue
-        if (seen.has(header.id) || header.parentSession === undefined) continue
-        if (!seen.has(header.parentSession)) continue
-        seen.add(header.id)
-        added = true
-      }
-    }
-    return seen.size - 1
   } catch {
     return undefined
   }
@@ -217,6 +190,10 @@ export function createOrchestrationHandler(options) {
         // runtime publishes what it was configured with on every sync.
         maxRounds: typeof record?.maxRounds === 'number' ? record.maxRounds : undefined,
         requireReview: typeof record?.requireReview === 'boolean' ? record.requireReview : undefined,
+        // The durable gate, read only when the in-memory record has none: a
+        // panel opened right after a restart must show the task that was left
+        // blocked, not a clean slate (V1-REL-01).
+        persistedGate: typeof runtimeState?.getGate === 'function' ? runtimeState.getGate(rootId) : undefined,
       })
 
       // The revision names everything the panel polls, so it is a digest of the

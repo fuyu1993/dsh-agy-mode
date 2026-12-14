@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -106,4 +106,213 @@ test('daily stats keep seven-day windows and bounded history', () => withDir((di
   // A store loaded with an older bucket only counts it inside the week window.
   store.recordUsage('r', { calls: 1, input: 1, output: 1 })
   assert.equal(dayKey(new Date('2026-12-11T23:59:00')), '2026-12-11')
+}))
+
+test('two stores interleaving writes keep each other roots and exact additive totals (V1-REL-02)', () => withDir((dir) => {
+  const file = join(dir, 'shared.json')
+  const clock = new Date('2026-12-12T10:00:00').getTime()
+  // flushMs: 250 keeps the debounce out of the way, so each explicit `flush()`
+  // is one write and the revision numbers below mean what they say.
+  const a = createStateStore({ stateFile: file, flushMs: 250, now: () => clock })
+  const b = createStateStore({ stateFile: file, flushMs: 250, now: () => clock })
+
+  a.setRoutes('root-a', { plan: { model: 'a' } })
+  a.recordUsage('root-a', { calls: 1, input: 100, output: 10, cached: 50, thinking: 5 })
+  assert.equal(a.flush(), true)
+
+  // `b` loaded the file before `a` wrote, so its first flush sees a foreign
+  // revision and must merge rather than overwrite.
+  b.setRoutes('root-b', { plan: { model: 'b' } })
+  b.recordUsage('root-b', { calls: 1, input: 20, output: 2 })
+  assert.equal(b.flush(), true)
+  assert.deepEqual(b.getRoutes('root-a'), { plan: { model: 'a' } })
+  assert.deepEqual(b.getSpend('root-a'), { calls: 1, input: 100, output: 10, cached: 50, thinking: 5 })
+
+  // A second write from `a` adds only its own new delta on top of the disk copy:
+  // 100 + 30, never 130 + 30.
+  a.recordUsage('root-a', { calls: 1, input: 30, output: 3 })
+  assert.equal(a.flush(), true)
+  assert.deepEqual(a.getSpend('root-b'), { calls: 1, input: 20, output: 2, cached: 0, thinking: 0 })
+  assert.deepEqual(a.getSpend('root-a'), { calls: 2, input: 130, output: 13, cached: 50, thinking: 5 })
+
+  const onDisk = JSON.parse(readFileSync(file, 'utf8'))
+  assert.equal(onDisk.revision, 3)
+  assert.deepEqual(onDisk.routes.map(entry => entry[0]).sort(), ['root-a', 'root-b'])
+  const spends = Object.fromEntries(onDisk.spends)
+  assert.equal(spends['root-a'].input, 130)
+  assert.equal(spends['root-b'].input, 20)
+  const day = onDisk.dailyStats['2026-12-12']
+  assert.equal(day.calls, 3)
+  assert.equal(day.input, 150)
+  assert.equal(day.cached, 50)
+}))
+
+test('a deletion in one store is not resurrected by the other stale copy (V1-REL-02)', () => withDir((dir) => {
+  const file = join(dir, 'shared.json')
+  const a = createStateStore({ stateFile: file, flushMs: 0 })
+  const b = createStateStore({ stateFile: file, flushMs: 0 })
+  a.setConversation('root-1', { id: 'conv-1', turns: 2 })
+  assert.equal(a.flush(), true)
+  b.setConversation('root-1', { id: 'conv-1', turns: 5 })
+  assert.equal(b.flush(), true)
+  a.deleteConversation('root-1')
+  assert.equal(a.flush(), true)
+  const onDisk = JSON.parse(readFileSync(file, 'utf8'))
+  assert.deepEqual(onDisk.conversations, [])
+}))
+
+test('a corrupt document self-heals on the next flush (V1-REL-02)', () => withDir((dir) => {
+  const file = join(dir, 'broken.json')
+  writeFileSync(file, '{ not json')
+  const store = createStateStore({ stateFile: file, flushMs: 250 })
+  store.setRoutes('root-1', { plan: { model: 'm' } })
+  assert.equal(store.flush(), true)
+  const onDisk = JSON.parse(readFileSync(file, 'utf8'))
+  assert.equal(onDisk.revision, 1)
+  assert.equal(onDisk.routes[0][0], 'root-1')
+}))
+
+test('a locked Windows target is retried and replaced in place, never unlinked (V1-REL-02)', () => withDir((dir) => {
+  const file = join(dir, 'locked.json')
+  writeFileSync(file, JSON.stringify({ version: 1, revision: 1, writerId: 'other', routes: [] }))
+  const delays = []
+  const copies = []
+  let attempts = 0
+  const store = createStateStore({
+    stateFile: file,
+    flushMs: 0,
+    sleep: ms => delays.push(ms),
+    rename: (from, to) => {
+      attempts += 1
+      // The first two attempts lose to another process holding the document open.
+      if (attempts <= 2) throw Object.assign(new Error('locked'), { code: 'EPERM' })
+      return renameSync(from, to)
+    },
+    copyFile: (from, to) => {
+      copies.push([from, to])
+      return copyFileSync(from, to)
+    },
+  })
+  store.setRoutes('root-1', { plan: { model: 'm' } })
+  assert.equal(store.flush(), true)
+  assert.deepEqual(delays, [5, 15])
+  assert.equal(copies.length, 0, 'a retried rename needs no in-place copy')
+  assert.equal(JSON.parse(readFileSync(file, 'utf8')).routes[0][0], 'root-1')
+}))
+
+test('a target that stays locked falls back to an in-place copy (V1-REL-02)', () => withDir((dir) => {
+  const file = join(dir, 'stuck.json')
+  writeFileSync(file, JSON.stringify({ version: 1, revision: 1, writerId: 'other', routes: [] }))
+  let copies = 0
+  const store = createStateStore({
+    stateFile: file,
+    flushMs: 250,
+    sleep: () => {},
+    rename: () => { throw Object.assign(new Error('locked'), { code: 'EBUSY' }) },
+    copyFile: (from, to) => {
+      copies += 1
+      return copyFileSync(from, to)
+    },
+  })
+  store.setRoutes('root-1', { plan: { model: 'm' } })
+  assert.equal(store.flush(), true)
+  assert.equal(copies, 1)
+  // The document was replaced by bytes, never removed: it is present and valid.
+  assert.equal(JSON.parse(readFileSync(file, 'utf8')).routes[0][0], 'root-1')
+  store.dispose()
+}))
+
+test('a replace that loses both strategies schedules one retry off the call stack (V1-REL-02)', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-agy-retry-'))
+  try {
+    const file = join(dir, 'locked.json')
+    writeFileSync(file, JSON.stringify({ version: 1, revision: 1, writerId: 'other', routes: [] }))
+    const hooks = { locked: true }
+    const locked = () => Object.assign(new Error('locked'), { code: 'EBUSY' })
+    const store = createStateStore({
+      stateFile: file,
+      flushMs: 250,
+      sleep: () => {},
+      rename: (from, to) => {
+        if (hooks.locked) throw locked()
+        return renameSync(from, to)
+      },
+      copyFile: (from, to) => {
+        if (hooks.locked) throw locked()
+        return copyFileSync(from, to)
+      },
+    })
+    store.setRoutes('root-1', { plan: { model: 'm' } })
+    assert.equal(store.flush(), false)
+    // Still nothing written: the target was never removed, it is simply still
+    // somebody else's revision.
+    assert.equal(JSON.parse(readFileSync(file, 'utf8')).routes.length, 0)
+
+    // The lock releases before the scheduled retry fires; no second flush.
+    hooks.locked = false
+    await new Promise(resolve => setTimeout(resolve, 80))
+    assert.equal(JSON.parse(readFileSync(file, 'utf8')).routes[0][0], 'root-1')
+    store.dispose()
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('a failed write keeps its pending deltas so the next flush counts them once (V1-REL-02)', () => withDir((dir) => {
+  const file = join(dir, 'retry.json')
+  const hooks = { fail: true }
+  const store = createStateStore({
+    stateFile: file,
+    flushMs: 0,
+    rename: (from, to) => {
+      if (hooks.fail) throw Object.assign(new Error('cross-device'), { code: 'EXDEV' })
+      return renameSync(from, to)
+    },
+  })
+  store.recordUsage('root-1', { calls: 1, input: 10, output: 1 })
+  store.recordUsage('root-1', { calls: 1, input: 10, output: 1 })
+  assert.equal(store.flush(), false)
+  assert.equal(existsSync(file), false)
+
+  hooks.fail = false
+  assert.equal(store.flush(), true)
+  const onDisk = JSON.parse(readFileSync(file, 'utf8'))
+  const spend = Object.fromEntries(onDisk.spends)['root-1']
+  // Two calls counted once each — not four, which is what re-adding the local
+  // total on top of the disk copy would produce.
+  assert.equal(spend.calls, 2)
+  assert.equal(spend.input, 20)
+  assert.equal(onDisk.dailyStats[Object.keys(onDisk.dailyStats)[0]].input, 20)
+}))
+
+test('gates round-trip through the document and legacy files without them load cleanly (V1-REL-01)', () => withDir((dir) => {
+  const file = join(dir, 'gates.json')
+  const first = createStateStore({ stateFile: file, flushMs: 0 })
+  assert.equal(first.getGate('root-1'), undefined)
+  first.setGate('root-1', {
+    epoch: 4,
+    rounds: 2,
+    cycle: 3,
+    stalled: false,
+    dirtyCwds: [['/repo', { epoch: 3, reason: 'edit' }]],
+    unresolved: [{ severity: 'major', problem: 'missing test' }],
+  })
+  assert.equal(first.flush(), true)
+
+  const second = createStateStore({ stateFile: file, flushMs: 0 })
+  const gate = second.getGate('root-1')
+  assert.equal(gate.rounds, 2)
+  assert.equal(gate.cycle, 3)
+  assert.deepEqual(gate.dirtyCwds, [['/repo', { epoch: 3, reason: 'edit' }]])
+  assert.deepEqual(gate.unresolved, [{ severity: 'major', problem: 'missing test' }])
+  second.deleteGate('root-1')
+  assert.equal(second.flush(), true)
+  assert.equal(createStateStore({ stateFile: file, flushMs: 0 }).getGate('root-1'), undefined)
+
+  // A document written by 1.0.2 has no `gates` field at all; it must load.
+  const legacy = join(dir, 'legacy.json')
+  writeFileSync(legacy, JSON.stringify({ version: 1, routes: [['root-1', { plan: { model: 'm' } }]], spends: [], dailyStats: {} }))
+  const fromLegacy = createStateStore({ stateFile: legacy, flushMs: 0 })
+  assert.equal(fromLegacy.getGate('root-1'), undefined)
+  assert.deepEqual(fromLegacy.getRoutes('root-1'), { plan: { model: 'm' } })
 }))

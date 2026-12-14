@@ -457,3 +457,25 @@ test('the revision also changes when routes, defaults, live children or the mode
     assert.equal(afterMode.body.active, false)
   }, { ctx: makeCtx({ sessions, agents }), configBridge: bridge })
 })
+
+test('a restart-surviving gate is served before the preset fiber remounts (V1-REL-01)', async () => {
+  const runtimeState = createRuntimeState()
+  runtimeState.setGate('root-1', {
+    epoch: 2,
+    rounds: 2,
+    cycle: 2,
+    stalled: false,
+    dirtyCwds: [],
+    unresolved: [{ severity: 'major', problem: 'still broken' }],
+  })
+  const sessions = new Map([['root-1', makeSession([], { id: 'root-1', preset: 'agy' })]])
+  await withServer(async ({ base }) => {
+    const res = await fetch(`${base}?sessionId=root-1`)
+    assert.equal(res.status, 200)
+    const body = await res.json()
+    assert.equal(body.gate.state, 'fail')
+    assert.equal(body.gate.rounds, 2)
+    assert.equal(body.gate.unresolved[0].problem, 'still broken')
+    assert.equal(body.derived.gate, false)
+  }, { ctx: makeCtx({ sessions }), configBridge: makeBridge(CONFIG, runtimeState) })
+})

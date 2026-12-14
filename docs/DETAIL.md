@@ -17,7 +17,7 @@
 
 本包插入两行。`preset-agy` 声明与标准模式相同的 23 个插件，另加 `agy-planner`，把五个工具全部注册在 preset 内部，因此其它模式拿不到它们。
 
-纯粹的底层工具单独成文件：`agy-git.js` 放提示词预算、`git status`/diff 解析、未跟踪文件过滤与非 Git 快照，`index.js` 引入并继续对外导出。这样拆不是为了好看，而是这些辅助函数恰好都能在不装 DSH 的机器上测。
+纯粹的底层工具单独成文件：`agy-git.js` 放提示词预算、`git status`/diff 解析、未跟踪文件过滤与非 Git 快照；`shared.js` 放各处共用的 `boundedSet`、工具集合、`liveDescendants` 与向上找 `.git` 的 `findRepoRootSync`（零依赖叶子，任何服务端模块都可以引用它）；`review-parser.js` 放 `agy_review` 渲染文本的唯一解析实现，服务端直接 import，客户端由 `scripts/sync-client-shared.mjs` 生成同一段源码。`index.js` 引入并继续对外导出这些辅助函数。这样拆不是为了好看，而是这些辅助函数恰好都能在不装 DSH 的机器上测。
 
 第二行 `agy-planner-config` 位于 Host 层，只保存那些选择项——这正是插件页能编辑它们的原因：设置服务只投影 profile 的 patch 条目，而 preset 的 `plugins` 列表不是。
 
@@ -76,7 +76,7 @@ config-runtime.js（Host）─┘                 │
                         client.js（右侧栏 Tab：轮询 → 八个小节）
 ```
 
-- **共享记录**（`orchestration-store.js`）挂在 `agyRuntimeState` 上，和 `agy_routes` / `agy_delegation_budget` 用同一份对象：preset 侧写调用、计划、评审、闸门、实时活动与会话轮数，Host 侧的路由读它。记录是有上限的快照（40 次调用 / 24 轮评审 / 200 个任务根），读出去的是深拷贝，所以两侧不会通过引用互相改坏。**不落盘**——重启后由日志还原。
+- **共享记录**（`orchestration-store.js`）挂在 `agyRuntimeState` 上，和 `agy_routes` / `agy_delegation_budget` 用同一份对象：preset 侧写调用、计划、评审、闸门、实时活动、仓库策略摘要与会话轮数，Host 侧的路由读它。记录是有上限的快照（40 次调用 / 24 轮评审 / 200 个任务根），读出去的是深拷贝，所以两侧不会通过引用互相改坏。**记录本体不落盘**——重启后调用/评审/计划由日志还原；但闸门另有一份持久化的「durable half」，挂载时先水合再发布，所以重启后第一屏就能看到上一轮留下的阻塞态（见「任务状态持久化」）。
 - **快照组装**（`orchestration-snapshot.js`）是纯函数：`buildOrchestrationSnapshot({ events, record, defaults, routes, budget, … })`。内存记录在就用记录，否则从会话事件日志还原调用轨迹、评审轮次、计划与闸门，并在 `derived` 里逐项标记来源。闸门的派生版会变弱（读文件也会像改动），所以路由把 `derived.gate` 交给客户端，面板上标「来自会话日志」。
 - **路由**（`orchestration-http.js`）做两件事：`GET` 返回快照，`POST` 执行面板的手动控制。两者沿用 config 路由的鉴权（`connection.requestRejection`，没有该服务时只认 loopback），`POST` 额外做同源校验。快照带 `revision = 记录修订号-快照摘要`，`sinceRev` 相同直接回 `304`；摘要覆盖整份快照，所以记录一写（调用、闸门、活动）、席位路由/预算/默认改动、子代理增减或模式切换都会让它失效。子会话的请求会先归到任务根——一页编排只属于一个任务。参数缺 `sessionId` 是 400，会话不存在是 404，没有 bridge 是 503，没有运行时控制是 409。
 - **客户端**（`client.js`）用 `createSnapshotHub()` 做**每会话一条轮询通道**（计时器、在途请求、`revision` 与最后快照都在通道里，面板与运行中工具卡按引用订阅，最后一个订阅者离开才停表并 abort），再注册 `sidebar.right.pane.tab` 与 `.title`，`kind` 是 `agy-mode/orchestration`，`id` 是 `dsh-agy-mode/orchestration`。**不带 `guide` 条目**：右侧栏的 guide 是全局的，挂上去等于在每个模式里都广告一个本模式才能用的页面。入口只有三处模式内入口（标题栏 `◈ 编排`、`/agy` 命令首项、插件页底部按钮）。
@@ -87,13 +87,15 @@ config-runtime.js（Host）─┘                 │
 2. 页面打开后仍会读一次 `config`；已知预设不是 `agy` 时不再轮询；
 3. 若快照返回 `active: false`（例如切模式发生在页面已打开之后），页面渲染一句提示并调用标签页自己的 `close()`，不把上一个模式的编排数据留在侧边栏。
 
-八个小节的意义：**席位**（三档实际路由 + 来源，点击进快捷配置）、**质量闸门**（状态、轮数、未审目录、收尾拦截、未解决项，以及运行中活动与四个手动控制）、**agy 计划**（最近一次 plan 档答复）、**评审**（最近一轮 + 可回看的轮次串）、**清单**（`todo/write` 的最新一版）、**agy 调用**（档位、模型、耗时、token，失败可展开原始报错）、**子代理预算**（生效值、来源、在跑数量）、**步骤**（本回合工具步骤，agy 标 planner、其余标 executor）。
+八个小节的意义：**席位**（三档实际路由 + 来源，点击进快捷配置）、**质量闸门**（状态、轮数、未审目录、收尾拦截、未解决项，以及 `.dsh-agy.json` 的实际生效状态、运行中活动与四个手动控制）、**agy 计划**（最近一次 plan 档答复）、**评审**（最近一轮 + 可回看的轮次串）、**清单**（`todo/write` 的最新一版）、**agy 调用**（档位、模型、耗时、token，失败可展开原始报错）、**子代理预算**（生效值、来源、在跑数量）、**步骤**（本回合工具步骤，agy 标 planner、其余标 executor）。
 
 面板上有四个手动控制，全部只由用户点击触发：**中止运行中的 agy**、**重置 agy 会话**（旁边显示 `续接 7/12 轮`）、停下后的**接受现状放行**（记录原因，下一次真实改动会重新变脏）与**重置轮次继续修复**。实现上它们不是工具：preset 侧把 `interrupt` / `resetConversation` / `acceptStalled` / `resetRounds` 作为普通函数发布到 `agyRuntimeState.controls`，Host 路由的 `POST` 直接调用，因此模型没有可达入口，DSH 也不能自行放行。
 
 ## 任务状态持久化
 
-`state-store.js` 把任务级状态写到 `$DSH_HOME/agy-mode-state.json`（原子写、250ms 去抖、200 个任务根 / 400 条基线 / 30 天统计的裁剪）。保存的是：会话 id、轮数与调用次数（`invocations`）、该会话已计入的累计用量水位线（`usage`）、任务开始前的 HEAD、累计花费、每日用量、路由与预算覆盖、最近一次 CLI `init` 观测到的工具数。不保存闸门轮次、运行中的调用与非 Git 文件快照——前者是瞬时状态，后者是整棵树，重启后重新采样更省事。
+`state-store.js` 把任务级状态写到 `$DSH_HOME/agy-mode-state.json`（原子写、250ms 去抖、200 个任务根 / 400 条基线 / 30 天统计的裁剪）。保存的是：会话 id、轮数与调用次数（`invocations`）、该会话已计入的累计用量水位线（`usage`）、任务开始前的 HEAD、累计花费、每日用量、路由与预算覆盖、最近一次 CLI `init` 观测到的工具数，以及**质量闸门的持久化半份**（脏目录 ≤32 个、未解决项与上一轮问题 ≤12 条、轮次、验收周期、停滞与人工放行原因；1.0.3 起）。闸门不保存正在进行的审核计数与「本轮已提醒」游标：前者随旧进程一起消失，后者在重启后回合号可能复用，保存反而会吞掉本该发出的引导。运行中的调用与非 Git 文件快照仍不落盘——它们是瞬时状态或整棵树。
+
+写入是**读-合并-写**而不是整份覆盖（1.0.3）：同一 profile 的两个 DSH 窗口可以共用一个 `$DSH_HOME`，所以文档带单调 `revision` 与本实例 `writerId` 来识别「别人改过」，键值表按 key 做 last-writer-wins（依据脏键/删除键），加法统计按「磁盘基准 + 本实例待写增量」重建，绝不把本地总数再加到磁盘总数上。Windows 上 `rename` 被占用时先退避重试，仍失败则用 `copyFileSync` 原位覆盖，路径不会出现「先删除再重命名」的空窗。
 
 挂载点选在 Host 行的 `createRuntimeState()`：它比 preset 子行活得久，config 路由与预设侧读到同一份对象。预设侧启动时把持久化值灌进自己的同步 Map，之后每次写都镜像回存储；存储对外只发深拷贝，否则预设侧对花费的 `+= 1` 会直接改到存储，下一次写入时重复计数（这也是测试里专门钉住的一条）。
 
@@ -106,6 +108,8 @@ config-runtime.js（Host）─┘                 │
 - 可信判定是 fail-closed 的（1.0.1）：`trusted` 必须同时满足「该文件在工作区干净」与「`git diff baseHead -- .dsh-agy.json` 为空」，`baseHead` 是**按仓库根归一**的任务基线（`baselineDir()`）。拿不到基线时不会退回「信任」，而是把规则全部关掉并把原因（`changed-since-baseline` / `dirty` / `no-task-baseline` / `git-failed`）写进警告。归一的动机是：任务在仓库根提交、而 `agy_review` 收到 `cwd: .../packages/a` 时，旧的按调用目录建键会查不到基线（diff 丢提交、策略文件被误信）。`baselineDir()` 用向上找 `.git` 的方式实现，不额外 spawn `git`，因为它跑在每次写调用与预检之前。
 
 `ignoreGlobs` 命中的文件不进 diff、不读未跟踪内容，并在提示词里报跳过数量；`downweightGlobs` 只影响大 diff 被裁剪的先后，不改变内容是否送审。
+
+评审结束前（1.0.3 起）这份策略的实际结局会发布给编排面板与快捷配置弹窗：`trusted` 列出生效字段与被忽略的路径数，`degraded` 给出降级原因（`changed-since-baseline` / `dirty` / `no-task-baseline` / `git-failed`）与第一条告警，解析失败显示 `invalid`，开关关闭显示 `disabled`，没有文件则整行不渲染。自检的 `repoConfig` 也改为从仓库根向上查找，并在有任务记录时合并运行时的实时结论。
 
 ## 自适应快审与成本护栏
 

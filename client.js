@@ -176,6 +176,8 @@ window.__ModuleLoader__.load({
       doctorNotObserved: '尚未观测（跑一次 agy 调用后记录）',
       strategyTitle: '评审与成本策略',
       repoConfigAllow: '读取仓库 .dsh-agy.json',
+      repoConfigDisabled: '已停用',
+      doctorRepoStatus: '生效状态',
       repoPreflightAllow: '允许仓库配置的预检命令（仅在该文件未被本次改动修改时）',
       cliDisableSlash: '透传 --disable-slash-commands',
       cliPassRoots: '把额外目录以 --add-dir 透传',
@@ -259,6 +261,13 @@ window.__ModuleLoader__.load({
       orchGateUnresolved: '未解决的阻塞项',
       orchGateSettled: '没有未解决项',
       orchGateAccepted: '已人工放行',
+      orchRepoPolicy: '仓库策略',
+      orchRepoPolicyTrusted: '已生效',
+      orchRepoPolicyDegraded: '已降级',
+      orchRepoPolicyInvalid: '配置无效（已忽略）',
+      orchRepoPolicyDisabled: '已停用',
+      orchRepoPolicyIgnored: '已忽略 {count} 项',
+      orchRepoPolicyPreflight: '含预检',
       orchActivity: '当前活动',
       orchActivityStep: '步骤',
       orchConversation: '续接轮数',
@@ -398,6 +407,8 @@ window.__ModuleLoader__.load({
       doctorNotObserved: 'not observed yet (recorded by the next agy call)',
       strategyTitle: 'Review & cost policy',
       repoConfigAllow: 'Read repo .dsh-agy.json',
+      repoConfigDisabled: 'disabled',
+      doctorRepoStatus: 'status',
       repoPreflightAllow: 'Allow repo preflight command (only while that file is untouched by this change)',
       cliDisableSlash: 'Pass --disable-slash-commands',
       cliPassRoots: 'Pass extra roots as --add-dir',
@@ -481,6 +492,13 @@ window.__ModuleLoader__.load({
       orchGateUnresolved: 'Unresolved blockers',
       orchGateSettled: 'Nothing unresolved',
       orchGateAccepted: 'accepted',
+      orchRepoPolicy: 'Repo policy',
+      orchRepoPolicyTrusted: 'active',
+      orchRepoPolicyDegraded: 'degraded',
+      orchRepoPolicyInvalid: 'invalid (ignored)',
+      orchRepoPolicyDisabled: 'disabled',
+      orchRepoPolicyIgnored: '{count} ignored',
+      orchRepoPolicyPreflight: 'preflight',
       orchActivity: 'activity',
       orchActivityStep: 'step',
       orchConversation: 'turns',
@@ -1150,7 +1168,17 @@ window.__ModuleLoader__.load({
       lines.push(`${lookup('doctorTools')}: ${typeof report.exposedTools?.toolsCount === 'number' ? report.exposedTools.toolsCount : lookup('doctorNotObserved')}`)
       if (report.stateFile !== undefined) lines.push(`${lookup('doctorStateFile')}: ${report.stateFile.path ?? '—'} (${report.stateFile.persisted === true ? 'on' : 'off'}, ${report.stateFile.roots ?? 0} roots)`)
       if (report.repoConfig !== undefined) {
-        lines.push(`${lookup('doctorRepoConfig')}: ${report.repoConfig.present === true ? (report.repoConfig.fields ?? []).join(', ') : '—'}`)
+        // Say "turned off" rather than implying the checkout has no policy: with
+        // the switch off, a `.dsh-agy.json` on disk is irrelevant (V1-UX-03).
+        if (report.repoConfig.disabled === true) {
+          lines.push(`${lookup('doctorRepoConfig')}: ${lookup('repoConfigDisabled')}`)
+        } else {
+          lines.push(`${lookup('doctorRepoConfig')}: ${report.repoConfig.present === true ? (report.repoConfig.fields ?? []).join(', ') : '—'}`)
+          if (typeof report.repoConfig.status === 'string') {
+            const provenance = typeof report.repoConfig.provenance === 'string' ? ` (${report.repoConfig.provenance})` : ''
+            lines.push(`  - ${lookup('doctorRepoStatus')}: ${report.repoConfig.status}${provenance}`)
+          }
+        }
         for (const warning of Array.isArray(report.repoConfig.warnings) ? report.repoConfig.warnings : []) {
           lines.push(`  - ${warning}`)
         }
@@ -1207,6 +1235,11 @@ window.__ModuleLoader__.load({
 .agy-quick-tier-label .agy-row-label{min-width:0}
 .agy-tier-toggle{margin:0;accent-color:var(--dsw-alias-brand-primary,#247bbf)}
 .agy-quick-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.agy-quick-repo-policy{display:flex;flex-direction:column;gap:2px;padding:8px 10px;border:1px solid var(--dsw-alias-border-secondary,light-dark(#e3e6ec,#2c313c));border-radius:8px;background:var(--dsw-alias-bg-layer-1,light-dark(#f1f3f6,#14171d))}
+.agy-quick-repo-policy-text{color:var(--dsw-alias-label-secondary,light-dark(#4b5563,#b6bdc9))}
+.agy-quick-repo-policy[data-status="trusted"] .agy-quick-repo-policy-text{color:var(--dsw-alias-state-success-primary,light-dark(#1a7f4b,#5ac489))}
+.agy-quick-repo-policy[data-status="degraded"] .agy-quick-repo-policy-text,.agy-quick-repo-policy[data-status="invalid"] .agy-quick-repo-policy-text{color:var(--dsw-alias-state-warning-primary,light-dark(#b45309,#d9a441))}
+.agy-quick-repo-policy-warn{color:var(--dsw-alias-label-secondary,light-dark(#4b5563,#b6bdc9));overflow-wrap:anywhere}
 .agy-btn-primary{background:var(--dsw-alias-brand-primary,#247bbf);border-color:var(--dsw-alias-brand-primary,#247bbf);color:#fff}
 .agy-btn-primary:hover:not(:disabled){opacity:.9;background:var(--dsw-alias-brand-primary,#247bbf)}
 .agy-tool{display:flex;flex-direction:column;gap:6px;margin:2px 0;font-size:12px;line-height:18px;color:var(--dsw-alias-label-primary,light-dark(#0f1115,#f9fafb))}
@@ -1292,6 +1325,11 @@ window.__ModuleLoader__.load({
 .agy-orch-gate[data-state="clean"] .agy-orch-gate-state{color:var(--dsw-alias-state-success-primary,light-dark(#1a7f4b,#5ac489))}
 .agy-orch-gate[data-state="fail"] .agy-orch-gate-state{color:var(--dsw-alias-state-danger-primary,light-dark(#b3261e,#e0736b))}
 .agy-orch-gate[data-state="dirty"] .agy-orch-gate-state,.agy-orch-gate[data-state="stalled"] .agy-orch-gate-state{color:var(--dsw-alias-state-warning-primary,light-dark(#b45309,#d9a441))}
+.agy-orch-repo-policy{display:flex;flex-direction:column;gap:2px;padding:4px 6px;border-radius:6px;background:var(--dsw-alias-bg-layer-1,light-dark(#f1f3f6,#14171d))}
+.agy-orch-repo-policy-text{font-size:11px;color:var(--dsw-alias-label-secondary,light-dark(#4b5563,#b6bdc9))}
+.agy-orch-repo-policy[data-status="trusted"] .agy-orch-repo-policy-text{color:var(--dsw-alias-state-success-primary,light-dark(#1a7f4b,#5ac489))}
+.agy-orch-repo-policy[data-status="degraded"] .agy-orch-repo-policy-text,.agy-orch-repo-policy[data-status="invalid"] .agy-orch-repo-policy-text{color:var(--dsw-alias-state-warning-primary,light-dark(#b45309,#d9a441))}
+.agy-orch-repo-policy-warn{font-size:11px;color:var(--dsw-alias-label-secondary,light-dark(#4b5563,#b6bdc9));overflow-wrap:anywhere}
 .agy-orch-fact{font-size:10px;padding:0 6px;border-radius:999px;border:1px solid var(--dsw-alias-border-primary,light-dark(#d7dbe3,#353b48));color:var(--dsw-alias-label-secondary,light-dark(#5c6270,#a8aebc))}
 .agy-orch-finding{display:flex;gap:6px;padding:4px 6px;border-radius:6px;background:var(--dsw-alias-bg-layer-1,light-dark(#ffffff,#12151b));font-size:11px;line-height:16px}
 .agy-orch-sev{flex:none;align-self:flex-start;padding:0 4px;border-radius:4px;font-size:9px;font-weight:600;text-transform:uppercase}
@@ -1530,52 +1568,150 @@ window.__ModuleLoader__.load({
       return `[${severity}] ${location}${problem}${fix}`
     }
 
-    /** Parse `agy_review`'s rendered text back into verdict, summary, findings, and footer. */
-    function parseReviewText(rawText) {
+    /* @shared-generated:start */
+    // Generated from review-parser.js by scripts/sync-client-shared.mjs.
+    // Edit the source and run `npm run sync:client`; a test fails on drift.
+    /**
+     * Parse `agy_review`'s rendered text into verdict, summary, findings and footer.
+     *
+     * A configured preflight prefixes the rendered text with its own summary line,
+     * so the verdict header is not necessarily line 0; the header is found wherever
+     * it sits and everything before it is ignored. A soft-budget warning is appended
+     * below the verdict but is not part of the review prose, so it is skipped rather
+     * than folded into the summary.
+     *
+     * @param rawText - the tool result text.
+     * @param options.extractLocation - true (server) strips a trailing
+     *   `(file:line)` into `file`/`line`; false (client card) keeps it inside the
+     *   problem, because the card shows the text as the renderer wrote it.
+     */
+    function parseReviewTextCore(rawText, options) {
+      const settings = options === undefined || options === null ? {} : options
       const lines = String(rawText ?? '').split(/\r?\n/)
-      // A configured preflight prefixes the rendered text with its summary line,
-      // so the verdict header is not necessarily line 0. Without this the card
-      // showed no verdict and folded the header into the summary.
-      const headIndex = lines.findIndex(line => /^agy review:\s*(?:PASS|FAIL)\b/i.test(line))
+      const headIndex = lines.findIndex(function (line) {
+        return /^agy review:\s*(?:PASS|FAIL)\b/i.test(line)
+      })
       const head = lines[headIndex === -1 ? 0 : headIndex] ?? ''
-      let verdictKind = 'unknown'
-      if (/^agy review:\s*PASS with notes/i.test(head)) verdictKind = 'notes'
-      else if (/^agy review:\s*PASS\b/i.test(head)) verdictKind = 'pass'
-      else if (/^agy review:\s*FAIL\b/i.test(head)) verdictKind = 'fail'
+      let verdict
+      if (/^agy review:\s*PASS with notes/i.test(head)) verdict = 'pass_with_notes'
+      else if (/^agy review:\s*PASS\b/i.test(head)) verdict = 'pass'
+      else if (/^agy review:\s*FAIL\b/i.test(head)) verdict = 'fail'
+      const roundMatch = /\(round (\d+)\)/.exec(head)
+      const round = roundMatch === null ? undefined : Number(roundMatch[1])
 
       const findings = []
       const summaryLines = []
-      let foot = ''
-      let current = undefined
+      let current
       let seenFinding = false
-      for (let i = (headIndex === -1 ? 0 : headIndex) + 1; i < lines.length; i += 1) {
-        const line = lines[i]
-        const findingMatch = line.match(/^- \[(blocker|major|minor|nit)\]\s+(.+)$/i)
+      let foot = ''
+      for (let index = (headIndex === -1 ? 0 : headIndex) + 1; index < lines.length; index += 1) {
+        const line = lines[index]
+        const findingMatch = /^- \[(blocker|major|minor|nit)\]\s+(.+)$/i.exec(line)
         if (findingMatch !== null) {
           seenFinding = true
-          current = { severity: findingMatch[1].toLowerCase(), problem: findingMatch[2], fix: undefined }
+          current = { severity: findingMatch[1].toLowerCase(), problem: findingMatch[2].trim() }
           findings.push(current)
           continue
         }
-        const fixMatch = line.match(/^\s+fix:\s+(.+)$/i)
-        if (fixMatch !== null && current !== undefined) {
-          current.fix = fixMatch[1]
+        const fixMatch = /^\s+fix:\s+(.+)$/i.exec(line)
+        if (fixMatch !== null) {
+          if (current !== undefined) current.fix = fixMatch[1].trim()
           continue
         }
         if (/^scope:\s+/i.test(line)) {
-          foot = line
+          foot = line.trim()
           continue
         }
         if (/^Fix every blocker and major/i.test(line)) continue
+        // A soft-budget warning is appended below the verdict, not part of the
+        // review prose: folding it into the summary would show it as agy's words.
         if (/^⚠\s*agy budget warning:/i.test(line)) continue
         if (!seenFinding && line.trim().length > 0) summaryLines.push(line.trim())
       }
+      if (settings.extractLocation !== false) {
+        // `renderReview` appends the location as `- [major] problem (file:12)`;
+        // a finding whose location carries no line still parses as
+        // `- [minor] problem (file.js)`. A trailing parenthetical only counts as a
+        // location when it looks like a path and (for the line form) ends in
+        // `:digits` — otherwise it is prose such as `- [minor] Missing check (edge
+        // case)` and stays in the problem.
+        const looksLikePath = function (token) {
+          return /^\S+$/.test(token) && (token.includes('/') || token.includes('\\') || /\.[A-Za-z0-9]{1,10}(?::\d+)?$/.test(token))
+        }
+        for (const finding of findings) {
+          const located = /^(.*)\s\(([^()]+?)(?::(\d+))?\)$/.exec(finding.problem)
+          if (located === null) continue
+          if (located[3] === undefined && !looksLikePath(located[2])) continue
+          finding.problem = located[1]
+          finding.file = located[2]
+          if (located[3] !== undefined) finding.line = Number(located[3])
+        }
+      }
+      const parsed = { head, summary: summaryLines.join(' '), findings }
+      if (verdict !== undefined) parsed.verdict = verdict
+      if (foot.length > 0) parsed.foot = foot
+      if (round !== undefined) parsed.round = round
+      return parsed
+    }
+    /* @shared-generated:end */
+
+    /**
+     * Parse `agy_review`'s rendered text back into the card's display shape.
+     *
+     * The parsing rules are generated from `review-parser.js` above (CHORE-01),
+     * so the card and the panel cannot disagree about a verdict again. The only
+     * difference is intent: the card shows the finding exactly as agy wrote it,
+     * so a trailing `(file:line)` stays in the problem text.
+     */
+    function parseReviewText(rawText) {
+      const parsed = parseReviewTextCore(rawText, { extractLocation: false })
+      const verdictKind = parsed.verdict === 'pass'
+        ? 'pass'
+        : parsed.verdict === 'pass_with_notes' ? 'notes' : parsed.verdict === 'fail' ? 'fail' : 'unknown'
       return {
         verdictKind,
-        head,
-        summary: summaryLines.join(' '),
-        findings,
-        foot,
+        head: parsed.head,
+        summary: parsed.summary,
+        findings: parsed.findings,
+        foot: parsed.foot ?? '',
+      }
+    }
+
+    /**
+     * One line naming what this task's `.dsh-agy.json` actually did (V1-UX-03).
+     *
+     * The status is the runtime's verdict, not the panel's guess: `degraded`
+     * means the file exists but this change may have written it, so its rules
+     * were dropped. `absent` renders nothing — a checkout without the file has
+     * no policy to report, and saying so on every task would be noise.
+     * @param policy - the snapshot's `repoPolicy` summary.
+     * @param t - the locale lookup.
+     */
+    function repoPolicyLine(policy, t) {
+      if (policy === null || typeof policy !== 'object') return undefined
+      const status = policy.status
+      if (status !== 'trusted' && status !== 'degraded' && status !== 'invalid' && status !== 'disabled') return undefined
+      const label = status === 'trusted' ? t('orchRepoPolicyTrusted')
+        : status === 'degraded' ? t('orchRepoPolicyDegraded')
+          : status === 'invalid' ? t('orchRepoPolicyInvalid')
+            : t('orchRepoPolicyDisabled')
+      const bits = [label]
+      if (Array.isArray(policy.fields) && policy.fields.length > 0) bits.push(policy.fields.join(', '))
+      if (typeof policy.ignoredPaths === 'number' && policy.ignoredPaths > 0) {
+        bits.push(fillTemplate(t('orchRepoPolicyIgnored'), { count: policy.ignoredPaths }))
+      }
+      if (policy.preflightActive === true) bits.push(t('orchRepoPolicyPreflight'))
+      // The provenance is the reason for a downgrade, and English in the server
+      // (`clean`, `changed-since-baseline`, …): show it verbatim rather than
+      // inventing a translation that could disagree with the warning beside it.
+      if (status === 'degraded' && typeof policy.provenance === 'string' && policy.provenance.length > 0) {
+        bits.push(policy.provenance)
+      }
+      const warnings = Array.isArray(policy.warnings) ? policy.warnings : []
+      return {
+        status,
+        text: `${t('orchRepoPolicy')}: ${bits.join(' · ')}`,
+        warning: warnings.length === 0 ? undefined : warnings[0],
       }
     }
 
@@ -1937,7 +2073,7 @@ window.__ModuleLoader__.load({
       internals: {
         pickDialogHost, clampReviewIndex, toggleOnKey, isSessionMissing404, formatCount, fillTemplate,
         severityLabel, scopeLabel, formatTokenBits, formatReviewCycleLabel, formatActivity,
-        findingClipboardText, parseReviewText, presetLabel, SCENE_PRESETS,
+        findingClipboardText, parseReviewText, repoPolicyLine, presetLabel, SCENE_PRESETS,
         // A getter, not a snapshot: the hub is created later in `apply`'s setup
         // and this object literal is evaluated first.
         get snapshotHub() { return snapshotHub },
@@ -2074,6 +2210,7 @@ window.__ModuleLoader__.load({
           }, [isOwner])
 
           if (!isOwner || state === undefined || draft === undefined) return null
+          const policyLine = repoPolicyLine(state.session?.repoPolicy, t)
           const isSessionScope = state.isBlank !== true && state.rootId !== undefined
           const catalog = Array.isArray(state.catalog) ? state.catalog : []
           const hasOverride = isSessionScope && (state.session?.hasRoutes || state.session?.hasBudget)
@@ -2294,6 +2431,14 @@ window.__ModuleLoader__.load({
                   ),
                   h('span', { className: 'agy-hint' }, t('behaviorGlobalHint')),
                 ),
+                policyLine === undefined
+                  ? null
+                  : h('div', { className: 'agy-quick-repo-policy', 'data-status': policyLine.status, key: 'repo-policy' }, [
+                      h('span', { className: 'agy-hint agy-quick-repo-policy-text', key: 'text' }, policyLine.text),
+                      policyLine.warning === undefined
+                        ? null
+                        : h('span', { className: 'agy-hint agy-quick-repo-policy-warn', key: 'warn' }, policyLine.warning),
+                    ]),
                 err ? h('div', { className: 'agy-note agy-note-err' }, err) : null,
                 h('div', { className: 'agy-quick-foot' },
                   isSessionScope
@@ -2610,8 +2755,9 @@ window.__ModuleLoader__.load({
         }
 
         /** The quality gate: current state, its facts, and what is still unresolved. */
-        function GateSection({ gate }) {
+        function GateSection({ gate, repoPolicy }) {
           if (gate === undefined || gate === null) return null
+          const policyLine = repoPolicyLine(repoPolicy, t)
           const state = typeof gate.state === 'string' ? gate.state : 'dirty'
           const unresolved = Array.isArray(gate.unresolved) ? gate.unresolved : []
           const acceptedReason = state === 'accepted' && typeof gate.accepted?.reason === 'string'
@@ -2632,6 +2778,16 @@ window.__ModuleLoader__.load({
               ...facts.map((fact, index) => h('span', { className: 'agy-orch-fact', key: `f${index}` }, fact)),
               gate.derived === true ? h('span', { className: 'agy-orch-derived', key: 'derived' }, t('orchDerived')) : null,
             ]),
+            // Where the gate's rules came from. A downgraded policy is a gate
+            // fact: the review ran without the project's own red lines.
+            policyLine === undefined
+              ? null
+              : h('div', { className: 'agy-orch-repo-policy', 'data-status': policyLine.status, key: 'repo-policy' }, [
+                  h('span', { className: 'agy-orch-repo-policy-text', key: 'text' }, policyLine.text),
+                  policyLine.warning === undefined
+                    ? null
+                    : h('span', { className: 'agy-orch-repo-policy-warn', key: 'warn' }, policyLine.warning),
+                ]),
             acceptedReason === undefined
               ? null
               : h('div', { className: 'agy-orch-sub', key: 'accepted' }, `${t('orchGateAccepted')}: ${acceptedReason}`),
@@ -3008,7 +3164,7 @@ window.__ModuleLoader__.load({
                   h('div', { className: 'agy-orch-sec-head', key: 'head' }, [
                     h('span', { className: 'agy-orch-sec-title', key: 'title' }, t('orchGate')),
                   ]),
-                  h(GateSection, { key: 'body', gate: snapshot.gate }),
+                  h(GateSection, { key: 'body', gate: snapshot.gate, repoPolicy: snapshot.repoPolicy }),
                   h(GateControls, {
                     key: 'controls',
                     gate: snapshot.gate,

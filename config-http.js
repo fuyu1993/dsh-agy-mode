@@ -260,6 +260,12 @@ function buildConfigPayload(ctx, configBridge, sessionId) {
       routes: sessionRoutes ?? null,
       hasBudget: sessionBudget !== undefined,
       budget: sessionBudget ?? null,
+      // What the task's `.dsh-agy.json` did, when a review already ran
+      // (V1-UX-03). `null` means "never reviewed", which the dialog renders as
+      // nothing rather than as "no policy".
+      repoPolicy: rootId === undefined
+        ? null
+        : configBridge.runtimeState?.getRecord?.(rootId)?.repoPolicy ?? null,
     },
     effective: {
       tiers: effectiveTiers,
@@ -334,7 +340,8 @@ export function createConfigHandler(options) {
           }
         }
         try {
-          const report = await configBridge.doctor({ cwd })
+          const info = sessionId === undefined ? undefined : inspectSession(ctx, sessionId)
+          const report = await configBridge.doctor({ cwd, rootId: info?.rootId })
           sendJson(res, 200, report)
         } catch (error) {
           sendJson(res, 500, { ok: false, error: 'doctor-failed', message: String(error?.message ?? error) })

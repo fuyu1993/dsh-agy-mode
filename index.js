@@ -30,12 +30,19 @@
 
 import { homedir, tmpdir } from 'node:os'
 import { createHash, randomUUID } from 'node:crypto'
-import { existsSync } from 'node:fs'
 import { lstat, realpath, stat, unlink } from 'node:fs/promises'
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { createStreamParser, netUsage, normaliseResult } from './stream-parser.js'
-import { snapshotGate } from './orchestration-store.js'
+import { reviveGate, serializeGate, snapshotGate } from './orchestration-store.js'
 import { evaluateCostGuard, readCliOptions, readGuardrails, readReviewPolicy } from './config-model.js'
+import {
+  FILE_MUTATING_TOOLS,
+  MUTATING_TOOLS,
+  SHELL_TOOLS,
+  boundedSet,
+  findRepoRootSync,
+  liveDescendants,
+} from './shared.js'
 
 import {
   NON_GIT_MAX_FILES,
@@ -73,6 +80,9 @@ export {
   workspaceSnapshot,
 } from './agy-git.js'
 export { compileGlobs, matchesAny, readRepoConfig } from './repo-config.js'
+// CHORE-02: the helper lives in the shared leaf module, but the export path stays
+// `index.js` so a caller that imported it here does not have to move.
+export { boundedSet } from './shared.js'
 
 export const name = 'agy-planner'
 // Required services only; everything else is read through ctx.get() so the
@@ -84,15 +94,6 @@ export const AGY_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max']
 
 /** Tool names that start delegated work, and so consume the budget. */
 const DELEGATION_TOOLS = new Set(['subagent', 'subagent_fork', 'workflow'])
-
-/** Direct file-editing tools whose success always marks the task dirty. */
-const FILE_MUTATING_TOOLS = new Set(['write', 'edit', 'apply_patch', 'str_replace_editor'])
-
-/** Shell/terminal tools that may mutate files (checked via repo fingerprint). */
-const SHELL_TOOLS = new Set(['bash', 'pwsh', 'terminal_send'])
-
-/** Tools whose call means the agent may have changed something worth reviewing. */
-const MUTATING_TOOLS = new Set([...FILE_MUTATING_TOOLS, ...SHELL_TOOLS])
 
 /** Findings at these severities hold a task back; the rest are notes. */
 const BLOCKING = new Set(['blocker', 'major'])
@@ -107,9 +108,6 @@ const BLOCKING = new Set(['blocker', 'major'])
  */
 const GIT_QUOTEPATH = ['-c', 'core.quotepath=false']
 
-
-/** Maximum tracked task roots per in-memory map to bound long-running processes. */
-const MAX_TRACKED_ROOTS = 200
 
 /**
  * How often the streaming reader is drained while `agy` works.
@@ -155,16 +153,8 @@ const REVIEW_SCHEMA = {
   required: ['verdict', 'summary', 'findings'],
 }
 
-/** Set an entry in a bounded Map, refreshing insertion order as a lightweight LRU. */
-export function boundedSet(map, key, value, maxEntries = MAX_TRACKED_ROOTS) {
-  if (map.has(key)) map.delete(key)
-  map.set(key, value)
-  while (map.size > maxEntries) {
-    const oldest = map.keys().next().value
-    if (oldest === undefined) break
-    map.delete(oldest)
-  }
-}
+// `boundedSet` moved to `shared.js` (CHORE-02) and is re-exported above, so every
+// existing import path keeps working.
 
 /**
  * Reconcile a model id with a reasoning effort.
@@ -571,6 +561,34 @@ export function apply(ctx, config = {}) {
    */
   const gates = new Map()
 
+  /**
+   * What this task's `.dsh-agy.json` actually did, per task root (V1-UX-03).
+   *
+   * The policy is only knowable where the review runs: it depends on the task's
+   * base commit (a file the change touched cannot define its own review), on
+   * which rules the Host allows, and on how many paths the ignore globs skipped.
+   * The panel cannot recompute that without spawning git every two seconds, so
+   * the runtime publishes a bounded summary here and `syncOrchestration` carries
+   * it to the record.
+   */
+  const repoPolicies = new Map()
+
+  /** Write one gate's durable half. Debounced by the store; called on transitions only. */
+  function persistGate(rootId, gate) {
+    if (rootId === undefined || gate === undefined) return
+    sharedRuntimeState?.setGate?.(rootId, serializeGate(gate))
+  }
+
+  // FEAT-06 / V1-REL-01: rehydrate every gate the Host row persisted. Done
+  // eagerly rather than lazily because the panel's "accept as-is" and "reset
+  // rounds" controls call `acceptStalledGate` / `resetStalledRounds`, which read
+  // `gates` directly — and a user may restart on a stalled task and click before
+  // any turn runs.
+  for (const entry of Array.isArray(persistedState?.gates) ? persistedState.gates : []) {
+    if (!Array.isArray(entry) || entry.length !== 2) continue
+    const gate = reviveGate(entry[1])
+    if (gate !== undefined) boundedSet(gates, entry[0], gate)
+  }
   const depthOf = agent => agent.session.header.delegationDepth ?? 0
 
   /**
@@ -631,6 +649,14 @@ export function apply(ctx, config = {}) {
     return gate
   }
 
+  // Publishing at mount means the panel shows the still-blocking gate (and the
+  // restart-surviving spend and budget) before the next tool call, not after it.
+  // It runs here, after `gateOf`, because `syncOrchestration` reads it.
+  for (const [rootId, gate] of gates) {
+    if (gate.dirtyCwds.size === 0 && gate.unresolved === undefined && gate.stalled !== true && gate.accepted === undefined) continue
+    syncOrchestration(rootId)
+  }
+
   /**
    * Record that `cwd` now holds an unreviewed change.
    *
@@ -644,24 +670,6 @@ export function apply(ctx, config = {}) {
     boundedSet(gate.dirtyCwds, cwd, { epoch: gate.epoch, reason })
     gate.nudgedTurn = undefined
     gate.accepted = undefined
-  }
-
-  /** Every live Session below `rootId`, counted through the durable headers. */
-  function liveDescendants(rootId) {
-    const agents = ctx.get('agents')
-    if (agents === undefined) return 0
-    const live = agents.list()
-    const seen = new Set([rootId])
-    for (let added = true; added;) {
-      added = false
-      for (const agent of live) {
-        const { id, parentSession } = agent.session.header
-        if (seen.has(id) || parentSession === undefined || !seen.has(parentSession)) continue
-        seen.add(id)
-        added = true
-      }
-    }
-    return seen.size - 1
   }
 
   /** Add one call's token accounting to the task total. */
@@ -1180,6 +1188,58 @@ export function apply(ctx, config = {}) {
   }
 
   /**
+   * Reduce the loaded repository policy to what the panel can honestly show.
+   *
+   * Status answers "were the project's rules applied?":
+   *   disabled  the Host row turned repository config off entirely
+   *   absent    the checkout has no `.dsh-agy.json`
+   *   invalid   a file exists but could not be parsed into policy
+   *   degraded  a policy was parsed, but this change may have written it, so its
+   *             executable and ignore rules were dropped
+   *   trusted   the file provably predates the change and its rules applied
+   *
+   * Warnings are carried verbatim because they name the reason for a downgrade;
+   * the store bounds them again before they reach the record.
+   * @param repoPolicy - the result of `loadReviewRepoPolicy`, when it ran.
+   * @param ignoredPaths - paths the policy's ignore globs kept out of the diff.
+   */
+  function describeRepoPolicy(repoPolicy, ignoredPaths) {
+    const policy = resolveRepoPolicy()
+    if (policy.allowRepoConfig === false) return { status: 'disabled' }
+    if (repoPolicy === undefined) return { status: 'absent' }
+    const config = repoPolicy.config
+    const warnings = Array.isArray(repoPolicy.warnings) ? repoPolicy.warnings : []
+    const known = ['rubric', 'focus', 'ignoreGlobs', 'downweightGlobs', 'preflightCommand']
+    const fields = config === undefined ? [] : known.filter(field => config[field] !== undefined)
+    // No file at all is the ordinary case, not a broken one: `readRepoConfig`
+    // reports absence as `{ path }` with no warnings. Only a file that exists but
+    // could not be parsed is `invalid` — misreporting absence as invalid painted
+    // a false warning on every checkout without a `.dsh-agy.json`.
+    const status = repoPolicy.trusted === true
+      ? 'trusted'
+      : config === undefined
+        ? (warnings.length > 0 ? 'invalid' : 'absent')
+        : 'degraded'
+    return {
+      status,
+      present: config !== undefined,
+      ...typeof repoPolicy.trusted === 'boolean' ? { trusted: repoPolicy.trusted } : {},
+      ...typeof repoPolicy.provenance === 'string' ? { provenance: repoPolicy.provenance } : {},
+      ...typeof repoPolicy.path === 'string' ? { path: repoPolicy.path } : {},
+      ...fields.length === 0 ? {} : { fields },
+      ...Array.isArray(config?.ignoreGlobs) && config.ignoreGlobs.length > 0
+        ? { ignoreGlobsCount: config.ignoreGlobs.length }
+        : {},
+      ...typeof ignoredPaths === 'number' && ignoredPaths > 0 ? { ignoredPaths } : {},
+      ...repoPolicy.trusted === true && policy.allowRepoPreflight === true
+        && typeof config?.preflightCommand === 'string' && config.preflightCommand.length > 0
+        ? { preflightActive: true }
+        : {},
+      ...warnings.length === 0 ? {} : { warnings },
+    }
+  }
+
+  /**
    * Load `.dsh-agy.json` and decide whether this change may be trusted with it.
    *
    * The file is agent-writable, so a change that touches it must not be allowed
@@ -1198,11 +1258,18 @@ export function apply(ctx, config = {}) {
     // without spending a subprocess on every review.
     let root = cwd
     let loaded = await readRepoConfig(cwd)
-    if (loaded.config === undefined) {
+    // A directory's own answer is final when it found a policy *or* a reason to
+    // reject one. Walking past a broken `.dsh-agy.json` to a valid one at the
+    // root would apply rules the panel is simultaneously reporting as invalid —
+    // the doctor checks the same condition, so the two surfaces agree.
+    if (loaded.config === undefined && !(Array.isArray(loaded.warnings) && loaded.warnings.length > 0)) {
       const repoRoot = findRepoRootSync(cwd)
       if (repoRoot !== undefined && repoRoot !== cwd) {
         const fromRoot = await readRepoConfig(repoRoot)
-        if (fromRoot.config !== undefined) {
+        // Adopt the root's answer when it found a policy *or* a reason it was
+        // rejected: an unparseable file at the checkout root must not read as
+        // "no policy" just because the review ran from a subdirectory.
+        if (fromRoot.config !== undefined || (Array.isArray(fromRoot.warnings) && fromRoot.warnings.length > 0)) {
           root = repoRoot
           loaded = fromRoot
         }
@@ -1254,30 +1321,16 @@ export function apply(ctx, config = {}) {
         provenance = 'git-failed'
       }
     }
-    if (trusted) return { ...loaded, root, trusted: true }
+    if (trusted) return { ...loaded, root, trusted: true, provenance }
     return {
       ...loaded,
       root,
       trusted: false,
+      provenance,
       warnings: [
         ...loaded.warnings,
         `.dsh-agy.json could not be proven unchanged by this task (${provenance}); its preflight, ignore and downweight rules are not applied`,
       ],
-    }
-  }
-
-  /** Nearest ancestor directory carrying a `.git` marker, without spawning git. */
-  function findRepoRootSync(start) {
-    let dir = resolve(start)
-    for (;;) {
-      try {
-        if (existsSync(join(dir, '.git'))) return dir
-      } catch {
-        return undefined
-      }
-      const parent = resolve(dir, '..')
-      if (parent === dir) return undefined
-      dir = parent
     }
   }
 
@@ -1410,6 +1463,9 @@ export function apply(ctx, config = {}) {
       // rather than omitted: the record merges patches, so an omitted key would
       // leave the dropped conversation on display.
       conversation: known === undefined ? null : { turns: known.turns, maxTurns: maxConversationTurns },
+      // `null` rather than an omitted key, for the same merge reason: a stale
+      // verdict about a file the user has since deleted must not linger.
+      repoPolicy: repoPolicies.get(rootId) ?? null,
     })
   }
 
@@ -1446,6 +1502,7 @@ export function apply(ctx, config = {}) {
     for (const key of [...lastReviewedDiffs.keys()]) {
       if (key.startsWith(`${rootId}\0`)) lastReviewedDiffs.delete(key)
     }
+    persistGate(rootId, gate)
     syncOrchestration(rootId)
     return true
   }
@@ -1467,6 +1524,7 @@ export function apply(ctx, config = {}) {
     gate.cycle = (typeof gate.cycle === 'number' && gate.cycle >= 1 ? gate.cycle : 1) + 1
     gate.nudgedTurn = undefined
     gate.accepted = undefined
+    persistGate(rootId, gate)
     syncOrchestration(rootId)
     return true
   }
@@ -1536,7 +1594,7 @@ export function apply(ctx, config = {}) {
     if (depth + 1 > budget.maxDepth) {
       return `Only ${budget.maxDepth} delegation level(s) are allowed; this agent is already at depth ${depth}. Carry the work out directly.`
     }
-    const live = liveDescendants(rootId)
+    const live = liveDescendants(ctx, rootId) ?? 0
     if (live >= budget.maxChildren) {
       return `Only ${budget.maxChildren} running subagent(s) are allowed and ${live} are running. Wait for one to finish, or carry the work out directly.`
     }
@@ -1742,6 +1800,7 @@ export function apply(ctx, config = {}) {
       // The panel's gate row is this middleware's verdict, not a recomputation:
       // a client that re-derived it from the diff would disagree the moment a
       // subagent edited another checkout.
+      persistGate(rootId, gate)
       syncOrchestration(rootId)
       return result
     }
@@ -1772,6 +1831,9 @@ export function apply(ctx, config = {}) {
         gate.rounds = 0
         gate.cycle = (typeof gate.cycle === 'number' && gate.cycle >= 1 ? gate.cycle : 1) + 1
       }
+      // An unreviewed change is exactly what a restart must not forget: without
+      // this write, closing DSH right after an edit reopened the gate (V1-REL-01).
+      persistGate(rootId, gate)
       syncOrchestration(rootId)
     }
     return result
@@ -1812,7 +1874,12 @@ export function apply(ctx, config = {}) {
       const body = nudgeText(gate)
       if (body === undefined) return
       gate.nudgedTurn = turn
-      if (gate.unresolved !== undefined && gate.rounds >= maxReviewRounds) gate.stalled = true
+      if (gate.unresolved !== undefined && gate.rounds >= maxReviewRounds) {
+        gate.stalled = true
+        // Only the stall is durable here; `nudgedTurn` stays in memory, so the
+        // write happens only when the gate actually changed state.
+        persistGate(rootIdOf(agent), gate)
+      }
       syncOrchestration(rootIdOf(agent))
       const summary = gate.unresolved !== undefined
         ? (gate.rounds >= maxReviewRounds
@@ -2761,6 +2828,12 @@ export function apply(ctx, config = {}) {
       // touches the file itself.
       const repoPolicy = await loadReviewRepoPolicy(cwd, baseHead, exec)
       const repoConfig = repoPolicy?.trusted === false ? undefined : repoPolicy?.config
+      // Publish before the preflight and the review run: which rules are in
+      // force is most useful exactly when one of those steps is about to fail.
+      if (rootId !== undefined) {
+        boundedSet(repoPolicies, rootId, describeRepoPolicy(repoPolicy))
+        syncOrchestration(rootId)
+      }
 
       // Validate optional screenshot & artifact paths before collecting anything.
       const resolvedScreenshots = []
@@ -2896,6 +2969,13 @@ export function apply(ctx, config = {}) {
           })
         : undefined
       const scope = collected !== undefined && !collected.empty ? 'diff' : 'repo'
+      if (rootId !== undefined && typeof collected?.repoIgnored === 'number' && collected.repoIgnored > 0) {
+        boundedSet(repoPolicies, rootId, {
+          ...(repoPolicies.get(rootId) ?? describeRepoPolicy(repoPolicy)),
+          ignoredPaths: collected.repoIgnored,
+        })
+        syncOrchestration(rootId)
+      }
 
       if (scope === 'repo' && args.work === undefined && resolvedScreenshots.length === 0 && resolvedArtifacts.length === 0) {
         throw new Error('No working-tree diff was found and no `work` description was given. Describe what changed, or set scope "repo" to let agy explore.')

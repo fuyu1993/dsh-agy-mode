@@ -24,8 +24,10 @@
 
 import { randomUUID } from 'node:crypto'
 
+import { MAX_TRACKED_ROOTS, boundedSet } from './shared.js'
+
 /** How many task roots keep a record before the oldest is dropped. */
-export const MAX_TRACKED_ROOTS = 200
+export { MAX_TRACKED_ROOTS }
 /** How many agy calls one record keeps. */
 export const MAX_CALLS = 40
 /** How many reviews one record keeps. */
@@ -42,17 +44,8 @@ export const MAX_ACTIVITY_CHARS = 160
 export const MAX_ACCEPT_REASON_CHARS = 300
 /** How many plan versions a record keeps, so the panel can show the decision trail. */
 export const MAX_PLAN_HISTORY = 5
-
-/** Set an entry in a bounded Map, refreshing insertion order as a lightweight LRU. */
-function boundedSet(map, key, value, maxEntries) {
-  if (map.has(key)) map.delete(key)
-  map.set(key, value)
-  while (map.size > maxEntries) {
-    const oldest = map.keys().next().value
-    if (oldest === undefined) break
-    map.delete(oldest)
-  }
-}
+/** How many dirty directories one persisted gate keeps, so the document stays small. */
+export const MAX_PERSISTED_DIRTY_CWDS = 32
 
 /**
  * Copy a record so the store owns what it keeps.
@@ -118,6 +111,100 @@ export function normalizeFindings(findings, limit = MAX_FINDINGS) {
 }
 
 /**
+ * The part of a runtime gate that must outlive the process (V1-REL-01).
+ *
+ * A restart used to drop `gates` entirely: a task whose last review failed, or
+ * that ended a turn right after an edit, came back clean and closed its turn
+ * without a review. These fields are what `turn-stopping` and the next
+ * `agy_review` actually read, so they are persisted; the rest are not:
+ *
+ *   - `reviews` is an in-flight count. The subprocess died with the old process,
+ *     so persisting a positive value would leave the gate "reviewing" forever.
+ *   - `nudgedTurn` is a cursor into the old process's turn numbering. A resumed
+ *     or restarted session can reuse that number, which would suppress the
+ *     nudge for a turn that was never steered.
+ *   - content digests are per-round data, not state; a fresh process re-sends
+ *     the full diff rather than trusting hashes of files it never read.
+ *
+ * Everything written here is bounded: a gate is a summary the panel polls, not
+ * a log.
+ * @param gate - the runtime gate object.
+ */
+export function serializeGate(gate) {
+  if (gate === null || typeof gate !== 'object') return undefined
+  const dirtyCwds = []
+  const entries = gate.dirtyCwds instanceof Map ? gate.dirtyCwds : []
+  for (const [cwd, entry] of entries) {
+    if (dirtyCwds.length >= MAX_PERSISTED_DIRTY_CWDS) break
+    dirtyCwds.push([cwd, {
+      epoch: typeof entry?.epoch === 'number' && Number.isFinite(entry.epoch) ? entry.epoch : 0,
+      ...typeof entry?.reason === 'string' && entry.reason.length > 0 ? { reason: oneLine(entry.reason, 32) } : {},
+    }])
+  }
+  const unresolved = normalizeFindings(gate.unresolved)
+  const findings = normalizeFindings(gate.findings)
+  const accepted = gate.accepted !== null && typeof gate.accepted === 'object'
+    ? {
+        at: typeof gate.accepted.at === 'number' && Number.isFinite(gate.accepted.at) ? gate.accepted.at : 0,
+        reason: oneLine(gate.accepted.reason, MAX_ACCEPT_REASON_CHARS),
+      }
+    : undefined
+  return {
+    epoch: typeof gate.epoch === 'number' && Number.isFinite(gate.epoch) ? gate.epoch : 0,
+    rounds: typeof gate.rounds === 'number' && Number.isFinite(gate.rounds) ? Math.max(0, Math.trunc(gate.rounds)) : 0,
+    cycle: typeof gate.cycle === 'number' && Number.isFinite(gate.cycle) && gate.cycle >= 1 ? Math.trunc(gate.cycle) : 1,
+    stalled: gate.stalled === true,
+    dirtyCwds,
+    ...unresolved.length === 0 ? {} : { unresolved },
+    ...findings.length === 0 ? {} : { findings },
+    ...accepted === undefined ? {} : { accepted },
+  }
+}
+
+/**
+ * Rebuild a runtime-shaped gate from its persisted half.
+ *
+ * The fields that are deliberately not persisted come back in their "nothing in
+ * flight, nothing nudged" form, which is the state a fresh process is in. The
+ * route uses this too: a panel opened before the preset fiber remounts still
+ * shows the gate that outlived the restart instead of inventing a clean one.
+ * @param raw - the document's gate entry.
+ */
+export function reviveGate(raw) {
+  if (raw === null || typeof raw !== 'object') return undefined
+  const dirtyCwds = new Map()
+  if (Array.isArray(raw.dirtyCwds)) {
+    for (const entry of raw.dirtyCwds) {
+      if (!Array.isArray(entry) || entry.length !== 2) continue
+      if (typeof entry[0] !== 'string' || entry[0].length === 0) continue
+      dirtyCwds.set(entry[0], {
+        epoch: typeof entry[1]?.epoch === 'number' && Number.isFinite(entry[1].epoch) ? entry[1].epoch : 0,
+        ...typeof entry[1]?.reason === 'string' && entry[1].reason.length > 0 ? { reason: entry[1].reason } : {},
+      })
+    }
+  }
+  const unresolved = normalizeFindings(raw.unresolved)
+  const findings = normalizeFindings(raw.findings)
+  return {
+    dirtyCwds,
+    epoch: typeof raw.epoch === 'number' && Number.isFinite(raw.epoch) ? raw.epoch : 0,
+    unresolved: unresolved.length === 0 ? undefined : unresolved,
+    rounds: typeof raw.rounds === 'number' && Number.isFinite(raw.rounds) ? Math.max(0, Math.trunc(raw.rounds)) : 0,
+    cycle: typeof raw.cycle === 'number' && Number.isFinite(raw.cycle) && raw.cycle >= 1 ? Math.trunc(raw.cycle) : 1,
+    nudgedTurn: undefined,
+    stalled: raw.stalled === true,
+    accepted: raw.accepted !== null && typeof raw.accepted === 'object'
+      ? {
+          at: typeof raw.accepted.at === 'number' && Number.isFinite(raw.accepted.at) ? raw.accepted.at : 0,
+          reason: typeof raw.accepted.reason === 'string' ? raw.accepted.reason.slice(0, MAX_ACCEPT_REASON_CHARS) : '',
+        }
+      : undefined,
+    findings: findings.length === 0 ? undefined : findings,
+    reviews: 0,
+  }
+}
+
+/**
  * Reduce one live `step_update` to the snapshot's activity line.
  *
  * agy emits a `text_delta` per token batch; keeping it whole would make the
@@ -136,6 +223,54 @@ export function normalizeActivity(activity, at) {
     ...typeof activity.state === 'string' && activity.state.length > 0 ? { state: oneLine(activity.state, 32) } : {},
     ...typeof activity.type === 'string' && activity.type.length > 0 ? { type: oneLine(activity.type, 64) } : {},
     ...text.length === 0 ? {} : { text },
+  }
+}
+
+/** How many fields a repository-policy summary names. */
+export const MAX_REPO_POLICY_FIELDS = 8
+/** How many notices a repository-policy summary carries. */
+export const MAX_REPO_POLICY_WARNINGS = 6
+
+/**
+ * Normalize the runtime's `.dsh-agy.json` summary for the panel (V1-UX-03).
+ *
+ * The runtime is the only place that knows whether the file's rules applied, so
+ * this normalizer bounds what it sends rather than deciding trust. A missing or
+ * foreign value is omitted: the panel then renders nothing, which is the honest
+ * answer for a task that never ran a review.
+ * @param raw - the summary `index.js` published on the record.
+ */
+export function normalizeRepoPolicy(raw) {
+  if (raw === null || typeof raw !== 'object') return undefined
+  const status = ['trusted', 'degraded', 'invalid', 'disabled', 'absent'].includes(raw.status)
+    ? raw.status
+    : 'absent'
+  const fields = Array.isArray(raw.fields)
+    ? raw.fields.filter(field => typeof field === 'string' && field.length > 0).slice(0, MAX_REPO_POLICY_FIELDS)
+    : []
+  const warnings = Array.isArray(raw.warnings)
+    ? raw.warnings
+      .filter(warning => typeof warning === 'string' && warning.trim().length > 0)
+      .map(warning => oneLine(warning, 240))
+      .slice(0, MAX_REPO_POLICY_WARNINGS)
+    : []
+  return {
+    status,
+    present: raw.present === true,
+    ...typeof raw.trusted === 'boolean' ? { trusted: raw.trusted } : {},
+    ...typeof raw.provenance === 'string' && raw.provenance.length > 0
+      ? { provenance: oneLine(raw.provenance, 32) }
+      : {},
+    ...typeof raw.path === 'string' && raw.path.length > 0 ? { path: raw.path.slice(0, 240) } : {},
+    ...fields.length === 0 ? {} : { fields },
+    ...typeof raw.ignoreGlobsCount === 'number' && Number.isFinite(raw.ignoreGlobsCount)
+      ? { ignoreGlobsCount: Math.max(0, Math.trunc(raw.ignoreGlobsCount)) }
+      : {},
+    ...typeof raw.ignoredPaths === 'number' && Number.isFinite(raw.ignoredPaths)
+      ? { ignoredPaths: Math.max(0, Math.trunc(raw.ignoredPaths)) }
+      : {},
+    ...raw.preflightActive === true ? { preflightActive: true } : {},
+    ...warnings.length === 0 ? {} : { warnings },
   }
 }
 
@@ -481,6 +616,12 @@ export function createOrchestrationStore(options = {}) {
       const clean = {}
       for (const key of ['gate', 'usage', 'budget', 'maxRounds', 'requireReview', 'conversation']) {
         if (patch[key] !== undefined) clean[key] = patch[key]
+      }
+      // Normalize here rather than only on the snapshot path: the config route
+      // and the doctor read the record directly, so an unbounded summary would
+      // bypass every cap the panel's copy is held to. Explicit `null` clears it.
+      if (patch.repoPolicy !== undefined) {
+        clean.repoPolicy = patch.repoPolicy === null ? null : normalizeRepoPolicy(patch.repoPolicy)
       }
       if (Object.keys(clean).length === 0) return getRecord(rootId)
       return patchRecord(rootId, clean)

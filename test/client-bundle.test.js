@@ -5,6 +5,9 @@ import { readFileSync } from 'node:fs'
 // The bundle cannot `require` a server module, so its scene-preset copy is
 // duplicated and this suite pins it to the real one (V1-UX-01).
 import { SCENE_PRESETS } from '../config-model.js'
+// CHORE-01: the card's parser is generated from the server's source.
+import { clientSharedBlock, renderSharedBlock } from '../scripts/sync-client-shared.mjs'
+import { parseReviewText as parseReviewTextOnServer } from '../orchestration-snapshot.js'
 
 /**
  * Load `client.js` the way DSH's client loader does.
@@ -2034,4 +2037,137 @@ test('the channel hub evicts idle leftovers without cancelling the session being
     if (prevFetch === undefined) delete globalThis.fetch
     else globalThis.fetch = prevFetch
   }
+})
+
+test('one helper names what the repo policy did, for the panel and the dialog (V1-UX-03)', () => {
+  const { definition, seedRequire } = loadBundle()
+  const bundle = definition.factory(seedRequire, makeCtxWithSidebar({ registered: [], tabs: [] }))
+  const { repoPolicyLine } = bundle.internals
+  const t = key => key
+
+  const trusted = repoPolicyLine({
+    status: 'trusted',
+    present: true,
+    trusted: true,
+    provenance: 'clean',
+    fields: ['rubric', 'ignoreGlobs'],
+    ignoreGlobsCount: 2,
+    ignoredPaths: 3,
+    preflightActive: true,
+  }, t)
+  assert.equal(trusted.status, 'trusted')
+  assert.match(trusted.text, /orchRepoPolicy/)
+  assert.match(trusted.text, /orchRepoPolicyTrusted/)
+  assert.match(trusted.text, /rubric, ignoreGlobs/)
+  assert.match(trusted.text, /orchRepoPolicyIgnored/)
+  assert.match(trusted.text, /orchRepoPolicyPreflight/)
+  assert.equal(trusted.warning, undefined)
+
+  const degraded = repoPolicyLine({
+    status: 'degraded',
+    present: true,
+    provenance: 'changed-since-baseline',
+    warnings: ['the file could not be proven unchanged'],
+  }, t)
+  assert.match(degraded.text, /changed-since-baseline/)
+  assert.equal(degraded.warning, 'the file could not be proven unchanged')
+
+  // Nothing to say for an absent file or a malformed summary; the panel must
+  // stay quiet rather than show an empty "Repo policy" row on every task.
+  assert.equal(repoPolicyLine({ status: 'absent' }, t), undefined)
+  assert.equal(repoPolicyLine(undefined, t), undefined)
+  assert.equal(repoPolicyLine(null, t), undefined)
+  assert.equal(repoPolicyLine({ status: 'disabled' }, t).status, 'disabled')
+})
+
+test('the panel renders a trusted and a degraded repo policy inside the gate (V1-UX-03)', () => {
+  const { definition, seedRequire } = loadBundle()
+  const registered = []
+  const tabs = []
+  const ctx = makeCtxWithSidebar({ registered, tabs })
+  const exportsObject = definition.factory(seedRequire, ctx)
+  exportsObject.apply(ctx)
+  const body = registered.find(entry => entry.name === 'sidebar.right.pane.tab')
+
+  const snapshot = (repoPolicy) => ({
+    sessionId: 'session-1',
+    active: true,
+    preset: 'agy',
+    seats: [],
+    gate: {
+      state: 'dirty',
+      dirty: 1,
+      cwds: ['/repo'],
+      epoch: 2,
+      rounds: 1,
+      maxRounds: 3,
+      stalled: false,
+      reviewing: 0,
+      unresolved: [],
+      requireReview: true,
+    },
+    budget: { allow: true, maxChildren: 2, maxDepth: 1, source: 'default' },
+    derived: { calls: false, reviews: false, plan: false, gate: false },
+    repoPolicy,
+    updatedAt: 1,
+  })
+
+  const trustedOut = { classes: [], texts: [] }
+  renderTree(body.component.preview(snapshot({
+    status: 'trusted',
+    present: true,
+    fields: ['rubric'],
+    ignoredPaths: 2,
+    preflightActive: true,
+  })), trustedOut)
+  assert.ok(trustedOut.classes.includes('agy-orch-repo-policy'))
+  assert.match(trustedOut.texts.join(' '), /orchRepoPolicyTrusted/)
+  assert.match(trustedOut.texts.join(' '), /orchRepoPolicyPreflight/)
+
+  const degradedOut = { classes: [], texts: [] }
+  renderTree(body.component.preview(snapshot({
+    status: 'degraded',
+    present: true,
+    provenance: 'changed-since-baseline',
+    warnings: ['the file could not be proven unchanged'],
+  })), degradedOut)
+  const text = degradedOut.texts.join(' ')
+  assert.match(text, /orchRepoPolicyDegraded/)
+  assert.match(text, /changed-since-baseline/)
+  // The reason a policy was dropped is what makes the row actionable.
+  assert.match(text, /could not be proven unchanged/)
+  assert.ok(degradedOut.classes.includes('agy-orch-repo-policy-warn'))
+})
+
+test('the generated parser block in client.js matches review-parser.js (CHORE-01)', () => {
+  const source = readFileSync(new URL('../client.js', import.meta.url), 'utf8')
+  assert.equal(
+    clientSharedBlock(source),
+    renderSharedBlock(),
+    'client.js is out of date with review-parser.js; run `npm run sync:client`',
+  )
+})
+
+test('the card parser and the panel parser agree on every verdict shape (CHORE-01)', () => {
+  const { definition, seedRequire } = loadBundle()
+  const bundle = definition.factory(seedRequire, makeCtxWithSidebar({ registered: [], tabs: [] }))
+  const { parseReviewText } = bundle.internals
+  const cases = [
+    'agy review: PASS\nLooks good.\n\nscope: diff',
+    'agy review: PASS with notes\nOne nit.\n- [minor] typo (README.md:3)',
+    '✓ pnpm test in 1.1s\n\nagy review: FAIL — 1 blocking finding(s) remain (round 2)\nBad.\n- [major] Crash on open (src/app.js:12)',
+  ]
+  for (const raw of cases) {
+    const card = parseReviewText(raw)
+    const panel = parseReviewTextOnServer(raw)
+    assert.equal(
+      card.verdictKind,
+      panel.verdict === 'pass' ? 'pass' : panel.verdict === 'pass_with_notes' ? 'notes' : 'fail',
+      `verdict mismatch for ${JSON.stringify(raw.split('\n')[0])}`,
+    )
+    assert.equal(card.summary, panel.summary)
+    assert.equal(card.findings.length, panel.findings.length)
+    assert.equal(card.foot, panel.foot ?? '')
+  }
+  assert.equal(parseReviewText('not a review').verdictKind, 'unknown')
 })

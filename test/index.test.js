@@ -3520,3 +3520,266 @@ test('Host-configured allowedRoots are accepted as a review cwd and passed to th
     rmSync(presetExtra, { recursive: true, force: true })
   }
 })
+
+test('an unreviewed change survives a preset remount and still blocks the closing turn (V1-REL-01)', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-agy-gate-dirty-'))
+  const stateDir = mkdtempSync(join(tmpdir(), 'dsh-agy-gate-state-'))
+  const stateFile = join(stateDir, 'state.json')
+  try {
+    const firstState = createRuntimeState({ stateFile, flushMs: 0 })
+    const first = makeMockCtx({ runtimeState: firstState })
+    apply(first.ctx)
+    const root = makeAgent({ id: 'root-gate-persist', cwd: dir })
+    await first.callTool('edit', { path: 'a.js' }, root.agent)
+    assert.equal(firstState.getGate('root-gate-persist')?.dirtyCwds.length, 1)
+    // The closing turn is nudged once; that cursor must not survive the restart.
+    await first.stopTurn(root.agent, 1)
+    assert.equal(root.steered.length, 1)
+    firstState.flushState()
+
+    const secondState = createRuntimeState({ stateFile, flushMs: 0 })
+    const second = makeMockCtx({ runtimeState: secondState })
+    apply(second.ctx)
+    const after = makeAgent({ id: 'root-gate-persist', cwd: dir })
+    // The panel hears about the blocking gate at mount, before any tool runs.
+    assert.equal(secondState.getRecord('root-gate-persist')?.gate?.state, 'dirty')
+
+    // Same turn number as before the restart. A persisted `nudgedTurn` would
+    // suppress the nudge for a turn that was never steered in this process.
+    await second.stopTurn(after.agent, 1)
+    assert.equal(after.steered.length, 1)
+    assert.match(after.steered[0].content[0].text, /agy_review/)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+    rmSync(stateDir, { recursive: true, force: true })
+  }
+})
+
+test('a failed review gate survives a remount with its rounds and findings (V1-REL-01)', async () => {
+  const repo = mkdtempSync(join(tmpdir(), 'dsh-agy-gate-fail-'))
+  const stateDir = mkdtempSync(join(tmpdir(), 'dsh-agy-gate-state-'))
+  const stateFile = join(stateDir, 'state.json')
+  try {
+    initRepo(repo)
+    const firstState = createRuntimeState({ stateFile, flushMs: 0 })
+    const first = makeMockCtx({
+      runtimeState: firstState,
+      spawnHandler: withRealGit(() => ({ exitCode: 0, stdout: REVIEW_FAIL, stderr: '' })),
+    })
+    apply(first.ctx)
+    const root = makeAgent({ id: 'root-gate-fail', cwd: repo })
+    writeFileSync(join(repo, 'a.js'), 'export const a = 2\n')
+    const firstReview = await first.callTool('agy_review', {}, root.agent)
+    assert.equal(firstReview.value.verdict, 'fail')
+    assert.equal(firstState.getGate('root-gate-fail').rounds, 1)
+    firstState.flushState()
+
+    const secondState = createRuntimeState({ stateFile, flushMs: 0 })
+    let prompt = ''
+    const second = makeMockCtx({
+      runtimeState: secondState,
+      spawnHandler: withRealGit((opts) => {
+        prompt = promptFromSpawn(opts)
+        return { exitCode: 0, stdout: REVIEW_FAIL, stderr: '' }
+      }),
+    })
+    apply(second.ctx)
+    const after = makeAgent({ id: 'root-gate-fail', cwd: repo })
+    // The gate the user was left with is still shut, with the same history.
+    assert.equal(secondState.getRecord('root-gate-fail')?.gate?.state, 'fail')
+    assert.equal(secondState.getRecord('root-gate-fail')?.gate?.rounds, 1)
+    assert.equal(secondState.getRecord('root-gate-fail')?.gate?.unresolved?.length, 1)
+
+    const secondReview = await second.callTool('agy_review', {}, after.agent)
+    assert.equal(secondReview.value.verdict, 'fail')
+    // The persisted findings are what makes the next round incremental instead
+    // of re-litigating a verdict this process never saw.
+    assert.match(prompt, /A previous review already reported these/)
+    assert.match(prompt, /Null crash/)
+  } finally {
+    rmSync(repo, { recursive: true, force: true })
+    rmSync(stateDir, { recursive: true, force: true })
+  }
+})
+
+test('a stalled gate hydrates eagerly, so the panel controls work before any new turn (V1-REL-01)', async () => {
+  const stateDir = mkdtempSync(join(tmpdir(), 'dsh-agy-gate-stalled-'))
+  const stateFile = join(stateDir, 'state.json')
+  try {
+    const firstState = createRuntimeState({ stateFile, flushMs: 0 })
+    apply(makeMockCtx({ runtimeState: firstState }).ctx)
+    // What a task looks like after the round cap was hit: nothing is in flight,
+    // the findings are still unresolved, and the user has not ruled yet.
+    firstState.setGate('root-stall', {
+      epoch: 2,
+      rounds: 3,
+      cycle: 2,
+      stalled: true,
+      dirtyCwds: [],
+      unresolved: [{ severity: 'major', problem: 'still broken' }],
+    })
+    firstState.flushState()
+
+    const secondState = createRuntimeState({ stateFile, flushMs: 0 })
+    apply(makeMockCtx({ runtimeState: secondState }).ctx)
+    assert.equal(secondState.getRecord('root-stall')?.gate?.state, 'stalled')
+    // `acceptStalled` reads `gates.get(rootId)` directly; lazy hydration would
+    // answer false for a task whose panel had just reopened.
+    assert.deepEqual(secondState.controls.acceptStalled('root-stall', 'shipped as accepted risk'), { accepted: true })
+    const accepted = secondState.getRecord('root-stall')?.gate
+    assert.equal(accepted?.state, 'accepted')
+    assert.equal(accepted?.accepted?.reason, 'shipped as accepted risk')
+    // The ruling is written through as well as published: the next restart must
+    // not resurrect the stall the user already ruled on.
+    assert.equal(secondState.getGate('root-stall').cycle, 3, 'the acceptance opens a new review cycle')
+    assert.equal(secondState.getGate('root-stall').stalled, false)
+  } finally {
+    rmSync(stateDir, { recursive: true, force: true })
+  }
+})
+
+test('agy_review publishes a trusted repo policy summary with fields and ignores (V1-UX-03)', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-agy-policy-trusted-'))
+  try {
+    initRepo(dir)
+    const sub = join(dir, 'packages', 'a')
+    mkdirSync(sub, { recursive: true })
+    writeFileSync(join(dir, 'README.md'), '# old\n')
+    writeFileSync(join(dir, '.dsh-agy.json'), JSON.stringify({
+      focus: ['security'],
+      rubric: ['No new dependencies without a reason'],
+      ignoreGlobs: ['vendor/**'],
+    }))
+    execFileSync('git', ['add', '.'], { cwd: dir })
+    execFileSync('git', ['commit', '-m', 'init'], { cwd: dir })
+
+    const runtimeState = createRuntimeState()
+    const root = makeAgent({ id: 'root-policy-trusted', cwd: sub })
+    const { ctx, callTool } = makeMockCtx({
+      runtimeState,
+      spawnHandler: withRealGit(() => ({ exitCode: 0, stdout: REVIEW_PASS, stderr: '' })),
+    })
+    apply(ctx)
+    // The task's first mutating call captures the pre-change HEAD, which is what
+    // lets the policy file be proven to predate this change.
+    await callTool('edit', { path: 'README.md' }, root.agent)
+    writeFileSync(join(dir, 'README.md'), '# new\n')
+    mkdirSync(join(dir, 'vendor'), { recursive: true })
+    writeFileSync(join(dir, 'vendor', 'noise.js'), 'noise\n')
+
+    // The review runs from a subdirectory: the policy is still found at the
+    // checkout root, and the panel is told so.
+    const review = await callTool('agy_review', {}, root.agent)
+    assert.equal(review.value.verdict, 'pass')
+    const policy = runtimeState.getRecord('root-policy-trusted')?.repoPolicy
+    assert.equal(policy.status, 'trusted')
+    assert.equal(policy.present, true)
+    assert.deepEqual(policy.fields, ['rubric', 'focus', 'ignoreGlobs'])
+    assert.equal(policy.ignoreGlobsCount, 1)
+    assert.equal(policy.ignoredPaths, 1)
+    assert.equal(policy.preflightActive, undefined)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('agy_review reports an absent repo policy for a checkout without the file (V1-UX-03)', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-agy-policy-absent-'))
+  try {
+    initRepo(dir)
+    writeFileSync(join(dir, 'README.md'), '# old\n')
+    execFileSync('git', ['add', '.'], { cwd: dir })
+    execFileSync('git', ['commit', '-m', 'init'], { cwd: dir })
+
+    const runtimeState = createRuntimeState()
+    const root = makeAgent({ id: 'root-policy-absent', cwd: dir })
+    const { ctx, callTool } = makeMockCtx({
+      runtimeState,
+      spawnHandler: withRealGit(() => ({ exitCode: 0, stdout: REVIEW_PASS, stderr: '' })),
+    })
+    apply(ctx)
+    await callTool('edit', { path: 'README.md' }, root.agent)
+    writeFileSync(join(dir, 'README.md'), '# new\n')
+
+    const review = await callTool('agy_review', {}, root.agent)
+    assert.equal(review.value.verdict, 'pass')
+    const policy = runtimeState.getRecord('root-policy-absent')?.repoPolicy
+    // Absence is the ordinary case: reporting it as `invalid` painted a false
+    // amber warning on every checkout that simply has no policy file.
+    assert.equal(policy.status, 'absent')
+    assert.equal(policy.present, false)
+    assert.equal(policy.warnings, undefined)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('a broken policy in the review directory is not replaced by the root one (V1-UX-03)', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-agy-policy-invalid-'))
+  try {
+    initRepo(dir)
+    const sub = join(dir, 'packages', 'a')
+    mkdirSync(sub, { recursive: true })
+    writeFileSync(join(dir, 'README.md'), '# old\n')
+    // A valid policy at the root and an unparseable one in the directory under
+    // review: the review must report the broken file it would have used, not
+    // silently adopt the root's rules while the panel calls the local one invalid.
+    writeFileSync(join(dir, '.dsh-agy.json'), JSON.stringify({ rubric: ['root rule'] }))
+    writeFileSync(join(sub, '.dsh-agy.json'), '{ not json')
+    execFileSync('git', ['add', '.'], { cwd: dir })
+    execFileSync('git', ['commit', '-m', 'init'], { cwd: dir })
+
+    const runtimeState = createRuntimeState()
+    const root = makeAgent({ id: 'root-policy-invalid', cwd: sub })
+    const { ctx, callTool } = makeMockCtx({
+      runtimeState,
+      spawnHandler: withRealGit(() => ({ exitCode: 0, stdout: REVIEW_PASS, stderr: '' })),
+    })
+    apply(ctx)
+    await callTool('edit', { path: 'README.md' }, root.agent)
+    writeFileSync(join(dir, 'README.md'), '# new\n')
+
+    const review = await callTool('agy_review', {}, root.agent)
+    assert.equal(review.value.verdict, 'pass')
+    const policy = runtimeState.getRecord('root-policy-invalid')?.repoPolicy
+    assert.equal(policy.status, 'invalid')
+    assert.match(policy.warnings[0], /not valid JSON/)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('agy_review publishes a degraded repo policy when the task committed the file (V1-UX-03)', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-agy-policy-degraded-'))
+  try {
+    initRepo(dir)
+    writeFileSync(join(dir, 'README.md'), '# old\n')
+    writeFileSync(join(dir, '.dsh-agy.json'), JSON.stringify({ rubric: ['old rule'] }))
+    execFileSync('git', ['add', '.'], { cwd: dir })
+    execFileSync('git', ['commit', '-m', 'init'], { cwd: dir })
+
+    const runtimeState = createRuntimeState()
+    const root = makeAgent({ id: 'root-policy-degraded', cwd: dir })
+    const { ctx, callTool } = makeMockCtx({
+      runtimeState,
+      spawnHandler: withRealGit(() => ({ exitCode: 0, stdout: REVIEW_PASS, stderr: '' })),
+    })
+    apply(ctx)
+    await callTool('edit', { path: 'README.md' }, root.agent)
+    // The task rewrites the policy file and commits it. Its rules must not
+    // govern the review of that very change.
+    writeFileSync(join(dir, '.dsh-agy.json'), JSON.stringify({ rubric: ['self-serving rule'] }))
+    execFileSync('git', ['add', '.'], { cwd: dir })
+    execFileSync('git', ['commit', '-m', 'tweak policy'], { cwd: dir })
+
+    const review = await callTool('agy_review', {}, root.agent)
+    assert.equal(review.value.verdict, 'pass')
+    const policy = runtimeState.getRecord('root-policy-degraded')?.repoPolicy
+    assert.equal(policy.status, 'degraded')
+    assert.equal(policy.trusted, false)
+    assert.equal(policy.provenance, 'changed-since-baseline')
+    assert.match(policy.warnings[0], /could not be proven unchanged/)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})

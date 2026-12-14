@@ -4,7 +4,7 @@
 
 ## 自动化测试
 
-运行 `npm test`（或 `node --test`）会执行 `test/` 下的十三个文件，覆盖：
+运行 `npm test`（或 `node --test`）会执行 `test/` 下的十五个文件，覆盖：
 
 - 纯函数：`reconcileEffort`、`resolveVerdict`（含 `fail` 但无问题也锁闸门）、`parsePorcelainStatus`、`prioritizeAndClipDiff`（源码优先于锁文件）、`renderReview`、`authHint`、`transientHint`、`summarise`、`boundedSet`、`promptUnits`、`clipToUnits`（按字节预算且不切断字符）、`isUntrackedNoise`。
 - 子任务守卫的全部分支，以及 `agy_routes` 在子会话与档位之间的继承。
@@ -23,12 +23,17 @@
 - 编排路由：只接受 `GET`、缺参数 400、未知会话 404、无 bridge 503、`connection` 拒绝透传、子会话归到根任务、预算取共享覆盖而非记录副本、`liveDescendants` 逐层计数并在服务缺失时返回"未知"。
 - 运行时发布：一次 `agy_consult` 之后记录里有 done 调用、token 与计划；`agy_review` 之后有评审条目与 `clean` 闸门；失败的调用记录为 `error` 且不再是 running。
 - 客户端编排页：Tab 以 `dsh-agy-mode/orchestration` 注册且**不带 guide 条目**、body 与 title 两个 slot 注册、`preview` 能从一个快照渲染出席位/闸门/裁定/计划/清单/调用/预算/步骤八个区块，插件页入口只在右侧栏可用时出现。
+- 共享工具（`shared.js`）：`boundedSet` 的 LRU 顺序与上限、工具集合严格等于文件类与 shell 类之并、`liveDescendants` 逐层计数并在服务缺失/抛错时返回未知、`findRepoRootSync` 向上找 `.git`，以及 `index.js` / `orchestration-http.js` 的历史导出路径仍指向同一函数。
+- 状态合并（`state-store.js`）：两个实例交错写入后双方 root 与会话都在，加法统计等于「初始 + A + B」（不重复计费）；删除不被旧副本复活；损坏文档自愈；Windows 锁住的 `rename` 会退避重试、仍失败则原位覆盖而不先删目标；写失败时增量保留到下次成功且只记一次。
+- 闸门持久化：`gates` 在文档里往返、1.0.2 的旧文档照常加载、重新挂载后 `turn-stopping` 仍拦截、`nudgedTurn` 与进行中审核计数被刻意丢弃、失败评审的轮次/未解决项/增量提示词跨重启保留、stalled 闸门重启后可直接放行、面板快照与路由在记录缺失时回落到持久化闸门。
+- 仓库策略可见：摘要的字段/告警上限与归一、快照转发、`agy_review` 的可信与降级两条发布路径、自检从子目录找到仓库根并合并实时结论、关闭开关时显示停用、配置接口的 `session.repoPolicy`（有摘要 / `null` / 清空）与客户端单测/面板渲染。
+- 共享解析器：`parseReviewTextCore` 在预检前缀、PASS / PASS with notes / FAIL、位置提取开关与预算告警下的行为，服务端适配器与核心实现逐字段一致，客户端生成块与 `review-parser.js` 逐字节相等且两端对同一文本给出同一判定。
 
 ### 1.0.0
 
 能力补全迭代：任务状态持久化、仓库级评审策略与一键场景、CLI 联动与手动自检、增量复审提示、可选自适应快审、成本软上限与累计用量、计划版本与问题演进。`npm test` 237 项，`npm run check:drift` 一致。
 
-- **持久化（FEAT-06）。** 新增 `state-store.js`：$DSH_HOME 下的 JSON 文档，原子写入、去抖、按 200 个任务根裁剪；会话、评审基线、花费、路由/预算、每日用量与最近 CLI 观测跨重启保留。测试覆盖往返恢复、损坏文件、缺省路径、容量裁剪、每日统计与 7 天窗口；并验证预设侧把值镜像进存储、重启后从持久化会话续接、单次调用不会被重复计数（存储对外发的是深拷贝）。闸门轮次与非 Git 快照按设计不落盘。
+- **持久化（FEAT-06）。** 新增 `state-store.js`：$DSH_HOME 下的 JSON 文档，原子写入、去抖、按 200 个任务根裁剪；会话、评审基线、花费、路由/预算、每日用量与最近 CLI 观测跨重启保留。测试覆盖往返恢复、损坏文件、缺省路径、容量裁剪、每日统计与 7 天窗口；并验证预设侧把值镜像进存储、重启后从持久化会话续接、单次调用不会被重复计数（存储对外发的是深拷贝）。闸门轮次与非 Git 快照按设计不落盘（1.0.3 起闸门也持久化了，见下节）。
 - **仓库级策略（FEAT-04）。** `.dsh-agy.json` 提供 rubric / focus / ignoreGlobs / downweightGlobs / preflightCommand；解析有上限、拒绝符号链接与超限文件；`allowedRoots` 被明确忽略（agent 可写文件不能扩大 agy 可读目录）。被本次改动修改过时，其 preflight 与忽略/降权全部失效并在提示词里说明。测试覆盖可信与篡改两种路径、glob 匹配、越界/超限文件。一键场景（快速省钱/日常均衡/严格把关）由 `config-model` 提供并在插件页、快捷配置与 `/agy` 使用。
 - **CLI 联动与自检（FEAT-05）。** `--disable-slash-commands` 与 `--add-dir` 透传，旧版 CLI 拒绝时各自动回退一次并记住；`init` 事件上报的工具数被记录进持久化状态。`/api/agy-mode/doctor` 手动运行 `--version` / `--help` / `models` 三个零额度探针，返回路径、版本、登录、能力与工具数；测试确认它从不发送提示词、跨站与 GET 被拒、缺实现时 503。
 - **增量复审（FEAT-07）。** 每轮把送审 diff 按文件摘要记下；下一轮同验收周期内列出「自上次以来变化 / 未变化 / 已不存在」的文件，并在提示词中要求只复核变化部分。测试用真实 Git 仓库验证第二轮提示词。
@@ -52,6 +57,16 @@
 - **单轮询与工具卡中止（V1-UX-02）。** 新增 `createSnapshotHub()`：每个会话一条通道（计时器、在途请求、`revision`、最后快照），面板与运行中工具卡按引用订阅，最后一个订阅者离开才停表并 abort；空闲通道保留快照与 `revision`（重挂载先拿缓存、不闪 loading），只有被 `MAX_CHANNELS` 淘汰才真正关闭。`load()` 在每次 `await` 后校验「本次请求仍是当前请求」，被 `refresh()` 或隐藏中止取代的响应不会写状态、也不会重新起表。面板的人工控制改走 `refresh()`（清掉 `revision` 强制拿全量）。原 `useOrchestrationSnapshot` 的窗口可见性、304、404 分类与 AbortError 处理全部保留（既有 FIX-20 用例不改仍绿）。运行中的工具卡头部新增「中止」按钮，直接 `POST orchestration { action: 'interrupt' }`（没有会话 id 时不渲染）。测试直接对共享通道断言：第二个订阅者加入不新增请求、一次 `refresh()` 只发一个请求、最后一个订阅者离开后通道仍保留快照、重新挂载先读到缓存；另有「点中止发出正确 POST」用例，以及通道上限用例：空闲通道位于活跃通道之后时仍会被淘汰，而第 9 个仍在用的会话不会被自己的插入动作误淘汰（这条用两个故意回退过的实现验证过会变红）。
 
 本机没有在真实 GUI 里跑过 1.0.0 的界面项（场景按钮、策略字段、统计/自检、计划版本切换、演化徽章）：以挂载渲染与逻辑测试覆盖，视觉仍需装进 profile 并重启 DSH 后确认。
+
+### 1.0.3
+
+可靠性与可观测性加固（`docs/V1.0_CHECKLIST.md` 的 `V1-REL-01`、`V1-REL-02`、`V1-UX-03`、`CHORE-02`，以及 `CHORE-01` 的去重一半）。`npm test` 288 项，`npm run check:client` 与 `npm run check:drift` 一致。
+
+- **闸门跨重启（V1-REL-01）。** 状态文档新增 `gates`，仍是 `version: 1` 的加法扩展；1.0.2 写的文档没有该字段，照常加载。持久化的是脏目录（≤32）、`epoch`、未解决项与上一轮问题（各 ≤12 条）、轮次、验收周期、`stalled` 与人工放行原因；刻意不存正在进行的审核计数与「本轮已提醒」游标——旧进程已死，重启后回合号还可能复用。写穿只在五处状态转换发生（标记脏、评审判定含 stale-pass、stalled 翻转、人工放行、重置轮次），挂载时立即水合并把仍有阻塞信息的闸门发布到共享记录，路由在记录缺失时回落到持久化闸门。测试真实地「重启」：新建 `createRuntimeState` 指向同一文档、重新 `apply`，断言 `turn-stopping` 仍拦截、`nudgedTurn` 没有吞掉引导、失败评审保留轮次与未解决项、下一次 `agy_review` 的提示词仍带「上一轮已报告」段、stalled 闸门在面板里可直接放行且 cycle 前进。
+- **多进程写入（V1-REL-02）。** 写入改为读-合并-写：`revision` + `writerId` 识别外部更新；键值表按 key 做 last-writer-wins（脏键/删除键）；加法的 `spends` / `dailyStats` 用「磁盘基准 + 本实例待写增量」重建，绝不做「本地总数 + 磁盘总数」。Windows 侧不再 `unlink` 目标，先退避重试（5ms、15ms），仍被占用则 `copyFileSync` 原位覆盖，另有最多 3 次异步重试。测试用两个 store 实例交错写同一文件，断言双方根与会话都在、求和精确（A 写 100 再写 30、B 写 20 → 150，不是 180）；并覆盖删除不被复活、损坏自愈、锁住重试不抹目标、原位拷贝兜底、写失败保留增量。
+- **仓库策略可见（V1-UX-03）。** `loadReviewRepoPolicy` 现在总是回报 `provenance`；运行时据此在**预检与评审之前**发布 `repoPolicy` 摘要（status / present / trusted / provenance / path / fields / ignoreGlobsCount / ignoredPaths / preflightActive / warnings），收集完 diff 再补被忽略的路径数。`syncRoot` 白名单与 `normalizeRepoPolicy` 都设了上限（字段 8、告警 6、路径 240、单条告警 240），因为快照每 2 秒轮询一次。状态区分得很干净：没有文件是 `absent`（面板与弹窗都不渲染，不会把「没有策略」误报成「配置坏了」），存在但解析失败才是 `invalid`；评审目录自己的坏文件也不会被仓库根的合法策略顶替，面板说无效就是评审实际没用。面板闸门区新增一行（可信绿色、降级/无效警告色、停用灰），快捷配置弹窗只在有摘要时显示同一行（自带 layout 与状态色，两个 span 不会挤成一行），`derived.gate` 逻辑不受影响；自检的 `repoConfig` 改为从仓库根向上查找，有任务记录时合并运行时结论，开关关闭时明确报「停用」。测试覆盖可信（子目录送审仍找到策略、字段与忽略数正确）、降级（任务提交了该文件 → `changed-since-baseline` + 告警）、缺席（没有任何策略文件 → `absent`，不误报 invalid）与「子目录坏文件不被根策略顶替」四条发布路径、记录写入时的上限归一与 `null` 清空、快照转发与上限、路由回落、自检三态（含仓库根查找与告警合并）、客户端单测与面板渲染、配置接口的三态。
+- **共享工具（CHORE-02）。** 新增 `shared.js` 叶子模块，收拢四处 `boundedSet`、两处 `MUTATING_TOOLS`、两处 `liveDescendants` 与只存在于 `index.js` 的 `findRepoRootSync`；`index.js` / `orchestration-http.js` 保留原导出路径。`liveDescendants` 统一为「服务缺失/抛错返回 `undefined`」，委派守卫侧 `?? 0`，面板仍能区分未知与 0。
+- **解析器去重（CHORE-01 的一半）。** 新增 `review-parser.js`（零依赖），服务端 `parseReviewText` 与客户端 `parseReviewText` 都改为调用 `parseReviewTextCore`，差别只剩 `{ extractLocation }` 与 `verdict` → `verdictKind` 适配；`scripts/sync-client-shared.mjs` 把同一段源码生成进 `client.js`（`npm run sync:client` / `check:client`），并有逐字节漂移守卫与两端行为一致的两条回归。全量 `src/client/` 组件拆分留在 v1.1.0，理由与冻结的模块边界写在清单里。
 
 ### 0.9.0
 
