@@ -479,3 +479,76 @@ test('a restart-surviving gate is served before the preset fiber remounts (V1-RE
     assert.equal(body.derived.gate, false)
   }, { ctx: makeCtx({ sessions }), configBridge: makeBridge(CONFIG, runtimeState) })
 })
+
+test('orchestration activation follows the cross-mode model for any host preset (ARCH-03/06)', async () => {
+  const config = { ...CONFIG, enabledByDefault: false, defaultPresets: 'ptc' }
+  const runtimeState = createRuntimeState()
+  const sessions = new Map([
+    ['sess-standard', makeSession([], { id: 'sess-standard', preset: 'standard' })],
+    ['sess-ptc', makeSession([], { id: 'sess-ptc', preset: 'ptc' })],
+    ['sess-off-history', makeSession(EVENTS, { id: 'sess-off-history', preset: 'standard' })],
+    ['sess-legacy', makeSession([], { id: 'sess-legacy', preset: 'agy' })],
+  ])
+  const bridge = makeBridge(config, runtimeState)
+  await withServer(async ({ base }) => {
+    // Inactive and no history → inactive, no data invented.
+    const standard = await (await fetch(`${base}?sessionId=sess-standard`)).json()
+    assert.equal(standard.active, false)
+    assert.equal(standard.activeSource, 'global-default')
+    assert.equal(standard.preset, 'standard')
+    assert.equal(standard.hasHistory, false)
+
+    // Preset-default activation under a non-agy preset still exposes orchestration.
+    const ptc = await (await fetch(`${base}?sessionId=sess-ptc`)).json()
+    assert.equal(ptc.active, true)
+    assert.equal(ptc.activeSource, 'preset-default')
+    assert.equal(ptc.preset, 'ptc')
+    assert.deepEqual(ptc.seats.map(seat => seat.tier), ['plan', 'consult', 'review'])
+
+    // A session switched on under Standard shows its orchestration there.
+    runtimeState.setActivation('sess-standard', true)
+    const enabled = await (await fetch(`${base}?sessionId=sess-standard`)).json()
+    assert.equal(enabled.active, true)
+    assert.equal(enabled.activeSource, 'session')
+    assert.equal(enabled.preset, 'standard')
+
+    // Switching the host preset mid-session keeps the activation state.
+    sessions.get('sess-standard').header.agentPreset = 'ptc'
+    const switched = await (await fetch(`${base}?sessionId=sess-standard`)).json()
+    assert.equal(switched.active, true)
+    assert.equal(switched.activeSource, 'session')
+    assert.equal(switched.preset, 'ptc')
+
+    // Legacy preset sessions stay active.
+    const legacy = await (await fetch(`${base}?sessionId=sess-legacy`)).json()
+    assert.equal(legacy.active, true)
+    assert.equal(legacy.activeSource, 'legacy-preset')
+
+    // Off but with history: reported inactive, yet history is present so the
+    // client keeps the panel readable instead of claiming "not enabled".
+    runtimeState.setActivation('sess-off-history', false)
+    const offHistory = await (await fetch(`${base}?sessionId=sess-off-history`)).json()
+    assert.equal(offHistory.active, false)
+    assert.equal(offHistory.activeSource, 'session')
+    assert.equal(offHistory.hasHistory, true)
+    assert.ok(offHistory.calls.length > 0)
+    assert.ok(offHistory.reviewHistory.length > 0)
+  }, { ctx: makeCtx({ sessions }), configBridge: bridge })
+})
+
+test('a subagent inherits its root session activation override (ARCH-03)', async () => {
+  const runtimeState = createRuntimeState()
+  runtimeState.setActivation('root-1', true)
+  const sessions = new Map([
+    ['root-1', makeSession([], { id: 'root-1', preset: 'standard' })],
+    ['child-1', makeSession([], { id: 'child-1', parentSession: 'root-1' })],
+  ])
+  await withServer(async ({ base }) => {
+    const response = await fetch(`${base}?sessionId=child-1`)
+    const snapshot = await response.json()
+    assert.equal(snapshot.sessionId, 'root-1')
+    assert.equal(snapshot.active, true)
+    assert.equal(snapshot.activeSource, 'session')
+    assert.equal(snapshot.preset, 'standard')
+  }, { ctx: makeCtx({ sessions }), configBridge: makeBridge(CONFIG, runtimeState) })
+})

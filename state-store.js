@@ -216,6 +216,19 @@ function loadMap(entries, max) {
   return map
 }
 
+/** Hydrate a map of root id → boolean, dropping anything else (ARCH-03). */
+function loadBooleanMap(entries, max) {
+  const map = new Map()
+  if (!Array.isArray(entries)) return map
+  for (const entry of entries) {
+    if (!Array.isArray(entry) || entry.length !== 2) continue
+    if (typeof entry[0] !== 'string' || entry[0].length === 0) continue
+    if (typeof entry[1] !== 'boolean') continue
+    boundedSet(map, entry[0], entry[1], max)
+  }
+  return map
+}
+
 /** Hydrate the day buckets, which the document keeps as a plain object. */
 function loadDays(entries, maxDays) {
   const map = new Map()
@@ -274,6 +287,9 @@ export function createStateStore(options = {}) {
   const gates = loadMap(document?.gates, maxRoots)
   const baseHeads = loadMap(document?.baseHeads, maxBaseHeads)
   const spends = loadMap(document?.spends, maxRoots)
+  // ARCH-03: additive field. A v1.0.x document has no `activation` array and
+  // loads as an empty map; no migration step is needed.
+  const activation = loadBooleanMap(document?.activation, maxRoots)
   const dailyStats = loadDays(document?.dailyStats, maxDays)
   let lastCliInit = document?.lastCliInit !== null && typeof document?.lastCliInit === 'object'
     ? {
@@ -300,6 +316,7 @@ export function createStateStore(options = {}) {
     conversations: new Set(),
     gates: new Set(),
     baseHeads: new Set(),
+    activation: new Set(),
   }
   /** Keys this instance deleted since its last successful write. */
   const deletedMaps = {
@@ -308,6 +325,7 @@ export function createStateStore(options = {}) {
     conversations: new Set(),
     gates: new Set(),
     baseHeads: new Set(),
+    activation: new Set(),
   }
   /** Usage this instance has counted locally but not yet written. */
   const pendingSpends = new Map()
@@ -346,6 +364,7 @@ export function createStateStore(options = {}) {
     gates: [...gates.entries()].map(([key, value]) => [key, cloneValue(value)]),
     baseHeads: [...baseHeads.entries()],
     spends: [...spends.entries()].map(([key, value]) => [key, cloneValue(value)]),
+    activation: [...activation.entries()].map(([key, value]) => [key, value === true]),
     dailyStats: Object.fromEntries([...dailyStats.entries()].map(([key, value]) => [key, cloneValue(value)])),
     ...lastCliInit === undefined ? {} : { lastCliInit: cloneValue(lastCliInit) },
   })
@@ -374,6 +393,10 @@ export function createStateStore(options = {}) {
     mergeEntries('conversations', disk.conversations, conversations, maxRoots)
     mergeEntries('gates', disk.gates, gates, maxRoots)
     mergeEntries('baseHeads', disk.baseHeads, baseHeads, maxBaseHeads)
+    const diskActivation = Array.isArray(disk.activation)
+      ? disk.activation.filter(entry => Array.isArray(entry) && typeof entry[0] === 'string' && typeof entry[1] === 'boolean')
+      : disk.activation
+    mergeEntries('activation', diskActivation, activation, maxRoots)
 
     const mergeCounters = (entries, target, pending, max, validKey) => {
       const merged = loadMap(entries, max)
@@ -624,6 +647,19 @@ export function createStateStore(options = {}) {
     },
     getSpend: rootId => spends.get(rootId),
     recordUsage,
+    /** Per-session activation override (`true`/`false`), or undefined when none (ARCH-03). */
+    getActivation: rootId => (typeof rootId === 'string' ? activation.get(rootId) : undefined),
+    setActivation(rootId, value) {
+      if (typeof rootId !== 'string' || rootId.length === 0) return
+      if (typeof value !== 'boolean') {
+        activation.delete(rootId)
+        markDeleted('activation', rootId)
+      } else {
+        boundedSet(activation, rootId, value, maxRoots)
+        markDirty('activation', rootId)
+      }
+      scheduleFlush()
+    },
     getStats(at = now()) {
       const today = dayKey(at)
       const totals = { today: emptyUsage(), week: emptyUsage() }
@@ -668,6 +704,7 @@ export function createStateStore(options = {}) {
       roots: spends.size,
       gates: gates.size,
       baseHeads: baseHeads.size,
+      activation: activation.size,
       days: dailyStats.size,
     }),
     flush,

@@ -4,7 +4,7 @@
  * The panel in the right sidebar is a window onto one task: which agy tiers are
  * in use, how the quality gate stands, what agy was asked and answered, and how
  * much it cost. Two halves produce that window and they live in different
- * fibers — the preset runtime (`index.js`) owns the calls and the gate, the Host
+ * fibers — the planner runtime (`index.js`, Host-level since v1.1.0) owns the calls and the gate, the Host
  * route (`orchestration-http.js`) serves the panel — so the record travels
  * through one shared object, exactly like the route/budget overrides on
  * `agyRuntimeState`.

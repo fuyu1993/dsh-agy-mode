@@ -421,3 +421,114 @@ test('the config payload carries what the task repo policy did, when known (V1-U
   runtimeState.syncRoot('sess-active', { repoPolicy: null })
   assert.equal(runtimeState.getRecord('sess-active').repoPolicy, null)
 })
+
+test('GET reports activation from the unified model with activeSource and host preset (ARCH-03/06)', async () => {
+  const config = { enabledByDefault: false, defaultPresets: 'ptc' }
+  const runtimeState = createRuntimeState()
+  const sessions = new Map([
+    ['sess-standard', { header: { id: 'sess-standard', agentPreset: 'standard' }, snapshotEvents: () => [] }],
+    ['sess-ptc', { header: { id: 'sess-ptc', agentPreset: 'ptc' }, snapshotEvents: () => [] }],
+    ['sess-legacy', { header: { id: 'sess-legacy', agentPreset: 'agy' }, snapshotEvents: () => [{ type: 'user/message' }] }],
+  ])
+  const ctx = { get: name => (name === 'sessions' ? { get: id => sessions.get(id) } : undefined) }
+  const bridge = makeBridge(config, runtimeState)
+  await withServer(async ({ base }) => {
+    const standard = await (await fetch(`${base}/config?sessionId=sess-standard`)).json()
+    assert.equal(standard.active, false)
+    assert.equal(standard.activeSource, 'global-default')
+    assert.equal(standard.preset, 'standard')
+    assert.deepEqual(standard.defaults.activation, { enabledByDefault: false, defaultPresets: ['ptc'] })
+    assert.equal(standard.session.activeOverride, null)
+
+    const ptc = await (await fetch(`${base}/config?sessionId=sess-ptc`)).json()
+    assert.equal(ptc.active, true)
+    assert.equal(ptc.activeSource, 'preset-default')
+    assert.equal(ptc.preset, 'ptc')
+
+    const legacy = await (await fetch(`${base}/config?sessionId=sess-legacy`)).json()
+    assert.equal(legacy.active, true)
+    assert.equal(legacy.activeSource, 'legacy-preset')
+
+    // A session override outranks defaults and legacy compatibility.
+    runtimeState.setActivation('sess-legacy', false)
+    runtimeState.setActivation('sess-standard', true)
+    const legacyOff = await (await fetch(`${base}/config?sessionId=sess-legacy`)).json()
+    assert.equal(legacyOff.active, false)
+    assert.equal(legacyOff.activeSource, 'session')
+    assert.equal(legacyOff.session.activeOverride, false)
+    const standardOn = await (await fetch(`${base}/config?sessionId=sess-standard`)).json()
+    assert.equal(standardOn.active, true)
+    assert.equal(standardOn.activeSource, 'session')
+    assert.equal(standardOn.session.activeOverride, true)
+  }, { ctx, configBridge: bridge })
+})
+
+test('POST writes session activation, clears it, and persists global/preset defaults (ARCH-03/06)', async () => {
+  const config = { enabledByDefault: false, defaultPresets: '' }
+  const runtimeState = createRuntimeState()
+  const sessions = new Map([
+    ['sess-1', { header: { id: 'sess-1', agentPreset: 'standard' }, snapshotEvents: () => [{ type: 'user/message' }] }],
+  ])
+  const ctx = { get: name => (name === 'sessions' ? { get: id => sessions.get(id) } : undefined) }
+  const bridge = makeBridge(config, runtimeState)
+  const post = (base, body) => fetch(`${base}/config`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+  await withServer(async ({ base }) => {
+    // Session toggle through `active`.
+    const enable = await post(base, { sessionId: 'sess-1', scope: 'session', active: true })
+    assert.equal(enable.status, 200)
+    let body = await enable.json()
+    assert.equal(body.active, true)
+    assert.equal(body.activeSource, 'session')
+    assert.equal(body.session.activeOverride, true)
+    assert.equal(runtimeState.getActivation('sess-1'), true)
+    assert.equal(config.enabledByDefault, false, 'a session toggle must not change the global default')
+
+    // Session toggle through `sessionActive` (used with a global save).
+    const disable = await post(base, { sessionId: 'sess-1', scope: 'session', sessionActive: false })
+    body = await disable.json()
+    assert.equal(body.active, false)
+    assert.equal(runtimeState.getActivation('sess-1'), false)
+
+    // Clearing the override returns to the default policy.
+    const cleared = await post(base, { sessionId: 'sess-1', scope: 'session', clearActive: true })
+    body = await cleared.json()
+    assert.equal(body.session.activeOverride, null)
+    assert.equal(body.activeSource, 'global-default')
+    assert.equal(runtimeState.getActivation('sess-1'), undefined)
+
+    // Global master switch via scope: global active.
+    const globalOn = await post(base, { scope: 'global', active: true })
+    body = await globalOn.json()
+    assert.equal(config.enabledByDefault, true)
+    assert.equal(body.active, true)
+    assert.equal(body.activeSource, 'global-default')
+
+    // Preset allow-list + global toggle through the activation object.
+    const policy = await post(base, {
+      scope: 'global',
+      activation: { enabledByDefault: false, defaultPresets: ' ptc \nstandard\nptc ' },
+    })
+    body = await policy.json()
+    assert.equal(config.enabledByDefault, false)
+    assert.equal(config.defaultPresets, 'ptc\nstandard')
+    assert.deepEqual(body.defaults.activation, { enabledByDefault: false, defaultPresets: ['ptc', 'standard'] })
+
+    // A global save triggered by alsoSaveDefault carries both session override and policy.
+    const both = await post(base, {
+      sessionId: 'sess-1',
+      scope: 'session',
+      alsoSaveDefault: true,
+      sessionActive: true,
+      activation: { enabledByDefault: true, defaultPresets: ['ptc'] },
+    })
+    body = await both.json()
+    assert.equal(body.active, true)
+    assert.equal(body.activeSource, 'session')
+    assert.equal(config.enabledByDefault, true)
+    assert.equal(config.defaultPresets, 'ptc')
+  }, { ctx, configBridge: bridge })
+})

@@ -9,8 +9,18 @@ import { createRuntimeState, mountConfig } from '../config-runtime.js'
 /** A Cordis-like context exposing just what mounting needs. */
 function makeCtx({ spawn } = {}) {
   const spawned = []
+  const listeners = new Map()
   const ctx = {
     provide() {},
+    on(event, fn) {
+      if (!listeners.has(event)) listeners.set(event, [])
+      listeners.get(event).push(fn)
+      return () => {
+        const list = listeners.get(event) ?? []
+        const index = list.indexOf(fn)
+        if (index >= 0) list.splice(index, 1)
+      }
+    },
     get(name) {
       if (name === 'subprocess') {
         return {
@@ -46,11 +56,11 @@ function makeCtx({ spawn } = {}) {
       return () => {}
     },
   }
-  return { ctx, spawned }
+  return { ctx, spawned, listeners }
 }
 
 function mount(options = {}) {
-  const { ctx, spawned } = makeCtx(options)
+  const { ctx, spawned, listeners } = makeCtx(options)
   const runtime = mountConfig(ctx, options.config ?? {}, {
     reader: tier => ({ present: true, model: `m-${tier}` }),
     schedule: () => 0,
@@ -58,7 +68,7 @@ function mount(options = {}) {
     stateFile: options.stateFile,
     persist: options.persist,
   })
-  return { runtime, spawned, ctx }
+  return { runtime, spawned, ctx, listeners }
 }
 
 test('doctor probes version, capabilities and login without running a prompt turn', async () => {
@@ -183,4 +193,113 @@ test('doctor says the repository policy is disabled rather than absent (V1-UX-03
   // A `.dsh-agy.json` may well exist here; with the switch off it is irrelevant,
   // and "—" would suggest the checkout has no policy at all.
   assert.deepEqual(report.repoConfig, { present: false, disabled: true })
+})
+
+test('session activation overrides persist across mounts and resolve with defaults (ARCH-03)', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-agy-activation-'))
+  try {
+    const file = join(dir, 'state.json')
+    const first = mount({
+      persist: true,
+      stateFile: file,
+      config: { enabledByDefault: false, defaultPresets: 'standard\nptc' },
+    })
+    const notified = []
+    const off = first.runtime.runtimeState.onActivationChange(rootId => notified.push(rootId))
+
+    // Defaults: standard is active by preset-default, minimal is not.
+    assert.deepEqual(first.runtime.runtimeState.resolveActivation('root-1', 'standard'), { active: true, source: 'preset-default' })
+    assert.deepEqual(first.runtime.runtimeState.resolveActivation('root-1', 'minimal'), { active: false, source: 'global-default' })
+    // Legacy preset sessions remain active.
+    assert.deepEqual(first.runtime.runtimeState.resolveActivation('legacy', 'agy'), { active: true, source: 'legacy-preset' })
+
+    first.runtime.runtimeState.setActivation('root-1', true)
+    first.runtime.runtimeState.setActivation('root-2', false)
+    assert.deepEqual(notified, ['root-1', 'root-2'])
+    off()
+    first.runtime.runtimeState.setActivation('root-1', true)
+    assert.deepEqual(notified, ['root-1', 'root-2'], 'unsubscribed listener must not fire')
+    assert.deepEqual(first.runtime.runtimeState.resolveActivation('root-2', 'standard'), { active: false, source: 'session' })
+    first.runtime.runtimeState.flushState()
+
+    const second = mount({
+      persist: true,
+      stateFile: file,
+      config: { enabledByDefault: false, defaultPresets: 'standard\nptc' },
+    })
+    assert.equal(second.runtime.runtimeState.getActivation('root-1'), true)
+    assert.equal(second.runtime.runtimeState.getActivation('root-2'), false)
+    second.runtime.runtimeState.clearActivation('root-1')
+    assert.equal(second.runtime.runtimeState.getActivation('root-1'), undefined)
+    // After clearing, defaults decide again.
+    assert.deepEqual(second.runtime.runtimeState.resolveActivation('root-1', 'minimal'), { active: false, source: 'global-default' })
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('activation defaults changed on the mounted config row notify listeners (ARCH-03)', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-agy-activation-defaults-'))
+  try {
+    const file = join(dir, 'state.json')
+    const config = { enabledByDefault: false, defaultPresets: '' }
+    // A fake settings service lets publishPatch succeed and mutate the config row.
+    const { ctx, listeners } = makeCtx({})
+    const settings = {
+      writable: true,
+      describe: () => [{ ns: 'agy-planner-config', revision: 1, value: { ...config } }],
+      async update(_ns, patch) { Object.assign(config, patch) },
+    }
+    ctx.get = (name) => {
+      if (name === 'settings') return settings
+      return undefined
+    }
+    const runtime = mountConfig(ctx, config, {
+      reader: tier => ({ present: true, model: `m-${tier}` }),
+      schedule: () => 0,
+      cancel: () => {},
+      stateFile: file,
+      persist: true,
+    })
+    const notified = []
+    runtime.runtimeState.onActivationChange(rootId => notified.push(rootId))
+    assert.equal(await runtime.publishPatch({ enabledByDefault: true }), true)
+    assert.deepEqual(notified, [undefined])
+    assert.deepEqual(runtime.runtimeState.resolveActivation('root-x', 'minimal'), { active: true, source: 'global-default' })
+    assert.equal(await runtime.publishPatch({ defaultPresets: 'ptc' }), true)
+    assert.deepEqual(notified, [undefined, undefined])
+    assert.deepEqual(runtime.runtimeState.resolveActivation('root-x', 'ptc'), { active: true, source: 'preset-default' })
+    assert.equal(listeners.has('session/event'), true)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('switching the host preset of an active preset-default session preserves activation (ARCH-03)', () => {
+  const { runtime, listeners } = mount({ config: { enabledByDefault: false, defaultPresets: 'standard' } })
+  const handlers = listeners.get('session/event') ?? []
+  assert.equal(handlers.length, 1)
+  const standardSession = {
+    id: 'root-switch',
+    header: { id: 'root-switch', agentPreset: 'standard' },
+    snapshotEvents: () => [{ type: 'agent-preset/selected', data: { agentPreset: 'ptc' } }],
+  }
+  handlers[0](standardSession, { type: 'agent-preset/selected', data: { agentPreset: 'ptc' } })
+  assert.equal(runtime.runtimeState.getActivation('root-switch'), true, 'Standard → PTC must not flip off')
+
+  // Switching between two listed presets needs no override.
+  const both = mount({ config: { enabledByDefault: false, defaultPresets: 'standard\nptc' } })
+  both.listeners.get('session/event')[0](standardSession, { type: 'agent-preset/selected', data: { agentPreset: 'ptc' } })
+  assert.equal(both.runtime.runtimeState.getActivation('root-switch'), undefined)
+
+  // An explicit session switch is never overwritten by the preset listener.
+  const explicit = mount({ config: { enabledByDefault: false, defaultPresets: 'standard\nptc' } })
+  explicit.runtime.runtimeState.setActivation('root-off', false)
+  const offSession = {
+    id: 'root-off',
+    header: { id: 'root-off', agentPreset: 'standard' },
+    snapshotEvents: () => [{ type: 'agent-preset/selected', data: { agentPreset: 'ptc' } }],
+  }
+  explicit.listeners.get('session/event')[0](offSession, { type: 'agent-preset/selected', data: { agentPreset: 'ptc' } })
+  assert.equal(explicit.runtime.runtimeState.getActivation('root-off'), false)
 })

@@ -1,8 +1,8 @@
 {
   "name": "dsh-agy-mode",
-  "version": "1.0.3",
+  "version": "1.1.0",
   "type": "module",
-  "description": "反重力规划模式：本机反重力 CLI（agy）负责规划、评审与质量签收，DSH 负责执行。三档模型、子代理预算与任务状态持久化，仓库级 .dsh-agy.json 与一键场景、实时活动与人工控制、评审前本地预检、自适应快审与成本护栏，右侧栏编排面板可回看计划版本与问题演进。",
+  "description": "反重力协同：本机反重力 CLI（agy）负责规划、评审与质量签收，DSH 负责执行，作为独立的跨模式插件可叠加在 Standard / PTC / Creator / Minimal 及自定义预设之上。三档模型、子代理预算、跨模式激活与任务状态持久化，仓库级 .dsh-agy.json、一键场景、预检、自适应快审、成本护栏与右侧栏编排面板。",
   "license": "MIT",
   "author": "fuyu1993",
   "homepage": "https://github.com/fuyu1993/dsh-agy-mode#readme",
@@ -10,14 +10,14 @@
     "dsh",
     "dsh-plugin",
     "dsh-bundle",
-    "agent-preset",
     "antigravity",
     "agy",
     "gemini",
     "quality-gate",
     "review",
     "i18n",
-    "orchestration"
+    "orchestration",
+    "preset-agnostic"
   ],
   "repository": {
     "type": "git",
@@ -29,12 +29,12 @@
   "main": "./config.js",
   "scripts": {
     "test": "node --test",
-    "check:drift": "node scripts/check-preset-drift.mjs",
     "prepublishOnly": "node --test",
     "release": "scripts/release.sh",
     "release:check": "scripts/release.sh --dry-run",
     "sync:client": "node scripts/sync-client-shared.mjs",
-    "check:client": "node scripts/sync-client-shared.mjs --check"
+    "check:client": "node scripts/sync-client-shared.mjs --check",
+    "check:patch": "node scripts/check-patch.mjs"
   },
   "exports": {
     ".": "./config.js",
@@ -87,7 +87,7 @@
   },
   "engines": {
     "node": ">=22.19.0",
-    "dsh": ">=0.2.3-alpha.3 <0.3.0-0 || >=0.3.0-alpha.0 <0.4.0-0"
+    "dsh": ">=0.2.3-alpha.3 <0.4.0-0"
   },
   "publishConfig": {
     "access": "public",

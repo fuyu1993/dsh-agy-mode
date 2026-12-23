@@ -7,10 +7,10 @@
  *   POST  `{ sessionId, action, reason? }`  the panel's manual control actions
  *
  * It exists because the panel lives in the browser and the facts it shows do not:
- * the shared record is written by the preset runtime, and the session's event log
+ * the shared record is written by the Host-level planner runtime, and the session's event log
  * is Host state. The controls follow the same rule as the review gate: the user
  * acts, DSH never lets the model act on its own behalf. Every action is carried
- * out by the preset runtime through `runtimeState.controls`, which is why a Host
+ * out by the planner runtime through `runtimeState.controls`, which is why a Host
  * without that runtime answers "controls unavailable" instead of guessing.
  *
  * Authorisation is this module's job for the same reason it is in
@@ -30,15 +30,16 @@
 import { createHash } from 'node:crypto'
 
 import { inspectSession, readJsonBody, rejectionFor, rootSessionIdOf, sameOrigin, sendJson } from './config-http.js'
+import { resolveSessionActivation } from './config-model.js'
 import { buildOrchestrationSnapshot, readSessionEvents } from './orchestration-snapshot.js'
-// CHORE-02: one implementation, shared with the preset runtime's delegation guard.
+// CHORE-02: one implementation, shared with the planner runtime's delegation guard.
 import { liveDescendants } from './shared.js'
 export { liveDescendants }
 
 /** Exact path of the panel's snapshot route. */
 export const ORCHESTRATION_PATH = '/api/agy-mode/orchestration'
 
-/** Actions the panel may ask the preset runtime to perform. */
+/** Actions the panel may ask the planner runtime to perform. */
 export const ORCHESTRATION_ACTIONS = ['interrupt', 'reset-conversation', 'accept-stalled', 'reset-rounds']
 
 /** Read a query parameter, ignoring empty values. */
@@ -67,7 +68,7 @@ export function createOrchestrationHandler(options) {
   const { ctx, configBridge } = options
 
   /**
-   * The state controls the preset runtime published, if it is mounted.
+   * The state controls the planner runtime published, if it is mounted.
    *
    * A Host process that never loaded the planner row (or a runtime built before
    * this feature) has none; answering "controls unavailable" is honest, while a
@@ -140,6 +141,17 @@ export function createOrchestrationHandler(options) {
       const runtimeState = configBridge.runtimeState
       const defaults = configBridge.read?.() ?? { tiers: {}, delegation: { allow: true, maxChildren: 2, maxDepth: 1 } }
       const events = readSessionEvents(rootSession)
+      // ARCH-03/06: activation is orthogonal to the host preset. A session
+      // switched on under Standard/PTC/Creator/Minimal stays active, a legacy
+      // preset === 'agy' session remains active, and switching the preset of
+      // an explicitly enabled session never turns it off.
+      const activation = typeof configBridge.resolveActivation === 'function'
+        ? configBridge.resolveActivation(rootId, rootPreset)
+        : resolveSessionActivation({
+            override: runtimeState?.getActivation?.(rootId),
+            preset: rootPreset,
+            defaults: defaults.activation,
+          })
 
       // Manual control runs before the snapshot is assembled, so the answer
       // already reflects the ruling the user just made.
@@ -155,7 +167,7 @@ export function createOrchestrationHandler(options) {
           sendJson(res, 409, {
             ok: false,
             error: 'controls-unavailable',
-            message: '当前任务没有可用的运行时控制，通常是规划端尚未加载 / the preset runtime is not mounted for this task',
+            message: '当前任务没有可用的运行时控制，通常是规划端尚未加载 / the planner runtime is not mounted for this task',
           })
           return
         }
@@ -180,6 +192,8 @@ export function createOrchestrationHandler(options) {
       const payload = buildOrchestrationSnapshot({
         sessionId: rootId,
         preset: rootPreset,
+        active: activation.active,
+        activeSource: activation.source,
         events,
         record,
         defaults,

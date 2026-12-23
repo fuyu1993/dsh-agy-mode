@@ -97,6 +97,102 @@ export function readBehaviorDefaults(config) {
   }
 }
 
+/**
+ * Normalize the preset ids listed in `defaultPresets`.
+ *
+ * The settings form stores a newline-separated string (like `allowedRoots`),
+ * while a hand-written profile or test fixture may pass an array. Accept both,
+ * trim, drop empties, de-duplicate and bound the list so a typo cannot grow the
+ * configuration without limit.
+ * @param value - raw volatile or plain value.
+ * @returns preset ids in their configured order.
+ */
+export function normalizeDefaultPresets(value) {
+  const raw = unwrap(value)
+  const parts = typeof raw === 'string'
+    ? raw.split(/[\r\n,]+/)
+    : Array.isArray(raw)
+      ? raw.map(String)
+      : []
+  const seen = new Set()
+  const out = []
+  for (const part of parts) {
+    const id = String(part).trim()
+    if (id.length === 0 || id.length > 64 || seen.has(id)) continue
+    seen.add(id)
+    out.push(id)
+    if (out.length >= 32) break
+  }
+  return out
+}
+
+/**
+ * Publish the cross-mode activation defaults.
+ *
+ * `enabledByDefault` is the process-wide switch: false by default so a plain
+ * session is never touched unless the user asks for agy. `defaultPresets` is
+ * the optional per-preset allow-list ("only Standard and PTC start active").
+ * @param config - this row's config, whose fields may be volatile references.
+ */
+export function readActivationDefaults(config) {
+  return {
+    enabledByDefault: unwrap(config?.enabledByDefault) === true,
+    defaultPresets: normalizeDefaultPresets(config?.defaultPresets),
+  }
+}
+
+/**
+ * Single source of truth for whether one session has agy active.
+ *
+ * Precedence, strongest first:
+ *   1. a session's explicit on/off override (`source: 'session'`);
+ *   2. a historical session whose recorded preset is the retired `agy` preset
+ *      (always active unless explicitly turned off — `source: 'legacy-preset'`);
+ *   3. the preset-default allow-list (`source: 'preset-default'`);
+ *   4. the global default (`source: 'global-default'`).
+ *
+ * @param input.override - the session override (`true`, `false`, or undefined).
+ * @param input.preset - the session's current host preset id.
+ * @param input.defaults - activation defaults (`{ enabledByDefault, defaultPresets }`)
+ *   or a full `readAllConfig()` answer carrying `.activation`.
+ * @returns `{ active, source }`.
+ */
+export function resolveSessionActivation(input = {}) {
+  const defaults = input.defaults?.activation ?? input.defaults ?? {}
+  const enabledByDefault = unwrap(defaults.enabledByDefault) === true
+  const defaultPresets = normalizeDefaultPresets(defaults.defaultPresets)
+  const preset = typeof input.preset === 'string' && input.preset.length > 0 ? input.preset : undefined
+  const override = input.override
+
+  if (override === true) return { active: true, source: 'session' }
+  if (override === false) return { active: false, source: 'session' }
+  if (preset === 'agy') return { active: true, source: 'legacy-preset' }
+  if (preset !== undefined && defaultPresets.includes(preset)) return { active: true, source: 'preset-default' }
+  return { active: enabledByDefault, source: 'global-default' }
+}
+
+/**
+ * Boolean shorthand for {@link resolveSessionActivation}.
+ *
+ * The optional fourth argument is the session override; when omitted it is
+ * looked up from `defaults.sessionOverrides` (a Map, plain object, or getter)
+ * when one is supplied, so a caller holding the runtime state can pass it in.
+ * @param rootId - task root session id (used only for the override lookup).
+ * @param preset - the session's current host preset id.
+ * @param defaults - activation defaults or a full config snapshot.
+ * @param override - explicit session override.
+ */
+export function resolveSessionActive(rootId, preset, defaults, override) {
+  let effective = override
+  if (effective === undefined && rootId !== undefined && defaults?.sessionOverrides !== undefined) {
+    const source = defaults.sessionOverrides
+    if (typeof source === 'function') effective = source(rootId)
+    else if (typeof source.get === 'function') effective = source.get(rootId)
+    else if (typeof source === 'object' && source !== null) effective = source[rootId]
+  }
+  return resolveSessionActivation({ override: effective, preset, defaults }).active
+}
+
 /** Default timeout for the `agy_review` preflight command, in seconds. */
 export const PREFLIGHT_DEFAULT_SECONDS = 180
 
@@ -184,9 +280,9 @@ export function readGuardrails(config) {
 /** CLI linkage switches and extra readable roots (FEAT-05). */
 export function readCliOptions(config) {
   const rawRoots = unwrap(config?.allowedRoots)
-  // The Host row stores this as a newline-separated string (a form field); the
-  // preset row already carries a string array. Accept both so the same policy
-  // reaches the CLI whichever row configured it.
+  // The Host config row stores this as a newline-separated string (a form
+  // field); a hand-written profile or fixture may pass a string array. Accept
+  // both so the same policy reaches the CLI whichever shape configured it.
   const roots = typeof rawRoots === 'string'
     ? rawRoots.split(/\r?\n/).map(line => line.trim()).filter(line => line.length > 0).slice(0, 16)
     : Array.isArray(rawRoots)
@@ -257,6 +353,7 @@ export function readAllConfig(config) {
     guardrails: readGuardrails(config),
     cli: readCliOptions(config),
     repo: readRepoPolicy(config),
+    activation: readActivationDefaults(config),
     catalog: typeof catalogRaw === 'string' && catalogRaw.length > 0
       ? catalogRaw.split('\n').filter(id => id.length > 0)
       : [],
@@ -328,6 +425,8 @@ export function createReader(config) {
   agyModeDefaults.guardrails = () => readGuardrails(config)
   agyModeDefaults.cli = () => readCliOptions(config)
   agyModeDefaults.repo = () => readRepoPolicy(config)
+  /** Cross-mode activation defaults (global switch + preset allow-list). */
+  agyModeDefaults.activation = () => readActivationDefaults(config)
   /**
    * The executable override, when the page configured one.
    *

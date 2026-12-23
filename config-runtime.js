@@ -13,7 +13,14 @@
  * @module dsh-agy-mode/config-runtime
  */
 
-import { createReader, parseModelCatalog, readAllConfig, unwrap } from './config-model.js'
+import {
+  createReader,
+  parseModelCatalog,
+  readActivationDefaults,
+  readAllConfig,
+  resolveSessionActivation,
+  unwrap,
+} from './config-model.js'
 import { createConfigHandler, ROUTE_PREFIX } from './config-http.js'
 import { createOrchestrationStore } from './orchestration-store.js'
 import { createOrchestrationHandler } from './orchestration-http.js'
@@ -21,10 +28,19 @@ import { readRepoConfig } from './repo-config.js'
 import { createStateStore, resolveStateFile } from './state-store.js'
 import { MAX_TRACKED_ROOTS, boundedSet, findRepoRootSync } from './shared.js'
 
+// Re-exported so callers holding the runtime module can reach the single
+// activation truth without a second import path.
+export {
+  normalizeDefaultPresets,
+  readActivationDefaults,
+  resolveSessionActivation,
+  resolveSessionActive,
+} from './config-model.js'
+
 /** Profile entry id; also the settings namespace the page reads. */
 export const ENTRY_ID = 'agy-planner-config'
 
-/** The service name the preset-child row resolves with `ctx.get`. */
+/** The service name the planner row resolves with `ctx.get`. */
 export const DEFAULTS_SERVICE = 'agyModeDefaults'
 
 /** Shared per-task runtime overrides (routes & delegation budgets) across Host UI and preset tools. */
@@ -51,11 +67,26 @@ export function createRuntimeState(options = {}) {
   const persisted = store.snapshot()
   const routes = new Map(persisted.routes)
   const budgets = new Map(persisted.budgets)
+  // ARCH-03: per-session activation overrides survive restarts with the rest of
+  // the durable state, under the same 200-root LRU bound.
+  const activation = new Map(
+    Array.isArray(persisted.activation)
+      ? persisted.activation.filter(entry => Array.isArray(entry) && typeof entry[0] === 'string' && typeof entry[1] === 'boolean')
+      : [],
+  )
+  /** Listeners told when activation or the global activation defaults change. */
+  const activationListeners = new Set()
+  const notifyActivation = (rootId) => {
+    for (const listener of [...activationListeners]) {
+      try { listener(rootId) } catch {}
+    }
+  }
   return {
     routes,
     budgets,
+    activation,
     // The orchestration record rides along with the route/budget overrides: the
-    // preset runtime writes calls and gate state here, and the Host panel route
+    // planner runtime writes calls and gate state here, and the Host panel route
     // reads the same object. One registry, so the two halves cannot disagree.
     ...createOrchestrationStore(),
     getRoutes: rootId => (rootId === undefined ? undefined : routes.get(rootId)),
@@ -80,6 +111,47 @@ export function createRuntimeState(options = {}) {
       if (rootId !== undefined) budgets.delete(rootId)
       store.setBudget(rootId, undefined)
     },
+    /** Per-session activation override, or undefined when defaults decide. */
+    getActivation: rootId => (typeof rootId === 'string' ? activation.get(rootId) : undefined),
+    setActivation: (rootId, value) => {
+      if (typeof rootId !== 'string' || rootId.length === 0) return
+      if (value === undefined || value === null) {
+        activation.delete(rootId)
+        store.setActivation?.(rootId, undefined)
+      } else {
+        boundedSet(activation, rootId, value === true)
+        store.setActivation?.(rootId, value === true)
+      }
+      notifyActivation(rootId)
+    },
+    clearActivation: (rootId) => {
+      if (typeof rootId !== 'string' || rootId.length === 0) return
+      activation.delete(rootId)
+      store.setActivation?.(rootId, undefined)
+      notifyActivation(rootId)
+    },
+    /**
+     * Resolve one session's activation using the mounted defaults or an
+     * explicit `defaults` argument (`readAllConfig().activation` / the full
+     * snapshot). Kept beside the override map so callers never re-implement
+     * the precedence rules.
+     */
+    resolveActivation: (rootId, preset, defaults) => {
+      const activationDefaults = defaults === undefined
+        ? (typeof options.readActivationDefaults === 'function' ? options.readActivationDefaults() : {})
+        : (defaults.activation ?? defaults)
+      return resolveSessionActivation({
+        override: typeof rootId === 'string' ? activation.get(rootId) : undefined,
+        preset,
+        defaults: activationDefaults,
+      })
+    },
+    onActivationChange: (listener) => {
+      if (typeof listener !== 'function') return () => {}
+      activationListeners.add(listener)
+      return () => activationListeners.delete(listener)
+    },
+    notifyActivationChange: (rootId) => notifyActivation(rootId),
     // Task state survives a restart: these are the same values the preset fiber
     // kept in private maps before 1.0.0.
     getConversation: rootId => store.getConversation(rootId),
@@ -153,6 +225,7 @@ export function mountConfig(ctx, config = {}, options = {}) {
     stateFile: options.stateFile !== undefined
       ? options.stateFile
       : (options.persist === true ? resolveStateFile() : null),
+    readActivationDefaults: () => readActivationDefaults(config),
   })
 
   // One lifecycle effect owns `disposed` and the probes. It used to be folded
@@ -186,6 +259,17 @@ export function mountConfig(ctx, config = {}, options = {}) {
   }
 
   const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
+
+  // The Plugins page writes volatile fields through DSH's `settings` form,
+  // which emits `settings/document-updated` after a successful save. Listen so
+  // a change to `enabledByDefault` / `defaultPresets` re-syncs live agents'
+  // tool visibility immediately, not only at the next restart (ARCH-03/05).
+  track(() => {
+    if (typeof ctx.on !== 'function') return undefined
+    return ctx.on('settings/document-updated', (ns) => {
+      if (ns === ENTRY_ID) runtimeState.notifyActivationChange?.()
+    })
+  }, 'agy-mode.settings-activation')
 
   /** The settings service, captured from the context that declared it. */
   let settingsService
@@ -228,6 +312,11 @@ export function mountConfig(ctx, config = {}, options = {}) {
       if (row.value !== undefined && entries.every(([field, value]) => row.value[field] === value)) return true
       try {
         await settings.update(ENTRY_ID, cleanPatch, row.revision)
+        // Activation defaults are read live from the same row; tell the
+        // planner and any open panel to re-evaluate sessions right away.
+        if ('enabledByDefault' in cleanPatch || 'defaultPresets' in cleanPatch) {
+          runtimeState.notifyActivationChange?.()
+        }
         return true
       } catch {
         await sleep(PUBLISH_RETRY_MS * (attempt + 1))
@@ -458,7 +547,67 @@ export function mountConfig(ctx, config = {}, options = {}) {
     refreshModels: () => probeModels(),
     doctor: runDoctor,
     runtimeState,
+    resolveActivation: (rootId, preset) => runtimeState.resolveActivation(rootId, preset, readAllConfig(config).activation),
   }
+
+  /**
+   * Keep an active session active when the user switches the host preset of
+   * a still-blank session (ARCH-03 acceptance: Standard → PTC must not lose
+   * activation, routes, budget or gate).
+   *
+   * A session activated only by the preset-default allow-list would otherwise
+   * flip off when its preset moves to one not on the list. When that exact
+   * transition happens we pin the session with an explicit `true` override;
+   * an explicit session switch (either value) is never touched.
+   */
+  const presetBeforeSelection = (session, newPreset) => {
+    const headerPreset = session?.header?.agentPreset
+    try {
+      const events = typeof session?.snapshotEvents === 'function' ? session.snapshotEvents() : []
+      const selections = events.filter(event => event?.type === 'agent-preset/selected' && typeof event.data?.agentPreset === 'string')
+      const last = selections[selections.length - 1]
+      const prior = last !== undefined && last.data.agentPreset === newPreset ? selections[selections.length - 2] : last
+      return prior?.data?.agentPreset ?? headerPreset
+    } catch {
+      return headerPreset
+    }
+  }
+  track(() => {
+    if (typeof ctx.on !== 'function') return undefined
+    return ctx.on('session/event', (session, event) => {
+      if (event?.type !== 'agent-preset/selected') return
+      const newPreset = event.data?.agentPreset
+      if (typeof newPreset !== 'string' || newPreset.length === 0) return
+      let rootSession = session
+      let rootId = session?.id ?? session?.header?.id
+      try {
+        const sessions = ctx.get?.('sessions')
+        let header = session?.header
+        const seen = new Set([header?.id])
+        while (header?.parentSession !== undefined && !seen.has(header.parentSession)) {
+          const parent = sessions?.get?.(header.parentSession)
+          if (parent === undefined) {
+            rootId = header.parentSession
+            break
+          }
+          seen.add(parent.header.id)
+          header = parent.header
+          rootSession = parent
+          rootId = header.id
+        }
+        if (rootId === undefined) rootId = header?.id
+      } catch {}
+      if (typeof rootId !== 'string' || rootId.length === 0) return
+      if (runtimeState.getActivation(rootId) !== undefined) return
+      const defaults = readActivationDefaults(config)
+      const before = resolveSessionActivation({
+        preset: presetBeforeSelection(rootSession, newPreset),
+        defaults,
+      })
+      const after = resolveSessionActivation({ preset: newPreset, defaults })
+      if (before.active && !after.active) runtimeState.setActivation(rootId, true)
+    })
+  }, 'agy-mode.preset-activation')
 
   // The HTTP surface is optional: a profile without a web server must still load
   // this row, so `webServer` is injected rather than required.

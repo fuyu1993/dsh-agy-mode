@@ -3,13 +3,18 @@ import assert from 'node:assert/strict'
 
 import {
   SCENE_PRESETS,
+  createReader,
   evaluateCostGuard,
+  normalizeDefaultPresets,
+  readActivationDefaults,
   readAllConfig,
   readCliOptions,
   readGuardrails,
   readPreflight,
   readRepoPolicy,
   readReviewPolicy,
+  resolveSessionActivation,
+  resolveSessionActive,
 } from '../config-model.js'
 
 test('the scene presets cover all three tiers and never disable one', () => {
@@ -128,4 +133,41 @@ test('readAllConfig exposes every policy block', () => {
   assert.deepEqual(out.cli.allowedRoots, ['/extra'])
   assert.equal(out.repo.allowRepoPreflight, true)
   assert.equal(out.preflight.timeoutSeconds, 180)
+  assert.deepEqual(out.activation, { enabledByDefault: false, defaultPresets: [] })
+})
+
+test('activation defaults normalize the preset list and read volatile fields (ARCH-03)', () => {
+  assert.deepEqual(readActivationDefaults({}), { enabledByDefault: false, defaultPresets: [] })
+  assert.deepEqual(normalizeDefaultPresets(' standard \n ptc,standard, , cordis '), ['standard', 'ptc', 'cordis'])
+  assert.deepEqual(normalizeDefaultPresets([' Standard ', 'STANDARD', '', 'ptc']), ['Standard', 'STANDARD', 'ptc'].filter((v, i, a) => a.indexOf(v) === i))
+  assert.equal(normalizeDefaultPresets(Array.from({ length: 60 }, (_, i) => `p${i}`)).length, 32)
+  const volatile = {
+    enabledByDefault: { get: () => true },
+    defaultPresets: { get: () => 'standard\nptc' },
+  }
+  assert.deepEqual(readActivationDefaults(volatile), { enabledByDefault: true, defaultPresets: ['standard', 'ptc'] })
+  const reader = createReader(volatile)
+  assert.deepEqual(reader.activation(), { enabledByDefault: true, defaultPresets: ['standard', 'ptc'] })
+  assert.deepEqual(reader.all().activation, { enabledByDefault: true, defaultPresets: ['standard', 'ptc'] })
+})
+
+test('resolveSessionActive applies the documented precedence and sources (ARCH-03)', () => {
+  const defaults = { enabledByDefault: false, defaultPresets: ['standard', 'ptc'] }
+  // 1. Explicit session switch wins over everything, including a legacy preset.
+  assert.deepEqual(resolveSessionActivation({ override: true, preset: 'minimal', defaults }), { active: true, source: 'session' })
+  assert.deepEqual(resolveSessionActivation({ override: false, preset: 'agy', defaults: { enabledByDefault: true } }), { active: false, source: 'session' })
+  // 2. Historical preset === 'agy' sessions stay active.
+  assert.deepEqual(resolveSessionActivation({ preset: 'agy', defaults }), { active: true, source: 'legacy-preset' })
+  assert.equal(resolveSessionActive('r1', 'agy', defaults), true)
+  // 3. Preset allow-list.
+  assert.deepEqual(resolveSessionActivation({ preset: 'ptc', defaults }), { active: true, source: 'preset-default' })
+  // 4. Global default; a non-listed preset does not inherit the allow-list.
+  assert.deepEqual(resolveSessionActivation({ preset: 'minimal', defaults }), { active: false, source: 'global-default' })
+  assert.deepEqual(resolveSessionActivation({ preset: 'minimal', defaults: { enabledByDefault: true } }), { active: true, source: 'global-default' })
+  // A full readAllConfig()-shaped object is accepted as well.
+  assert.equal(resolveSessionActive('r1', 'standard', { activation: defaults }), true)
+  // Optional override lookup through defaults.sessionOverrides.
+  const overrides = new Map([['r1', false]])
+  assert.equal(resolveSessionActive('r1', 'standard', { ...defaults, sessionOverrides: overrides }), false)
+  assert.equal(resolveSessionActive('r2', 'standard', { ...defaults, sessionOverrides: overrides }), true)
 })

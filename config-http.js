@@ -18,7 +18,14 @@
  * @module dsh-agy-mode/config-http
  */
 
-import { AGY_EFFORTS, SCENE_PRESETS, TIERS, effectiveTier } from './config-model.js'
+import {
+  AGY_EFFORTS,
+  SCENE_PRESETS,
+  TIERS,
+  effectiveTier,
+  normalizeDefaultPresets,
+  resolveSessionActivation,
+} from './config-model.js'
 
 /** Route prefix; the client and the tests share this constant. */
 export const ROUTE_PREFIX = '/api/agy-mode'
@@ -234,13 +241,24 @@ function buildConfigPayload(ctx, configBridge, sessionId) {
   const rootId = info.rootId
   const sessionRoutes = rootId === undefined ? undefined : configBridge.runtimeState?.getRoutes(rootId)
   const sessionBudget = rootId === undefined ? undefined : configBridge.runtimeState?.getBudget(rootId)
+  const sessionOverride = rootId === undefined ? undefined : configBridge.runtimeState?.getActivation?.(rootId)
+  const activation = typeof configBridge.resolveActivation === 'function'
+    ? configBridge.resolveActivation(rootId, info.preset)
+    : resolveSessionActivation({
+        override: sessionOverride,
+        preset: info.preset,
+        defaults: defaults.activation,
+      })
   const effectiveTiers = {}
   for (const tier of TIERS) {
     effectiveTiers[tier] = effectiveTier(defaults, sessionRoutes, tier)
   }
   return {
     ok: true,
-    active: info.preset === 'agy',
+    // Single source of truth (ARCH-03): explicit session switch > legacy
+    // `preset === 'agy'` sessions > preset-default > global-default.
+    active: activation.active,
+    activeSource: activation.source,
     preset: info.preset,
     isBlank: info.isBlank,
     rootId,
@@ -254,12 +272,17 @@ function buildConfigPayload(ctx, configBridge, sessionId) {
       guardrails: defaults.guardrails,
       cli: defaults.cli,
       repo: defaults.repo,
+      activation: defaults.activation ?? { enabledByDefault: false, defaultPresets: [] },
     },
     session: {
       hasRoutes: sessionRoutes !== undefined,
       routes: sessionRoutes ?? null,
       hasBudget: sessionBudget !== undefined,
       budget: sessionBudget ?? null,
+      // `null` means "no explicit session override": activation follows the
+      // preset/global defaults (or the legacy preset rule).
+      activeOverride: sessionOverride === undefined ? null : sessionOverride,
+      activeSource: activation.source,
       // What the task's `.dsh-agy.json` did, when a review already ran
       // (V1-UX-03). `null` means "never reviewed", which the dialog renders as
       // nothing rather than as "no policy".
@@ -383,6 +406,28 @@ export function createConfigHandler(options) {
         const scope = body.scope === 'session' && info.rootId !== undefined ? 'session' : 'global'
         const saveGlobal = scope === 'global' || body.alsoSaveDefault === true
 
+        // ARCH-03: explicit per-session activation override. A boolean `active`
+        // with a known session targets that session unless the caller explicitly
+        // asked for the global default (`scope: 'global'`); without a session it
+        // can only mean the global switch. `active: null` / `clearActive: true`
+        // drops the override so the session follows the defaults again.
+        if (info.rootId !== undefined && body.scope !== 'global') {
+          if (body.clearActive === true || body.active === null) {
+            configBridge.runtimeState?.clearActivation?.(info.rootId)
+          } else if (typeof body.active === 'boolean') {
+            configBridge.runtimeState?.setActivation?.(info.rootId, body.active)
+          }
+        }
+        // Explicit session activation field, independent from `scope`: the
+        // quick dialog can save a session switch together with global defaults
+        // (or for a blank session) without the two overwriting each other.
+        if (info.rootId !== undefined && body.sessionActive !== undefined) {
+          if (body.sessionActive === null) configBridge.runtimeState?.clearActivation?.(info.rootId)
+          else if (typeof body.sessionActive === 'boolean') {
+            configBridge.runtimeState?.setActivation?.(info.rootId, body.sessionActive)
+          }
+        }
+
         if (body.clearSession === true && info.rootId !== undefined) {
           configBridge.runtimeState?.clearRoutes(info.rootId)
           configBridge.runtimeState?.clearBudget(info.rootId)
@@ -436,6 +481,26 @@ export function createConfigHandler(options) {
             if (normalizedBudget.maxChildren !== undefined) patch.defaultMaxChildren = normalizedBudget.maxChildren
             if (normalizedBudget.maxDepth !== undefined) patch.defaultMaxDepth = normalizedBudget.maxDepth
           }
+          // Global activation defaults: the master switch and the preset allow-list.
+          if (body.activation !== undefined && body.activation !== null && typeof body.activation === 'object') {
+            if (typeof body.activation.enabledByDefault === 'boolean') {
+              patch.enabledByDefault = body.activation.enabledByDefault
+            }
+            if (body.activation.defaultPresets !== undefined) {
+              patch.defaultPresets = normalizeDefaultPresets(body.activation.defaultPresets).join('\n')
+            }
+          }
+          if (typeof body.enabledByDefault === 'boolean') patch.enabledByDefault = body.enabledByDefault
+          if (body.defaultPresets !== undefined) {
+            patch.defaultPresets = normalizeDefaultPresets(body.defaultPresets).join('\n')
+          }
+          if (body.scope === 'global' && typeof body.active === 'boolean') {
+            patch.enabledByDefault = body.active
+          }
+        }
+        // A global activation toggle with no session (or explicit scope global).
+        if (info.rootId === undefined && typeof body.active === 'boolean') {
+          patch.enabledByDefault = body.active
         }
         // The startup and interruption switches are process-wide by nature: a
         // session has nowhere to store them, so a session-scoped write still

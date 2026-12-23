@@ -100,8 +100,8 @@ window.__ModuleLoader__.load({
     const ORCH_POLL_ERROR_MS = 15_000
 
     const zh = {
-      title: '反重力模型与思考强度',
-      description: '规划、快问、审核三档分别使用哪个 agy 模型和多高的思考强度。保存后下一次 agy 调用即生效，不必新建任务。',
+      title: '反重力协同（跨模式）',
+      description: '叠加在当前宿主预设之上的外部规划、评审与质量闸门层：可配置三档模型与思考强度、默认启用策略（全局或按预设）以及仓库与成本策略。保存后下一次 agy 调用即生效，不必新建任务。',
       tierPlan: '规划档',
       tierPlanHint: 'agy_consult 默认走这一档：出实现方案。',
       tierConsult: '快问档',
@@ -142,6 +142,20 @@ window.__ModuleLoader__.load({
       preflightTimeout: '超时（秒）',
       preflightNote: '命令会在评审目录里由插件自己执行：失败或超时直接把日志尾部退回修复，不调用 agy；通过则把真实验证摘要并入送审提示词。',
       quickTitle: '反重力快捷配置',
+      pillOff: '关',
+      pillEnableTitle: '开启本会话反重力协同（也可在 /agy 或快捷配置中切换）',
+      activeTitle: '反重力协同（跨模式）',
+      activeSessionOn: '本会话开启反重力协同',
+      activeSessionHint: '关闭后本会话不注入协作提示词、不拦截收尾与子代理，agy_* 工具也从本会话隐藏；宿主模式本身不受影响。',
+      activationTitle: '默认启用策略',
+      activationHint: '只决定没有单独开关的会话是否默认开启；任意模式下的会话都可以通过胶囊或 /agy 单独开关。',
+      activationGlobal: '全局默认：新会话自动开启',
+      activationPresets: '按宿主预设默认开启（每行一个，如 standard、ptc）',
+      activationScopeHint: '会话内保存时需勾选「同时存为全局默认」，或直接在空白会话 / 插件页保存。',
+      activeSourceSession: '本会话单独设置',
+      activeSourceLegacy: '旧版反重力预设会话（兼容开启）',
+      activeSourcePreset: '按宿主预设默认开启',
+      activeSourceGlobal: '全局默认',
       quickSubagentsOn: '子代理',
       quickSubagentsOff: '禁子代理',
       quickDefaultBadge: '默认',
@@ -192,7 +206,11 @@ window.__ModuleLoader__.load({
       costGuardWarn: '已超过软预算',
       quickSave: '保存',
       cmdLabel: '反重力配置',
-      cmdDesc: '切换反重力三档模型、思考强度与子代理预算',
+      cmdDesc: '开关本会话反重力协同，切换三档模型、思考强度与子代理预算',
+      cmdToggleActiveOn: '关闭本会话反重力协同',
+      cmdToggleActiveOff: '开启本会话反重力协同',
+      cmdToggleActiveDetailOn: '停止注入提示词、隐藏 agy_* 工具并放行收尾',
+      cmdToggleActiveDetailOff: '叠加在当前宿主模式之上，启用规划、评审与质量闸门',
       cmdSearch: '搜索 agy 模型或操作…',
       cmdEmpty: '暂无可选项',
       cmdNoMatch: '未找到匹配项',
@@ -229,7 +247,8 @@ window.__ModuleLoader__.load({
       orchEmptyHint: '发起一次 agy_consult 或 agy_review 后，这里会显示席位、闸门与调用轨迹。',
       orchUnavailable: '读不到编排状态：这台 Host 没有提供编排路由。通常是插件已更新但 DSH 还跑着旧的 Host —— 重启 DSH 再试。',
       orchRetry: '重试',
-      orchInactiveMode: '编排面板仅在反重力规划模式可用。',
+      orchInactiveMode: '本会话尚未开启反重力协同；用标题栏胶囊或 /agy 开启后即可使用编排面板。',
+      orchInactiveHistory: '反重力协同已在本会话关闭；以下仅展示历史编排记录。',
       orchNoSession: '没有会话：请先打开一个任务。',
       orchSeats: '席位',
       orchSeatsHint: '点击任一席位打开快捷配置',
@@ -324,15 +343,15 @@ window.__ModuleLoader__.load({
       orchTodoActive: '进行中',
       orchTodoDone: '完成',
       orchSettingsTitle: '编排面板',
-      orchSettingsHint: '在反重力规划模式的任务里，从会话标题栏的「编排」入口打开：席位、质量闸门、agy 计划、评审、调用轨迹与步骤流都在那一页。',
-      orchOpenFailedHint: '打不开编排面板：当前没有可用的侧边栏，或本次任务不在反重力规划模式。',
+      orchSettingsHint: '在任意已开启反重力协同的任务里（Standard / PTC / Creator / Minimal 均可），从会话标题栏的「编排」入口打开：席位、质量闸门、agy 计划、评审、调用轨迹与步骤流都在那一页。',
+      orchOpenFailedHint: '打不开编排面板：当前没有可用的侧边栏，或本会话尚未开启反重力协同。',
       cmdOpenPanel: '打开编排面板',
       cmdOpenPanelDetail: '查看 agy 席位、质量闸门、调用轨迹与步骤流',
     }
 
     const en = {
-      title: 'agy model and reasoning effort',
-      description: 'Which agy model and how much reasoning each of the three tiers uses. A save applies to the next agy call; no new task needed.',
+      title: 'Antigravity collaboration (cross-mode)',
+      description: 'An external planning, review and quality-gate layer on top of any host preset: configure the three tier models and reasoning effort, default activation policy (global or per preset), repo policy and cost guardrails. A save applies to the next agy call; no new task needed.',
       tierPlan: 'Planning',
       tierPlanHint: 'The tier agy_consult uses by default, to produce an implementation plan.',
       tierConsult: 'Quick consult',
@@ -373,6 +392,20 @@ window.__ModuleLoader__.load({
       preflightTimeout: 'Timeout (seconds)',
       preflightNote: 'The plugin runs the command itself in the review directory: a failure or timeout returns the log tail without calling agy, and a pass folds the real verification summary into the review prompt.',
       quickTitle: 'Antigravity quick config',
+      pillOff: 'Off',
+      pillEnableTitle: 'Enable Antigravity collaboration for this session (or toggle it in /agy or quick config)',
+      activeTitle: 'Antigravity collaboration (cross-mode)',
+      activeSessionOn: 'Enable Antigravity collaboration in this session',
+      activeSessionHint: 'When off, this session receives no collaboration prompt, no closing-gate or delegation hooks, and the agy_* tools are hidden from it. The host mode itself is unchanged.',
+      activationTitle: 'Default activation policy',
+      activationHint: 'Only decides whether sessions without an explicit switch start enabled; any mode can still toggle it per session from the capsule or /agy.',
+      activationGlobal: 'Global default: new sessions start enabled',
+      activationPresets: 'Default on for host presets (one per line, e.g. standard, ptc)',
+      activationScopeHint: 'Saved inside a session, tick "Also save as global default" (or save from a blank session / the Plugins page).',
+      activeSourceSession: 'Session switch',
+      activeSourceLegacy: 'Legacy agy preset session',
+      activeSourcePreset: 'Preset default',
+      activeSourceGlobal: 'Global default',
       quickSubagentsOn: 'subagents',
       quickSubagentsOff: 'no subagents',
       quickDefaultBadge: 'default',
@@ -423,7 +456,11 @@ window.__ModuleLoader__.load({
       costGuardWarn: 'soft budget exceeded',
       quickSave: 'Save',
       cmdLabel: 'Antigravity config',
-      cmdDesc: 'Switch agy tier models, reasoning effort, and the delegation budget',
+      cmdDesc: 'Toggle Antigravity collaboration for this session and switch tier models, reasoning effort and the delegation budget',
+      cmdToggleActiveOn: 'Turn off Antigravity collaboration for this session',
+      cmdToggleActiveOff: 'Turn on Antigravity collaboration for this session',
+      cmdToggleActiveDetailOn: 'Stop injecting the prompt, hide agy_* tools and release the closing gate',
+      cmdToggleActiveDetailOff: 'Layer planning, review and the quality gate on top of the current host mode',
       cmdSearch: 'Search agy models or actions…',
       cmdEmpty: 'No options available',
       cmdNoMatch: 'No matching options',
@@ -460,7 +497,8 @@ window.__ModuleLoader__.load({
       orchEmptyHint: 'Once an agy_consult or agy_review runs, this panel shows the seats, the gate and the call trail.',
       orchUnavailable: 'Could not read orchestration state: this host does not serve the orchestration route. This usually means the plugin was updated while DSH is still running an older host build; restart DSH and retry.',
       orchRetry: 'Retry',
-      orchInactiveMode: 'The orchestration panel is only available in Antigravity planner mode.',
+      orchInactiveMode: 'Antigravity collaboration is not enabled for this session yet. Turn it on from the header capsule or /agy to use the orchestration panel.',
+      orchInactiveHistory: 'Antigravity collaboration is off for this session; showing its historical orchestration record only.',
       orchNoSession: 'No session yet: open a task first.',
       orchSeats: 'Seats',
       orchSeatsHint: 'Click a seat to open quick config',
@@ -555,8 +593,8 @@ window.__ModuleLoader__.load({
       orchTodoActive: 'in progress',
       orchTodoDone: 'done',
       orchSettingsTitle: 'Orchestration panel',
-      orchSettingsHint: 'In an Antigravity planner task, open it from the "Orchestrate" entry in the session header: seats, quality gate, agy plan, reviews, call trail and step flow live there.',
-      orchOpenFailedHint: 'Could not open the orchestration panel: no sidebar is available, or this task is not in Antigravity planner mode.',
+      orchSettingsHint: 'In any task with Antigravity collaboration enabled (Standard, PTC, Creator and Minimal alike), open it from the "Orchestrate" entry in the session header: seats, quality gate, agy plan, reviews, call trail and step flow live there.',
+      orchOpenFailedHint: 'Could not open the orchestration panel: no sidebar is available, or Antigravity collaboration is not enabled for this session.',
       cmdOpenPanel: 'Open orchestration panel',
       cmdOpenPanelDetail: 'See agy seats, quality gate, call trail and step flow',
     }
@@ -734,6 +772,50 @@ window.__ModuleLoader__.load({
           ),
         ),
         h('span', { className: 'agy-hint' }, t.t('preflightNote')),
+      )
+    }
+
+    /** Cross-mode activation defaults on the Plugins page (ARCH-06). */
+    function ActivationFields({ t, value, writable, save }) {
+      const [presetDraft, setPresetDraft] = useState(undefined)
+      const enabledByDefault = value?.enabledByDefault === true
+      const currentPresets = typeof value?.defaultPresets === 'string' ? value.defaultPresets : ''
+      const shownPresets = presetDraft ?? currentPresets
+      const commitPresets = () => {
+        if (presetDraft === undefined) return
+        const next = presetDraft
+        setPresetDraft(undefined)
+        if (next !== currentPresets) void save('defaultPresets', next)
+      }
+      return h('div', { className: 'agy-tier' },
+        h('div', { className: 'agy-row' },
+          h('span', { className: 'agy-row-label' }, t.t('activationTitle')),
+          h('span', { className: 'agy-hint' }, t.t('activationHint')),
+        ),
+        h('label', { className: 'agy-check' },
+          h('input', {
+            type: 'checkbox',
+            className: 'agy-activation-global',
+            checked: enabledByDefault,
+            disabled: !writable,
+            onChange: (event) => save('enabledByDefault', event.target.checked),
+          }),
+          h('span', null, t.t('activationGlobal')),
+        ),
+        h('div', { className: 'agy-field' },
+          h('label', { className: 'agy-hint', htmlFor: 'agy-default-presets' }, t.t('activationPresets')),
+          h('textarea', {
+            id: 'agy-default-presets',
+            className: 'agy-textarea',
+            rows: 2,
+            spellCheck: false,
+            disabled: !writable,
+            placeholder: 'standard\nptc',
+            value: shownPresets,
+            onChange: (event) => setPresetDraft(event.target.value),
+            onBlur: commitPresets,
+          }),
+        ),
       )
     }
 
@@ -983,6 +1065,12 @@ window.__ModuleLoader__.load({
           ),
           h('span', { className: 'agy-hint' }, t.t('interruptOnMsgHint')),
         ),
+        h(ActivationFields, {
+          t,
+          value,
+          writable,
+          save,
+        }),
         h(PreflightFields, {
           t,
           value,
@@ -1147,6 +1235,49 @@ window.__ModuleLoader__.load({
       return String(id ?? '')
     }
 
+    /** Display names of DSH's built-in host presets, matching the mode picker. */
+    const HOST_PRESET_NAMES = { standard: 'Standard', ptc: 'PTC', minimal: 'Minimal', cordis: 'Creator', chat: 'Chat' }
+
+    /** One host preset id, rendered the way the panel header shows it (ARCH-06). */
+    function hostPresetLabel(id) {
+      if (typeof id !== 'string' || id.length === 0) return ''
+      if (Object.hasOwn(HOST_PRESET_NAMES, id)) return HOST_PRESET_NAMES[id]
+      return id.charAt(0).toUpperCase() + id.slice(1)
+    }
+
+    /** Panel header mode label, e.g. `Standard + agy` or `PTC + agy`. */
+    function hostModeLabel(preset) {
+      if (typeof preset !== 'string' || preset.length === 0) return 'agy'
+      if (preset === 'agy') return 'Legacy + agy'
+      return `${hostPresetLabel(preset)} + agy`
+    }
+
+    /**
+     * Whether a snapshot carries any orchestration history. Used to keep a
+     * panel readable after collaboration is switched off mid-task; only a
+     * session that never did any agy work shows the "not enabled" state.
+     */
+    function snapshotHasHistory(snapshot) {
+      if (snapshot === undefined || snapshot === null) return false
+      if (typeof snapshot.hasHistory === 'boolean') return snapshot.hasHistory
+      return (Array.isArray(snapshot.calls) && snapshot.calls.length > 0)
+        || (Array.isArray(snapshot.reviewHistory) && snapshot.reviewHistory.length > 0)
+        || (snapshot.review !== undefined && snapshot.review !== null)
+        || (snapshot.plan !== undefined && snapshot.plan !== null)
+        || (snapshot.gate !== undefined && snapshot.gate !== null)
+        || (snapshot.usage !== undefined && snapshot.usage !== null)
+    }
+
+    /** Localized explanation of which rule decided activation. */
+    function activeSourceLabel(source, dict) {
+      const lookup = key => (typeof dict === 'function' ? dict(key) : key)
+      if (source === 'session') return lookup('activeSourceSession')
+      if (source === 'legacy-preset') return lookup('activeSourceLegacy')
+      if (source === 'preset-default') return lookup('activeSourcePreset')
+      if (source === 'global-default') return lookup('activeSourceGlobal')
+      return ''
+    }
+
     /**
      * Human lines for one doctor report, shared by the plugin page and `/agy`.
      * @param report - `POST /api/agy-mode/doctor`'s answer (or undefined).
@@ -1197,6 +1328,9 @@ window.__ModuleLoader__.load({
 .agy-row-label{flex:0 0 auto;min-width:64px;font-size:12px;color:var(--dsw-alias-label-secondary,light-dark(#5c6270,#a8aebc))}
 .agy-field{display:flex;flex-direction:column;gap:4px;flex:1 1 auto;min-width:0}
 .agy-input,.agy-select{box-sizing:border-box;width:100%;height:28px;padding:0 8px;border:1px solid var(--dsw-alias-border-primary,light-dark(#d7dbe3,#353b48));border-radius:6px;background:var(--dsw-alias-bg-layer-1,light-dark(#ffffff,#12151b));color:inherit;font:inherit}
+.agy-textarea{box-sizing:border-box;width:100%;min-height:48px;padding:6px 8px;border:1px solid var(--dsw-alias-border-primary,light-dark(#d7dbe3,#353b48));border-radius:6px;background:var(--dsw-alias-bg-layer-1,light-dark(#ffffff,#12151b));color:inherit;font:inherit;font-size:11px;line-height:16px;resize:vertical}
+.agy-textarea:focus-visible{outline:2px solid var(--dsw-alias-brand-primary,#247bbf);outline-offset:1px}
+.agy-textarea:disabled{opacity:.6;cursor:not-allowed}
 .agy-input:focus-visible,.agy-select:focus-visible,.agy-btn:focus-visible{outline:2px solid var(--dsw-alias-brand-primary,#247bbf);outline-offset:1px}
 .agy-input:disabled,.agy-select:disabled{opacity:.6;cursor:not-allowed}
 .agy-hint{font-size:11px;line-height:16px;color:var(--dsw-alias-label-tertiary,light-dark(#7b8291,#8f96a5))}
@@ -1221,6 +1355,11 @@ window.__ModuleLoader__.load({
 .agy-close:hover{background:var(--dsw-alias-bg-layer-2,light-dark(#f2f4f7,#1a1e26))}
 .agy-pill{display:inline-flex;align-items:center;gap:6px;height:26px;max-width:260px;padding:0 9px;border:1px solid var(--dsw-alias-border-primary,light-dark(#d7dbe3,#353b48));border-radius:999px;background:var(--dsw-alias-bg-layer-1,light-dark(#ffffff,#12151b));color:var(--dsw-alias-label-primary,light-dark(#0f1115,#f9fafb));font:inherit;font-size:11px;line-height:1;cursor:pointer;white-space:nowrap}
 .agy-pill:hover{background:var(--dsw-alias-bg-layer-2,light-dark(#f2f4f7,#1a1e26))}
+.agy-pill:disabled{opacity:.6;cursor:default}
+.agy-pill-on{border-color:color-mix(in srgb,var(--dsw-alias-brand-primary,#247bbf) 38%,var(--dsw-alias-border-primary,light-dark(#d7dbe3,#353b48)));background:color-mix(in srgb,var(--dsw-alias-brand-primary,#247bbf) 7%,var(--dsw-alias-bg-layer-1,light-dark(#ffffff,#12151b)))}
+.agy-pill-off{border-color:var(--dsw-alias-border-secondary,light-dark(#e3e6ec,#2c313c));background:transparent;color:var(--dsw-alias-label-tertiary,light-dark(#7b8291,#8f96a5))}
+.agy-pill-off:hover{background:var(--dsw-alias-bg-layer-2,light-dark(#f2f4f7,#1a1e26))}
+.agy-pill-off .agy-pill-tag{color:var(--dsw-alias-label-tertiary,light-dark(#7b8291,#8f96a5));font-weight:500}
 .agy-pill-tag{font-family:var(--dsw-alias-font-family-mono,ui-monospace,monospace);font-weight:600;color:var(--dsw-alias-brand-primary,#247bbf)}
 .agy-pill-model{overflow:hidden;text-overflow:ellipsis;max-width:130px}
 .agy-pill-sub{color:var(--dsw-alias-label-tertiary,light-dark(#7b8291,#8f96a5))}
@@ -1283,6 +1422,7 @@ window.__ModuleLoader__.load({
 .agy-orch-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .agy-orch-title{font-size:13px;font-weight:600}
 .agy-orch-mode{padding:0 6px;border-radius:4px;font-size:10px;font-weight:600;font-family:var(--dsw-alias-font-family-mono,ui-monospace,monospace);color:var(--dsw-alias-brand-primary,#247bbf);background:var(--dsw-alias-bg-layer-2,light-dark(#f7f8fa,#1a1e26));border:1px solid var(--dsw-alias-border-secondary,light-dark(#e3e6ec,#2c313c))}
+.agy-orch-inactive-note{margin:2px 0 8px;padding:6px 9px;border:1px solid var(--dsw-alias-border-secondary,light-dark(#e3e6ec,#2c313c));border-radius:6px;background:var(--dsw-alias-bg-layer-2,light-dark(#f7f8fa,#1a1e26));color:var(--dsw-alias-label-tertiary,light-dark(#7b8291,#8f96a5));font-size:11px;line-height:16px}
 .agy-orch-live{width:7px;height:7px;border-radius:50%;flex:none;background:var(--dsw-alias-border-primary,light-dark(#d7dbe3,#353b48))}
 .agy-orch-live[data-live="true"]{background:var(--dsw-alias-state-success-primary,light-dark(#1a7f4b,#5ac489));animation:agy-pulse 1.4s ease-in-out infinite}
 .agy-orch-meta{font-size:11px;color:var(--dsw-alias-label-tertiary,light-dark(#7b8291,#8f96a5))}
@@ -1967,6 +2107,13 @@ window.__ModuleLoader__.load({
         isActive: (sessionId) => cache.get(keyOf(sessionId))?.active === true,
         load,
         save,
+        /** One-click session (or global, without a session) activation toggle. */
+        setActive(sessionId, next) {
+          const payload = typeof sessionId === 'string' && sessionId.length > 0
+            ? { sessionId, scope: 'session', active: next === true }
+            : { scope: 'global', active: next === true }
+          return save(payload)
+        },
         /** Manual environment check from `/agy`; the dialog renders its result. */
         async runDoctor(sessionId) {
           doctorState = { loading: true, report: undefined, error: undefined }
@@ -2074,6 +2221,7 @@ window.__ModuleLoader__.load({
         pickDialogHost, clampReviewIndex, toggleOnKey, isSessionMissing404, formatCount, fillTemplate,
         severityLabel, scopeLabel, formatTokenBits, formatReviewCycleLabel, formatActivity,
         findingClipboardText, parseReviewText, repoPolicyLine, presetLabel, SCENE_PRESETS,
+        hostPresetLabel, hostModeLabel, snapshotHasHistory, activeSourceLabel,
         // A getter, not a snapshot: the hub is created later in `apply`'s setup
         // and this object literal is evaluated first.
         get snapshotHub() { return snapshotHub },
@@ -2126,7 +2274,35 @@ window.__ModuleLoader__.load({
         /** Compact status/config pill rendered in hero options and session header. */
         function QuickConfigPill({ sessionId, placement }) {
           const state = useConfigState(sessionId)
-          if (state?.active !== true) return null
+          const [busy, setBusy] = useState(false)
+          if (state === undefined) return null
+          if (state.active !== true) {
+            // ARCH-06: every host mode shows the capsule. Inactive is a quiet
+            // grey toggle; one click turns collaboration on for this session.
+            const enable = async () => {
+              if (busy) return
+              setBusy(true)
+              try {
+                await configStore.setActive(sessionId, true)
+              } catch {
+                // Leave the capsule in its off state; the next render retries.
+              } finally {
+                setBusy(false)
+              }
+            }
+            return h('button', {
+              type: 'button',
+              className: 'agy-pill agy-pill-off',
+              title: t('pillEnableTitle'),
+              'aria-pressed': false,
+              'data-active': 'false',
+              disabled: busy,
+              onClick: enable,
+            },
+              h('span', { className: 'agy-pill-tag' }, 'agy'),
+              h('span', { className: 'agy-pill-sub' }, `· ${t('pillOff')}`),
+            )
+          }
           // The pill names the first runnable tier; a switched-off plan must
           // not keep advertising itself as the route.
           const tiers = state.effective?.tiers ?? {}
@@ -2143,8 +2319,10 @@ window.__ModuleLoader__.load({
             : t('quickSubagentsOff')
           return h('button', {
             type: 'button',
-            className: 'agy-pill',
+            className: 'agy-pill agy-pill-on',
             title: t('quickTitle'),
+            'aria-pressed': true,
+            'data-active': 'true',
             onClick: () => configStore.openDialog(sessionId, `${placement}:${sessionId ?? ''}`),
           },
             hasOverride ? h('span', { className: 'agy-pill-dot', 'aria-hidden': true }) : null,
@@ -2177,9 +2355,17 @@ window.__ModuleLoader__.load({
           // another surface writing). Rebasing the draft on that answer is what
           // keeps the controls showing what the task actually uses.
           const effectiveKey = state === undefined ? '' : JSON.stringify(state.effective)
+          const activationKey = state === undefined
+            ? ''
+            : `${state.active === true}:${state.defaults?.activation?.enabledByDefault === true}:${(Array.isArray(state.defaults?.activation?.defaultPresets) ? state.defaults.activation.defaultPresets : []).join('\n')}`
           useEffect(() => {
             if (!isOwner || state === undefined) return
             setDraft({
+              active: state.active === true,
+              enabledByDefault: state.defaults?.activation?.enabledByDefault === true,
+              defaultPresets: (Array.isArray(state.defaults?.activation?.defaultPresets)
+                ? state.defaults.activation.defaultPresets
+                : []).join('\n'),
               planModel: state.effective?.tiers?.plan?.model ?? '',
               planEffort: state.effective?.tiers?.plan?.effort ?? '',
               planEnabled: state.effective?.tiers?.plan?.enabled !== false,
@@ -2197,7 +2383,7 @@ window.__ModuleLoader__.load({
             })
             setAlsoDefault(false)
             setErr(undefined)
-          }, [isOwner, state?.rootId, state?.isBlank, effectiveKey])
+          }, [isOwner, state?.rootId, state?.isBlank, effectiveKey, activationKey])
 
           // Esc closes the dialog, which is what every other modal in the app does.
           useEffect(() => {
@@ -2212,6 +2398,7 @@ window.__ModuleLoader__.load({
           if (!isOwner || state === undefined || draft === undefined) return null
           const policyLine = repoPolicyLine(state.session?.repoPolicy, t)
           const isSessionScope = state.isBlank !== true && state.rootId !== undefined
+          const globalEditable = !isSessionScope || alsoDefault
           const catalog = Array.isArray(state.catalog) ? state.catalog : []
           const hasOverride = isSessionScope && (state.session?.hasRoutes || state.session?.hasBudget)
           const presets = Array.isArray(state.presets) ? state.presets : []
@@ -2233,7 +2420,7 @@ window.__ModuleLoader__.load({
             setSaving(true)
             setErr(undefined)
             try {
-              await configStore.save({
+              const payload = {
                 sessionId: dialog.sessionId,
                 scope: isSessionScope ? 'session' : 'global',
                 alsoSaveDefault: isSessionScope ? alsoDefault : true,
@@ -2251,7 +2438,22 @@ window.__ModuleLoader__.load({
                   skipStartupQuestions: draft.skipStartupQuestions,
                   interruptOnUserMessage: draft.interruptOnUserMessage,
                 },
-              })
+              }
+              // Only write the session override when the toggle actually
+              // changed, so saving routes does not pin a session that was
+              // merely following the default policy.
+              if (state.rootId !== undefined && draft.active !== (state.active === true)) {
+                payload.sessionActive = draft.active
+              }
+              // Default activation policy is global; it is written with a
+              // global save or when "also save as global default" is ticked.
+              if (payload.scope === 'global' || payload.alsoSaveDefault === true) {
+                payload.activation = {
+                  enabledByDefault: draft.enabledByDefault === true,
+                  defaultPresets: draft.defaultPresets,
+                }
+              }
+              await configStore.save(payload)
               configStore.closeDialog()
             } catch {
               setErr(t('saveFailed'))
@@ -2313,6 +2515,50 @@ window.__ModuleLoader__.load({
                         : h('span', { className: 'agy-note agy-note-err' }, `${t('doctorFailed')}: ${doctor.error}`),
                     )
                   : null,
+                h('div', { className: 'agy-quick-sec', key: 'activation' },
+                  h('span', { className: 'agy-row-label' }, t('activeTitle')),
+                  state.rootId !== undefined
+                    ? h('label', { className: 'agy-check' },
+                        h('input', {
+                          type: 'checkbox',
+                          className: 'agy-activation-session',
+                          checked: draft.active === true,
+                          onChange: (event) => setDraft(prev => ({ ...prev, active: event.target.checked })),
+                        }),
+                        h('span', null, t('activeSessionOn')),
+                      )
+                    : null,
+                  state.rootId !== undefined && typeof state.activeSource === 'string' && state.activeSource.length > 0
+                    ? h('span', { className: 'agy-hint' }, activeSourceLabel(state.activeSource, t))
+                    : null,
+                  state.rootId !== undefined ? h('span', { className: 'agy-hint' }, t('activeSessionHint')) : null,
+                  h('span', { className: 'agy-row-label' }, t('activationTitle')),
+                  h('span', { className: 'agy-hint' }, t('activationHint')),
+                  h('label', { className: 'agy-check' },
+                    h('input', {
+                      type: 'checkbox',
+                      className: 'agy-activation-global',
+                      checked: draft.enabledByDefault === true,
+                      disabled: !globalEditable,
+                      onChange: (event) => setDraft(prev => ({ ...prev, enabledByDefault: event.target.checked })),
+                    }),
+                    h('span', null, t('activationGlobal')),
+                  ),
+                  h('div', { className: 'agy-field' },
+                    h('span', { className: 'agy-hint' }, t('activationPresets')),
+                    h('textarea', {
+                      className: 'agy-textarea',
+                      rows: 2,
+                      disabled: !globalEditable,
+                      placeholder: 'standard\nptc',
+                      value: draft.defaultPresets ?? '',
+                      onChange: (event) => setDraft(prev => ({ ...prev, defaultPresets: event.target.value })),
+                    }),
+                  ),
+                  isSessionScope && !alsoDefault
+                    ? h('span', { className: 'agy-hint' }, t('activationScopeHint'))
+                    : null,
+                ),
                 presets.length === 0
                   ? null
                   : h('div', { className: 'agy-quick-presets' },
@@ -2806,7 +3052,7 @@ window.__ModuleLoader__.load({
          * Deliberately not a tool: interrupting a run, dropping the agy
          * conversation and ruling on a stalled gate are user decisions, and DSH
          * must never be able to make them on the user's behalf. Every button here
-         * posts one action; the Host route calls the preset runtime directly.
+         * posts one action; the Host route calls the planner runtime directly.
          */
         function GateControls({ gate, live, conversation, onAction, busy, error }) {
           const [reason, setReason] = useState('')
@@ -3130,16 +3376,20 @@ window.__ModuleLoader__.load({
                 `${formatCount(usage.calls)} ${t('orchCallsUnit')}`,
                 ...formatTokenBits(usage, key => t(key)).map(bit => bit.text),
               ]
+          const inactiveHistory = snapshot?.active === false && snapshotHasHistory(snapshot)
           return h('div', { className: 'agy-orch' }, [
             h('div', { className: 'agy-orch-head', key: 'head' }, [
               h('span', { className: 'agy-orch-live', key: 'live', 'data-live': live, 'aria-hidden': true }),
               h('span', { className: 'agy-orch-title', key: 'title' }, t('orchTab')),
-              h('span', { className: 'agy-orch-mode', key: 'mode' }, 'agy'),
+              h('span', { className: 'agy-orch-mode', key: 'mode' }, hostModeLabel(snapshot?.preset)),
               typeof snapshot?.turn === 'number'
                 ? h('span', { className: 'agy-orch-meta', key: 'turn' }, `#${snapshot.turn}`)
                 : null,
               derivedAny ? h('span', { className: 'agy-orch-derived', key: 'derived' }, t('orchDerived')) : null,
             ]),
+            inactiveHistory
+              ? h('div', { className: 'agy-orch-inactive-note', key: 'inactive' }, t('orchInactiveHistory'))
+              : null,
             activityText.length === 0
               ? null
               : h('div', { className: 'agy-orch-activity', key: 'activity' }, [
@@ -3568,14 +3818,14 @@ window.__ModuleLoader__.load({
             if (typeof sessionId !== 'string' || sessionId.length === 0) return
             void store.load(sessionId, false)
           }, [store, sessionId])
-          const cachedActive = store.peek(sessionId)?.active
-          const knownInactive = cachedActive === false
-            && typeof sessionId === 'string' && sessionId.length > 0
-          const data = useOrchestrationSnapshot(sessionId, knownInactive ? false : visible)
+          // Activation is orthogonal to the host preset; the snapshot now
+          // carries both `active` and whether any history exists. Only a
+          // session with collaboration off AND no history is "not enabled".
+          const data = useOrchestrationSnapshot(sessionId, visible)
           const snapshot = data.current ? data.snapshot : undefined
           const snapshotInactive = data.loaded === true && data.current === true
             && snapshot !== null && snapshot !== undefined && snapshot.active === false
-          const inactive = knownInactive || snapshotInactive
+          const inactive = snapshotInactive && !snapshotHasHistory(snapshot)
           const live = snapshot?.live?.status === 'running'
           const activeSteps = Array.isArray(snapshot?.steps) && snapshot.steps.some(step => step?.state === 'ACTIVE')
           const [now, setNow] = useState(() => Date.now())
@@ -3861,7 +4111,9 @@ window.__ModuleLoader__.load({
             name: 'agy',
             label: () => t('cmdLabel'),
             description: () => t('cmdDesc'),
-            available: (session) => configStore.isActive(session?.sessionId),
+            // ARCH-06: `/agy` is available in every host mode; the first row
+            // toggles collaboration for this session.
+            available: () => true,
             ui: {
               kind: 'popupSelect',
               searchMode: 'fuzzy-label',
@@ -3873,27 +4125,34 @@ window.__ModuleLoader__.load({
               options: async (session) => {
                 const sid = session?.sessionId
                 const st = await configStore.load(sid, false)
+                const active = st?.active === true
                 const del = st?.effective?.delegation ?? { allow: true, maxChildren: 2, maxDepth: 1 }
                 const planCur = st?.effective?.tiers?.plan?.model
                 const consultCur = st?.effective?.tiers?.consult?.model
                 const reviewCur = st?.effective?.tiers?.review?.model
-                const rows = []
+                const rows = [{
+                  id: '__toggle_active__',
+                  label: active ? t('cmdToggleActiveOn') : t('cmdToggleActiveOff'),
+                  detail: active ? t('cmdToggleActiveDetailOn') : t('cmdToggleActiveDetailOff'),
+                }]
                 // The panel entry only appears when this host actually has a
                 // sidebar to open it in; a command that cannot do anything is
                 // worse than one that is absent.
-                if (configStore.sidebarReady()) {
+                if (active && configStore.sidebarReady()) {
                   rows.push({
                     id: '__open_panel__',
                     label: t('cmdOpenPanel'),
                     detail: t('cmdOpenPanelDetail'),
                   })
                 }
-                for (const preset of Array.isArray(st?.presets) ? st.presets : []) {
-                  rows.push({
-                    id: `preset:${preset.id}`,
-                    label: presetLabel(preset.id, t),
-                    group: { name: 'presets', label: t('cmdGroupPresets') },
-                  })
+                if (active) {
+                  for (const preset of Array.isArray(st?.presets) ? st.presets : []) {
+                    rows.push({
+                      id: `preset:${preset.id}`,
+                      label: presetLabel(preset.id, t),
+                      group: { name: 'presets', label: t('cmdGroupPresets') },
+                    })
+                  }
                 }
                 rows.push(
                   {
@@ -3906,43 +4165,50 @@ window.__ModuleLoader__.load({
                     label: t('cmdOpenDialog'),
                     detail: t('cmdOpenDialogDetail'),
                   },
-                  {
+                )
+                if (active) {
+                  rows.push({
                     id: '__toggle_subagents__',
                     label: `${t('cmdToggleSubagents')} (${del.allow ? `${t('quickSubagentsOn')}×${del.maxChildren}` : t('quickSubagentsOff')})`,
-                  },
-                )
-                if (st?.isBlank !== true && (st?.session?.hasRoutes || st?.session?.hasBudget)) {
-                  rows.push({ id: '__reset_session__', label: t('cmdResetSession') })
-                }
-                const catalog = Array.isArray(st?.catalog) ? st.catalog : []
-                for (const id of catalog) {
-                  rows.push({
-                    id: `plan:${id}`,
-                    label: id,
-                    group: { name: 'plan', label: t('cmdGroupPlan') },
-                    ...planCur === id ? { active: true } : {},
                   })
-                }
-                for (const id of catalog) {
-                  rows.push({
-                    id: `consult:${id}`,
-                    label: id,
-                    group: { name: 'consult', label: t('cmdGroupConsult') },
-                    ...consultCur === id ? { active: true } : {},
-                  })
-                }
-                for (const id of catalog) {
-                  rows.push({
-                    id: `review:${id}`,
-                    label: id,
-                    group: { name: 'review', label: t('cmdGroupReview') },
-                    ...reviewCur === id ? { active: true } : {},
-                  })
+                  if (st?.isBlank !== true && (st?.session?.hasRoutes || st?.session?.hasBudget)) {
+                    rows.push({ id: '__reset_session__', label: t('cmdResetSession') })
+                  }
+                  const catalog = Array.isArray(st?.catalog) ? st.catalog : []
+                  for (const id of catalog) {
+                    rows.push({
+                      id: `plan:${id}`,
+                      label: id,
+                      group: { name: 'plan', label: t('cmdGroupPlan') },
+                      ...planCur === id ? { active: true } : {},
+                    })
+                  }
+                  for (const id of catalog) {
+                    rows.push({
+                      id: `consult:${id}`,
+                      label: id,
+                      group: { name: 'consult', label: t('cmdGroupConsult') },
+                      ...consultCur === id ? { active: true } : {},
+                    })
+                  }
+                  for (const id of catalog) {
+                    rows.push({
+                      id: `review:${id}`,
+                      label: id,
+                      group: { name: 'review', label: t('cmdGroupReview') },
+                      ...reviewCur === id ? { active: true } : {},
+                    })
+                  }
                 }
                 return rows
               },
               onSelect: async (option, session) => {
                 const sid = session?.sessionId
+                if (option.id === '__toggle_active__') {
+                  const st = configStore.peek(sid) ?? await configStore.load(sid, false)
+                  await configStore.setActive(sid, st?.active !== true)
+                  return
+                }
                 if (option.id === '__open_panel__') {
                   configStore.openPanel(sid)
                   return

@@ -2171,3 +2171,297 @@ test('the card parser and the panel parser agree on every verdict shape (CHORE-0
   }
   assert.equal(parseReviewText('not a review').verdictKind, 'unknown')
 })
+
+test('host preset headers and history detection keep the panel cross-mode readable (ARCH-06)', () => {
+  const { definition, seedRequire } = loadBundle()
+  const made = definition.factory(seedRequire, {
+    effect(fn) { fn(); return () => {} },
+    locale: { register: () => {}, bind: () => (key => key) },
+    configForms: { get: () => ({ getSnapshot: () => ({}), subscribe: () => () => {} }) },
+    slots: { inject: (_n, fn) => fn(), register: () => () => {} },
+  })
+  const { hostModeLabel, hostPresetLabel, snapshotHasHistory, activeSourceLabel } = made.internals
+  assert.equal(hostPresetLabel('standard'), 'Standard')
+  assert.equal(hostPresetLabel('ptc'), 'PTC')
+  assert.equal(hostPresetLabel('cordis'), 'Creator')
+  assert.equal(hostModeLabel('standard'), 'Standard + agy')
+  assert.equal(hostModeLabel('ptc'), 'PTC + agy')
+  assert.equal(hostModeLabel('minimal'), 'Minimal + agy')
+  assert.equal(hostModeLabel(undefined), 'agy')
+  assert.equal(snapshotHasHistory({ calls: [] }), false)
+  assert.equal(snapshotHasHistory({ calls: [{ id: 'c1' }] }), true)
+  assert.equal(snapshotHasHistory({ hasHistory: true }), true)
+  assert.equal(snapshotHasHistory({ hasHistory: false, calls: [{ id: 'c1' }] }), false)
+  assert.equal(activeSourceLabel('session', key => key), 'activeSourceSession')
+  assert.equal(activeSourceLabel('legacy-preset', key => key), 'activeSourceLegacy')
+  assert.equal(activeSourceLabel('preset-default', key => key), 'activeSourcePreset')
+  assert.equal(activeSourceLabel('global-default', key => key), 'activeSourceGlobal')
+
+  const registered = []
+  const ctx = makeCtxWithSidebar({ registered, tabs: [] })
+  const bundle = definition.factory(seedRequire, ctx)
+  bundle.apply(ctx)
+  const body = registered.find(entry => entry.name === 'sidebar.right.pane.tab')
+  const base = {
+    sessionId: 's-mode',
+    seats: [],
+    steps: [],
+    calls: [{ id: 'c1', tier: 'plan', mode: 'plan', state: 'done', ms: 1000 }],
+    reviewHistory: [],
+    budget: { allow: true, maxChildren: 2, maxDepth: 1, source: 'default' },
+    derived: { calls: false, reviews: false, plan: false, gate: false },
+    updatedAt: 1,
+  }
+  const active = { classes: [], texts: [] }
+  renderTree(body.component.preview({ ...base, active: true, preset: 'standard', hasHistory: true }), active)
+  assert.ok(active.texts.includes('Standard + agy'), 'panel header must name the host preset')
+  assert.equal(active.texts.includes('orchInactiveHistory'), false)
+
+  const historical = { classes: [], texts: [] }
+  renderTree(body.component.preview({ ...base, active: false, preset: 'ptc', hasHistory: true }), historical)
+  assert.ok(historical.texts.includes('PTC + agy'))
+  assert.ok(historical.texts.includes('orchInactiveHistory'), 'off but with history stays readable')
+})
+
+test('the capsule is visible in every mode: inactive shows agy · off and enables the session on click (ARCH-06)', async () => {
+  const tick = () => new Promise(resolve => setImmediate(resolve))
+  const { definition, customRequire, shim } = loadBundleWithHooks()
+  const registered = []
+  const inactivePayload = {
+    ok: true,
+    active: false,
+    activeSource: 'global-default',
+    preset: 'standard',
+    isBlank: true,
+    rootId: 's-off',
+    writable: true,
+    defaults: {
+      tiers: {},
+      delegation: { allow: true, maxChildren: 2, maxDepth: 1 },
+      behavior: {},
+      activation: { enabledByDefault: false, defaultPresets: [] },
+    },
+    session: { hasRoutes: false, routes: null, hasBudget: false, budget: null, activeOverride: null },
+    effective: {
+      tiers: {
+        plan: { model: 'm-plan', effort: 'high', enabled: true },
+        consult: { model: 'm-consult', effort: 'low', enabled: true },
+        review: { model: 'm-review', effort: 'high', enabled: true },
+      },
+      delegation: { allow: true, maxChildren: 2, maxDepth: 1 },
+      behavior: { skipStartupQuestions: true, interruptOnUserMessage: true },
+    },
+    catalog: [],
+    catalogAt: '',
+    efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+  }
+  const activePayload = {
+    ...inactivePayload,
+    active: true,
+    activeSource: 'session',
+    session: { ...inactivePayload.session, activeOverride: true },
+  }
+  const savedBodies = []
+  let current = inactivePayload
+  const prevFetch = globalThis.fetch
+  globalThis.fetch = async (url, options = {}) => {
+    if (String(url).includes('/config') && options.method === 'POST') {
+      savedBodies.push(JSON.parse(options.body))
+      current = activePayload
+      return { ok: true, status: 200, headers: { get: () => 'application/json' }, json: async () => current }
+    }
+    return { ok: true, status: 200, headers: { get: () => 'application/json' }, json: async () => current }
+  }
+  try {
+    const ctx = {
+      effect(fn) { fn(); return () => {} },
+      inject: (services, fn) => { if (services.includes('commandUi')) fn({ get: () => undefined, effect: f => f() }) },
+      get: () => undefined,
+      locale: { register: () => {}, bind: () => (key => key) },
+      configForms: { get: () => ({ getSnapshot: () => ({}), subscribe: () => () => {} }) },
+      slots: { inject: (_n, fn) => fn(), register: (config, component) => { registered.push({ ...config, component }); return () => {} } },
+    }
+    const bundle = definition.factory(customRequire, ctx)
+    bundle.apply(ctx)
+    const hero = registered.find(entry => entry.name === 'conversation.hero.options')
+    const collect = () => {
+      shim.begin()
+      const out = { buttons: [], texts: [] }
+      const walk = (node) => {
+        if (node === null || node === undefined || typeof node !== 'object') {
+          if (typeof node === 'string' || typeof node === 'number') out.texts.push(String(node))
+          return
+        }
+        if (Array.isArray(node)) { node.forEach(walk); return }
+        if (typeof node.type === 'function') { walk(node.type({ ...node.props })); return }
+        if (node.props?.type === 'button') out.buttons.push(node)
+        if (typeof node.props?.className === 'string') out.texts.push(node.props.className)
+        walk(node.children)
+      }
+      walk(hero.component({ sessionId: 's-off' }))
+      return out
+    }
+    for (let i = 0; i < 5; i += 1) { await tick(); collect() }
+    const before = collect()
+    const offPill = before.buttons.find(button => String(button.props?.className).includes('agy-pill-off'))
+    assert.ok(offPill, 'inactive capsule must render in the hero slot')
+    assert.ok(before.texts.some(text => text.includes('pillOff')), 'the off capsule is a compact agy · off toggle')
+    await offPill.props.onClick()
+    assert.deepEqual(savedBodies, [{ sessionId: 's-off', scope: 'session', active: true }])
+    for (let i = 0; i < 3; i += 1) { await tick(); collect() }
+    const after = collect()
+    assert.ok(after.buttons.some(button => String(button.props?.className).includes('agy-pill-on')), 'after enabling the capsule highlights')
+  } finally {
+    shim.unmountAll()
+    if (prevFetch === undefined) delete globalThis.fetch
+    else globalThis.fetch = prevFetch
+  }
+})
+
+test('/agy is available in every mode and its first option toggles session activation (ARCH-06)', async () => {
+  const { definition, seedRequire } = loadBundle()
+  const commands = []
+  const savedBodies = []
+  const inactivePayload = {
+    ok: true,
+    active: false,
+    activeSource: 'global-default',
+    preset: 'minimal',
+    isBlank: false,
+    rootId: 's-cmd',
+    writable: true,
+    defaults: { tiers: {}, delegation: { allow: true, maxChildren: 2, maxDepth: 1 }, behavior: {}, activation: { enabledByDefault: false, defaultPresets: [] } },
+    session: { hasRoutes: false, routes: null, hasBudget: false, budget: null, activeOverride: null },
+    effective: {
+      tiers: {
+        plan: { model: 'm-plan', effort: 'high', enabled: true },
+        consult: { model: 'm-consult', effort: 'low', enabled: true },
+        review: { model: 'm-review', effort: 'high', enabled: true },
+      },
+      delegation: { allow: true, maxChildren: 2, maxDepth: 1 },
+      behavior: { skipStartupQuestions: true, interruptOnUserMessage: true },
+    },
+    catalog: ['m-plan'],
+    catalogAt: '',
+    efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+    presets: [],
+  }
+  const activePayload = { ...inactivePayload, active: true, activeSource: 'session', session: { ...inactivePayload.session, activeOverride: true } }
+  let current = inactivePayload
+  const prevFetch = globalThis.fetch
+  globalThis.fetch = async (url, options = {}) => {
+    if (String(url).includes('/config') && options.method === 'POST') {
+      savedBodies.push(JSON.parse(options.body))
+      current = activePayload
+      return { ok: true, status: 200, headers: { get: () => 'application/json' }, json: async () => current }
+    }
+    if (String(url).includes('/doctor')) {
+      return { ok: true, status: 200, headers: { get: () => 'application/json' }, json: async () => ({ ok: true }) }
+    }
+    return { ok: true, status: 200, headers: { get: () => 'application/json' }, json: async () => current }
+  }
+  try {
+    const ctx = {
+      effect(fn) { fn(); return () => {} },
+      inject(services, fn) {
+        if (services.includes('commandUi')) {
+          fn({
+            get: name => (name === 'commandUi' ? { register: cmd => { commands.push(cmd); return () => {} } } : undefined),
+            effect: f => f(),
+          })
+        }
+      },
+      get: () => undefined,
+      locale: { register: () => {}, bind: () => (key => key) },
+      configForms: { get: () => ({ getSnapshot: () => ({}), subscribe: () => () => {} }) },
+      slots: { inject: (_n, fn) => fn(), register: () => () => {} },
+    }
+    const bundle = definition.factory(seedRequire, ctx)
+    bundle.apply(ctx)
+    assert.equal(commands.length, 1)
+    const cmd = commands[0]
+    assert.equal(cmd.available({ sessionId: 's-cmd' }), true, '/agy must be available outside the old preset')
+    const rows = await cmd.ui.options({ sessionId: 's-cmd' })
+    assert.equal(rows[0].id, '__toggle_active__')
+    assert.equal(rows[0].label, 'cmdToggleActiveOff')
+    assert.equal(rows.some(row => row.id === '__open_panel__'), false, 'inactive mode hides the panel entry')
+    assert.equal(rows.some(row => row.id === '__toggle_subagents__'), false, 'inactive mode hides active-only controls')
+    await cmd.ui.onSelect(rows[0], { sessionId: 's-cmd' })
+    assert.deepEqual(savedBodies, [{ sessionId: 's-cmd', scope: 'session', active: true }])
+
+    const afterRows = await cmd.ui.options({ sessionId: 's-cmd' })
+    assert.equal(afterRows[0].label, 'cmdToggleActiveOn')
+    assert.equal(afterRows.some(row => row.id === '__toggle_subagents__'), true)
+    assert.equal(afterRows.some(row => row.id === 'plan:m-plan'), true)
+  } finally {
+    if (prevFetch === undefined) delete globalThis.fetch
+    else globalThis.fetch = prevFetch
+  }
+})
+
+test('the plugin page exposes the cross-mode activation defaults and writes them via the form (ARCH-06)', async () => {
+  const { definition, customRequire, shim } = loadBundleWithHooks()
+  const registered = []
+  const setCalls = []
+  const form = {
+    getSnapshot: () => ({ value: { enabledByDefault: false, defaultPresets: 'standard' }, writable: true }),
+    subscribe: () => () => {},
+    set: async (field, value) => { setCalls.push([field, value]) },
+  }
+  const prevFetch = globalThis.fetch
+  globalThis.fetch = async () => ({ ok: true, status: 200, headers: { get: () => 'application/json' }, json: async () => ({}) })
+  try {
+    const ctx = {
+      effect(fn) { fn(); return () => {} },
+      inject: (services, fn) => { if (services.includes('commandUi')) fn({ get: () => undefined, effect: f => f() }) },
+      get: () => undefined,
+      locale: { register: () => {}, bind: () => (key => key) },
+      configForms: { get: () => form },
+      slots: { inject: (_n, fn) => fn(), register: (config, component) => { registered.push({ ...config, component }); return () => {} } },
+    }
+    const bundle = definition.factory(customRequire, ctx)
+    bundle.apply(ctx)
+    const entry = registered.find(item => item.name === 'plugins.bundle.config')
+    const collect = () => {
+      shim.begin()
+      const out = { texts: [], inputs: [] }
+      const walk = (node) => {
+        if (node === null || node === undefined || typeof node !== 'object') {
+          if (typeof node === 'string' || typeof node === 'number') out.texts.push(String(node))
+          return
+        }
+        if (Array.isArray(node)) { node.forEach(walk); return }
+        if (typeof node.type === 'function') { walk(node.type({ ...node.props })); return }
+        if (node.props?.className !== undefined && typeof node.props.className === 'string') {
+          if (node.props.className.includes('agy-activation-global')) out.inputs.push(node)
+          if (node.props.className.includes('agy-textarea')) out.inputs.push(node)
+        }
+        walk(node.children)
+      }
+      walk(entry.component({}))
+      return out
+    }
+    const first = collect()
+    for (const label of ['activationTitle', 'activationGlobal', 'activationPresets']) {
+      assert.ok(first.texts.includes(label), `${label} must appear on the plugin page`)
+    }
+    const checkbox = first.inputs.find(node => String(node.props.className).includes('agy-activation-global'))
+    assert.ok(checkbox, 'global activation checkbox must render')
+    assert.equal(checkbox.props.checked, false)
+    await checkbox.props.onChange({ target: { checked: true } })
+    assert.deepEqual(setCalls, [['enabledByDefault', true]])
+
+    let textarea = first.inputs.find(node => String(node.props.className).includes('agy-textarea'))
+    assert.ok(textarea, 'defaultPresets textarea must render')
+    assert.equal(textarea.props.value, 'standard')
+    textarea.props.onChange({ target: { value: 'standard\nptc' } })
+    const second = collect()
+    textarea = second.inputs.find(node => String(node.props.className).includes('agy-textarea'))
+    await textarea.props.onBlur()
+    assert.ok(setCalls.some(([field, value]) => field === 'defaultPresets' && value === 'standard\nptc'))
+  } finally {
+    shim.unmountAll()
+    if (prevFetch === undefined) delete globalThis.fetch
+    else globalThis.fetch = prevFetch
+  }
+})

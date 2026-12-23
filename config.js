@@ -1,21 +1,18 @@
 /*
  * Antigravity planner mode — live configuration row.
  *
- * The five tools this bundle provides live inside the `preset-agy` declaration,
- * so no other agent mode gains them. That placement has one consequence: a
- * preset child row is not a profile patch entry, and the settings service only
- * projects profile patch entries. A configuration inside the preset could
- * therefore never appear on this bundle's page in Plugins.
- *
- * So this second, Host-level row carries the same package's model and effort
- * choices as `volatile` fields, which is what makes them editable in the page
+ * The planner and this configuration row are both Host/profile rows: the
+ * plugin is no longer tied to an Agent preset, so it can be switched on for
+ * Standard, PTC, Creator, Minimal or any custom preset. This row carries the
+ * model, effort, delegation, review-policy and cross-mode activation choices
+ * as `volatile` fields, which is what makes them editable in the Plugins page
  * without restarting the plugin. It registers no tools and no hooks; it only
  * publishes a reader that `index.js` consults on every call, so an edit takes
  * effect on the next `agy_consult` or `agy_review` rather than the next session.
  *
  * It also runs `agy models` itself and publishes the ids into `modelCatalog`.
- * The browser cannot spawn the CLI, and the tool that can (`agy_models`) lives
- * inside the preset, so the page reads the catalog from this row instead.
+ * The browser cannot spawn the CLI, while the planner row may live in another
+ * fiber, so the page reads the catalog from this row instead.
  *
  * Everything testable lives in `config-model.js` (pure helpers) and
  * `config-runtime.js` (mount behaviour); this file is the schema plus the call
@@ -34,11 +31,15 @@ export {
   AGY_EFFORTS,
   TIERS,
   createReader,
+  normalizeDefaultPresets,
   parseModelCatalog,
+  readActivationDefaults,
   readAllConfig,
   readBehaviorDefaults,
   readDelegationDefaults,
   readTier,
+  resolveSessionActivation,
+  resolveSessionActive,
 } from './config-model.js'
 
 export const name = 'agy-planner-config'
@@ -159,6 +160,17 @@ export const Config = z.object({
     .description('单任务 agy 调用次数的软上限，0 表示不提醒；超限只在工具结果与面板标黄，不拦截调用。'),
   softTokenLimit: z.number().default(0).volatile()
     .description('单任务 agy token 的软上限（输入+输出+思考），0 表示不提醒。'),
+  /**
+   * Cross-mode activation default (ARCH-03).
+   *
+   * Off by default so every preset is untouched until the user opts in. An
+   * explicit per-session switch (title-bar capsule or `/agy`) always wins over
+   * these defaults and survives restarts in the durable state file.
+   */
+  enabledByDefault: z.boolean().default(false).volatile()
+    .description('全局默认：新会话是否自动开启反重力协同。默认关闭，保证普通会话零侵入；单会话开关始终优先于本项。'),
+  defaultPresets: z.string().default('').volatile()
+    .description('按预设默认开启：每行一个宿主预设 id（如 standard、ptc、minimal、cordis），留空表示不按预设默认开启。'),
 })
 
 /**

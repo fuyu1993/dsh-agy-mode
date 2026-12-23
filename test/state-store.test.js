@@ -316,3 +316,44 @@ test('gates round-trip through the document and legacy files without them load c
   assert.equal(fromLegacy.getGate('root-1'), undefined)
   assert.deepEqual(fromLegacy.getRoutes('root-1'), { plan: { model: 'm' } })
 }))
+
+test('per-session activation overrides persist additively and merge across writers (ARCH-03)', () => withDir((dir) => {
+  const file = join(dir, 'activation.json')
+  const first = createStateStore({ stateFile: file, flushMs: 0 })
+  assert.equal(first.getActivation('root-1'), undefined)
+  first.setActivation('root-1', true)
+  first.setActivation('root-2', false)
+  assert.equal(first.flush(), true)
+  const onDisk = JSON.parse(readFileSync(file, 'utf8'))
+  assert.equal(onDisk.version, 1, 'the additive field keeps document version 1')
+  assert.deepEqual(Object.fromEntries(onDisk.activation), { 'root-1': true, 'root-2': false })
+
+  const second = createStateStore({ stateFile: file, flushMs: 0 })
+  assert.equal(second.getActivation('root-1'), true)
+  assert.equal(second.getActivation('root-2'), false)
+  // Another writer changes a different root; the merge keeps both changes.
+  second.setActivation('root-3', true)
+  first.setActivation('root-1', false)
+  assert.equal(first.flush(), true)
+  assert.equal(second.flush(), true)
+  const merged = createStateStore({ stateFile: file, flushMs: 0 })
+  assert.equal(merged.getActivation('root-1'), false)
+  assert.equal(merged.getActivation('root-2'), false)
+  assert.equal(merged.getActivation('root-3'), true)
+  // Clearing one root removes the key without reviving it on the next merge.
+  merged.setActivation('root-2', undefined)
+  assert.equal(merged.flush(), true)
+  assert.equal(createStateStore({ stateFile: file, flushMs: 0 }).getActivation('root-2'), undefined)
+
+  // A 1.0.x document has no `activation` field at all and loads cleanly.
+  const legacy = join(dir, 'legacy-activation.json')
+  writeFileSync(legacy, JSON.stringify({ version: 1, routes: [['r', {}]], budgets: [], conversations: [], gates: [], baseHeads: [], spends: [], dailyStats: {} }))
+  const fromLegacy = createStateStore({ stateFile: legacy, flushMs: 0 })
+  assert.equal(fromLegacy.getActivation('r'), undefined)
+  // Invalid entries are dropped rather than trusted.
+  const dirty = join(dir, 'dirty-activation.json')
+  writeFileSync(dirty, JSON.stringify({ version: 1, activation: [['ok', true], ['bad', 'yes'], ['missing'], [1, false]] }))
+  const fromDirty = createStateStore({ stateFile: dirty, flushMs: 0 })
+  assert.equal(fromDirty.getActivation('ok'), true)
+  assert.equal(fromDirty.getActivation('bad'), undefined)
+}))

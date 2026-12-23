@@ -802,6 +802,10 @@ export function resolveDelegation(input = {}) {
  * @param input.liveChildren - live subagent sessions under the root.
  * @param input.maxRounds - the configured review round cap.
  * @param input.requireReview - whether the closing turn is policed.
+ * @param input.active - whether agy is active for this session (ARCH-03/06). When
+ *   omitted, the retired `preset === 'agy'` rule keeps old callers compatible.
+ * @param input.activeSource - which rule decided activation (`session`,
+ *   `preset-default`, `global-default`, `legacy-preset`).
  * @param input.conversation - the task's reusable agy conversation, if any.
  * @param input.persistedGate - the gate the durable state kept, used only when
  *   the live record carries none (a panel opened before the preset remounted).
@@ -887,11 +891,25 @@ export function buildOrchestrationSnapshot(input = {}) {
   })
   const reviewHistory = reviews.slice(-MAX_REVIEW_HISTORY)
   const review = reviewHistory[reviewHistory.length - 1]
+  const active = typeof input.active === 'boolean' ? input.active : input.preset === 'agy'
+  const hasHistory = calls.length > 0
+    || reviews.length > 0
+    || plan !== undefined
+    || planHistory.length > 0
+    || record?.gate !== undefined
+    || input.persistedGate !== undefined
+    || usage !== undefined
+    || (record?.conversation !== undefined && record?.conversation !== null)
 
   return {
     sessionId: input.sessionId,
-    active: input.preset === 'agy',
+    active,
+    ...typeof input.activeSource === 'string' ? { activeSource: input.activeSource } : {},
     ...typeof input.preset === 'string' ? { preset: input.preset } : {},
+    // Whether any orchestration fact exists, so the client can tell "turned
+    // off before doing anything" from "turned off after doing work": only the
+    // former should hide the panel (ARCH-06).
+    hasHistory,
     ...typeof window.turn === 'number' ? { turn: window.turn, turnOpen: window.open } : {},
     ...record?.live === undefined ? {} : { live: record.live },
     // The conversation is a control fact, not history: the panel shows how many

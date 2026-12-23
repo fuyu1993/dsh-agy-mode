@@ -1,38 +1,65 @@
-# 反重力规划模式
+# 反重力协同（跨模式）
 
-给 DeepSeek Harness 加的一个 Agent 模式：继承标准模式，把活分成两半——本机反重力 CLI（`agy`）负责判断，DSH 负责执行。质量签收由 agy 说了算，并且由模式强制，而不是交给 DSH 自己评价自己的活。
+给 DeepSeek Harness 加的一层**独立于 Agent 预设**的外部规划、评审与质量闸门能力：本机反重力 CLI（`agy`）负责判断，DSH 负责执行。它可以叠加在 Standard / PTC / Creator / Minimal 或任意自定义预设之上，按会话独立开关；未开启的会话零侵入。质量签收由 agy 说了算，并且由插件强制，而不是交给 DSH 自己评价自己的活。
 
-## 与标准模式的区别
+## 与宿主模式的关系
 
-| | 标准模式 | 本模式 |
+| | 宿主模式本身 | 开启反重力协同后 |
 |---|---|---|
-| 技术判断 | DSH | `agy` |
-| 编辑、命令、测试、提交 | DSH | DSH |
-| 质量签收 | DSH | `agy_review` 的结构化判定 |
-| 未审核就收尾 | 允许 | 被引导回审核 |
-| 模型与思考强度 | 无 | 三档 agy，持久化，随时可改 |
-| 子任务预算 | Host 设置 | 持久默认 + 本任务覆盖，且强制执行 |
+| 技术判断 | 宿主 persona / 工具 / 工作流 | `agy` 通过 `agy_consult` / `agy_review` 提供外部判断，不覆盖宿主 persona |
+| 编辑、命令、测试、提交 | 宿主工具 | 宿主工具（不变；agy 只读） |
+| 质量签收 | 宿主自己 | `agy_review` 的结构化判定 |
+| 未审核就收尾 | 允许 | 被引导回审核（可按档位关闭） |
+| 模型与思考强度 | 宿主设置 | 三档 agy，持久化，随时可改 |
+| 子任务预算 | 宿主设置 | 持久默认 + 本任务覆盖，有子代理工具时强制执行；没有时不误报 |
 | agy 实时进度 | 无 | 内嵌工具卡片显示耗时，结束后给判定 |
-| 编排视图 | 无 | 右侧边栏编排页：席位、闸门、计划、评审、调用与步骤 |
+| 编排视图 | 无 | 右侧边栏编排页，顶部标明 `Standard + agy` 等宿主模式组合 |
+| 未开启时 | 正常使用 | 零注入、零拦截、零额外子进程，`agy_*` 工具从该会话目录隐藏 |
 
-本包插入两行。`preset-agy` 声明与标准模式相同的 23 个插件，另加 `agy-planner`，把五个工具全部注册在 preset 内部，因此其它模式拿不到它们。
+## 挂载结构（ARCH-01/02）
 
-纯粹的底层工具单独成文件：`agy-git.js` 放提示词预算、`git status`/diff 解析、未跟踪文件过滤与非 Git 快照；`shared.js` 放各处共用的 `boundedSet`、工具集合、`liveDescendants` 与向上找 `.git` 的 `findRepoRootSync`（零依赖叶子，任何服务端模块都可以引用它）；`review-parser.js` 放 `agy_review` 渲染文本的唯一解析实现，服务端直接 import，客户端由 `scripts/sync-client-shared.mjs` 生成同一段源码。`index.js` 引入并继续对外导出这些辅助函数。这样拆不是为了好看，而是这些辅助函数恰好都能在不装 DSH 的机器上测。
-
-第二行 `agy-planner-config` 位于 Host 层，只保存那些选择项——这正是插件页能编辑它们的原因：设置服务只投影 profile 的 patch 条目，而 preset 的 `plugins` 列表不是。
-
-## 模式名与语言
-
-preset 的 `name` 与 `description` 是写死的中文字面量：
+v1.1.0 起 `cordis.patch.yml` 只在 Host/profile 层插入两行，不再声明任何 `@deepseek-ai/dsh-agent-preset`：
 
 ```yaml
-name: 反重力规划模式
-description: 本机反重力 CLI（agy）负责规划、评审与质量签收，……
+- id: agy-planner-config   # name: dsh-agy-mode，配置行，volatile 字段可热改
+- id: agy-planner          # name: dsh-agy-mode/planner，规划器运行时
 ```
 
-它们不能写成 `!!js`。`@deepseek-ai/dsh-agent-preset` 设置了 `static [EntryGroup.key] = true`，子表达式会留给各自的插件处理，于是 loader 对整行 config 跳过 `interpolate`（`loader/lib/index.js` 的 `internal/config` 钩子）。而插件自己的 Config 仍要求 `name: z.string()`，表达式到达 schemastery 时是 `{ __jsExpr }`，激活会以 `$.name expected string but got [object Object]` 失败——早期版本曾这样读取界面语言，在 0.2.2-rc.5 上正是这么坏的。
+DSH 0.3.0-rc.4 的注册模型（已核对安装包源码并在真实 `dsh --profile web` 进程中验证加载）：
 
-`locale/zh.json` 与 `locale/en.json` 仍携带插件页的标题与说明，遵循 DSH 自己的语言机制。
+- **工具**：`ctx.tools` 的分层注册表把根（scoped 之外）的全局层沿作用域链继承给每个 preset 作用域的 Agent，所以 Host 级规划器注册的五个 `agy_*` 工具对 Standard / PTC / Creator / Minimal 均可见；同时 `ctx.tools.restrict({ deny })` 可以在 `agent.ctx`（Agent 自己的作用域）上按会话隐藏继承工具，因此未开启会话的工具目录与宿主预设完全一致。
+- **系统提示词**：`ctx.systemPrompt.section/context/variable` 的全局注册对所有作用域可见，同名时最近作用域覆盖；本插件使用不与宿主冲突的名字（`agy-mode-collaboration`、`agy-mode-startup-policy`、`agy_startup_policy`），不覆盖 `@deepseek-ai/dsh-persona` 的 persona。`AssembleContext` 带 `agent`/`session`，文本回调可以按会话激活态决定是否注入，未开启时返回空串（不进入提示词，也不产生 runtime-context 快照）。
+- **事件**：`tools.guard`、`tools/execute`、`agent/turn-stopping`、`agent/inbox/inserted`、`agent/created`、`agent/disposed`、`session/event` 在根上注册的未标记监听器都会收到各作用域的事件；每条钩子第一步按会话激活态短路，未开启会话不执行任何 git/fs 采样、不写基线、不拦收尾、不抢打断。
+- **旧会话**：移除 `preset-agy` 后，DSH 的预设名册里不再出现「反重力规划模式」，新会话从 Standard / PTC / Creator / Minimal 等内置预设开始；`v1.0.x` 的 `agentPreset: 'agy'` 历史会话在激活模型中按 `legacy-preset` 兼容视为开启（除非用户显式关闭）。
+
+纯粹的底层工具单独成文件：`agy-git.js` 放提示词预算、`git status`/diff 解析、未跟踪文件过滤与非 Git 快照；`shared.js` 放各处共用的 `boundedSet`、工具集合、`liveDescendants` 与向上找 `.git` 的 `findRepoRootSync`（零依赖叶子，任何服务端模块都可以引用它）；`review-parser.js` 放 `agy_review` 渲染文本的唯一解析实现，服务端直接 import，客户端由 `scripts/sync-client-shared.mjs` 生成同一段源码。`index.js` 引入并继续对外导出这些辅助函数。`config-model.js` 提供单一真相源 `resolveSessionActivation` / `resolveSessionActive` 与激活默认值读取。
+
+## 跨模式激活状态（ARCH-03）
+
+激活是独立于 Agent 预设的正交状态，沿用「全局/预设默认 + 单会话覆盖」两层模型：
+
+- **全局/预设默认**：`agy-planner-config` 行的 volatile 字段 `enabledByDefault`（默认 `false`）与 `defaultPresets`（每行一个宿主预设 id，如 `standard`、`ptc`）。插件页「默认启用策略」、快捷配置弹窗和 `POST /api/agy-mode/config` 都可写。
+- **单会话覆盖**：`state-store.js` 以加法字段 `activation`（`rootId → boolean`，200 root LRU）持久化，`config-runtime.js` 的 `agyRuntimeState` 暴露 `getActivation/setActivation/clearActivation/onActivationChange`。子会话通过 `parentSession` 链归到任务根继承同一份激活态。
+- **解析优先级**：`resolveSessionActive(rootId, preset, defaults)`：会话显式开关（`source: 'session'`）> 历史 `preset === 'agy'`（`legacy-preset`）> 预设默认（`preset-default`）> 全局默认（`global-default`）。`GET/POST /api/agy-mode/config` 返回 `active`、`activeSource` 并保留 `preset` 字段；编排快照同样携带 `active` / `activeSource` / `preset`。
+- **预设切换不丢激活**：`config-runtime.js` 监听 `session/event` 的 `agent-preset/selected`；如果会话原本因 `defaultPresets` 而激活，而新预设不在名单里且没有显式覆盖，就写入 `true` 的会话覆盖，保证 Standard → PTC 等中途切换不丢失激活、路由、预算与闸门。显式关闭（`false`）永远不会被覆盖。
+- **兼容**：旧版状态文件没有 `activation` 字段，读为空 Map；旧版 `preset === 'agy'` 会话无需迁移即视为激活。跨模式 UI 的胶囊/`/agy`/弹窗可对它显式关闭或重新开启。
+
+## 非侵入式动态系统提示词（ARCH-04）
+
+原先写死在 `preset-agy` 的 `persona.prefix` 与 `plan-mode.section` 已移除，改为 Host 级规划器注册的动态 `systemPrompt.context`：
+
+- `agy-mode-collaboration`（order 120）：泛化的协作规范——判断与执行分离、`agy_consult` 三档成本策略、`agy_review` 质量签收与闸门规则、以及处于 plan mode 时用 `agy_consult` 产方案的提示；明确声明「叠加在当前 Agent 模式之上」，尊重宿主 persona、工具清单与工作流；
+- `agy-mode-startup-policy`（order 125）与变量 `agy_startup_policy`：沿用已保存路由/预算的启动策略。
+
+两个 context 的文本提供者与变量提供者都先检查会话激活态：未开启会话返回空内容/跳过注入，宿主预设自身的 persona 与提示词保持不变。注册顺序为全局层，不覆盖任何同名宿主 section。
+
+## 跨模式交互（ARCH-06）
+
+- **胶囊**：首页 `conversation.hero.options` 与会话标题栏 `conversation.session.header.actions` 在所有宿主模式下都渲染 `agy` 胶囊。未开启时是低调的灰态 `agy · 关`（`agy-pill-off`），点击即写入本会话 `active: true`；开启后高亮（`agy-pill-on`），点击打开快捷配置，并在右侧显示 `◈ 编排` 入口。
+- **`/agy`**：`available` 恒为真，所有模式可用；首项「开启 / 关闭本会话反重力协同」，开启态继续提供编排面板、一键场景、三档模型与子代理开关；未开启时只保留开关、环境自检与完整配置入口。
+- **快捷配置弹窗**：新增「本会话开启反重力协同」开关（只在切换时写 `sessionActive` 覆盖）与全局默认/按预设默认策略（全局保存或勾选「同时存为全局默认」时写入）；并显示当前激活来源。
+- **插件页**：新增「默认启用策略」区块，通过配置表单写 `enabledByDefault` 与 `defaultPresets`；`settings/document-updated` 事件触发 Host 运行时重新解析并同步在线 Agent 的工具可见性。
+- **POST 写入路径**：`active`（会话或全局，取决于 `scope`）、`sessionActive`（`true`/`false`/`null` 清除）、`clearActive`、`activation: { enabledByDefault, defaultPresets }`、`clearSession` 语义彼此分离，互不误伤。
 
 ## 开工：先沿用默认配置，只在需要时提问
 
@@ -63,9 +90,9 @@ description: 本机反重力 CLI（agy）负责规划、评审与质量签收，
 右侧边栏的编排页回答一个问题：这一轮任务到底是怎么分工的？它由四个小模块拼成，边界按"谁能看见什么"划：
 
 ```
-index.js（preset 内）──写──┐
+index.js（Host 级规划器）─写┐
                           ├─ orchestration-store.js（共享记录，Symbol/服务单例）
-config-runtime.js（Host）─┘                 │
+config-runtime.js（Host 配置行）┘                 │
                                             ▼
                             orchestration-snapshot.js（纯函数：事件 + 记录 → 快照）
                                             │
@@ -76,28 +103,28 @@ config-runtime.js（Host）─┘                 │
                         client.js（右侧栏 Tab：轮询 → 八个小节）
 ```
 
-- **共享记录**（`orchestration-store.js`）挂在 `agyRuntimeState` 上，和 `agy_routes` / `agy_delegation_budget` 用同一份对象：preset 侧写调用、计划、评审、闸门、实时活动、仓库策略摘要与会话轮数，Host 侧的路由读它。记录是有上限的快照（40 次调用 / 24 轮评审 / 200 个任务根），读出去的是深拷贝，所以两侧不会通过引用互相改坏。**记录本体不落盘**——重启后调用/评审/计划由日志还原；但闸门另有一份持久化的「durable half」，挂载时先水合再发布，所以重启后第一屏就能看到上一轮留下的阻塞态（见「任务状态持久化」）。
+- **共享记录**（`orchestration-store.js`）挂在 `agyRuntimeState` 上，和 `agy_routes` / `agy_delegation_budget` 用同一份对象：规划器写调用、计划、评审、闸门、实时活动、仓库策略摘要与会话轮数，Host 配置行的面板路由读它。记录是有上限的快照（40 次调用 / 24 轮评审 / 200 个任务根），读出去的是深拷贝，所以两侧不会通过引用互相改坏。**记录本体不落盘**——重启后调用/评审/计划由日志还原；但闸门另有一份持久化的「durable half」，挂载时先水合再发布，所以重启后第一屏就能看到上一轮留下的阻塞态（见「任务状态持久化」）。
 - **快照组装**（`orchestration-snapshot.js`）是纯函数：`buildOrchestrationSnapshot({ events, record, defaults, routes, budget, … })`。内存记录在就用记录，否则从会话事件日志还原调用轨迹、评审轮次、计划与闸门，并在 `derived` 里逐项标记来源。闸门的派生版会变弱（读文件也会像改动），所以路由把 `derived.gate` 交给客户端，面板上标「来自会话日志」。
 - **路由**（`orchestration-http.js`）做两件事：`GET` 返回快照，`POST` 执行面板的手动控制。两者沿用 config 路由的鉴权（`connection.requestRejection`，没有该服务时只认 loopback），`POST` 额外做同源校验。快照带 `revision = 记录修订号-快照摘要`，`sinceRev` 相同直接回 `304`；摘要覆盖整份快照，所以记录一写（调用、闸门、活动）、席位路由/预算/默认改动、子代理增减或模式切换都会让它失效。子会话的请求会先归到任务根——一页编排只属于一个任务。参数缺 `sessionId` 是 400，会话不存在是 404，没有 bridge 是 503，没有运行时控制是 409。
 - **客户端**（`client.js`）用 `createSnapshotHub()` 做**每会话一条轮询通道**（计时器、在途请求、`revision` 与最后快照都在通道里，面板与运行中工具卡按引用订阅，最后一个订阅者离开才停表并 abort），再注册 `sidebar.right.pane.tab` 与 `.title`，`kind` 是 `agy-mode/orchestration`，`id` 是 `dsh-agy-mode/orchestration`。**不带 `guide` 条目**：右侧栏的 guide 是全局的，挂上去等于在每个模式里都广告一个本模式才能用的页面。入口只有三处模式内入口（标题栏 `◈ 编排`、`/agy` 命令首项、插件页底部按钮）。
 
-模式门控有三层：
+激活门控不再绑定预设（ARCH-06）：
 
-1. 入口按 `config` 路由返回的 `active` 显隐，其它模式的标题栏不会出现 `◈ 编排`；
-2. 页面打开后仍会读一次 `config`；已知预设不是 `agy` 时不再轮询；
-3. 若快照返回 `active: false`（例如切模式发生在页面已打开之后），页面渲染一句提示并调用标签页自己的 `close()`，不把上一个模式的编排数据留在侧边栏。
+1. 入口 `◈ 编排` 按统一激活模型返回的 `active` 显隐，标准 / PTC / Creator / Minimal 的会话开启后都会出现；
+2. 编排路由与快照对任意宿主预设按 `resolveSessionActivation` 计算 `active` 与 `activeSource`，并携带当前 `preset` 与 `hasHistory`；
+3. 只有「快照 `active: false` 且 `hasHistory: false`」才渲染未启用提示并调用标签页自己的 `close()`；有历史数据时面板保留并可回看（顶部提示协同已关闭），切换底层预设不误判失效。
 
 八个小节的意义：**席位**（三档实际路由 + 来源，点击进快捷配置）、**质量闸门**（状态、轮数、未审目录、收尾拦截、未解决项，以及 `.dsh-agy.json` 的实际生效状态、运行中活动与四个手动控制）、**agy 计划**（最近一次 plan 档答复）、**评审**（最近一轮 + 可回看的轮次串）、**清单**（`todo/write` 的最新一版）、**agy 调用**（档位、模型、耗时、token，失败可展开原始报错）、**子代理预算**（生效值、来源、在跑数量）、**步骤**（本回合工具步骤，agy 标 planner、其余标 executor）。
 
-面板上有四个手动控制，全部只由用户点击触发：**中止运行中的 agy**、**重置 agy 会话**（旁边显示 `续接 7/12 轮`）、停下后的**接受现状放行**（记录原因，下一次真实改动会重新变脏）与**重置轮次继续修复**。实现上它们不是工具：preset 侧把 `interrupt` / `resetConversation` / `acceptStalled` / `resetRounds` 作为普通函数发布到 `agyRuntimeState.controls`，Host 路由的 `POST` 直接调用，因此模型没有可达入口，DSH 也不能自行放行。
+面板上有四个手动控制，全部只由用户点击触发：**中止运行中的 agy**、**重置 agy 会话**（旁边显示 `续接 7/12 轮`）、停下后的**接受现状放行**（记录原因，下一次真实改动会重新变脏）与**重置轮次继续修复**。实现上它们不是工具：规划器把 `interrupt` / `resetConversation` / `acceptStalled` / `resetRounds` 作为普通函数发布到 `agyRuntimeState.controls`，Host 路由的 `POST` 直接调用，因此模型没有可达入口，DSH 也不能自行放行。
 
 ## 任务状态持久化
 
-`state-store.js` 把任务级状态写到 `$DSH_HOME/agy-mode-state.json`（原子写、250ms 去抖、200 个任务根 / 400 条基线 / 30 天统计的裁剪）。保存的是：会话 id、轮数与调用次数（`invocations`）、该会话已计入的累计用量水位线（`usage`）、任务开始前的 HEAD、累计花费、每日用量、路由与预算覆盖、最近一次 CLI `init` 观测到的工具数，以及**质量闸门的持久化半份**（脏目录 ≤32 个、未解决项与上一轮问题 ≤12 条、轮次、验收周期、停滞与人工放行原因；1.0.3 起）。闸门不保存正在进行的审核计数与「本轮已提醒」游标：前者随旧进程一起消失，后者在重启后回合号可能复用，保存反而会吞掉本该发出的引导。运行中的调用与非 Git 文件快照仍不落盘——它们是瞬时状态或整棵树。
+`state-store.js` 把任务级状态写到 `$DSH_HOME/agy-mode-state.json`（原子写、250ms 去抖、200 个任务根 / 400 条基线 / 30 天统计的裁剪）。保存的是：会话 id、轮数与调用次数（`invocations`）、该会话已计入的累计用量水位线（`usage`）、任务开始前的 HEAD、累计花费、每日用量、路由与预算覆盖、**按任务根的激活覆盖 `activation`**（1.1.0 起的加法字段）、最近一次 CLI `init` 观测到的工具数，以及**质量闸门的持久化半份**（脏目录 ≤32 个、未解决项与上一轮问题 ≤12 条、轮次、验收周期、停滞与人工放行原因；1.0.3 起）。闸门不保存正在进行的审核计数与「本轮已提醒」游标：前者随旧进程一起消失，后者在重启后回合号可能复用，保存反而会吞掉本该发出的引导。运行中的调用与非 Git 文件快照仍不落盘——它们是瞬时状态或整棵树。
 
 写入是**读-合并-写**而不是整份覆盖（1.0.3）：同一 profile 的两个 DSH 窗口可以共用一个 `$DSH_HOME`，所以文档带单调 `revision` 与本实例 `writerId` 来识别「别人改过」，键值表按 key 做 last-writer-wins（依据脏键/删除键），加法统计按「磁盘基准 + 本实例待写增量」重建，绝不把本地总数再加到磁盘总数上。Windows 上 `rename` 被占用时先退避重试，仍失败则用 `copyFileSync` 原位覆盖，路径不会出现「先删除再重命名」的空窗。
 
-挂载点选在 Host 行的 `createRuntimeState()`：它比 preset 子行活得久，config 路由与预设侧读到同一份对象。预设侧启动时把持久化值灌进自己的同步 Map，之后每次写都镜像回存储；存储对外只发深拷贝，否则预设侧对花费的 `+= 1` 会直接改到存储，下一次写入时重复计数（这也是测试里专门钉住的一条）。
+挂载点选在 Host 行的 `createRuntimeState()`：它会话/路由/预算/激活覆盖与面板路由共享同一份对象；规划器启动时把持久化值灌进自己的同步 Map，之后每次写都镜像回存储；存储对外只发深拷贝，否则对花费的 `+= 1` 会直接改到存储，下一次写入时重复计数（这也是测试里专门钉住的一条）。`activation` 键与 `routes`/`budgets`/`gates` 一样参与跨进程按 key 读取-合并-写与 LRU 裁剪。
 
 ## 仓库级评审策略
 
@@ -196,14 +223,15 @@ config-runtime.js（Host）─┘                 │
 - agy 看不到这段对话，提示词必须自包含。
 - CLI 接受时提示词走 stdin（`--input-format text`），从而绕开 argv 上限；不接受的旧版本一次性回退到 `--print` 并保持。
 - 非 Git 工作区用有界文件快照审核（200 个文件、6 层），编辑器与构建产物过滤与 Git 路径一致。
-- 持久预算是默认值；本任务的答案只存在内存里，Host 重启后回到默认，而不是一个过期的数字。
+- 持久预算是默认值；本任务的答案（路由、预算、激活覆盖、闸门）写入持久状态，Host 重启后沿用。
 - 每次咨询都要花时间与额度；大改动建议一次审完。
 - 任务状态持久化在 `$DSH_HOME/agy-mode-state.json`：会话、基线、花费与路由/预算恢复，闸门轮次、运行中调用与非 Git 快照不恢复。
 - `.dsh-agy.json` 里能影响评审公平性的字段（预检、忽略、降权）只在本次改动没碰该文件时生效；`allowedRoots` 永远不从该文件读取。
 - 自适应快审默认关闭，且只作用于首轮、无显式模型选择、无附件、未裁剪的文档/极小改动。
 - 成本上限是软提醒，不拦截调用；累计统计基于本机状态文件，清掉文件即清零。
 - 编排面板平时只是视图，不参与闸门判定；中止、重置会话、放行与重置轮次四个控制仅由用户点击触发，模型没有工具入口。它的记录随 Host 重启清空，之后由会话日志还原的那部分会标明来源。
-- 编排页只在反重力规划模式的任务里出现：入口按预设显隐，切走模式时已打开的页会自行关闭。
+- 编排页按会话激活态显隐，不绑定宿主预设：关闭协同且无历史数据时提示未启用并关闭；有历史时保留可读；切换宿主预设不会误判失效。
+- 未开启反重力协同的会话零侵入：不注入提示词、不执行 git/fs 采样、不写基线、不拦收尾与子代理、不抢打断，`agy_*` 工具隐藏（旧宿主无按会话隐藏 API 时由守卫拒绝）。
 
 ## 验证
 
@@ -225,20 +253,18 @@ config-runtime.js（Host）─┘                 │
 
 ## 插件页可编辑的配置
 
-`agy-planner-config` 是本包的第二次挂载（它的根条目是 `dsh-agy-mode`），其 `Config` 只有外壳、没有机械：不注册工具、不注册钩子，只在 Host context 上发布一个 reader，preset 子行每次调用时用 `ctx.get('agyModeDefaults')` 取。
-
-同一个包挂两次是故意的：一次挂载无法既避免把工具泄漏给其它模式，又被设置服务寻址。
+`agy-planner-config` 是 Host 层的配置行（根导出 `dsh-agy-mode`，`config.js`）：`Config` 只声明 volatile 字段，不注册工具与钩子，只在 Host context 上发布 reader（`agyModeDefaults`）与共享运行态（`agyRuntimeState`）。`agy-planner`（`dsh-agy-mode/planner`）是同一包的第二行，位于 Host 层而不是任何预设内部，每次调用通过 `ctx.get('agyModeDefaults')` 取最新配置，通过 `ctx.get('agyRuntimeState')` 读写覆盖、闸门、会话与激活状态。
 
 因为 volatile 字段是 Loader 就地更新的稳定引用，reader 在调用时才解包。若在 `apply` 里把值抓下来，冻结的正是插件页想要改的那个值。
 
-reader 上还挂了 `.delegation()`、`.behavior()`、`.preflight()`、`.reviewPolicy()`、`.guardrails()`、`.cli()`、`.repo()`、`.all()`，这样预算、预检、自适应策略、软上限、CLI 联动与仓库策略通过同一个对象到达，而老调用方用的 `agyModeDefaults(tier)` 形状不变。
+reader 上还挂了 `.delegation()`、`.behavior()`、`.preflight()`、`.reviewPolicy()`、`.guardrails()`、`.cli()`、`.repo()`、`.activation()`、`.all()`，这样预算、预检、自适应策略、软上限、CLI 联动、仓库策略与激活默认通过同一个对象到达，而老调用方用的 `agyModeDefaults(tier)` 形状不变。
 
-## 预设清单漂移
-
-`cordis.patch.yml` 镜像了标准模式的插件清单，所以 DSH 发布版新增或改名某个内置插件时，本包不会悄悄落后。`npm run check:drift`（以及一个测试）解析两个文件，把嵌套的 `cordis:group` 子项归到父 id 下，遇到缺失条目、多余条目或包名变化即失败。只允许 `agy-planner` 是多出来的那一个。检查按模块解析、`DSH_STANDARD_PRESET_PATH`、或打包后的桌面版依次定位 `@deepseek-ai/dsh-web-app/presets/standard.patch.yml`。
+配置行还会监听 `settings/document-updated` 事件：插件页通过配置表单写入 `enabledByDefault` / `defaultPresets` 后，Host 运行时通知规划器重新同步在线 Agent 的工具可见性与下一轮提示词。
 
 ### 为什么根条目是配置行
 
-浏览器半边是按 Loader 行发现的：`client-modules` 用 `exactPackageSpecifier` 收紧行的 `name`，凡是含 `/` 的（子路径、路径、scheme）一律返回空，所以只有名字正好是 `dsh-agy-mode` 的行才会带上本包的 `./client` bundle。0.4.2 没有这样的行（当时是 `dsh-agy-mode/config` 与 preset），插件页因此只显示 bundle、没有配置卡片。
+浏览器半边是按 Loader 行发现的：`client-modules` 用 `exactPackageSpecifier` 收紧行的 `name`，凡是含 `/` 的（子路径、路径、scheme）一律返回空，所以只有名字正好是 `dsh-agy-mode` 的行才会带上本包的 `./client` bundle。根导出（`dsh-agy-mode`、`config.js`）就是配置行，规划器则挂在同包的 `dsh-agy-mode/planner` 子路径；两行都在 Host 层，不再有 preset 子行。
 
-于是根导出（`dsh-agy-mode`、`config.js`）就是配置行，五个工具挪到了 preset 子行挂载的 `dsh-agy-mode/planner` 子路径。client bundle 只由 Host 行提供一次，配置卡片也正该在那里。
+## 补丁结构与导出一致性守卫（ARCH-02）
+
+`npm run check:patch`（`scripts/check-patch.mjs`）取代旧的 Standard 预设漂移检查：解析本包 `cordis.patch.yml`，要求它在 Host 层恰好插入 `agy-planner-config` 与 `agy-planner` 两行、禁止出现 `preset-agy` / `@deepseek-ai/dsh-agent-preset` 镜像，并核对两行插件名能通过 `package.json#exports` 解析到存在且导出 `name`/`apply` 的模块、补丁里的配置键确实被对应行读取、所有导出目标都被 `package.json#files` 覆盖。`test/patch-structure.test.js` 用最小样例覆盖成功与坏补丁（重新引入镜像、缺行、错名、缺导出、未知配置键、缺失目标文件）各条失败路径。真实 `dsh --profile web --dump-config` 也确认两行出现在合成 profile 的 Host 层。

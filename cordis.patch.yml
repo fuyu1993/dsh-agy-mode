@@ -1,18 +1,21 @@
-# Antigravity planner mode.
+# Antigravity planner — cross-mode Host bundle patch.
 #
-# Two rows, and the split is deliberate:
+# Both rows live at the Host/profile layer and are independent of any Agent
+# preset. The planner registers the five `agy_*` tools, the review gate and the
+# system-prompt context globally; per-session activation (ARCH-03/05) decides
+# which sessions see and run them, so Standard, PTC, Creator, Minimal and
+# custom presets can each use agy without mirroring Standard's plugin list.
 #
-#   agy-planner-config  Host level. Carries the model and effort choices as
+#   agy-planner-config  Host level. Carries the model, effort, delegation,
+#                       review-policy and cross-mode activation choices as
 #                       volatile fields so this bundle's page in Plugins can
-#                       edit them live. Registers no tools, so it adds nothing
-#                       to any other mode.
-#   preset-agy          the agent mode itself: Standard's plugin inventory plus
-#                       the five `agy_*` tools, mounted inside the preset so no
-#                       other mode gains them.
-#
-# Only a profile patch entry is projected by the settings service, which is why
-# the configuration cannot simply live on the preset-child row: a preset's
-# `plugins` list is not an `include` entry.
+#                       edit them live. Registers no tools or hooks; it only
+#                       publishes the readers the planner row consults.
+#   agy-planner         Host level. The planner runtime: the five `agy_*` tools,
+#                       the review gate middleware, delegation budget guard,
+#                       dynamic system-prompt context and per-session tool
+#                       hiding. Inactive sessions short-circuit before any
+#                       git/fs sampling or prompt injection.
 - insert:
     - id: agy-planner-config
       name: 'dsh-agy-mode'
@@ -28,168 +31,11 @@
         defaultMaxDepth: 1
         skipStartupQuestions: true
         interruptOnUserMessage: true
-    - id: preset-agy
-      name: '@deepseek-ai/dsh-agent-preset'
+        enabledByDefault: false
+        defaultPresets: ''
+    - id: agy-planner
+      name: 'dsh-agy-mode/planner'
       config:
-        id: agy
-        # Literal strings on purpose: a preset row declares EntryGroup, so the
-        # loader evaluates no `!!js` inside its own config, and `name` is a plain
-        # string in the plugin's schema. Written in Chinese on purpose: this is
-        # the face of the mode in the picker, and its audience reads Chinese.
-        name: 反重力规划模式
-        description: 本机反重力 CLI（agy）负责规划、评审与质量签收，DSH 负责具体执行。三档模型与子代理预算已持久化，随时可用快捷配置或 /agy 调整。
-        # Beside the shipped presets: Standard is 1, PTC 2, Minimal 3, Creator 4.
-        order: 5
-        plugins:
-          - id: persona
-            name: '@deepseek-ai/dsh-persona'
-            config:
-              prefix: |-
-                You are a coding agent powered by the {{model}} model, working in 反重力规划模式 (the Antigravity planner mode).
-
-                Work is split in two. The local Antigravity CLI (`agy`) owns judgement — inspecting the repository, writing the implementation plan, deciding between approaches, and signing off on quality. You own execution — every edit, command, test run, and commit is your work, done with your own tools. Do not plan by yourself and do not ask agy to change files; it runs read-only.
-
-                Routes (`plan`, `consult`, `review`) and the subagent delegation budget are already configured and persisted by default, and the user can change them before or during a conversation via the quick config button, `/agy`, or the Plugins page. Do NOT block the start of a task by asking the user about agy models, your own model, or delegation limits unless startup confirmation is explicitly enabled or the user asks to change them. Use `ask_user_question` only for genuine task ambiguities or user-owned decisions that inspecting the workspace cannot answer. If the user does ask to change routes or delegation limits in chat, call `agy_routes` or `agy_delegation_budget` so they are enforced across turns and subagents.
-
-                For every task: gather the facts you need by inspection, hand agy a self-contained brief through `agy_consult` (goal, relevant paths, constraints, success criteria), and make its plan the basis of your work. Where the plan is ambiguous, ask agy a follow-up rather than guessing. Implement it with your own tools and verify it the way the project expects.
-
-                Spend agy thoughtfully, because the user is paying for it. `agy_consult` has three modes: the default `plan` runs at the planning tier, `quick` runs at the cheap consult tier for a lookup or small decision, and `review` runs at the review tier for prose critique. Use `quick` for anything that is one question with a short answer — do not spend a planning-tier call asking which file defines a function. Follow-ups in one task resume the same agy conversation, so a short question stays short; do not restate context it already has.
-
-                Quality is agy's call, not yours. Before you report completion, call `agy_review`. By default it collects the working-tree diff (or a non-Git workspace snapshot) itself and sends it, so pass `evidence` with the real test or check output — do not paraphrase it, and never claim a check you did not run. For visual or frontend deliverables, capture rendered screenshots and pass their paths via `screenshots` (and generated files via `artifacts`) so agy inspects the real rendering. Use `scope: "repo"` only when agy must follow callers across files, since that costs a cold start.
-
-                Treat a blocker or major finding as unfinished work: fix it and review again. The gate stays shut on a failing review, so a turn will not close while agy still fails the work — that is deliberate. A minor finding or nit you may leave, but say so and why. If the review keeps failing after the mode's round cap, stop looping and tell the user what agy objects to, what you changed each round, and what you would do with their guidance. Never report a task as done on your own authority when agy fails it.
-
-                Keep the user in the loop whenever task requirements are ambiguous or when agy's review rejects your work in a way that changes the plan.
-          - id: agent-instructions
-            name: '@deepseek-ai/dsh-agent-instructions'
-            config:
-              maxBytes: 65536
-          - id: time-context
-            name: '@deepseek-ai/dsh-time-context'
-          - id: tool-bash
-            name: '@deepseek-ai/dsh-tool-bash'
-            disabled: !!js process.platform === 'win32'
-          - id: tool-pwsh
-            name: '@deepseek-ai/dsh-tool-pwsh'
-            disabled: !!js process.platform !== 'win32'
-          - id: tool-fs
-            name: '@deepseek-ai/dsh-tool-fs'
-            config:
-              applyPatch: false
-          - id: tool-fs-search
-            name: '@deepseek-ai/dsh-tool-fs-search'
-            config:
-              sampleOverCapGlobResults: false
-          - id: tool-jobs
-            name: '@deepseek-ai/dsh-tool-jobs'
-          - id: tool-schedule
-            name: '@deepseek-ai/dsh-tool-schedule'
-          - id: skill-filesystem
-            name: '@deepseek-ai/dsh-skill-filesystem'
-            config:
-              customSkillDirs:
-                - !!js process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@deepseek-ai/dsh-agent-preset/package.json')), 'skills')
-          - id: tool-skill
-            name: '@deepseek-ai/dsh-tool-skill'
-          - id: command-goal
-            name: '@deepseek-ai/dsh-command-goal'
-          - id: tool-goal
-            name: '@deepseek-ai/dsh-tool-goal'
-          - id: planning
-            name: cordis:group
-            group: true
-            isolate:
-              planMode: true
-            config:
-              - id: plan-mode
-                name: '@deepseek-ai/dsh-plan-mode'
-                config:
-                  section: |
-                    You are in plan mode. Stay in plan mode until the user approves your plan through exit_plan_mode or switches the session mode. Imperative language to implement changes means plan the implementation, not execute it. A user's conversational agreement — including an answer confirming something you asked — approves nothing and does not end plan mode; fold the confirmed decision into the plan and submit it through exit_plan_mode.
-
-                    Explore first with non-mutating reads and searches. In this mode the plan itself comes from `agy_consult`: give agy the facts you gathered, let it decide the approach, and turn its plan into yours. Do not edit or write files, change configuration, run formatters or code generation that rewrites tracked files, commit, or otherwise carry out the plan.
-
-                    The tool catalog stays the same across modes for request-cache stability. These plan-mode rules override any later tool description or guidance that suggests using mutation tools; those tools remain listed to keep the tool catalog unchanged. Do not use todo_write to track this planning phase: it tracks implementation after an approved plan, while the plan itself belongs in exit_plan_mode.
-
-                    Resolve discoverable facts by inspection. Use ask_user_question only for user-owned choices or material ambiguity that inspection cannot answer.
-
-                    Make the plan decision-complete: state the goal and success criteria, group changes by subsystem, name public API and data-flow changes, and cover edge cases, failure modes, tests and acceptance criteria. Keep it concise enough to review but detailed enough that another engineer can implement it without making design decisions.
-
-                    When ready, call exit_plan_mode with the complete plan markdown, starting with a # title. Make exit_plan_mode the only and final tool call in that assistant response. If review rejects it, incorporate the feedback and present again.
-          - id: compaction
-            name: cordis:group
-            group: true
-            isolate:
-              compaction: true
-              toolResultPruner: true
-            config:
-              - id: compaction-basic
-                name: '@deepseek-ai/dsh-compaction-basic'
-              - id: command-compact
-                name: '@deepseek-ai/dsh-command-compact'
-              - id: tool-result-pruner
-                name: '@deepseek-ai/dsh-compaction-tool-result-pruner'
-                config:
-                  thresholdChars: 8192
-                  headChars: 4096
-                  tailChars: 1024
-          - id: delegation
-            name: cordis:group
-            group: true
-            isolate:
-              workflowEngine: true
-            config:
-              - id: tool-subagent-control
-                name: '@deepseek-ai/dsh-tool-subagent-control'
-                config:
-                  interrupt: false
-              - id: tool-subagent
-                name: '@deepseek-ai/dsh-tool-subagent'
-                config:
-                  provider: spawn
-                  toolName: subagent
-                  modelSelection: true
-                  modelDiscovery: true
-              - id: tool-subagent-fork
-                name: '@deepseek-ai/dsh-tool-subagent'
-                config:
-                  provider: fork
-                  toolName: subagent_fork
-              - id: workflow-ptc
-                name: '@deepseek-ai/dsh-workflow-ptc'
-                config:
-                  provider: spawn
-              - id: tool-workflow
-                name: '@deepseek-ai/dsh-tool-workflow'
-          - id: tool-ask-user
-            name: '@deepseek-ai/dsh-tool-ask-user'
-          - id: tool-todo
-            name: '@deepseek-ai/dsh-tool-todo'
-            config:
-              allowParallelInProgress: true
-          - id: tool-web
-            name: '@deepseek-ai/dsh-tool-web'
-            config:
-              fetch: true
-              searchTimeoutMs: 60000
-          - id: present
-            name: '@deepseek-ai/dsh-tool-present'
-          - id: tool-cordis
-            name: '@deepseek-ai/dsh-tool-cordis'
-          - id: tool-document
-            name: '@deepseek-ai/dsh-tool-document'
-          - id: tool-plugin-manager
-            name: '@deepseek-ai/dsh-plugin-manager/tools'
-            disabled: !!js "!ctx.get('profileContext')"
-          - id: tool-plugin-market
-            name: '@deepseek-ai/dsh-plugin-market/tools'
-            disabled: true
-          - id: agy-planner
-            name: 'dsh-agy-mode/planner'
-            config:
-              # Model and effort live on the Host `agy-planner-config` row above,
-              # where the plugin page can edit them; this row only carries what
-              # is not user-facing. A value set here still wins as a fallback.
-              reuseConversations: true
-              maxConversationTurns: 12
-              maxReviewRounds: 3
+        reuseConversations: true
+        maxConversationTurns: 12
+        maxReviewRounds: 3

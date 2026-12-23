@@ -6,7 +6,10 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import {
+  AGY_TOOLS,
   AGY_EFFORTS,
+  COLLABORATION_GUIDANCE,
+  INACTIVE_SESSION_MESSAGE,
   PROMPT_LIMIT_BYTES,
   apply,
   authHint,
@@ -24,9 +27,10 @@ import {
   workspaceSnapshot,
 } from '../index.js'
 import { collectUntrackedDiffs, porcelainPath } from '../agy-git.js'
+import { createReader } from '../config-model.js'
 import { createRuntimeState } from '../config-runtime.js'
 
-function makeAgent({ id = 'root-1', parentSession = undefined, depth = 0, cwd = process.cwd() } = {}) {
+function makeAgent({ id = 'root-1', parentSession = undefined, depth = 0, cwd = process.cwd(), preset = 'agy' } = {}) {
   const steered = []
   return {
     steered,
@@ -38,6 +42,9 @@ function makeAgent({ id = 'root-1', parentSession = undefined, depth = 0, cwd = 
           parentSession,
           delegationDepth: depth,
           cwd,
+          // Existing fixtures model the historical active preset; cross-mode
+          // activation tests pass an explicit preset/override instead.
+          ...preset === undefined ? {} : { agentPreset: preset },
         },
       },
       steer(msg) {
@@ -2081,7 +2088,7 @@ test('dynamic startup policy respects skipStartupQuestions toggle', async () => 
   ctx.get = name => (name === 'agyModeDefaults' ? reader : (name === 'systemPrompt' ? systemPrompt : baseGet(name)))
   apply(ctx)
 
-  assert.equal(contexts.some(c => c.text === '{{agy_startup_policy}}'), true)
+  assert.equal(contexts.some(c => (typeof c.text === 'function' ? c.text() : c.text) === '{{agy_startup_policy}}'), true)
   const provider = vars.get('agy_startup_policy')
   assert.equal(typeof provider, 'function')
   assert.match(provider(), /Do NOT ask the user to confirm models/)
@@ -3783,3 +3790,167 @@ test('agy_review publishes a degraded repo policy when the task committed the fi
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test('an inactive session is zero-intrusion: no sampling, gating, steering or delegation budget (ARCH-05)', async () => {
+  const runtimeState = createRuntimeState()
+  const root = makeAgent({ id: 'root-off', cwd: process.cwd(), preset: 'standard' })
+  const { ctx, sessions, spawned, callTool, stopTurn, tools } = makeMockCtx({ runtimeState, liveAgents: [root.agent] })
+  sessions.set('root-off', root.agent.session)
+  apply(ctx)
+
+  // A file mutation short-circuits before canonicalCwd/ensureBaseHead/fingerprint.
+  const write = await callTool('write', { path: 'a.js' }, root.agent)
+  assert.equal(write.isError, false)
+  assert.equal(spawned.length, 0, 'no git/fs sampling may run for an inactive session')
+
+  // The five agy tools are refused with the enable hint, without spawning.
+  const consult = await callTool('agy_consult', { prompt: 'plan' }, root.agent)
+  assert.equal(consult.isError, true)
+  assert.equal(consult.denied, INACTIVE_SESSION_MESSAGE)
+  assert.match(consult.denied, /agy` capsule|\/agy/)
+  assert.equal(spawned.length, 0)
+
+  // Direct tool entry is guarded too (a stale step or programmatic call).
+  const models = tools.get('agy_models')
+  await assert.rejects(() => models.execute({}, { agent: root.agent, signal: new AbortController().signal }), /Antigravity collaboration is off/)
+
+  // Delegation is not policed by an inactive session's (absent) budget.
+  const delegated = await callTool('subagent', {}, root.agent)
+  assert.equal(delegated.isError, false)
+  assert.equal(delegated.denied, undefined)
+
+  // The closing turn is not steered, and no gate is invented.
+  await stopTurn(root.agent, 1)
+  assert.equal(root.steered.length, 0)
+  assert.equal(runtimeState.getRecord('root-off')?.gate, undefined)
+})
+
+test('activation override enables hooks and prompt injection on a Standard session, and toggling restores isolation (ARCH-03/05)', async () => {
+  const runtimeState = createRuntimeState()
+  const root = makeAgent({ id: 'root-std', cwd: process.cwd(), preset: 'standard' })
+  const vars = new Map()
+  const contexts = []
+  const systemPrompt = {
+    variable: (name, fn) => { vars.set(name, fn); return () => vars.delete(name) },
+    context: (entry) => { contexts.push(entry); return () => {} },
+  }
+  const { ctx, sessions, callTool } = makeMockCtx({ runtimeState, liveAgents: [root.agent] })
+  sessions.set('root-std', root.agent.session)
+  const baseGet = ctx.get
+  ctx.get = name => (name === 'agyModeDefaults' ? createDefaultsReader() : (name === 'systemPrompt' ? systemPrompt : baseGet(name)))
+  apply(ctx)
+
+  const provider = vars.get('agy_startup_policy')
+  const collaboration = contexts.find(entry => entry.name === 'agy-mode-collaboration')
+  assert.ok(collaboration, 'collaboration context must be registered')
+  assert.match(collaboration.text({ agent: root.agent, scope: root.agent }), /^$/)
+  assert.equal(provider({ agent: root.agent }), '')
+  // Registry-only inspection (no agent) still renders the global policy.
+  assert.match(provider(), /Active Antigravity defaults/)
+
+  runtimeState.setActivation('root-std', true)
+  assert.match(provider({ agent: root.agent }), /Active Antigravity defaults/)
+  assert.match(collaboration.text({ agent: root.agent, scope: root.agent }), /layered on top of the current Agent mode/)
+  // The guidance is preset-agnostic and does not hijack the host persona.
+  assert.doesNotMatch(COLLABORATION_GUIDANCE, /反重力规划模式|inherits Standard|working in .*mode/)
+  const delegated = await callTool('subagent', {}, root.agent)
+  assert.equal(delegated.isError, true, 'an active session gets the delegation guard')
+
+  // Toggling off restores zero injection and zero guard interference.
+  runtimeState.setActivation('root-std', false)
+  assert.equal(provider({ agent: root.agent }), '')
+  assert.equal(collaboration.text({ agent: root.agent, scope: root.agent }), '')
+  const allowed = await callTool('subagent', {}, root.agent)
+  assert.equal(allowed.isError, false)
+})
+
+test('inactive agents have the agy_* tools hidden through their scoped tool registry (ARCH-05)', () => {
+  const runtimeState = createRuntimeState()
+  const root = makeAgent({ id: 'root-hide', cwd: process.cwd(), preset: 'standard' })
+  const restrictions = []
+  const disposed = []
+  root.agent.ctx = {
+    get(name) {
+      if (name !== 'tools') return undefined
+      return {
+        restrict(filter) {
+          restrictions.push(filter)
+          return () => disposed.push(filter)
+        },
+      }
+    },
+  }
+  const { ctx, sessions } = makeMockCtx({ runtimeState, liveAgents: [root.agent] })
+  sessions.set('root-hide', root.agent.session)
+  apply(ctx)
+  assert.equal(restrictions.length, 1)
+  assert.deepEqual(restrictions[0], { deny: [...AGY_TOOLS] })
+
+  runtimeState.setActivation('root-hide', true)
+  assert.equal(disposed.length, 1, 'switching on lifts the restriction')
+  runtimeState.setActivation('root-hide', false)
+  assert.equal(restrictions.length, 2, 'switching off hides the tools again')
+  assert.deepEqual(restrictions[1], { deny: [...AGY_TOOLS] })
+})
+
+test('an active Standard session runs the dirty gate and review sign-off end to end (ARCH-05)', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-agy-standard-gate-'))
+  try {
+    execFileSync('git', ['init'], { cwd: dir })
+    execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: dir })
+    execFileSync('git', ['config', 'user.name', 'Test'], { cwd: dir })
+    writeFileSync(join(dir, 'base.js'), 'export const base = 1\n')
+    execFileSync('git', ['add', '.'], { cwd: dir })
+    execFileSync('git', ['commit', '-m', 'init'], { cwd: dir })
+
+    const REVIEW_PASS = JSON.stringify({
+      status: 'SUCCESS',
+      conversation_id: 'conv-standard',
+      num_turns: 1,
+      response: '',
+      structured_output: { verdict: 'pass', summary: 'ok', findings: [] },
+      usage: { input_tokens: 100, output_tokens: 20, cache_read_tokens: 0 },
+    })
+    const runtimeState = createRuntimeState()
+    runtimeState.setActivation('root-standard-gate', true)
+    const root = makeAgent({ id: 'root-standard-gate', depth: 0, cwd: dir, preset: 'standard' })
+    const { ctx, sessions, callTool, stopTurn } = makeMockCtx({
+      runtimeState,
+      spawnHandler: withRealGit(() => ({ exitCode: 0, stdout: REVIEW_PASS, stderr: '' })),
+    })
+    sessions.set('root-standard-gate', root.agent.session)
+    apply(ctx, { useStdin: false })
+
+    await callTool('edit', { path: 'base.js' }, root.agent)
+    writeFileSync(join(dir, 'base.js'), 'export const base = 2\n')
+    await stopTurn(root.agent, 1)
+    assert.equal(root.steered.length, 1, 'active Standard session must be nudged to review')
+
+    const review = await callTool('agy_review', { work: 'changed base' }, root.agent)
+    assert.equal(review.isError, false)
+    assert.equal(review.value.verdict, 'pass')
+    await stopTurn(root.agent, 2)
+    assert.equal(root.steered.length, 1, 'a passing review opens the closing gate')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+/** A minimal defaults reader for the activation prompt tests. */
+function createDefaultsReader() {
+  return createReader({
+    planModel: { get: () => 'm-plan' },
+    planEffort: { get: () => 'low' },
+    consultModel: { get: () => 'm-consult' },
+    consultEffort: { get: () => 'low' },
+    reviewModel: { get: () => 'm-review' },
+    reviewEffort: { get: () => 'low' },
+    defaultAllowSubagents: { get: () => false },
+    defaultMaxChildren: { get: () => 2 },
+    defaultMaxDepth: { get: () => 1 },
+    skipStartupQuestions: { get: () => true },
+    interruptOnUserMessage: { get: () => true },
+    enabledByDefault: { get: () => false },
+    defaultPresets: { get: () => '' },
+  })
+}

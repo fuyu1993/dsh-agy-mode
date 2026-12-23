@@ -189,6 +189,21 @@
 - **编辑器状态不进提示词。** `.idea/workspace.xml` 不出现在 diff、改动文件列表或省略列表里；旁边未跟踪的源码文件会出现，提示词只报一个被跳过路径的数量。
 - **补丁形状。** `cordis.patch.yml` 用 loader 的 `js` 标签可解析：两条 insert（`agy-planner-config`、`preset-agy`）、24 个子行、`name` 仍是字面量字符串、4 个 `!!js` 子表达式保留。
 
+### v1.1.0
+
+脱离 Agent 预设的独立跨模式协同架构（ARCH-01 ~ ARCH-07）。`npm test` **308 项通过**，`npm run check:patch` 通过。验证环境：macOS arm64、Node `v22.23.1`、DSH **0.3.0-rc.4**（`/Applications/DeepSeek Harness.app`，实现源码核对自 `app.asar/dsh` 下的 `@deepseek-ai/*` 包）、`agy 1.6.0`。
+
+- **ARCH-01（挂载与隔离边界，Spike 结论已回写 DETAIL）。** 核对 DSH 0.3.0-rc.4 源码：`dsh-tools` 的 `ScopedLayers` 把根（unscoped）全局层沿作用域链继承给每个 preset 作用域内的 Agent；`dsh-system-prompt` 的全局 section/context/variable 对所有作用域可见，同名时最近作用域胜出，且 `AssembleContext` 携带 `agent`/`session` 供按会话门控；`dsh-agent`/`dsh-tools` 的 `tools.guard`、`tools/execute`、`agent/turn-stopping`、`agent/inbox/inserted` 等事件按 `scopeTarget(agent)` 派发，根上未标记监听器都会收到；`dsh-tools` 的 `agent.ctx.tools.restrict({ deny })` 可按 Agent 作用域隐藏继承工具（支持按会话隐藏，不必退回只靠守卫拒调）。DSH 的预设名册由 `dsh-web-app/presets/*.patch.yml` 声明，移除本包的 `preset-agy` 不影响 Standard / PTC / Creator / Minimal 定义。
+- **ARCH-02（Host 级挂载与真实 profile）。** `cordis.patch.yml` 只在 Host/profile 层插入 `agy-planner-config`（`dsh-agy-mode`）与 `agy-planner`（`dsh-agy-mode/planner`）两行，已无 `preset-agy` / `@deepseek-ai/dsh-agent-preset`。`scripts/check-patch.mjs` + `test/patch-structure.test.js` 守护补丁结构、配置键读取与 `package.json#exports` 一致性（含坏补丁回归）。用隔离的 `DSH_HOME=/tmp/dsh-home-test` 运行真实 `dsh --profile web --dump-config --patch …/cordis.patch.yml`：两行作为 Host 行出现在合成 profile 中（不再是任何 preset 的 `plugins` 子项）。把本包复制到临时目录并装入 `@deepseek-ai/schemastery 3.20.1` 后，`import('./config.js')` 真实加载成功，`Config({})` 的 `enabledByDefault.get() === false`、`defaultPresets.get() === ''`，`createReader(...).activation()` 返回 `{ enabledByDefault: false, defaultPresets: [] }`。
+- **ARCH-02/03/06 真实 Host 进程冒烟。** 将包链接进临时 profile 的 `node_modules` 并在 profile 层挂载补丁后，启动真实 `dsh --profile web --no-open --port 0 --host 127.0.0.1`（隔离 `DSH_HOME`），无插件加载报错，Web 页面返回 200。`GET /api/agy-mode/config?sessionId=sess-smoke` 返回 200 且包含 `active:false`、`activeSource:"global-default"`、`defaults.activation:{enabledByDefault:false,defaultPresets:[]}`、`preset` 字段；`POST` 会话开启 `{"sessionId":"sess-smoke","scope":"session","active":true}` 返回 `active:true, activeSource:"session", session.activeOverride:true`，并在临时 `$DSH_HOME/agy-mode-state.json` 写出加法字段 `"activation":[["sess-smoke",true]]`；以 profile 层挂载（非命令行 `--patch` 覆盖）时 `POST {"scope":"global","activation":{"enabledByDefault":true,"defaultPresets":"standard\nptc"}}` 返回 200，响应深层字段 `defaults.activation` 更新为 `{enabledByDefault:true,defaultPresets:["standard","ptc"]}`，并把 `enabledByDefault: true` 与 `defaultPresets` 块写入 profile patch（真实 settings 服务）。
+- **ARCH-03（激活模型与持久化）。** 单测覆盖：默认值归一化与 volatile 读取；`resolveSessionActivation` 四级优先级与 `activeSource`；旧 `preset === 'agy'` 会话兼容；`state-store` 的 `activation` 加法字段往返、跨实例合并、清除不复活、旧文档加载与非法值丢弃；`config-runtime` 跨重启保留覆盖、激活变更通知、`settings/document-updated` 触发通知、预设切换（Standard → PTC）保持激活且不覆盖显式开关；`config-http` GET/POST 的会话开关、清除、全局开关与按预设默认写入路径。
+- **ARCH-04（动态提示词）。** 单测断言：开启态注册并输出泛化协作规范（不含旧「反重力规划模式 / inherits Standard」文案），`agy_startup_policy` 与两个动态 context 均随会话激活态切换；未开启态对同一 Agent 的变量与两个 context 文本均为空；无 `agent` 的仅注册表视图仍可渲染全局策略；宿主 persona 未被注册同名 section 覆盖。
+- **ARCH-05（全链路门控）。** 单测在 Standard 会话上验证：未开启时文件变更调用不触发任何 `git` 采样（spawn 计数 0）、不创建/发布闸门、收尾不 steer、子代理预算不拦截、五个 `agy_*` 工具经 `tools.guard` 与工具入口均明确拒绝（提示胶囊或 `/agy`），且 `agent.ctx.tools.restrict({deny:[...AGY_TOOLS]})` 会被调用；`setActivation` 开关会解除/重新施加工具限制并切换守卫与提示词；开启后的 Standard 会话能完成「改文件 → 收尾提醒 → `agy_review` pass → 放行收尾」的端到端门控。
+- **ARCH-06（HTTP / 编排 / 客户端）。** 单测覆盖：任意宿主预设（standard / ptc / minimal）下 `orchestration` 快照的 `active`、`activeSource`、`preset`、`hasHistory`，子会话继承根任务激活，关闭但仍有历史数据时 `hasHistory:true`；客户端 `Standard + agy` / `PTC + agy` 面板标题、关闭且有历史时的说明条、未开启胶囊 `agy · 关` 一键开启、`/agy` 全模式可用且首项切换会话、插件页默认启用策略写入与 `/agy` 开启态入口。`client-bundle.test.js` 中西文 key 对齐与既有 38 项回归全部通过。
+- **ARCH-07（文档）。** README / DETAIL / 本文件改为「跨模式独立插件」定位，新增 `docs/V1.1.0_CHECKLIST.md`；`npm run check:patch` 取代旧的 `check:drift` 预设漂移检查。
+
+**未在 v1.1.0 真机完成的项（按路线图顺延到 v1.1.2 的 `QA-01` / `QA-02`）：** Standard / PTC / Creator / Minimal 四种模式在真实桌面 GUI 中逐项的截图冒烟（胶囊启停、插件页与弹窗新控件、`/agy`、编排面板与重启恢复）；真实 `agy` + 真实模型长对话的端到端任务回归；DSH 0.2.x 真机（本机仅有 0.3.0-rc.4）；Windows / Linux 实机。
+
 ## 已实测
 
 ### 组成

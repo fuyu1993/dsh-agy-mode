@@ -1,5 +1,5 @@
 /*
- * Antigravity planner mode — host half.
+ * Antigravity collaboration — Host-level planner runtime (cross-mode, v1.1.0).
  *
  * Judgement belongs to the local Antigravity CLI (`agy`); execution belongs to
  * DSH. This plugin owns the transport, the review gate, the route overrides,
@@ -34,7 +34,14 @@ import { lstat, realpath, stat, unlink } from 'node:fs/promises'
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { createStreamParser, netUsage, normaliseResult } from './stream-parser.js'
 import { reviveGate, serializeGate, snapshotGate } from './orchestration-store.js'
-import { evaluateCostGuard, readCliOptions, readGuardrails, readReviewPolicy } from './config-model.js'
+import {
+  evaluateCostGuard,
+  readActivationDefaults,
+  readCliOptions,
+  readGuardrails,
+  readReviewPolicy,
+  resolveSessionActivation,
+} from './config-model.js'
 import {
   FILE_MUTATING_TOOLS,
   MUTATING_TOOLS,
@@ -83,6 +90,12 @@ export { compileGlobs, matchesAny, readRepoConfig } from './repo-config.js'
 // CHORE-02: the helper lives in the shared leaf module, but the export path stays
 // `index.js` so a caller that imported it here does not have to move.
 export { boundedSet } from './shared.js'
+export {
+  normalizeDefaultPresets,
+  readActivationDefaults,
+  resolveSessionActivation,
+  resolveSessionActive,
+} from './config-model.js'
 
 export const name = 'agy-planner'
 // Required services only; everything else is read through ctx.get() so the
@@ -94,6 +107,41 @@ export const AGY_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max']
 
 /** Tool names that start delegated work, and so consume the budget. */
 const DELEGATION_TOOLS = new Set(['subagent', 'subagent_fork', 'workflow'])
+
+/** The five tools this plugin contributes at the Host layer (ARCH-01/05). */
+export const AGY_TOOLS = ['agy_consult', 'agy_review', 'agy_models', 'agy_routes', 'agy_delegation_budget']
+const AGY_TOOL_NAMES = new Set(AGY_TOOLS)
+
+/**
+ * The cross-mode collaboration guidance injected as a dynamic system-prompt
+ * context only while the session has agy active (ARCH-04).
+ *
+ * It deliberately does not claim a persona or a preset: the host preset's own
+ * persona, tool set and workflow stay in charge, and this layer only adds the
+ * planning/review split, the three cost tiers and the quality gate.
+ */
+export const COLLABORATION_GUIDANCE = [
+  "An external Antigravity planning and quality-gate layer (`agy`) is active for this session, layered on top of the current Agent mode. The host mode's own persona, tool set, and workflow remain in charge; use the tools your current mode provides, and treat this layer as an addition rather than a replacement.",
+  '',
+  'Work is split in two. The local Antigravity CLI (`agy`) owns judgement — inspecting the repository, writing the implementation plan, deciding between approaches, and signing off on quality. You own execution — every edit, command, test run, and commit is your work, done with your own tools. Do not plan by yourself and do not ask agy to change files; it runs read-only.',
+  '',
+  'Routes (`plan`, `consult`, `review`) and the subagent delegation budget are configured and persisted by the layer, and the user can change them before or during a conversation through the quick config control, `/agy`, or the Plugins page. Do NOT block the start of a task by asking the user about agy models, your own model, or delegation limits unless startup confirmation is explicitly enabled or the user asks to change them. Use `ask_user_question` only for genuine task ambiguities or user-owned decisions that inspecting the workspace cannot answer. If the user does ask to change routes or delegation limits in chat, call `agy_routes` or `agy_delegation_budget` so they are enforced across turns and subagents.',
+  '',
+  'For every task: gather the facts you need by inspection, hand agy a self-contained brief through `agy_consult` (goal, relevant paths, constraints, success criteria), and make its plan the basis of your work. Where the plan is ambiguous, ask agy a follow-up rather than guessing. Implement it with your own tools and verify it the way the project expects.',
+  '',
+  'Spend agy thoughtfully, because the user is paying for it. `agy_consult` has three modes: the default `plan` runs at the planning tier, `quick` runs at the cheap consult tier for a lookup or small decision, and `review` runs at the review tier for prose critique. Use `quick` for anything that is one question with a short answer — do not spend a planning-tier call asking which file defines a function. Follow-ups in one task resume the same agy conversation, so a short question stays short; do not restate context it already has.',
+  '',
+  "Quality is agy's call, not yours. Before you report completion, call `agy_review`. By default it collects the working-tree diff (or a non-Git workspace snapshot) itself and sends it, so pass `evidence` with the real test or check output — do not paraphrase it, and never claim a check you did not run. For visual or frontend deliverables, capture rendered screenshots and pass their paths via `screenshots` (and generated files via `artifacts`) so agy inspects the real rendering. Use `scope: \"repo\"` only when agy must follow callers across files, since that costs a cold start.",
+  '',
+  'Treat a blocker or major finding as unfinished work: fix it and review again. The gate stays shut on a failing review, so a turn will not close while agy still fails the work — that is deliberate. A minor finding or nit you may leave, but say so and why. If the review keeps failing after the round cap, stop looping and tell the user what agy objects to, what you changed each round, and what you would do with their guidance. Never report a task as done on your own authority when agy fails it.',
+  '',
+  "Keep the user in the loop whenever task requirements are ambiguous or when agy's review rejects your work in a way that changes the plan.",
+  '',
+  "When the current mode is in plan mode, use `agy_consult` to produce the implementation plan: gather facts with the mode's non-mutating reads and searches, give agy a self-contained brief of the goal, constraints and success criteria, and turn its plan into the plan you submit. Do not ask agy to edit files, and follow the host mode's plan-mode rules for presenting the plan.",
+].join('\n')
+
+/** Refusal text for an agy tool or hook reached while the session is inactive. */
+export const INACTIVE_SESSION_MESSAGE = 'Antigravity collaboration is off for this session. Enable it from the `agy` capsule in the header or home screen, or with `/agy`, and try again. The host mode itself is unchanged.'
 
 /** Findings at these severities hold a task back; the rest are notes. */
 const BLOCKING = new Set(['blocker', 'major'])
@@ -619,6 +667,194 @@ export function apply(ctx, config = {}) {
       }
     }
     return rootIdByHeaders(agent.session)
+  }
+
+  /**
+   * The host preset recorded for one Session (ARCH-03).
+   *
+   * Prefers the registry's projection-aware answer and falls back to the
+   * header plus any recorded `agent-preset/selected` events, so the planner
+   * also works on older hosts without the projection API and in unit tests.
+   */
+  function presetOfSession(session) {
+    if (session === undefined || session === null) return undefined
+    try {
+      const recorded = ctx.get('agentPresets')?.presetForSession?.(session)
+      if (typeof recorded === 'string' && recorded.length > 0) return recorded
+    } catch {}
+    let preset = session.header?.agentPreset
+    try {
+      const events = typeof session.snapshotEvents === 'function' ? session.snapshotEvents() : []
+      for (const event of events) {
+        if (event?.type !== 'agent-preset/selected') continue
+        const value = event.data?.agentPreset
+        if (typeof value === 'string' && value.length > 0) preset = value
+      }
+    } catch {}
+    return typeof preset === 'string' && preset.length > 0 ? preset : undefined
+  }
+
+  /** The preset a live Agent is composed under, with the Session log as fallback. */
+  function presetOfAgent(agent) {
+    if (agent === undefined || agent === null) return undefined
+    try {
+      const composed = ctx.get('agentPresets')?.composedPreset?.(agent.ctx)
+      if (typeof composed === 'string' && composed.length > 0) return composed
+    } catch {}
+    return presetOfSession(agent.session)
+  }
+
+  /**
+   * Resolve one task's activation state (ARCH-03/05).
+   *
+   * The Host configuration row owns the single source of truth
+   * (`resolveSessionActivation`); the planner only reads it. A standalone
+   * fiber with no `agyRuntimeState` service has no activation store and no UI
+   * that could turn it on, so it keeps the historical always-on behaviour for
+   * unit tests and non-DSH embeddings.
+   */
+  function activationFor(rootId, agent) {
+    let preset = agent === undefined ? undefined : presetOfAgent(agent)
+    if (rootId !== undefined) {
+      const rootAgent = ctx.get('agents')?.get?.(rootId)
+      if (rootAgent !== undefined && rootAgent !== agent) {
+        preset = presetOfAgent(rootAgent) ?? preset
+      } else if (rootAgent === undefined) {
+        const rootSession = ctx.get('sessions')?.get?.(rootId)
+        if (rootSession !== undefined) preset = presetOfSession(rootSession) ?? preset
+      }
+    }
+    const defaults = ctx.get('agyModeDefaults')?.activation?.() ?? readActivationDefaults(config)
+    const override = typeof sharedRuntimeState?.getActivation === 'function'
+      ? sharedRuntimeState.getActivation(rootId)
+      : undefined
+    return resolveSessionActivation({
+      override,
+      preset,
+      defaults,
+    })
+  }
+
+  /** Boolean shorthand for the hook gates. Unknown failures fail closed. */
+  function sessionIsActive(rootId, agent) {
+    try {
+      return activationFor(rootId, agent).active === true
+    } catch {
+      return false
+    }
+  }
+
+  /** Agents the planner is watching, so an activation toggle can re-sync them. */
+  const trackedAgents = new Map()
+  /** Disposer of each inactive agent's tool-mask restriction. */
+  const agentToolRestrictions = new Map()
+
+  /**
+   * Hide the five `agy_*` tools from one inactive Agent (ARCH-05).
+   *
+   * DSH's scoped tool registry lets a context restrict inherited tools. The
+   * agent scope's own context is such a scope, so an inactive session's tool
+   * catalog is exactly the host preset's catalog — no `agy_*` schemas and no
+   * tool-guidance tokens. The guard and tool-entry refusal stay in place as
+   * the defence for hosts without this API (and for a stale step that declared
+   * the tool before the session was switched off).
+   */
+  function syncAgentTools(agent) {
+    if (agent === undefined || agent === null) return
+    let rootId
+    try { rootId = rootIdOf(agent) } catch { rootId = agent.session?.header?.id }
+    const active = rootId === undefined ? true : sessionIsActive(rootId, agent)
+    const existing = agentToolRestrictions.get(agent)
+    if (active) {
+      if (existing !== undefined) {
+        agentToolRestrictions.delete(agent)
+        try { existing.dispose?.() } catch {}
+      }
+      return
+    }
+    if (existing !== undefined) return
+    let dispose
+    try {
+      // Property access binds the service to the agent's scoped context
+      // (Cordis tracks the `ctx` property), which is what makes restrict()
+      // apply to this Agent alone.
+      const scopedTools = agent.ctx?.tools
+        ?? (typeof agent.ctx?.get === 'function' ? agent.ctx.get('tools') : undefined)
+      if (scopedTools !== undefined && typeof scopedTools.restrict === 'function') {
+        dispose = scopedTools.restrict({ deny: [...AGY_TOOLS] })
+      }
+    } catch {
+      // The guard and tool entry still refuse; only the catalog hiding failed.
+    }
+    agentToolRestrictions.set(agent, { dispose })
+  }
+
+  /** Watch one live Agent (and its task root) for catalog hiding. */
+  function trackAgent(agent) {
+    if (agent === undefined || agent === null || typeof agent !== 'object') return
+    let rootId
+    try { rootId = rootIdOf(agent) } catch { rootId = agent.session?.header?.id }
+    trackedAgents.set(agent, rootId)
+    syncAgentTools(agent)
+  }
+
+  /** Stop watching one disposed Agent and lift its restriction. */
+  function untrackAgent(agent) {
+    trackedAgents.delete(agent)
+    const existing = agentToolRestrictions.get(agent)
+    if (existing === undefined) return
+    agentToolRestrictions.delete(agent)
+    try { existing.dispose?.() } catch {}
+  }
+
+  // Follow agent lifecycle and activation changes. `agent/created` runs before
+  // the loop releases queued input, so an inactive session's very first step
+  // already sees the host preset's catalog without the five agy tools.
+  ctx.effect(() => {
+    const disposers = []
+    if (typeof ctx.on === 'function') {
+      disposers.push(ctx.on('agent/created', ({ agent }) => { trackAgent(agent) }))
+      disposers.push(ctx.on('agent/disposed', ({ agent }) => { untrackAgent(agent) }))
+      disposers.push(ctx.on('session/event', (session, event) => {
+        if (event?.type !== 'agent-preset/selected') return
+        const id = session?.id ?? session?.header?.id
+        let rootId = id
+        try { if (session?.header !== undefined) rootId = rootIdByHeaders(session) } catch {}
+        for (const agent of [...trackedAgents.keys()]) {
+          if (trackedAgents.get(agent) === rootId || (id !== undefined && agent.session?.id === id)) syncAgentTools(agent)
+        }
+      }))
+    }
+    let list = []
+    try { list = ctx.get('agents')?.list?.() ?? [] } catch { list = [] }
+    for (const agent of Array.isArray(list) ? list : []) trackAgent(agent)
+    let unsubscribe = () => {}
+    if (typeof sharedRuntimeState?.onActivationChange === 'function') {
+      unsubscribe = sharedRuntimeState.onActivationChange((rootId) => {
+        for (const agent of [...trackedAgents.keys()]) {
+          if (rootId === undefined || trackedAgents.get(agent) === rootId) syncAgentTools(agent)
+        }
+      })
+    }
+    return () => {
+      try { unsubscribe() } catch {}
+      for (const dispose of disposers) {
+        try { if (typeof dispose === 'function') dispose() } catch {}
+      }
+      for (const { dispose } of agentToolRestrictions.values()) {
+        try { dispose?.() } catch {}
+      }
+      agentToolRestrictions.clear()
+      trackedAgents.clear()
+    }
+  }, 'agy-mode.activation-state')
+
+  /** Refuse an agy tool reached without the guard (direct call or stale step). */
+  function assertSessionActive(exec) {
+    const agent = exec?.agent
+    if (agent === undefined) return
+    const rootId = rootIdOf(agent)
+    if (!sessionIsActive(rootId, agent)) throw new Error(INACTIVE_SESSION_MESSAGE)
   }
 
   const gateOf = (rootId) => {
@@ -1581,8 +1817,15 @@ export function apply(ctx, config = {}) {
   // Enforce the delegation budget on every delegated start. A guard is monotonic:
   // once it denies a call, no later listener can turn that call back on.
   ctx.effect(() => ctx.tools.guard((execution) => {
-    if (!DELEGATION_TOOLS.has(execution.name) || execution.agent === undefined) return undefined
+    if (execution.agent === undefined) return undefined
     const rootId = rootIdOf(execution.agent)
+    // ARCH-05: zero intrusion for inactive sessions, and the last line of
+    // defence for an agy tool that slipped past the catalog restriction.
+    const active = sessionIsActive(rootId, execution.agent)
+    if (!active) {
+      return AGY_TOOL_NAMES.has(execution.name) ? INACTIVE_SESSION_MESSAGE : undefined
+    }
+    if (!DELEGATION_TOOLS.has(execution.name)) return undefined
     const budget = effectiveDelegationBudget(rootId)
     if (budget === undefined) {
       return 'No delegation budget has been set for this task. Ask the user (subagents allowed? how many at once? how deep?), then call `agy_delegation_budget`.'
@@ -1624,7 +1867,21 @@ export function apply(ctx, config = {}) {
         return undefined
       }
     }
+    /**
+     * ARCH-04: inactive sessions receive no collaboration guidance and no
+     * startup-policy context. A registry-only assembly (no `agent`) keeps the
+     * global view so inspection and tests can render the policy directly.
+     */
+    const activeForAssembly = (assemblyContext) => {
+      const agent = assemblyContext?.agent
+      if (agent === undefined || agent === null || typeof agent !== 'object') return true
+      if (agent.session === undefined || typeof agent.session !== 'object') return false
+      const rootId = rootIdForAssembly(assemblyContext)
+      if (rootId === undefined) return false
+      return sessionIsActive(rootId, agent)
+    }
     const disposeVar = systemPrompt.variable('agy_startup_policy', (assemblyContext) => {
+      if (!activeForAssembly(assemblyContext)) return ''
       const rootId = rootIdForAssembly(assemblyContext)
       const plan = resolveTierRoute(rootId, 'plan')
       const consult = resolveTierRoute(rootId, 'consult')
@@ -1665,16 +1922,22 @@ export function apply(ctx, config = {}) {
         'Then call `agy_routes` (if changed) and `agy_delegation_budget` with their answers.',
       ].join('\n')
     })
+    const disposeCollaboration = systemPrompt.context({
+      name: 'agy-mode-collaboration',
+      order: 120,
+      text: (assemblyContext) => (activeForAssembly(assemblyContext) ? COLLABORATION_GUIDANCE : ''),
+    })
     const disposeCtx = systemPrompt.context({
       name: 'agy-mode-startup-policy',
       order: 125,
-      text: '{{agy_startup_policy}}',
+      text: (assemblyContext) => (activeForAssembly(assemblyContext) ? '{{agy_startup_policy}}' : ''),
     })
     return () => {
       disposeCtx?.()
+      disposeCollaboration?.()
       disposeVar?.()
     }
-  }, 'agy-mode.startup-policy')
+  }, 'agy-mode.prompt-context')
 
   // Cancel any in-flight agy call immediately when the user sends a new message,
   // unless the user disabled interruption in settings.
@@ -1682,7 +1945,9 @@ export function apply(ctx, config = {}) {
     if (agent === undefined) return
     if (message?.role !== 'user' || message?.source?.kind !== 'user') return
     if (!shouldInterruptOnUserMessage()) return
-    interruptActiveCalls(rootIdOf(agent))
+    const rootId = rootIdOf(agent)
+    if (!sessionIsActive(rootId, agent)) return
+    interruptActiveCalls(rootId)
   }), 'agy-mode.user-interrupt')
 
   // Track whether the task root changed anything since its last review, and what
@@ -1691,6 +1956,9 @@ export function apply(ctx, config = {}) {
   ctx.effect(() => ctx.on('tools/execute', async (execution, next) => {
     const agent = execution.agent
     const rootId = agent === undefined ? undefined : rootIdOf(agent)
+    // ARCH-05: an inactive session is completely untouched — no cwd
+    // canonicalization, baseline capture or git/fs fingerprint sampling.
+    if (agent !== undefined && !sessionIsActive(rootId, agent)) return next()
     const isMutating = MUTATING_TOOLS.has(execution.name)
     // `agy_review` is not itself a mutation, but it needs the same key to clear
     // the directory its verdict covers, so it resolves one too.
@@ -1862,11 +2130,14 @@ export function apply(ctx, config = {}) {
   if (requireReview) {
     ctx.effect(() => ctx.on('agent/turn-stopping', async ({ agent, turn }) => {
       if (agent.session.header.parentSession !== undefined && depthOf(agent) > 0) return
+      const rootId = rootIdOf(agent)
+      // ARCH-05: inactive sessions are never nudged, and no gate is created.
+      if (!sessionIsActive(rootId, agent)) return
       // Review tier switched off: demanding a review that will be refused
       // would loop. Dirty tracking above still runs, so re-enabling the
       // tier later finds the unreviewed work waiting.
-      if (!isTierEnabled(rootIdOf(agent), 'review')) return
-      const gate = gateOf(rootIdOf(agent))
+      if (!isTierEnabled(rootId, 'review')) return
+      const gate = gateOf(rootId)
       if (gate.dirtyCwds.size === 0 && gate.unresolved === undefined) return
       if (gate.nudgedTurn === turn) return
       if (gate.stalled) return
@@ -1878,9 +2149,9 @@ export function apply(ctx, config = {}) {
         gate.stalled = true
         // Only the stall is durable here; `nudgedTurn` stays in memory, so the
         // write happens only when the gate actually changed state.
-        persistGate(rootIdOf(agent), gate)
+        persistGate(rootId, gate)
       }
-      syncOrchestration(rootIdOf(agent))
+      syncOrchestration(rootId)
       const summary = gate.unresolved !== undefined
         ? (gate.rounds >= maxReviewRounds
           ? `质量闸门提醒：agy_review 已连续 ${gate.rounds} 轮未通过，请向用户汇报分歧`
@@ -2696,6 +2967,7 @@ export function apply(ctx, config = {}) {
     },
     timeoutMs: 60 * 60 * 1000,
     async execute(args, exec) {
+      assertSessionActive(exec)
       const mode = args.mode ?? 'plan'
       const purpose = mode === 'quick' ? 'consult' : (mode === 'review' ? 'review' : 'plan')
       // Tier switched off in quick config: refuse before any subprocess so
@@ -2798,6 +3070,7 @@ export function apply(ctx, config = {}) {
     },
     timeoutMs: 60 * 60 * 1000,
     async execute(args, exec) {
+      assertSessionActive(exec)
       // Tier switched off in quick config: refuse before collecting a diff
       // or starting a subprocess, so no review is flashed in the panel.
       const reviewRootId = exec.agent === undefined ? undefined : rootIdOf(exec.agent)
@@ -3189,6 +3462,7 @@ export function apply(ctx, config = {}) {
       ),
     },
     async execute(_args, exec) {
+      assertSessionActive(exec)
       const { exitCode, stdout, stderr } = await runCommand([resolveCommand(), 'models'], homedir(), exec.signal, 256 * 1024)
       if (exitCode !== 0) {
         const hint = authHint(stderr)
@@ -3232,6 +3506,7 @@ export function apply(ctx, config = {}) {
       render: (_args, value) => text(`Active agy routes for this task:\n  plan: ${value.plan}\n  consult: ${value.consult}\n  review: ${value.review}`),
     },
     async execute(args, exec) {
+      assertSessionActive(exec)
       if (exec.agent === undefined) throw new Error('agy_routes needs a calling agent')
       for (const key of ['planEffort', 'consultEffort', 'reviewEffort']) {
         if (args[key] !== undefined && !AGY_EFFORTS.includes(args[key])) {
@@ -3310,6 +3585,7 @@ export function apply(ctx, config = {}) {
         : 'Delegation disabled for this task; all work is carried out directly.'),
     },
     async execute(args, exec) {
+      assertSessionActive(exec)
       if (exec.agent === undefined) throw new Error('agy_delegation_budget needs a calling agent')
       const maxChildren = Math.max(0, Math.trunc(args.maxChildren))
       const maxDepth = Math.max(0, Math.trunc(args.maxDepth))

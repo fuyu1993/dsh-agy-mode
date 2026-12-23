@@ -3,7 +3,7 @@
  *
  * These used to be copied into each module that needed them: `boundedSet` in
  * four places, the mutating-tool set in two, and the ancestor walk for a Git
- * root in the preset runtime only. Copies drift, and the drift is silent — one
+ * root in the planner runtime only. Copies drift, and the drift is silent — one
  * module bumps its LRU cap, another keeps the old one, and a change to which
  * tools count as mutating stops applying to the panel (CHORE-02).
  *
