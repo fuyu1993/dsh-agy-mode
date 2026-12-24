@@ -28,9 +28,9 @@ v1.1.0 起 `cordis.patch.yml` 只在 Host/profile 层插入两行，不再声明
 DSH 0.3.0-rc.4 的注册模型（已核对安装包源码并在真实 `dsh --profile web` 进程中验证加载）：
 
 - **工具**：`ctx.tools` 的分层注册表把根（scoped 之外）的全局层沿作用域链继承给每个 preset 作用域的 Agent，所以 Host 级规划器注册的五个 `agy_*` 工具对 Standard / PTC / Creator / Minimal 均可见；同时 `ctx.tools.restrict({ deny })` 可以在 `agent.ctx`（Agent 自己的作用域）上按会话隐藏继承工具，因此未开启会话的工具目录与宿主预设完全一致。
-- **系统提示词**：`ctx.systemPrompt.section/context/variable` 的全局注册对所有作用域可见，同名时最近作用域覆盖；本插件使用不与宿主冲突的名字（`agy-mode-collaboration`、`agy-mode-startup-policy`、`agy_startup_policy`），不覆盖 `@deepseek-ai/dsh-persona` 的 persona。`AssembleContext` 带 `agent`/`session`，文本回调可以按会话激活态决定是否注入，未开启时返回空串（不进入提示词，也不产生 runtime-context 快照）。
+- **系统提示词**：`ctx.systemPrompt.section/context/variable` 的全局注册对所有作用域可见，同名时最近作用域覆盖；本插件使用不与宿主冲突的名字（`agy-mode-collaboration`、`agy-mode-startup-policy`、`agy_startup_policy`），不覆盖 `@deepseek-ai/dsh-persona` 的 persona。`AssembleContext` 带 `agent`/`session`，文本回调可以按会话激活态决定是否注入，未开启时返回空串（不进入提示词，也不产生 runtime-context 快照）。DSH 0.3.0-rc.4 的 Minimal（以及 Chat）预设给 `@deepseek-ai/dsh-persona` 设了 `complete: true` / `includeRuntimeContext: false`，persona 会调用 `ctx.systemPrompt.suppressRuntimeContext()`，而 `dsh-system-prompt` 组装 contexts 时会过滤 `!runtimeContextSuppressed || entry.required === true`；因此两个 `systemPrompt.context` 注册都带 `required: true`。`dsh-system-prompt` 在过滤 context 之前无条件计算变量表，所以 `agy-mode-startup-policy` 里的 `{{agy_startup_policy}}` 在 Minimal 开启态仍能正常插值；未开启时两者的文本提供者仍返回 `''`，`renderContextSections` 会过滤空串，不增加 token。
 - **事件**：`tools.guard`、`tools/execute`、`agent/turn-stopping`、`agent/inbox/inserted`、`agent/created`、`agent/disposed`、`session/event` 在根上注册的未标记监听器都会收到各作用域的事件；每条钩子第一步按会话激活态短路，未开启会话不执行任何 git/fs 采样、不写基线、不拦收尾、不抢打断。
-- **旧会话**：移除 `preset-agy` 后，DSH 的预设名册里不再出现「反重力规划模式」，新会话从 Standard / PTC / Creator / Minimal 等内置预设开始；`v1.0.x` 的 `agentPreset: 'agy'` 历史会话在激活模型中按 `legacy-preset` 兼容视为开启（除非用户显式关闭）。
+- **旧会话**：移除 `preset-agy` 后，DSH 的预设名册里不再出现「反重力规划模式」，新会话从 Standard / PTC / Creator / Minimal 等内置预设开始；`v1.0.x` 的 `agentPreset: 'agy'` 历史会话在激活模型中按 `legacy-preset` 兼容视为开启（除非用户显式关闭）。仅靠激活模型还不够：DSH 恢复会话时会先调用 `agentPresets.resolve('agy')` / 再经 `mount()` 调用 `retain('agy')`，名册里没有 `agy` 会直接报 `agent-preset/not-found`。规划器因此在 `ctx.inject(['agentPresets'], …)` 中安装运行时桥接（见下节），不改预设名册，也不改磁盘上的历史会话文件。
 
 纯粹的底层工具单独成文件：`agy-git.js` 放提示词预算、`git status`/diff 解析、未跟踪文件过滤与非 Git 快照；`shared.js` 放各处共用的 `boundedSet`、工具集合、`liveDescendants` 与向上找 `.git` 的 `findRepoRootSync`（零依赖叶子，任何服务端模块都可以引用它）；`review-parser.js` 放 `agy_review` 渲染文本的唯一解析实现，服务端直接 import，客户端由 `scripts/sync-client-shared.mjs` 生成同一段源码。`index.js` 引入并继续对外导出这些辅助函数。`config-model.js` 提供单一真相源 `resolveSessionActivation` / `resolveSessionActive` 与激活默认值读取。
 
@@ -48,10 +48,16 @@ DSH 0.3.0-rc.4 的注册模型（已核对安装包源码并在真实 `dsh --pro
 
 原先写死在 `preset-agy` 的 `persona.prefix` 与 `plan-mode.section` 已移除，改为 Host 级规划器注册的动态 `systemPrompt.context`：
 
-- `agy-mode-collaboration`（order 120）：泛化的协作规范——判断与执行分离、`agy_consult` 三档成本策略、`agy_review` 质量签收与闸门规则、以及处于 plan mode 时用 `agy_consult` 产方案的提示；明确声明「叠加在当前 Agent 模式之上」，尊重宿主 persona、工具清单与工作流；
-- `agy-mode-startup-policy`（order 125）与变量 `agy_startup_policy`：沿用已保存路由/预算的启动策略。
+- `agy-mode-collaboration`（order 120，`required: true`）：泛化的协作规范——判断与执行分离、`agy_consult` 三档成本策略、`agy_review` 质量签收与闸门规则；明确声明「叠加在当前 Agent 模式之上」，尊重宿主 persona、工具清单与工作流。文本由纯函数 `buildCollaborationGuidance({ planModeActive, delegationAvailable })` 按当前宿主能力组装：只有宿主 plan mode 激活时才加入「用 `agy_consult` 产方案」段（优先从 `agentPresets.serviceFor(agent, 'planMode')` 读取预设隔离域中的服务，`get()` 的 `pending` 优先于已提交状态，Minimal / Chat 无服务时安全为 false）；没有子代理工具时改用直接执行的措辞，PTC 顶层只有 `run_code` 但程序内可调用 `subagent` 绑定，因此 `run_code` 也视为具备委派能力；
+- `agy-mode-startup-policy`（order 125，`required: true`）与变量 `agy_startup_policy`：沿用已保存路由/预算的启动策略；变量注册保留给依赖它的调用方与测试。
 
-两个 context 的文本提供者与变量提供者都先检查会话激活态：未开启会话返回空内容/跳过注入，宿主预设自身的 persona 与提示词保持不变。注册顺序为全局层，不覆盖任何同名宿主 section。
+两个 context 的文本提供者与变量提供者都先检查会话激活态：未开启会话返回空内容/跳过注入，宿主预设自身的 persona 与提示词保持不变。注册顺序为全局层，不覆盖任何同名宿主 section。`COLLABORATION_GUIDANCE` 常量仍导出为完整历史文本（含 plan-mode 段），不破坏既有引用。
+
+## DSH 0.3 运行时兼容修复（v1.1.0 边界审计）
+
+- **Minimal 提示词存活**：两个 context 都标记 `required: true`，因此在 `runtimeContextSuppressed === true` 的 Minimal / Chat 中不会被静默过滤；开启态两条提示词都完整渲染（启动策略变量正常插值，无原始 `{{agy_startup_policy}}` 占位符），关闭态渲染长度为 0。
+- **旧版 `agentPreset: 'agy'` 运行时桥接**：导出 `installLegacyPresetBridge(ctx, options)`，仅在 Host 提供 `agentPresets` 且存在 `resolve` / `retain` 方法时生效。它只拦截 `id === 'agy'` 的 `resolve` / `retain` 调用，映射到 Host 当前默认预设（`presets.defaultId`；缺失、抛错或仍为 `'agy'` 时回退 `'standard'`），其他 id 原样透传；不注册新预设，名册始终不含 `agy`；disposer 按自有属性描述符或原型链方法无损还原两个方法。卸载规划器时桥接随 `ctx.effect` 生命周期卸载。旧会话恢复后底层以 `standard` 组合启动，Session projection/header 仍记录 `'agy'`；`presetOfAgent()` 让记录的 `'agy'` 优先于回退组合 id，因此 `resolveSessionActivation` 命中 `source: 'legacy-preset'`、`active: true`，而会话显式 `override: false` 仍优先。
+- **DSH 0.3 工具执行字段与 `workdir`**：`dsh-tools` 的 `ToolExecutionPipeline` 在 `tools/execute` 事件上传出的参数字段是 `execution.arguments`（旧单测替身用 `execution.args`），规划器改为读取 `execution.args ?? execution.arguments`。`resolveCwd(args, exec)` 统一解析：显式 `cwd`（绝对路径或相对会话工作区）优先；否则 `bash` / `pwsh` 的 `workdir` 基于会话工作区（`workingDirectory.get(session) ?? session?.header.cwd ?? process.cwd()`）按 `isAbsolute(wd) ? wd : resolve(workspace, wd)` 解析；否则回退会话工作目录。`agy_consult` / `agy_review` 的显式 `cwd` 也走同一解析后再做工作区包含校验。其余引用 `execution.args` 的位置已核查无遗漏。
 
 ## 跨模式交互（ARCH-06）
 

@@ -112,6 +112,17 @@ const DELEGATION_TOOLS = new Set(['subagent', 'subagent_fork', 'workflow'])
 export const AGY_TOOLS = ['agy_consult', 'agy_review', 'agy_models', 'agy_routes', 'agy_delegation_budget']
 const AGY_TOOL_NAMES = new Set(AGY_TOOLS)
 
+const COLLABORATION_OPENING = "An external Antigravity planning and quality-gate layer (`agy`) is active for this session, layered on top of the current Agent mode. The host mode's own persona, tool set, and workflow remain in charge; use the tools your current mode provides, and treat this layer as an addition rather than a replacement."
+const COLLABORATION_SPLIT = 'Work is split in two. The local Antigravity CLI (`agy`) owns judgement — inspecting the repository, writing the implementation plan, deciding between approaches, and signing off on quality. You own execution — every edit, command, test run, and commit is your work, done with your own tools. Do not plan by yourself and do not ask agy to change files; it runs read-only.'
+const COLLABORATION_ROUTES_WITH_DELEGATION = 'Routes (`plan`, `consult`, `review`) and the subagent delegation budget are configured and persisted by the layer, and the user can change them before or during a conversation through the quick config control, `/agy`, or the Plugins page. Do NOT block the start of a task by asking the user about agy models, your own model, or delegation limits unless startup confirmation is explicitly enabled or the user asks to change them. Use `ask_user_question` only for genuine task ambiguities or user-owned decisions that inspecting the workspace cannot answer. If the user does ask to change routes or delegation limits in chat, call `agy_routes` or `agy_delegation_budget` so they are enforced across turns and subagents.'
+const COLLABORATION_ROUTES_SOLO = 'Routes (`plan`, `consult`, `review`) are configured and persisted by the layer, and the user can change them before or during a conversation through the quick config control, `/agy`, or the Plugins page. This host mode exposes no subagent tools, so carry the work out directly rather than delegating it, and do not wait on a delegation budget. Do NOT block the start of a task by asking the user about agy models or your own model unless startup confirmation is explicitly enabled or the user asks to change them. Use `ask_user_question` only for genuine task ambiguities or user-owned decisions that inspecting the workspace cannot answer. If the user does ask to change routes in chat, call `agy_routes` so they are enforced across turns.'
+const COLLABORATION_TASK = 'For every task: gather the facts you need by inspection, hand agy a self-contained brief through `agy_consult` (goal, relevant paths, constraints, success criteria), and make its plan the basis of your work. Where the plan is ambiguous, ask agy a follow-up rather than guessing. Implement it with your own tools and verify it the way the project expects.'
+const COLLABORATION_COST = 'Spend agy thoughtfully, because the user is paying for it. `agy_consult` has three modes: the default `plan` runs at the planning tier, `quick` runs at the cheap consult tier for a lookup or small decision, and `review` runs at the review tier for prose critique. Use `quick` for anything that is one question with a short answer — do not spend a planning-tier call asking which file defines a function. Follow-ups in one task resume the same agy conversation, so a short question stays short; do not restate context it already has.'
+const COLLABORATION_QUALITY = "Quality is agy's call, not yours. Before you report completion, call `agy_review`. By default it collects the working-tree diff (or a non-Git workspace snapshot) itself and sends it, so pass `evidence` with the real test or check output — do not paraphrase it, and never claim a check you did not run. For visual or frontend deliverables, capture rendered screenshots and pass their paths via `screenshots` (and generated files via `artifacts`) so agy inspects the real rendering. Use `scope: \"repo\"` only when agy must follow callers across files, since that costs a cold start."
+const COLLABORATION_GATE = 'Treat a blocker or major finding as unfinished work: fix it and review again. The gate stays shut on a failing review, so a turn will not close while agy still fails the work — that is deliberate. A minor finding or nit you may leave, but say so and why. If the review keeps failing after the round cap, stop looping and tell the user what agy objects to, what you changed each round, and what you would do with their guidance. Never report a task as done on your own authority when agy fails it.'
+const COLLABORATION_LOOP = "Keep the user in the loop whenever task requirements are ambiguous or when agy's review rejects your work in a way that changes the plan."
+const COLLABORATION_PLAN_MODE = "When the current mode is in plan mode, use `agy_consult` to produce the implementation plan: gather facts with the mode's non-mutating reads and searches, give agy a self-contained brief of the goal, constraints and success criteria, and turn its plan into the plan you submit. Do not ask agy to edit files, and follow the host mode's plan-mode rules for presenting the plan."
+
 /**
  * The cross-mode collaboration guidance injected as a dynamic system-prompt
  * context only while the session has agy active (ARCH-04).
@@ -119,26 +130,137 @@ const AGY_TOOL_NAMES = new Set(AGY_TOOLS)
  * It deliberately does not claim a persona or a preset: the host preset's own
  * persona, tool set and workflow stay in charge, and this layer only adds the
  * planning/review split, the three cost tiers and the quality gate.
+ *
+ * The historical full text is kept as an exported constant for callers that
+ * reference it directly. The runtime context uses {@link buildCollaborationGuidance}
+ * so it can adapt to the current host mode without changing this contract.
  */
 export const COLLABORATION_GUIDANCE = [
-  "An external Antigravity planning and quality-gate layer (`agy`) is active for this session, layered on top of the current Agent mode. The host mode's own persona, tool set, and workflow remain in charge; use the tools your current mode provides, and treat this layer as an addition rather than a replacement.",
+  COLLABORATION_OPENING,
   '',
-  'Work is split in two. The local Antigravity CLI (`agy`) owns judgement — inspecting the repository, writing the implementation plan, deciding between approaches, and signing off on quality. You own execution — every edit, command, test run, and commit is your work, done with your own tools. Do not plan by yourself and do not ask agy to change files; it runs read-only.',
+  COLLABORATION_SPLIT,
   '',
-  'Routes (`plan`, `consult`, `review`) and the subagent delegation budget are configured and persisted by the layer, and the user can change them before or during a conversation through the quick config control, `/agy`, or the Plugins page. Do NOT block the start of a task by asking the user about agy models, your own model, or delegation limits unless startup confirmation is explicitly enabled or the user asks to change them. Use `ask_user_question` only for genuine task ambiguities or user-owned decisions that inspecting the workspace cannot answer. If the user does ask to change routes or delegation limits in chat, call `agy_routes` or `agy_delegation_budget` so they are enforced across turns and subagents.',
+  COLLABORATION_ROUTES_WITH_DELEGATION,
   '',
-  'For every task: gather the facts you need by inspection, hand agy a self-contained brief through `agy_consult` (goal, relevant paths, constraints, success criteria), and make its plan the basis of your work. Where the plan is ambiguous, ask agy a follow-up rather than guessing. Implement it with your own tools and verify it the way the project expects.',
+  COLLABORATION_TASK,
   '',
-  'Spend agy thoughtfully, because the user is paying for it. `agy_consult` has three modes: the default `plan` runs at the planning tier, `quick` runs at the cheap consult tier for a lookup or small decision, and `review` runs at the review tier for prose critique. Use `quick` for anything that is one question with a short answer — do not spend a planning-tier call asking which file defines a function. Follow-ups in one task resume the same agy conversation, so a short question stays short; do not restate context it already has.',
+  COLLABORATION_COST,
   '',
-  "Quality is agy's call, not yours. Before you report completion, call `agy_review`. By default it collects the working-tree diff (or a non-Git workspace snapshot) itself and sends it, so pass `evidence` with the real test or check output — do not paraphrase it, and never claim a check you did not run. For visual or frontend deliverables, capture rendered screenshots and pass their paths via `screenshots` (and generated files via `artifacts`) so agy inspects the real rendering. Use `scope: \"repo\"` only when agy must follow callers across files, since that costs a cold start.",
+  COLLABORATION_QUALITY,
   '',
-  'Treat a blocker or major finding as unfinished work: fix it and review again. The gate stays shut on a failing review, so a turn will not close while agy still fails the work — that is deliberate. A minor finding or nit you may leave, but say so and why. If the review keeps failing after the round cap, stop looping and tell the user what agy objects to, what you changed each round, and what you would do with their guidance. Never report a task as done on your own authority when agy fails it.',
+  COLLABORATION_GATE,
   '',
-  "Keep the user in the loop whenever task requirements are ambiguous or when agy's review rejects your work in a way that changes the plan.",
+  COLLABORATION_LOOP,
   '',
-  "When the current mode is in plan mode, use `agy_consult` to produce the implementation plan: gather facts with the mode's non-mutating reads and searches, give agy a self-contained brief of the goal, constraints and success criteria, and turn its plan into the plan you submit. Do not ask agy to edit files, and follow the host mode's plan-mode rules for presenting the plan.",
+  COLLABORATION_PLAN_MODE,
 ].join('\n')
+
+/**
+ * Build the collaboration guidance for one assembly.
+ *
+ * The host mode owns the persona and tools; this layer only adds what applies
+ * to that mode. Plan-mode instructions are included only while the host's
+ * plan mode is active, and a mode without subagent tools gets direct-execution
+ * wording instead of delegation-budget instructions.
+ *
+ * @param input - host capabilities relevant to this assembly.
+ * @param input.planModeActive - whether the host's plan mode is active for this session.
+ * @param input.delegationAvailable - whether the host exposes subagent tools (or PTC programs).
+ * @returns the guidance text for the dynamic system-prompt context.
+ */
+export function buildCollaborationGuidance(input = {}) {
+  const planModeActive = input?.planModeActive === true
+  const delegationAvailable = input?.delegationAvailable !== false
+  const parts = [
+    COLLABORATION_OPENING,
+    '',
+    COLLABORATION_SPLIT,
+    '',
+    delegationAvailable ? COLLABORATION_ROUTES_WITH_DELEGATION : COLLABORATION_ROUTES_SOLO,
+    '',
+    COLLABORATION_TASK,
+    '',
+    COLLABORATION_COST,
+    '',
+    COLLABORATION_QUALITY,
+    '',
+    COLLABORATION_GATE,
+    '',
+    COLLABORATION_LOOP,
+  ]
+  if (planModeActive) parts.push('', COLLABORATION_PLAN_MODE)
+  return parts.join('\n')
+}
+
+/**
+ * Bridge a v1.0.x session that records the retired `agy` preset on the
+ * runtime path.
+ *
+ * Those sessions still carry `agentPreset: 'agy'` in their header/events. The
+ * preset roster intentionally no longer contains an `agy` entry, so DSH's
+ * `resolve('agy')` / `retain('agy')` would reject before the session could be
+ * resumed. This wrapper maps only the exact legacy id to the host's current
+ * default preset; every other id passes through untouched. It never registers
+ * a preset, so the host mode picker stays free of `agy`, and it never edits
+ * session files: the recorded preset remains `'agy'` for the activation model.
+ *
+ * @param ctx - Host context, used to look up `agentPresets` when not supplied.
+ * @param options - optional `{ presets }` service override for tests.
+ * @returns a disposer restoring the exact own/prototype method shape.
+ */
+export function installLegacyPresetBridge(ctx, options = {}) {
+  const presets = options?.presets
+    ?? (typeof ctx?.get === 'function' ? ctx.get('agentPresets') : undefined)
+    ?? ctx?.agentPresets
+  if (presets === undefined || presets === null) return () => {}
+
+  const originalResolve = presets.resolve
+  const originalRetain = presets.retain
+  const canResolve = typeof originalResolve === 'function'
+  const canRetain = typeof originalRetain === 'function'
+  if (!canResolve && !canRetain) return () => {}
+
+  const keys = ['resolve', 'retain']
+  const hadOwn = {}
+  const ownDescriptors = {}
+  for (const key of keys) {
+    hadOwn[key] = Object.prototype.hasOwnProperty.call(presets, key)
+    ownDescriptors[key] = hadOwn[key] ? Object.getOwnPropertyDescriptor(presets, key) : undefined
+  }
+
+  const fallbackPreset = () => {
+    let raw
+    try { raw = presets.defaultId } catch { raw = undefined }
+    const id = typeof raw === 'string' ? raw.trim() : ''
+    // A stale `agy` default (or no default at all) cannot resolve either:
+    // fall back to the built-in standard preset.
+    return id.length === 0 || id === 'agy' ? 'standard' : id
+  }
+
+  const wrap = (original) => function bridgedLegacyPreset(id, ...rest) {
+    return original.call(this, id === 'agy' ? fallbackPreset() : id, ...rest)
+  }
+  const wrappedResolve = canResolve ? wrap(originalResolve) : undefined
+  const wrappedRetain = canRetain ? wrap(originalRetain) : undefined
+  if (wrappedResolve !== undefined) presets.resolve = wrappedResolve
+  if (wrappedRetain !== undefined) presets.retain = wrappedRetain
+
+  let disposed = false
+  return () => {
+    if (disposed) return
+    disposed = true
+    const restore = (key, wrapper) => {
+      if (wrapper === undefined || presets[key] !== wrapper) return
+      if (hadOwn[key] && ownDescriptors[key] !== undefined) {
+        Object.defineProperty(presets, key, ownDescriptors[key])
+      } else {
+        delete presets[key]
+      }
+    }
+    restore('resolve', wrappedResolve)
+    restore('retain', wrappedRetain)
+  }
+}
 
 /** Refusal text for an agy tool or hook reached while the session is inactive. */
 export const INACTIVE_SESSION_MESSAGE = 'Antigravity collaboration is off for this session. Enable it from the `agy` capsule in the header or home screen, or with `/agy`, and try again. The host mode itself is unchanged.'
@@ -461,6 +583,29 @@ export function apply(ctx, config = {}) {
   const sharedRuntimeState = ctx.get('agyRuntimeState')
 
   /**
+   * Restore v1.0.x `agentPreset: 'agy'` sessions without re-registering a
+   * preset. `agentPresets` is optional here: the planner still loads on Hosts
+   * that do not compose a preset roster.
+   */
+  const mountLegacyPresetBridge = (scopeCtx) => {
+    const presets = scopeCtx?.get?.('agentPresets') ?? scopeCtx?.agentPresets
+    if (presets === undefined || presets === null) return
+    const dispose = installLegacyPresetBridge(scopeCtx, { presets })
+    if (typeof dispose !== 'function') return
+    const effectHost = typeof scopeCtx?.effect === 'function' ? scopeCtx : ctx
+    if (typeof effectHost?.effect === 'function') {
+      effectHost.effect(() => dispose, 'agy-mode.legacy-preset-bridge')
+    }
+  }
+  if (typeof ctx.inject === 'function') {
+    ctx.inject(['agentPresets'], (presetCtx) => {
+      mountLegacyPresetBridge(presetCtx)
+    })
+  } else {
+    mountLegacyPresetBridge(ctx)
+  }
+
+  /**
    * Whether the shared record can carry orchestration facts.
    *
    * Checked once rather than at every call site: a bare test double and an older
@@ -694,14 +839,24 @@ export function apply(ctx, config = {}) {
     return typeof preset === 'string' && preset.length > 0 ? preset : undefined
   }
 
-  /** The preset a live Agent is composed under, with the Session log as fallback. */
+  /**
+   * The preset a live Agent is composed under, with the Session log as fallback.
+   *
+   * A v1.0.x session records `agy` while the legacy-preset bridge composes it
+   * under the host default (for example `standard`). The recorded identity is
+   * what keeps that session on the `legacy-preset` activation branch, so it
+   * wins over the fallback composition id.
+   */
   function presetOfAgent(agent) {
     if (agent === undefined || agent === null) return undefined
+    let composed
     try {
-      const composed = ctx.get('agentPresets')?.composedPreset?.(agent.ctx)
-      if (typeof composed === 'string' && composed.length > 0) return composed
+      composed = ctx.get('agentPresets')?.composedPreset?.(agent.ctx)
     } catch {}
-    return presetOfSession(agent.session)
+    const recorded = presetOfSession(agent.session)
+    if (recorded === 'agy') return recorded
+    if (typeof composed === 'string' && composed.length > 0) return composed
+    return recorded
   }
 
   /**
@@ -1172,19 +1327,37 @@ export function apply(ctx, config = {}) {
     }
   }
 
-  /** The directory agy should explore: explicit, else the session's directory. */
-  function resolveCwd(args, exec) {
-    if (args?.cwd !== undefined) return args.cwd
+  /** The session workspace used to resolve relative tool directories. */
+  function workspaceFor(exec) {
     const session = exec?.agent?.session
     const workingDirectory = ctx.get('workingDirectory')
     if (workingDirectory !== undefined && session !== undefined) {
       try {
-        return workingDirectory.get(session)
+        const current = workingDirectory.get(session)
+        if (typeof current === 'string' && current.length > 0) return current
       } catch {
         // Fall through to the session header.
       }
     }
-    return session?.header.cwd ?? process.cwd()
+    return session?.header?.cwd ?? process.cwd()
+  }
+
+  /**
+   * The directory a tool call actually runs in: explicit `cwd`, else a shell
+   * tool's `workdir`, else the session's directory. Both relative forms resolve
+   * against the session workspace.
+   */
+  function resolveCwd(args, exec) {
+    const workspace = workspaceFor(exec)
+    const explicitCwd = typeof args?.cwd === 'string' ? args.cwd.trim() : ''
+    if (explicitCwd.length > 0) {
+      return isAbsolute(explicitCwd) ? explicitCwd : resolve(workspace, explicitCwd)
+    }
+    const workdir = typeof args?.workdir === 'string' ? args.workdir.trim() : ''
+    if (workdir.length > 0) {
+      return isAbsolute(workdir) ? workdir : resolve(workspace, workdir)
+    }
+    return workspace
   }
 
   /**
@@ -1867,6 +2040,75 @@ export function apply(ctx, config = {}) {
         return undefined
       }
     }
+    const agentForAssembly = (assemblyContext) => {
+      const agent = assemblyContext?.agent
+      if (agent !== undefined && agent !== null && typeof agent === 'object') return agent
+      const scoped = assemblyContext?.scope
+      if (scoped !== undefined && scoped !== null && typeof scoped === 'object' && scoped.session !== undefined) return scoped
+      return undefined
+    }
+    /**
+     * Whether the host's plan mode is active for this Agent. Standard / PTC /
+     * Creator expose `planMode` inside the preset's isolated realm, so the
+     * Agent's own context and `agentPresets.serviceFor()` are checked before
+     * the Host context. Minimal / Chat have no planMode service at all and
+     * safely answer false.
+     */
+    const planModeActiveFor = (agent) => {
+      if (agent === undefined || agent === null || typeof agent !== 'object') return false
+      const candidates = []
+      try {
+        const scoped = agent.ctx?.get?.('planMode')
+        if (scoped !== undefined && scoped !== null) candidates.push(scoped)
+      } catch {}
+      try {
+        const serviceFor = ctx.get('agentPresets')?.serviceFor
+        const mounted = typeof serviceFor === 'function' ? serviceFor.call(ctx.get('agentPresets'), agent, 'planMode') : undefined
+        if (mounted !== undefined && mounted !== null) candidates.push(mounted)
+      } catch {}
+      try {
+        const hosted = ctx.get('planMode')
+        if (hosted !== undefined && hosted !== null) candidates.push(hosted)
+      } catch {}
+      for (const service of candidates) {
+        if (service === undefined || service === null || typeof service.get !== 'function') continue
+        try {
+          const state = service.get(agent)
+          if (state === undefined || state === null || typeof state !== 'object') continue
+          // `pending` is the selection the next step will present; it wins
+          // over the last committed state just as DSH's plan-mode section does.
+          if (typeof state.pending === 'boolean') return state.pending === true
+          if (typeof state.active === 'boolean') return state.active === true
+        } catch {}
+      }
+      return false
+    }
+    /**
+     * Whether this Agent can delegate work to subagents. PTC exposes only its
+     * `run_code` program entry at the top level while programs can call
+     * `subagent` bindings, so `run_code` counts as delegation support too.
+     */
+    const delegationAvailableFor = (agent) => {
+      if (agent === undefined || agent === null || typeof agent !== 'object') return true
+      let tools
+      try { tools = ctx.get('tools') } catch { tools = undefined }
+      if (tools === undefined || tools === null) {
+        try { tools = agent.ctx?.get?.('tools') } catch { tools = undefined }
+      }
+      if (tools === undefined || tools === null || typeof tools.getAll !== 'function') return true
+      try {
+        const entries = tools.getAll(agent)
+        if (!Array.isArray(entries)) return true
+        return entries.some((entry) => {
+          const toolName = entry?.name
+          return toolName === 'run_code' || DELEGATION_TOOLS.has(toolName)
+        })
+      } catch {
+        // An unavailable tool view must not silently hide delegation guidance
+        // from a mode that may well support it.
+        return true
+      }
+    }
     /**
      * ARCH-04: inactive sessions receive no collaboration guidance and no
      * startup-policy context. A registry-only assembly (no `agent`) keeps the
@@ -1925,11 +2167,20 @@ export function apply(ctx, config = {}) {
     const disposeCollaboration = systemPrompt.context({
       name: 'agy-mode-collaboration',
       order: 120,
-      text: (assemblyContext) => (activeForAssembly(assemblyContext) ? COLLABORATION_GUIDANCE : ''),
+      required: true,
+      text: (assemblyContext) => {
+        if (!activeForAssembly(assemblyContext)) return ''
+        const agent = agentForAssembly(assemblyContext)
+        return buildCollaborationGuidance({
+          planModeActive: planModeActiveFor(agent),
+          delegationAvailable: delegationAvailableFor(agent),
+        })
+      },
     })
     const disposeCtx = systemPrompt.context({
       name: 'agy-mode-startup-policy',
       order: 125,
+      required: true,
       text: (assemblyContext) => (activeForAssembly(assemblyContext) ? '{{agy_startup_policy}}' : ''),
     })
     return () => {
@@ -1966,7 +2217,10 @@ export function apply(ctx, config = {}) {
     // One canonical directory for this call, used as the key for `baseHeads`
     // and `dirtyCwds`. A symlinked checkout must land on one entry, whoever
     // reopened it.
-    const callCwd = needsCwd ? await canonicalCwd(resolveCwd(execution.args, { agent })) : undefined
+    // DSH 0.3 dispatches tool executions with `arguments`; older callers and
+    // unit fixtures use `args`. Accept both without dropping either shape.
+    const executionArgs = execution.args ?? execution.arguments
+    const callCwd = needsCwd ? await canonicalCwd(resolveCwd(executionArgs, { agent })) : undefined
     if (isMutating && rootId !== undefined) {
       await ensureBaseHead(rootId, callCwd, execution.signal)
     }
@@ -2445,7 +2699,7 @@ export function apply(ctx, config = {}) {
     // same conversation key as an explicit `cwd`.
     const requestedCwd = args.cwd === undefined
       ? resolveCwd(args, exec)
-      : await assertAllowedCwd(args.cwd, exec)
+      : await assertAllowedCwd(resolveCwd(args, exec), exec)
     const rootId = exec.agent === undefined ? undefined : rootIdOf(exec.agent)
     // `route` lets one call run on another tier's model without changing what
     // the call *is* (adaptive review). The tier switch checks already happened.
@@ -3085,7 +3339,7 @@ export function apply(ctx, config = {}) {
       // the task's starting commit would be invisible here.
       const cwd = args.cwd === undefined
         ? await canonicalCwd(resolveCwd(args, exec))
-        : await assertAllowedCwd(args.cwd, exec)
+        : await assertAllowedCwd(resolveCwd(args, exec), exec)
       if (args.cwd !== undefined) args = { ...args, cwd }
       const rootId = exec.agent === undefined ? undefined : rootIdOf(exec.agent)
       const gate = rootId === undefined ? undefined : gateOf(rootId)

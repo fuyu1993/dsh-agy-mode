@@ -1,9 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, rmSync, writeFileSync, mkdirSync, symlinkSync } from 'node:fs'
+import { mkdtempSync, realpathSync, rmSync, writeFileSync, mkdirSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve as resolvePath } from 'node:path'
 
 import {
   AGY_TOOLS,
@@ -14,7 +14,9 @@ import {
   apply,
   authHint,
   boundedSet,
+  buildCollaborationGuidance,
   clipToUnits,
+  installLegacyPresetBridge,
   isUntrackedNoise,
   parsePorcelainStatus,
   prioritizeAndClipDiff,
@@ -128,11 +130,11 @@ function makeMockCtx({ spawnHandler, liveAgents = [], executors = {}, runtimeSta
     },
   }
 
-  async function callTool(name, args, agent) {
+  async function callTool(name, args, agent, options = {}) {
     const def = tools.get(name)
     const execution = {
       name,
-      args,
+      ...(options.argumentsField === 'arguments' ? { arguments: args } : { args }),
       agent,
       signal: new AbortController().signal,
     }
@@ -3954,3 +3956,299 @@ function createDefaultsReader() {
     defaultPresets: { get: () => '' },
   })
 }
+
+test('Minimal required prompt contexts survive runtime-context suppression and interpolate the startup policy (DSH 0.3)', async () => {
+  const runtimeState = createRuntimeState()
+  const root = makeAgent({ id: 'root-minimal-prompt', cwd: process.cwd(), preset: 'minimal' })
+  const vars = new Map()
+  const contexts = []
+  const systemPrompt = {
+    variable(name, fn) { vars.set(name, fn); return () => vars.delete(name) },
+    context(entry) { contexts.push(entry); return () => {} },
+  }
+  const { ctx, sessions } = makeMockCtx({ runtimeState, liveAgents: [root.agent] })
+  sessions.set('root-minimal-prompt', root.agent.session)
+  const baseGet = ctx.get
+  ctx.get = name => (name === 'agyModeDefaults'
+    ? createDefaultsReader()
+    : (name === 'systemPrompt' ? systemPrompt : baseGet(name)))
+  apply(ctx)
+
+  const collaboration = contexts.find(entry => entry.name === 'agy-mode-collaboration')
+  const startup = contexts.find(entry => entry.name === 'agy-mode-startup-policy')
+  assert.ok(collaboration, 'collaboration context must be registered')
+  assert.ok(startup, 'startup-policy context must be registered')
+  assert.equal(collaboration.order, 120)
+  assert.equal(startup.order, 125)
+  assert.equal(collaboration.required, true)
+  assert.equal(startup.required, true)
+
+  const assembly = { agent: root.agent, scope: root.agent }
+  assert.equal(collaboration.text(assembly), '')
+  assert.equal(startup.text(assembly), '')
+
+  runtimeState.setActivation('root-minimal-prompt', true)
+  const provider = vars.get('agy_startup_policy')
+  assert.equal(typeof provider, 'function')
+
+  // DSH 0.3's dsh-persona calls suppressRuntimeContext() in Minimal, and
+  // dsh-system-prompt filters contexts by `required === true`. Variables are
+  // evaluated before that filter, so interpolate the way
+  // renderContextSections() does for the surviving contexts.
+  const rendered = [collaboration, startup]
+    .filter(entry => entry.required === true)
+    .map(entry => ({
+      name: entry.name,
+      text: entry.text(assembly).replace(/\{\{([a-z][a-z0-9_]*)\}\}/g, (_, name) => {
+        assert.equal(typeof vars.get(name), 'function', `variable ${name} must be registered`)
+        return provider(assembly)
+      }),
+    }))
+  assert.deepEqual(rendered.map(entry => entry.name), ['agy-mode-collaboration', 'agy-mode-startup-policy'])
+  const collaborationText = rendered[0].text
+  const startupText = rendered[1].text
+  assert.match(collaborationText, /layered on top of the current Agent mode/)
+  assert.match(collaborationText, /Quality is agy's call/)
+  assert.match(startupText, /Active Antigravity defaults/)
+  assert.match(startupText, /agy routes: plan=m-plan \/ low/)
+  assert.doesNotMatch(startupText, /\{\{agy_startup_policy\}\}/)
+})
+
+test('legacy preset bridge maps only agy to the current default and restores method ownership (DSH 0.3)', async () => {
+  class PrototypePresets {
+    constructor() { this.defaultId = 'standard'; this.calls = [] }
+    async resolve(id) { this.calls.push(['resolve', id]); return { id } }
+    async retain(id) { this.calls.push(['retain', id]); return { id } }
+  }
+  const prototypePresets = new PrototypePresets()
+  assert.equal(Object.hasOwn(prototypePresets, 'resolve'), false)
+  assert.equal(Object.hasOwn(prototypePresets, 'retain'), false)
+  const dispose = installLegacyPresetBridge({}, { presets: prototypePresets })
+  assert.deepEqual(await prototypePresets.resolve('agy'), { id: 'standard' })
+  assert.deepEqual(await prototypePresets.retain('agy'), { id: 'standard' })
+  assert.deepEqual(await prototypePresets.resolve('ptc'), { id: 'ptc' })
+  assert.deepEqual(await prototypePresets.retain('minimal'), { id: 'minimal' })
+  assert.deepEqual(prototypePresets.calls, [
+    ['resolve', 'standard'],
+    ['retain', 'standard'],
+    ['resolve', 'ptc'],
+    ['retain', 'minimal'],
+  ])
+  prototypePresets.defaultId = 'ptc'
+  assert.deepEqual(await prototypePresets.resolve('agy'), { id: 'ptc' })
+  prototypePresets.defaultId = 'agy'
+  assert.deepEqual(await prototypePresets.resolve('agy'), { id: 'standard' })
+  prototypePresets.defaultId = undefined
+  assert.deepEqual(await prototypePresets.retain('agy'), { id: 'standard' })
+  dispose()
+  assert.equal(Object.hasOwn(prototypePresets, 'resolve'), false)
+  assert.equal(Object.hasOwn(prototypePresets, 'retain'), false)
+  assert.equal(prototypePresets.resolve, PrototypePresets.prototype.resolve)
+  assert.equal(prototypePresets.retain, PrototypePresets.prototype.retain)
+
+  const ownResolve = async function ownResolve(id) { return { method: 'resolve', id } }
+  const ownRetain = async function ownRetain(id) { return { method: 'retain', id } }
+  const ownPresets = { defaultId: 'cordis', resolve: ownResolve, retain: ownRetain }
+  const resolveDescriptor = Object.getOwnPropertyDescriptor(ownPresets, 'resolve')
+  const retainDescriptor = Object.getOwnPropertyDescriptor(ownPresets, 'retain')
+  const disposeOwn = installLegacyPresetBridge({}, { presets: ownPresets })
+  assert.deepEqual(await ownPresets.resolve('agy'), { method: 'resolve', id: 'cordis' })
+  assert.deepEqual(await ownPresets.retain('agy'), { method: 'retain', id: 'cordis' })
+  assert.deepEqual(await ownPresets.resolve('standard'), { method: 'resolve', id: 'standard' })
+  disposeOwn()
+  assert.equal(ownPresets.resolve, ownResolve)
+  assert.equal(ownPresets.retain, ownRetain)
+  assert.deepEqual(Object.getOwnPropertyDescriptor(ownPresets, 'resolve'), resolveDescriptor)
+  assert.deepEqual(Object.getOwnPropertyDescriptor(ownPresets, 'retain'), retainDescriptor)
+  assert.doesNotThrow(() => disposeOwn())
+
+  const throwingDefault = {
+    get defaultId() { throw new Error('default unavailable') },
+    async resolve(id) { return { id } },
+    async retain(id) { return { id } },
+  }
+  const disposeThrowing = installLegacyPresetBridge({}, { presets: throwingDefault })
+  assert.deepEqual(await throwingDefault.resolve('agy'), { id: 'standard' })
+  assert.deepEqual(await throwingDefault.retain('agy'), { id: 'standard' })
+  disposeThrowing()
+
+  const noService = installLegacyPresetBridge({})
+  assert.equal(typeof noService, 'function')
+  assert.doesNotThrow(() => noService())
+  const noMethods = installLegacyPresetBridge({}, { presets: { defaultId: 'standard' } })
+  assert.equal(typeof noMethods, 'function')
+  assert.doesNotThrow(() => noMethods())
+})
+
+test('legacy agy sessions stay legacy-preset active under a standard composition and explicit off wins', async () => {
+  class BridgePresets {
+    constructor() {
+      this.defaultId = 'standard'
+      this.calls = []
+    }
+    async resolve(id) { this.calls.push(['resolve', id]); return { id } }
+    async retain(id) { this.calls.push(['retain', id]); return { id } }
+    composedPreset() { return 'standard' }
+    presetForSession() { return 'agy' }
+  }
+  const presets = new BridgePresets()
+  const runtimeState = createRuntimeState()
+  const root = makeAgent({ id: 'root-legacy-restore', cwd: process.cwd(), preset: 'agy' })
+  const vars = new Map()
+  const contexts = []
+  const systemPrompt = {
+    variable(name, fn) { vars.set(name, fn); return () => vars.delete(name) },
+    context(entry) { contexts.push(entry); return () => {} },
+  }
+  const { ctx, sessions } = makeMockCtx({ runtimeState, liveAgents: [root.agent] })
+  sessions.set('root-legacy-restore', root.agent.session)
+  const baseGet = ctx.get
+  const injected = []
+  ctx.get = name => (name === 'agentPresets'
+    ? presets
+    : (name === 'agyModeDefaults' ? createDefaultsReader() : (name === 'systemPrompt' ? systemPrompt : baseGet(name))))
+  ctx.inject = (services, fn) => {
+    injected.push(services)
+    fn(ctx)
+  }
+  apply(ctx)
+
+  assert.deepEqual(injected[0], ['agentPresets'])
+  assert.deepEqual(await presets.resolve('agy'), { id: 'standard' })
+  assert.deepEqual(await presets.retain('agy'), { id: 'standard' })
+  assert.deepEqual(presets.calls, [['resolve', 'standard'], ['retain', 'standard']])
+
+  const provider = vars.get('agy_startup_policy')
+  const collaboration = contexts.find(entry => entry.name === 'agy-mode-collaboration')
+  const assembly = { agent: root.agent, scope: root.agent }
+  assert.match(provider(assembly), /Active Antigravity defaults/)
+  assert.match(collaboration.text(assembly), /layered on top of the current Agent mode/)
+
+  runtimeState.setActivation('root-legacy-restore', false)
+  assert.equal(provider(assembly), '')
+  assert.equal(collaboration.text(assembly), '')
+})
+
+test('DSH 0.3 execution.arguments + bash workdir dirties the resolved sub-repo and inactive sessions stay untouched', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-agy-dsh03-'))
+  const sub = join(dir, 'sub')
+  mkdirSync(sub)
+  try {
+    execFileSync('git', ['init'], { cwd: sub })
+    execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: sub })
+    execFileSync('git', ['config', 'user.name', 'Test'], { cwd: sub })
+    writeFileSync(join(sub, 'base.js'), 'export const base = 1\n')
+    execFileSync('git', ['add', '.'], { cwd: sub })
+    execFileSync('git', ['commit', '-m', 'init'], { cwd: sub })
+
+    const runtimeState = createRuntimeState()
+    runtimeState.setActivation('root-dsh03-on', true)
+    const active = makeAgent({ id: 'root-dsh03-on', cwd: dir, preset: 'standard' })
+    const inactive = makeAgent({ id: 'root-dsh03-off', cwd: dir, preset: 'standard' })
+    const { ctx, sessions, callTool, stopTurn, spawned } = makeMockCtx({
+      runtimeState,
+      liveAgents: [active.agent, inactive.agent],
+      spawnHandler: withRealGit(() => ({ exitCode: 0, stdout: '{}', stderr: '' })),
+      executors: {
+        bash: async (args) => {
+          if (typeof args?.workdir !== 'string') return
+          const target = resolvePath(dir, args.workdir)
+          writeFileSync(join(target, `${args.marker}.txt`), 'changed\n')
+        },
+      },
+    })
+    sessions.set('root-dsh03-on', active.agent.session)
+    sessions.set('root-dsh03-off', inactive.agent.session)
+    apply(ctx)
+
+    const activeResult = await callTool('bash', {
+      command: 'echo changed > active.txt',
+      workdir: 'sub',
+      marker: 'active',
+    }, active.agent, { argumentsField: 'arguments' })
+    assert.equal(activeResult.isError, false)
+    const canonicalSub = realpathSync(sub)
+    const canonicalWorkspace = realpathSync(dir)
+    const record = runtimeState.getRecord('root-dsh03-on')
+    assert.ok(record?.gate, 'active session must publish a gate')
+    assert.equal(record.gate.state, 'dirty')
+    assert.equal(record.gate.dirty, 1)
+    assert.deepEqual(record.gate.cwds, [canonicalSub])
+    assert.notEqual(record.gate.cwds[0], canonicalWorkspace)
+    assert.ok(spawned.length > 0, 'active session sampled git at the resolved workdir')
+    await stopTurn(active.agent, 1)
+    assert.equal(active.steered.length, 1)
+    assert.match(active.steered[0].content[0].text, /agy_review/)
+
+    const spawnsBeforeInactive = spawned.length
+    const inactiveResult = await callTool('bash', {
+      command: 'echo changed > inactive.txt',
+      workdir: 'sub',
+      marker: 'inactive',
+    }, inactive.agent, { argumentsField: 'arguments' })
+    assert.equal(inactiveResult.isError, false)
+    assert.equal(spawned.length, spawnsBeforeInactive, 'inactive call must not sample git/fs')
+    assert.equal(runtimeState.getRecord('root-dsh03-off')?.gate, undefined)
+    assert.equal(runtimeState.getGate('root-dsh03-off'), undefined)
+    await stopTurn(inactive.agent, 1)
+    assert.equal(inactive.steered.length, 0)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('buildCollaborationGuidance adapts plan-mode and delegation paragraphs while keeping the exported constant', () => {
+  assert.equal(buildCollaborationGuidance({ planModeActive: true, delegationAvailable: true }), COLLABORATION_GUIDANCE)
+  const plain = buildCollaborationGuidance({ planModeActive: false, delegationAvailable: true })
+  assert.match(plain, /subagent delegation budget/)
+  assert.doesNotMatch(plain, /When the current mode is in plan mode/)
+  const withPlan = buildCollaborationGuidance({ planModeActive: true, delegationAvailable: true })
+  assert.match(withPlan, /When the current mode is in plan mode/)
+  const solo = buildCollaborationGuidance({ planModeActive: false, delegationAvailable: false })
+  assert.doesNotMatch(solo, /Routes \(`plan`, `consult`, `review`\) and the subagent delegation budget/)
+  assert.match(solo, /exposes no subagent tools/)
+})
+
+test('collaboration context detects host plan mode and subagent/PTC capability', () => {
+  const runtimeState = createRuntimeState()
+  const root = makeAgent({ id: 'root-adapt-prompt', cwd: process.cwd(), preset: 'standard' })
+  runtimeState.setActivation('root-adapt-prompt', true)
+  const vars = new Map()
+  const contexts = []
+  const systemPrompt = {
+    variable(name, fn) { vars.set(name, fn); return () => vars.delete(name) },
+    context(entry) { contexts.push(entry); return () => {} },
+  }
+  let toolList = [{ name: 'bash' }]
+  let planService
+  const { ctx, sessions } = makeMockCtx({ runtimeState, liveAgents: [root.agent] })
+  sessions.set('root-adapt-prompt', root.agent.session)
+  const baseGet = ctx.get
+  ctx.get = name => {
+    if (name === 'agyModeDefaults') return createDefaultsReader()
+    if (name === 'systemPrompt') return systemPrompt
+    if (name === 'tools') return { getAll: () => toolList }
+    if (name === 'planMode') return planService
+    return baseGet(name)
+  }
+  apply(ctx)
+
+  const collaboration = contexts.find(entry => entry.name === 'agy-mode-collaboration')
+  const assembly = { agent: root.agent, scope: root.agent }
+  const minimal = collaboration.text(assembly)
+  assert.doesNotMatch(minimal, /When the current mode is in plan mode/)
+  assert.doesNotMatch(minimal, /subagent delegation budget/)
+  assert.match(minimal, /exposes no subagent tools/)
+
+  toolList = [{ name: 'run_code' }]
+  planService = { get: () => ({ active: false, pending: true }) }
+  const ptcPlan = collaboration.text(assembly)
+  assert.match(ptcPlan, /subagent delegation budget/)
+  assert.match(ptcPlan, /When the current mode is in plan mode/)
+
+  planService = { get: () => { throw new Error('plan state unavailable') } }
+  toolList = [{ name: 'bash' }, { name: 'subagent' }]
+  const degraded = collaboration.text(assembly)
+  assert.match(degraded, /subagent delegation budget/)
+  assert.doesNotMatch(degraded, /When the current mode is in plan mode/)
+})
