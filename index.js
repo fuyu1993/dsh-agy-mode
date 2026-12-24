@@ -100,7 +100,11 @@ export {
 export const name = 'agy-planner'
 // Required services only; everything else is read through ctx.get() so the
 // plugin still loads on a Host that lacks the optional ones.
-export const inject = ['tools', 'subprocess']
+// `agyRuntimeState` is provided by the Host configuration row in the same
+// bundle. Declaring it makes Cordis hold this row until the shared state is
+// available and restart it if that row reloads, instead of caching a stale
+// (or missing) object at apply time.
+export const inject = ['tools', 'subprocess', 'agyRuntimeState']
 
 /** Reasoning efforts the CLI accepts, in ascending order. */
 export const AGY_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max']
@@ -242,21 +246,29 @@ export function installLegacyPresetBridge(ctx, options = {}) {
   }
   const wrappedResolve = canResolve ? wrap(originalResolve) : undefined
   const wrappedRetain = canRetain ? wrap(originalRetain) : undefined
-  if (wrappedResolve !== undefined) presets.resolve = wrappedResolve
-  if (wrappedRetain !== undefined) presets.retain = wrappedRetain
+  const restore = (key, wrapper) => {
+    if (wrapper === undefined || presets[key] !== wrapper) return
+    if (hadOwn[key] && ownDescriptors[key] !== undefined) {
+      Object.defineProperty(presets, key, ownDescriptors[key])
+    } else {
+      delete presets[key]
+    }
+  }
+  try {
+    if (wrappedResolve !== undefined) presets.resolve = wrappedResolve
+    if (wrappedRetain !== undefined) presets.retain = wrappedRetain
+  } catch {
+    // A frozen or read-only service is not something this bridge can patch;
+    // leave it untouched and let the caller keep its original methods.
+    try { restore('resolve', wrappedResolve) } catch {}
+    try { restore('retain', wrappedRetain) } catch {}
+    return () => {}
+  }
 
   let disposed = false
   return () => {
     if (disposed) return
     disposed = true
-    const restore = (key, wrapper) => {
-      if (wrapper === undefined || presets[key] !== wrapper) return
-      if (hadOwn[key] && ownDescriptors[key] !== undefined) {
-        Object.defineProperty(presets, key, ownDescriptors[key])
-      } else {
-        delete presets[key]
-      }
-    }
     restore('resolve', wrappedResolve)
     restore('retain', wrappedRetain)
   }
@@ -863,10 +875,9 @@ export function apply(ctx, config = {}) {
    * Resolve one task's activation state (ARCH-03/05).
    *
    * The Host configuration row owns the single source of truth
-   * (`resolveSessionActivation`); the planner only reads it. A standalone
-   * fiber with no `agyRuntimeState` service has no activation store and no UI
-   * that could turn it on, so it keeps the historical always-on behaviour for
-   * unit tests and non-DSH embeddings.
+   * (`resolveSessionActivation`); the planner only reads it. The service is a
+   * declared dependency (see `inject`), so a real Host always has the shared
+   * state; standalone test fibers can still provide their own.
    */
   function activationFor(rootId, agent) {
     let preset = agent === undefined ? undefined : presetOfAgent(agent)
@@ -917,8 +928,11 @@ export function apply(ctx, config = {}) {
   function syncAgentTools(agent) {
     if (agent === undefined || agent === null) return
     let rootId
-    try { rootId = rootIdOf(agent) } catch { rootId = agent.session?.header?.id }
-    const active = rootId === undefined ? true : sessionIsActive(rootId, agent)
+    try { rootId = rootIdOf(agent) } catch { rootId = undefined }
+    if (rootId === undefined) rootId = agent.session?.header?.id ?? agent.session?.id
+    // Unknown identity fails closed: without a root we cannot prove the session
+    // is active, so hiding the tools is the safe (zero-intrusion) default.
+    const active = rootId === undefined ? false : sessionIsActive(rootId, agent)
     const existing = agentToolRestrictions.get(agent)
     if (active) {
       if (existing !== undefined) {
@@ -941,7 +955,9 @@ export function apply(ctx, config = {}) {
     } catch {
       // The guard and tool entry still refuse; only the catalog hiding failed.
     }
-    agentToolRestrictions.set(agent, { dispose })
+    // A transient failure must not lock this agent out of future sync attempts
+    // (activation changes, preset switches, or a later lifecycle event retry).
+    if (typeof dispose === 'function') agentToolRestrictions.set(agent, { dispose })
   }
 
   /** Watch one live Agent (and its task root) for catalog hiding. */
@@ -1555,11 +1571,13 @@ export function apply(ctx, config = {}) {
   }
 
   /**
-   * Every extra root the user configured, from both rows, resolved for use.
+   * Every extra root the user configured, from the Host row and the planner
+   * row fallback, resolved for use.
    *
-   * The Host row stores a newline string and the preset row an array; either
-   * may be relative to the session workspace. Merging here means `cwd`
-   * validation, artifact validation and `--add-dir` all agree on one list.
+   * The Host row stores a newline string while a hand-written profile may pass
+   * an array; either may be relative to the session workspace. Merging here
+   * means `cwd` validation, artifact validation and `--add-dir` all agree on
+   * one list.
    * @param base - directory relative entries resolve against.
    */
   function configuredAllowedRoots(base) {
@@ -2031,14 +2049,24 @@ export function apply(ctx, config = {}) {
     // session-shaped agent, so anything unrecognised falls back to the
     // global defaults.
     const rootIdForAssembly = (assemblyContext) => {
-      const agent = assemblyContext?.agent
-      if (agent === undefined || agent === null || typeof agent !== 'object') return undefined
-      if (agent.session === undefined || typeof agent.session !== 'object') return undefined
-      try {
-        return rootIdOf(agent)
-      } catch {
-        return undefined
+      const agent = agentForAssembly(assemblyContext)
+      if (agent !== undefined) {
+        if (agent.session === undefined || typeof agent.session !== 'object') return undefined
+        try {
+          return rootIdOf(agent)
+        } catch {
+          return undefined
+        }
       }
+      const session = assemblyContext?.session
+      if (session !== undefined && session !== null && typeof session === 'object') {
+        try {
+          return rootIdByHeaders(session)
+        } catch {
+          return undefined
+        }
+      }
+      return undefined
     }
     const agentForAssembly = (assemblyContext) => {
       const agent = assemblyContext?.agent
@@ -2111,16 +2139,36 @@ export function apply(ctx, config = {}) {
     }
     /**
      * ARCH-04: inactive sessions receive no collaboration guidance and no
-     * startup-policy context. A registry-only assembly (no `agent`) keeps the
-     * global view so inspection and tests can render the policy directly.
+     * startup-policy context. Pure registry inspection (no argument at all)
+     * keeps the global view so the policy can be rendered directly.
      */
     const activeForAssembly = (assemblyContext) => {
-      const agent = assemblyContext?.agent
-      if (agent === undefined || agent === null || typeof agent !== 'object') return true
-      if (agent.session === undefined || typeof agent.session !== 'object') return false
-      const rootId = rootIdForAssembly(assemblyContext)
-      if (rootId === undefined) return false
-      return sessionIsActive(rootId, agent)
+      // Pure registry inspection (no argument at all) still renders the
+      // global policy. Any supplied assembly context must prove the session
+      // is active; missing identity fails closed.
+      if (assemblyContext === undefined || assemblyContext === null) return true
+      const agent = agentForAssembly(assemblyContext)
+      if (agent !== undefined) {
+        if (agent.session === undefined || typeof agent.session !== 'object') return false
+        const rootId = rootIdForAssembly(assemblyContext)
+        if (rootId === undefined) return false
+        return sessionIsActive(rootId, agent)
+      }
+      const session = assemblyContext?.session
+      if (session !== undefined && session !== null && typeof session === 'object') {
+        try {
+          return sessionIsActive(rootIdByHeaders(session), { session })
+        } catch {
+          return false
+        }
+      }
+      // An empty context (`{}`) is the same registry-only preview as no
+      // argument; a context that names an identity but gives us no usable
+      // agent/session fails closed.
+      if (assemblyContext.agent === undefined
+        && assemblyContext.session === undefined
+        && assemblyContext.scope === undefined) return true
+      return false
     }
     const disposeVar = systemPrompt.variable('agy_startup_policy', (assemblyContext) => {
       if (!activeForAssembly(assemblyContext)) return ''
@@ -2135,6 +2183,10 @@ export function apply(ctx, config = {}) {
       const budgetLine = budget === undefined
         ? 'not configured yet'
         : (budget.allow ? `allowed (max ${budget.maxChildren} concurrent, depth ${budget.maxDepth})` : 'disabled')
+      // Minimal and other solo host modes have no subagent tools. Do not tell
+      // the model to confirm a delegation budget it cannot use, or to call
+      // `agy_delegation_budget` for a mode that will refuse the tool.
+      const delegationAvailable = delegationAvailableFor(agentForAssembly(assemblyContext))
       // Name the switched-off tiers explicitly: a route line alone is easy
       // to skim past, and the model must not call a refused tier.
       const offRules = []
@@ -2147,21 +2199,30 @@ export function apply(ctx, config = {}) {
         ? 'proceed directly to inspecting the workspace and calling `agy_consult`'
         : 'proceed directly to inspecting the workspace and working yourself'
       if (shouldSkipStartupQuestions() && budget !== undefined) {
+        const confirmTargets = delegationAvailable
+          ? 'models, reasoning efforts, or delegation budget'
+          : 'models or reasoning efforts'
+        const changeTargets = delegationAvailable ? 'models or budgets' : 'models'
         return [
           'Active Antigravity defaults are already configured and persisted:',
           `- agy routes: plan=${fmt(plan)}, consult=${fmt(consult)}, review=${fmt(review)}`,
-          `- delegation budget: ${budgetLine}`,
+          ...delegationAvailable ? [`- delegation budget: ${budgetLine}`] : [],
           ...offRules.map(rule => `- ${rule}`),
-          `Do NOT ask the user to confirm models, reasoning efforts, or delegation budget before starting work — ${openVerb}. Only call \`ask_user_question\` when the task itself has material ambiguity or user-owned product choices you cannot discover by inspection. The user can change models or budgets at any time via the header/hero control, \`/agy\`, or by asking you.`,
+          `Do NOT ask the user to confirm ${confirmTargets} before starting work — ${openVerb}. Only call \`ask_user_question\` when the task itself has material ambiguity or user-owned product choices you cannot discover by inspection. The user can change ${changeTargets} at any time via the header/hero control, \`/agy\`, or by asking you.`,
         ].join('\n')
       }
+      const confirmLines = [
+        '1. agy model & reasoning effort,',
+        ...delegationAvailable ? ['2. subagent delegation budget (allowed, max concurrent, max depth),'] : [],
+      ]
+      confirmLines.push(`${confirmLines.length + 1}. any task requirements or ambiguities you cannot discover by inspection.`)
       return [
         'Startup confirmation is enabled (or defaults are incomplete). Before the first piece of real work in a session, call `agy_models` and ask the user once with `ask_user_question` (putting active defaults as the first `(Recommended)` option) to confirm:',
-        '1. agy model & reasoning effort,',
-        '2. subagent delegation budget (allowed, max concurrent, max depth),',
-        '3. any task requirements or ambiguities you cannot discover by inspection.',
+        ...confirmLines,
         ...offRules.map(rule => `- ${rule}`),
-        'Then call `agy_routes` (if changed) and `agy_delegation_budget` with their answers.',
+        delegationAvailable
+          ? 'Then call `agy_routes` (if changed) and `agy_delegation_budget` with their answers.'
+          : 'Then call `agy_routes` (if changed) with their answers.',
       ].join('\n')
     })
     const disposeCollaboration = systemPrompt.context({
@@ -2197,7 +2258,10 @@ export function apply(ctx, config = {}) {
     if (message?.role !== 'user' || message?.source?.kind !== 'user') return
     if (!shouldInterruptOnUserMessage()) return
     const rootId = rootIdOf(agent)
-    if (!sessionIsActive(rootId, agent)) return
+    // A call started before collaboration was switched off still belongs to
+    // the user: a new message may interrupt it. For ordinary inactive sessions
+    // with no in-flight call, keep the zero-intrusion short circuit.
+    if (!activeControllers.has(rootId) && !sessionIsActive(rootId, agent)) return
     interruptActiveCalls(rootId)
   }), 'agy-mode.user-interrupt')
 
@@ -2206,10 +2270,11 @@ export function apply(ctx, config = {}) {
   // the root task dirty too.
   ctx.effect(() => ctx.on('tools/execute', async (execution, next) => {
     const agent = execution.agent
-    const rootId = agent === undefined ? undefined : rootIdOf(agent)
+    if (agent === undefined) return next()
+    const rootId = rootIdOf(agent)
     // ARCH-05: an inactive session is completely untouched — no cwd
     // canonicalization, baseline capture or git/fs fingerprint sampling.
-    if (agent !== undefined && !sessionIsActive(rootId, agent)) return next()
+    if (rootId === undefined || !sessionIsActive(rootId, agent)) return next()
     const isMutating = MUTATING_TOOLS.has(execution.name)
     // `agy_review` is not itself a mutation, but it needs the same key to clear
     // the directory its verdict covers, so it resolves one too.

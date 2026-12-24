@@ -7,10 +7,9 @@ window.__ModuleLoader__.load({
      * hosts), the `/agy` slash command, the inline `agy_consult` /
      * `agy_review` tool cards, and the right-sidebar orchestration panel.
      *
-     * The values edited on any of these surfaces reach the tool half of this
-     * plugin (which lives inside the agent preset) through the Host row
-     * `agy-planner-config`, which republishes them for the preset row to read
-     * on the next call.
+     * The values edited on any of these surfaces reach the Host-level planner
+     * through the `agy-planner-config` row, which republishes them for the
+     * planner row to read on the next call.
      *
      * Plain JavaScript on purpose: nothing from a Harness Client package is
      * imported, every colour is a `--dsw-alias-*` token with a `light-dark`
@@ -147,6 +146,7 @@ window.__ModuleLoader__.load({
       activeTitle: '反重力协同（跨模式）',
       activeSessionOn: '本会话开启反重力协同',
       activeSessionHint: '关闭后本会话不注入协作提示词、不拦截收尾与子代理，agy_* 工具也从本会话隐藏；宿主模式本身不受影响。',
+      activeClearOverride: '恢复跟随预设/全局默认',
       activationTitle: '默认启用策略',
       activationHint: '只决定没有单独开关的会话是否默认开启；任意模式下的会话都可以通过胶囊或 /agy 单独开关。',
       activationGlobal: '全局默认：新会话自动开启',
@@ -397,6 +397,7 @@ window.__ModuleLoader__.load({
       activeTitle: 'Antigravity collaboration (cross-mode)',
       activeSessionOn: 'Enable Antigravity collaboration in this session',
       activeSessionHint: 'When off, this session receives no collaboration prompt, no closing-gate or delegation hooks, and the agy_* tools are hidden from it. The host mode itself is unchanged.',
+      activeClearOverride: 'Follow preset/global defaults again',
       activationTitle: 'Default activation policy',
       activationHint: 'Only decides whether sessions without an explicit switch start enabled; any mode can still toggle it per session from the capsule or /agy.',
       activationGlobal: 'Global default: new sessions start enabled',
@@ -2093,6 +2094,27 @@ window.__ModuleLoader__.load({
             cache.delete(k)
           }
         }
+        // An activation change alters the orchestration snapshot immediately.
+        // Refresh an already-open panel instead of waiting for the next poll.
+        const activationChanged = typeof payload?.active === 'boolean'
+          || typeof payload?.sessionActive === 'boolean'
+          || payload?.clearActive === true
+          || payload?.active === null
+          || payload?.activation !== undefined
+          || typeof payload?.enabledByDefault === 'boolean'
+          || payload?.defaultPresets !== undefined
+        if (activationChanged) {
+          const globalActivationChanged = payload?.scope === 'global'
+            || payload?.alsoSaveDefault === true
+            || payload?.activation !== undefined
+            || typeof payload?.enabledByDefault === 'boolean'
+            || payload?.defaultPresets !== undefined
+          if (globalActivationChanged) {
+            snapshotHub?.refreshAll?.()
+          } else if (typeof payload?.sessionId === 'string' && payload.sessionId.length > 0) {
+            snapshotHub?.refresh?.(payload.sessionId)
+          }
+        }
         notify()
         return data
       }
@@ -2107,6 +2129,13 @@ window.__ModuleLoader__.load({
         isActive: (sessionId) => cache.get(keyOf(sessionId))?.active === true,
         load,
         save,
+        /** Refetch every cached session after a global default changes. */
+        refreshAll() {
+          for (const key of [...cache.keys()]) {
+            const sid = key === '__global__' ? undefined : key
+            void load(sid, true)
+          }
+        },
         /** One-click session (or global, without a session) activation toggle. */
         setActive(sessionId, next) {
           const payload = typeof sessionId === 'string' && sessionId.length > 0
@@ -2222,6 +2251,7 @@ window.__ModuleLoader__.load({
         severityLabel, scopeLabel, formatTokenBits, formatReviewCycleLabel, formatActivity,
         findingClipboardText, parseReviewText, repoPolicyLine, presetLabel, SCENE_PRESETS,
         hostPresetLabel, hostModeLabel, snapshotHasHistory, activeSourceLabel,
+        createConfigStore,
         // A getter, not a snapshot: the hub is created later in `apply`'s setup
         // and this object literal is evaluated first.
         get snapshotHub() { return snapshotHub },
@@ -2233,6 +2263,14 @@ window.__ModuleLoader__.load({
 
         const form = ctx.configForms.get(ENTRY_ID)
         const configStore = createConfigStore(ctx)
+
+        // The Plugins page writes volatile fields through the settings form,
+        // not the HTTP config route. Refresh cached session snapshots when that
+        // form changes so capsules and /agy follow the new activation policy.
+        ctx.effect(() => {
+          if (form === undefined || typeof form.subscribe !== 'function') return () => {}
+          return form.subscribe(() => configStore.refreshAll())
+        }, 'agy-mode: config-form-sync')
 
         // React immediately when the user switches agent presets in the hero or session.
         try {
@@ -2265,10 +2303,14 @@ window.__ModuleLoader__.load({
 
         function useConfigState(sessionId) {
           useStoreVersion(configStore)
+          const state = configStore.peek(sessionId)
           useEffect(() => {
-            void configStore.load(sessionId, false)
-          }, [sessionId])
-          return configStore.peek(sessionId)
+            // A global save (or a form-driven default change) can invalidate
+            // this session's cache while the pill stays mounted. Refetch when
+            // the entry is gone instead of rendering null forever.
+            if (state === undefined) void configStore.load(sessionId, false)
+          }, [sessionId, state])
+          return state
         }
 
         /** Compact status/config pill rendered in hero options and session header. */
@@ -2345,6 +2387,12 @@ window.__ModuleLoader__.load({
           // host that actually exists on this screen (a blank home session has
           // only the hero host, not the session header).
           useEffect(() => configStore.registerHost(hostId), [hostId])
+          // A global write can drop this session's cache while the dialog is
+          // open. Reload it instead of letting the dialog vanish.
+          useEffect(() => {
+            if (!isOwner || state !== undefined) return
+            void configStore.load(dialog.sessionId, false)
+          }, [isOwner, dialog.sessionId, state])
 
           const [draft, setDraft] = useState(undefined)
           const [alsoDefault, setAlsoDefault] = useState(false)
@@ -2530,6 +2578,24 @@ window.__ModuleLoader__.load({
                     : null,
                   state.rootId !== undefined && typeof state.activeSource === 'string' && state.activeSource.length > 0
                     ? h('span', { className: 'agy-hint' }, activeSourceLabel(state.activeSource, t))
+                    : null,
+                  state.rootId !== undefined && state.session?.activeOverride !== null && state.session?.activeOverride !== undefined
+                    ? h('button', {
+                        type: 'button',
+                        className: 'agy-btn',
+                        disabled: saving,
+                        onClick: async () => {
+                          setSaving(true)
+                          setErr(undefined)
+                          try {
+                            await configStore.save({ sessionId: dialog.sessionId, scope: 'session', clearActive: true })
+                          } catch {
+                            setErr(t('saveFailed'))
+                          } finally {
+                            setSaving(false)
+                          }
+                        },
+                      }, t('activeClearOverride'))
                     : null,
                   state.rootId !== undefined ? h('span', { className: 'agy-hint' }, t('activeSessionHint')) : null,
                   h('span', { className: 'agy-row-label' }, t('activationTitle')),
@@ -3774,6 +3840,15 @@ window.__ModuleLoader__.load({
               stopTimer(channel)
               void load(channel)
             },
+            /** Force every live channel to reload (a global activation change). */
+            refreshAll() {
+              for (const channel of channels.values()) {
+                if (channel.subscribers.size === 0) continue
+                channel.revision = undefined
+                stopTimer(channel)
+                void load(channel)
+              }
+            },
           }
         }
 
@@ -3805,23 +3880,20 @@ window.__ModuleLoader__.load({
         /**
          * The tab body.
          *
-         * The panel is an Antigravity-mode surface: a session whose preset is
-         * known to be something else never polls, and a tab left behind by a mode
-         * switch closes itself instead of showing another mode's task as its own.
+         * The panel is an Antigravity collaboration surface: a session with
+         * collaboration off and no history never polls, and a tab left behind
+         * by such a switch closes itself instead of showing an empty task.
+         * Activation is orthogonal to the host preset.
          */
         function OrchestrationPage({ store, sessionId, visible, tab }) {
-          // The preset answer from the config route is the cheapest way to know
-          // the mode; the snapshot carries the same answer, but only after a
-          // round trip. A known switch away stops the poll immediately.
-          useStoreVersion(store)
-          useEffect(() => {
-            if (typeof sessionId !== 'string' || sessionId.length === 0) return
-            void store.load(sessionId, false)
-          }, [store, sessionId])
+          // The config route is the cheapest way to know whether collaboration
+          // is active; the snapshot carries the same answer after a round trip.
+          const configState = useConfigState(sessionId)
+          const [stopPolling, setStopPolling] = useState(false)
           // Activation is orthogonal to the host preset; the snapshot now
           // carries both `active` and whether any history exists. Only a
           // session with collaboration off AND no history is "not enabled".
-          const data = useOrchestrationSnapshot(sessionId, visible)
+          const data = useOrchestrationSnapshot(sessionId, visible && !stopPolling)
           const snapshot = data.current ? data.snapshot : undefined
           const snapshotInactive = data.loaded === true && data.current === true
             && snapshot !== null && snapshot !== undefined && snapshot.active === false
@@ -3856,7 +3928,17 @@ window.__ModuleLoader__.load({
             // A control error belongs to the task it happened in; carrying it
             // into the next session reads as a fresh failure.
             setActionState({ busy: false, error: undefined })
+            setStopPolling(false)
           }, [sessionId])
+
+          // A tab that cannot close itself (or a delayed close) should stop
+          // polling while the session has collaboration off and no history.
+          useEffect(() => { setStopPolling(inactive) }, [inactive])
+          // Turning collaboration back on updates the config store first;
+          // resume the snapshot channel immediately instead of waiting.
+          useEffect(() => {
+            if (configState?.active === true) setStopPolling(false)
+          }, [configState?.active])
 
           useEffect(() => {
             if (!live && !activeSteps) return () => {}
@@ -4069,9 +4151,9 @@ window.__ModuleLoader__.load({
           inject: sessionId => ({ sessionId }),
         }, (props) => h(React.Fragment, null,
           h(QuickConfigPill, { sessionId: props?.sessionId, placement: 'header' }),
-          // The mode-scoped entry to the orchestration panel. Both the pill and
-          // this button hide themselves outside Antigravity mode, so no other
-          // mode grows a control for a panel it cannot use.
+          // The entry to the orchestration panel. Both the pill and this button
+          // stay available in every host mode while collaboration is enabled,
+          // and stay quiet while it is off.
           h(OrchestrationEntryButton, { store: configStore, sessionId: props?.sessionId }),
           h(QuickConfigDialogHost, { hostId: `header:${props?.sessionId ?? ''}` }),
         )))

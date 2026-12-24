@@ -129,7 +129,7 @@ export function parsePatchRows(yamlText) {
       }
     }
   }
-  return { rows, hasInsert: hasInsert && insertIndent < 0 ? true : rows.length > 0 }
+  return { rows, hasInsert: hasInsert && rows.length > 0 }
 }
 
 /** Resolve one plugin name (`dsh-agy-mode` / `dsh-agy-mode/planner`) through package exports. */
@@ -196,13 +196,19 @@ export function checkPatch(options = {}) {
       errors.push(`${target} must declare export const name = '${pluginName}'`)
     }
     if (!/export\s+function\s+apply\s*\(/.test(source)) errors.push(`${target} must export an apply(ctx, config) function`)
-    if (target === './index.js' || target === './config.js') {
-      const fieldNames = new Set([...source.matchAll(/\b([A-Za-z0-9_]+)\s*:/g)].map(match => match[1]))
+    if (target === './config.js') {
       for (const keyName of row.configKeys) {
-        if (!new RegExp(`\\b${keyName}\\b`).test(source)) {
+        // Config-row keys must be schema fields, not just a word in a comment
+        // or an unrelated local variable.
+        if (!new RegExp(`^\\s*${keyName}\\s*:\\s*(?:z\\.|[A-Za-z_$][\\w$]*\\()`, 'm').test(source)) {
           errors.push(`${row.id} config key "${keyName}" is not known to ${target}`)
         }
-        void fieldNames
+      }
+    } else if (target === './index.js') {
+      for (const keyName of row.configKeys) {
+        if (!new RegExp(`\\bconfig\\.${keyName}\\b`).test(source)) {
+          errors.push(`${row.id} config key "${keyName}" is not known to ${target}`)
+        }
       }
     }
   }

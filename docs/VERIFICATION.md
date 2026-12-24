@@ -20,7 +20,7 @@
 - 编排记录：调用开始/结束（含失败、排队兄弟不误清 live）、计划裁剪、评审轮次与问题规范化、各项上限与 LRU、深拷贝隔离、空 id 不抛错。
 - 闸门快照：`clean` / `dirty` / `reviewing` / `fail` / `stalled` / `accepted` 六态，以及空 fail 合成一条 major、放行在出现新改动后失效。
 - 快照组装：从事件日志还原调用、评审（含 `(file:line)` 解析）、计划（只认 plan 档、去掉 `agy so far` 账单行）、清单（最新一版 `todo/write`）与闸门；内存记录存在时优先于日志，并在 `derived` 里逐项标记。
-- 编排路由：只接受 `GET`、缺参数 400、未知会话 404、无 bridge 503、`connection` 拒绝透传、子会话归到根任务、预算取共享覆盖而非记录副本、`liveDescendants` 逐层计数并在服务缺失时返回"未知"。
+- 编排路由：支持 `GET` 与 `POST`、缺参数 400、未知会话 404、无 bridge 503、`connection` 拒绝透传、子会话归到根任务、预算取共享覆盖而非记录副本、`liveDescendants` 逐层计数并在服务缺失时返回"未知"。
 - 运行时发布：一次 `agy_consult` 之后记录里有 done 调用、token 与计划；`agy_review` 之后有评审条目与 `clean` 闸门；失败的调用记录为 `error` 且不再是 running。
 - 客户端编排页：Tab 以 `dsh-agy-mode/orchestration` 注册且**不带 guide 条目**、body 与 title 两个 slot 注册、`preview` 能从一个快照渲染出席位/闸门/裁定/计划/清单/调用/预算/步骤八个区块，插件页入口只在右侧栏可用时出现。
 - 共享工具（`shared.js`）：`boundedSet` 的 LRU 顺序与上限、工具集合严格等于文件类与 shell 类之并、`liveDescendants` 逐层计数并在服务缺失/抛错时返回未知、`findRepoRootSync` 向上找 `.git`，以及 `index.js` / `orchestration-http.js` 的历史导出路径仍指向同一函数。
@@ -191,7 +191,7 @@
 
 ### v1.1.0
 
-脱离 Agent 预设的独立跨模式协同架构（ARCH-01 ~ ARCH-07），并完成 DSH 0.3.0-rc.4 `app.asar` 真机边界审计后的三项兼容修复与一项提示词精细化增强。`npm test` **314 项通过**，`npm run check:client` 与 `npm run check:patch` 通过。验证环境：macOS arm64、Node `v22.23.1`、DSH **0.3.0-rc.4**（`/Applications/DeepSeek Harness.app`，实现源码核对自 `app.asar/dsh` 下的 `@deepseek-ai/*` 包）、`agy 1.6.0`。
+脱离 Agent 预设的独立跨模式协同架构（ARCH-01 ~ ARCH-07），并完成 DSH 0.3.0-rc.4 `app.asar` 真机边界审计后的三项兼容修复、一项提示词精细化增强与审查后修复。`npm test` **324 项通过**，`npm run check:client` 与 `npm run check:patch` 通过。验证环境：macOS arm64、Node `v22.23.1`、DSH **0.3.0-rc.4**（`/Applications/DeepSeek Harness.app`，实现源码核对自 `app.asar/dsh` 下的 `@deepseek-ai/*` 包）、`agy 1.6.0`。
 
 - **ARCH-01（挂载与隔离边界，Spike 结论已回写 DETAIL）。** 核对 DSH 0.3.0-rc.4 源码：`dsh-tools` 的 `ScopedLayers` 把根（unscoped）全局层沿作用域链继承给每个 preset 作用域内的 Agent；`dsh-system-prompt` 的全局 section/context/variable 对所有作用域可见，同名时最近作用域胜出，且 `AssembleContext` 携带 `agent`/`session` 供按会话门控；`dsh-agent`/`dsh-tools` 的 `tools.guard`、`tools/execute`、`agent/turn-stopping`、`agent/inbox/inserted` 等事件按 `scopeTarget(agent)` 派发，根上未标记监听器都会收到；`dsh-tools` 的 `agent.ctx.tools.restrict({ deny })` 可按 Agent 作用域隐藏继承工具（支持按会话隐藏，不必退回只靠守卫拒调）。DSH 的预设名册由 `dsh-web-app/presets/*.patch.yml` 声明，移除本包的 `preset-agy` 不影响 Standard / PTC / Creator / Minimal 定义。
 - **ARCH-02（Host 级挂载与真实 profile）。** `cordis.patch.yml` 只在 Host/profile 层插入 `agy-planner-config`（`dsh-agy-mode`）与 `agy-planner`（`dsh-agy-mode/planner`）两行，已无 `preset-agy` / `@deepseek-ai/dsh-agent-preset`。`scripts/check-patch.mjs` + `test/patch-structure.test.js` 守护补丁结构、配置键读取与 `package.json#exports` 一致性（含坏补丁回归）。用隔离的 `DSH_HOME=/tmp/dsh-home-test` 运行真实 `dsh --profile web --dump-config --patch …/cordis.patch.yml`：两行作为 Host 行出现在合成 profile 中（不再是任何 preset 的 `plugins` 子项）。把本包复制到临时目录并装入 `@deepseek-ai/schemastery 3.20.1` 后，`import('./config.js')` 真实加载成功，`Config({})` 的 `enabledByDefault.get() === false`、`defaultPresets.get() === ''`，`createReader(...).activation()` 返回 `{ enabledByDefault: false, defaultPresets: [] }`。
@@ -209,6 +209,7 @@
   - **动态 Plan Mode 探测**：宿主根 `ctx.get('planMode')` 不可见（预设内隔离），`agentPresets.serviceFor(agent, 'planMode')` 可读到服务；Standard Agent `planMode.set(agent, true)` 后 `collaboration` 出现 plan-mode 段（`planParagraphOnPlanMode:true`），`set(agent, false)` 后该段消失（`planParagraphAfterLeaving:false`）。
   - **旧 `agentPreset: 'agy'` 会话恢复**：桥接后 `agentPresets.resolve('agy')` 返回 `id: 'standard'`，`mount(agentCtx, 'agy')` 返回 `standard`；`composedPreset(agent.ctx) === 'standard'` 而 `presetForSession(session)` 与 `session.header.agentPreset` 仍为 `'agy'`；开启态（legacy-preset 自动激活）两条 context 渲染长度 `3507 / 649`、persona 前缀保留、五个 `agy_*` 工具均在目录中；显式 `setActivation(sessionId, false)` 后两条 context 长度归 `0` 且工具目录隐藏全部五个 `agy_*` 工具。
   - **工具隐藏**：Standard / Creator / Minimal 原生目录在未开启时均不含五个 `agy_*` 工具（`hiddenOff:true`），开启后五个全部出现（`visibleOn:true`），再次关闭后重新隐藏（`hiddenAfterOff:true`）；PTC 顶层目录按架构始终只有 `run_code`，通过 `tools:sdk` 绑定声明验证未开启时无五个 `agy_*` 工具（`ptcSdkHiddenOff:true`）、开启后五个全部出现（`ptcSdkVisibleOn:true`）。
+- **审查后修复（Antigravity Gemini Neon High，+10 项，314 → 324）。** 修复审查报告的 4 个 Major 与关键 Minor/Nit：预设切换监听器忽略子会话事件，且空白会话不再被误钉成 `session` 覆盖（已有工作或 legacy `agy` 会话才保留激活）；`agy-planner` 将 `agyRuntimeState` 声明为 inject 依赖，避免兄弟行重载/重排后持有旧状态；客户端在缓存失效后自动重拉、插件页表单变化刷新缓存、激活切换立即刷新编排快照、inactive 无历史时停止轮询；`activeForAssembly` 支持 `scope`/`session` 兜底并 fail-closed；子会话 config 按根预设解析；Minimal 启动策略不再要求子代理预算；工具隐藏失败可重试；关闭协同后仍可打断在途调用；新增清除单会话覆盖按钮；修正文档死链与持久化口径。新增回归覆盖空白会话切换预设、子会话事件隔离、`settings/document-updated` 字符串/对象载荷、runtime activation 跨窗口 merge、`scope`/`session` 提示词门控、工具隐藏失败重试、关闭后打断在途调用、子会话 config 根预设、`createConfigStore` 全局保存后重拉缓存。`npm test` **324 项通过**，`npm run check:client` / `npm run check:patch` 通过。本轮为代码审查后的单元与静态校验，未重新进行真机 GUI 冒烟（仍按 `QA-01`/`QA-02` 顺延）。
 
 **未在 v1.1.0 真机完成的项（按路线图顺延到 v1.1.2 的 `QA-01` / `QA-02`）：** Standard / PTC / Creator / Minimal 四种模式在真实桌面 GUI 中逐项的截图冒烟（胶囊启停、插件页与弹窗新控件、`/agy`、编排面板与重启恢复）；真实 `agy` + 真实模型长对话的端到端任务回归；DSH 0.2.x 真机（本机仅有 0.3.0-rc.4）；Windows / Linux 实机。上述四模式冒烟是真实 Host 服务层面的验证（隔离 `DSH_HOME` 的真实 `dsh --profile web` 进程），不替代桌面 GUI 截图冒烟。
 

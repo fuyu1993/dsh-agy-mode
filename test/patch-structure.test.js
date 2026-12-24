@@ -25,6 +25,11 @@ const VALID_PATCH = `- insert:
 `
 
 const VALID_CONFIG_SOURCE = `export const name = 'agy-planner-config'
+export const Config = z.object({
+  planModel: z.string(),
+  enabledByDefault: z.boolean(),
+  defaultPresets: z.string(),
+})
 export function apply(ctx, config = {}) {
   return { planModel: config.planModel, enabledByDefault: config.enabledByDefault, defaultPresets: config.defaultPresets }
 }`

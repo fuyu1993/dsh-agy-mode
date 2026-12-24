@@ -2465,3 +2465,41 @@ test('the plugin page exposes the cross-mode activation defaults and writes them
     else globalThis.fetch = prevFetch
   }
 })
+
+test('config store reloads a cached session after a global save invalidates it (ARCH-06)', async () => {
+  const { definition, seedRequire } = loadBundle()
+  const made = definition.factory(seedRequire, {
+    effect(fn) { fn(); return () => {} },
+    locale: { register: () => {}, bind: () => (key => key) },
+    configForms: { get: () => ({ getSnapshot: () => ({}), subscribe: () => () => {} }) },
+    slots: { inject: (_n, fn) => fn(), register: () => () => {} },
+  })
+  const store = made.internals.createConfigStore({})
+  let gets = 0
+  const prevFetch = globalThis.fetch
+  globalThis.fetch = async (_url, options = {}) => {
+    if (options.method === 'POST') {
+      return { ok: true, status: 200, headers: { get: () => 'application/json' }, json: async () => ({ ok: true, active: true }) }
+    }
+    gets += 1
+    return {
+      ok: true,
+      status: 200,
+      headers: { get: () => 'application/json' },
+      json: async () => ({ ok: true, sessionId: 's1', active: true, nonce: gets }),
+    }
+  }
+  try {
+    const first = await store.load('s1')
+    assert.equal(first.nonce, 1)
+    assert.ok(store.peek('s1'))
+    await store.save({ scope: 'global', active: true })
+    assert.equal(store.peek('s1'), undefined, 'a global save drops other cached sessions')
+    const second = await store.load('s1')
+    assert.equal(second.nonce, 2)
+    assert.ok(store.peek('s1'), 'the next load repopulates the cache the pill needs')
+  } finally {
+    if (prevFetch === undefined) delete globalThis.fetch
+    else globalThis.fetch = prevFetch
+  }
+})

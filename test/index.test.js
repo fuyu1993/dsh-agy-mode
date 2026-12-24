@@ -17,6 +17,7 @@ import {
   buildCollaborationGuidance,
   clipToUnits,
   installLegacyPresetBridge,
+  inject,
   isUntrackedNoise,
   parsePorcelainStatus,
   prioritizeAndClipDiff,
@@ -4001,7 +4002,7 @@ test('Minimal required prompt contexts survive runtime-context suppression and i
       name: entry.name,
       text: entry.text(assembly).replace(/\{\{([a-z][a-z0-9_]*)\}\}/g, (_, name) => {
         assert.equal(typeof vars.get(name), 'function', `variable ${name} must be registered`)
-        return provider(assembly)
+        return vars.get(name)(assembly)
       }),
     }))
   assert.deepEqual(rendered.map(entry => entry.name), ['agy-mode-collaboration', 'agy-mode-startup-policy'])
@@ -4078,6 +4079,16 @@ test('legacy preset bridge maps only agy to the current default and restores met
   const noMethods = installLegacyPresetBridge({}, { presets: { defaultId: 'standard' } })
   assert.equal(typeof noMethods, 'function')
   assert.doesNotThrow(() => noMethods())
+
+  const frozen = Object.freeze({
+    defaultId: 'standard',
+    async resolve(id) { return { id } },
+    async retain(id) { return { id } },
+  })
+  const disposeFrozen = installLegacyPresetBridge({}, { presets: frozen })
+  assert.equal(typeof disposeFrozen, 'function')
+  assert.deepEqual(await frozen.resolve('agy'), { id: 'agy' }, 'a read-only service is left untouched')
+  assert.doesNotThrow(() => disposeFrozen())
 })
 
 test('legacy agy sessions stay legacy-preset active under a standard composition and explicit off wins', async () => {
@@ -4234,21 +4245,116 @@ test('collaboration context detects host plan mode and subagent/PTC capability',
   apply(ctx)
 
   const collaboration = contexts.find(entry => entry.name === 'agy-mode-collaboration')
+  const provider = vars.get('agy_startup_policy')
   const assembly = { agent: root.agent, scope: root.agent }
   const minimal = collaboration.text(assembly)
   assert.doesNotMatch(minimal, /When the current mode is in plan mode/)
   assert.doesNotMatch(minimal, /subagent delegation budget/)
   assert.match(minimal, /exposes no subagent tools/)
+  assert.doesNotMatch(provider(assembly), /delegation budget/,
+    'solo modes must not be told to confirm a delegation budget')
 
   toolList = [{ name: 'run_code' }]
   planService = { get: () => ({ active: false, pending: true }) }
   const ptcPlan = collaboration.text(assembly)
   assert.match(ptcPlan, /subagent delegation budget/)
   assert.match(ptcPlan, /When the current mode is in plan mode/)
+  assert.match(provider(assembly), /delegation budget/)
 
   planService = { get: () => { throw new Error('plan state unavailable') } }
   toolList = [{ name: 'bash' }, { name: 'subagent' }]
   const degraded = collaboration.text(assembly)
   assert.match(degraded, /subagent delegation budget/)
   assert.doesNotMatch(degraded, /When the current mode is in plan mode/)
+})
+
+test('prompt contexts gate on scope/session when the assembly omits agent (ARCH-04/05)', () => {
+  const runtimeState = createRuntimeState()
+  const root = makeAgent({ id: 'root-scope-gate', cwd: process.cwd(), preset: 'standard' })
+  const vars = new Map()
+  const contexts = []
+  const systemPrompt = {
+    variable(name, fn) { vars.set(name, fn); return () => vars.delete(name) },
+    context(entry) { contexts.push(entry); return () => {} },
+  }
+  const { ctx, sessions } = makeMockCtx({ runtimeState, liveAgents: [root.agent] })
+  sessions.set('root-scope-gate', root.agent.session)
+  const baseGet = ctx.get
+  ctx.get = name => (name === 'agyModeDefaults'
+    ? createDefaultsReader()
+    : (name === 'systemPrompt' ? systemPrompt : baseGet(name)))
+  apply(ctx)
+
+  const collaboration = contexts.find(entry => entry.name === 'agy-mode-collaboration')
+  const provider = vars.get('agy_startup_policy')
+  assert.equal(collaboration.text({ scope: root.agent }), '')
+  assert.equal(collaboration.text({ session: root.agent.session }), '')
+  assert.equal(provider({ scope: root.agent }), '')
+  assert.equal(provider({ session: root.agent.session }), '')
+  assert.equal(collaboration.text({ agent: null, scope: 'unknown' }), '')
+
+  runtimeState.setActivation('root-scope-gate', true)
+  assert.match(collaboration.text({ scope: root.agent }), /layered on top of the current Agent mode/)
+  assert.match(collaboration.text({ session: root.agent.session }), /layered on top of the current Agent mode/)
+  assert.match(provider({ scope: root.agent }), /Active Antigravity defaults/)
+  assert.match(provider({ session: root.agent.session }), /Active Antigravity defaults/)
+})
+
+test('a transient tools.restrict failure is retried on the next activation sync (ARCH-05)', () => {
+  const runtimeState = createRuntimeState()
+  const root = makeAgent({ id: 'root-restrict-retry', cwd: process.cwd(), preset: 'standard' })
+  let attempts = 0
+  const disposed = []
+  root.agent.ctx = {
+    get(name) {
+      if (name !== 'tools') return undefined
+      return {
+        restrict(filter) {
+          attempts += 1
+          if (attempts === 1) throw new Error('tools not ready')
+          return () => disposed.push(filter)
+        },
+      }
+    },
+  }
+  const { ctx, sessions } = makeMockCtx({ runtimeState, liveAgents: [root.agent] })
+  sessions.set('root-restrict-retry', root.agent.session)
+  apply(ctx)
+  assert.equal(attempts, 1)
+  runtimeState.setActivation('root-restrict-retry', false)
+  assert.equal(attempts, 2, 'a failed restrict must be retried')
+  assert.deepEqual(disposed, [])
+  runtimeState.setActivation('root-restrict-retry', true)
+  assert.equal(disposed.length, 1, 'the successful restriction is lifted when activation turns on')
+})
+
+test('a call started before deactivation can still be interrupted by a new user message (ARCH-05)', async () => {
+  const runtimeState = createRuntimeState()
+  const root = makeAgent({ id: 'root-int-off', depth: 0, preset: 'standard' })
+  runtimeState.setActivation('root-int-off', true)
+  let capturedSignal
+  const { ctx, callTool, emit } = makeMockCtx({
+    runtimeState,
+    spawnHandler: (opts) => {
+      capturedSignal = opts.signal
+      return new Promise((resolve) => {
+        opts.signal?.addEventListener('abort', () => resolve({ exitCode: 143, stdout: '', stderr: '' }), { once: true })
+      })
+    },
+  })
+  apply(ctx)
+  const pending = callTool('agy_consult', { prompt: 'slow task' }, root.agent)
+  await new Promise(resolve => setTimeout(resolve, 20))
+  assert.equal(capturedSignal.aborted, false)
+  runtimeState.setActivation('root-int-off', false)
+  await emit('agent/inbox/inserted', {
+    agent: root.agent,
+    message: { role: 'user', source: { kind: 'user' } },
+  })
+  assert.equal(capturedSignal.aborted, true)
+  await assert.rejects(pending, /interrupted because the user sent a new message/)
+})
+
+test('planner declares the shared Host runtime state as a required service', () => {
+  assert.ok(inject.includes('agyRuntimeState'))
 })

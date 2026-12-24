@@ -52,7 +52,7 @@ const MAX_RUNTIME_ROOTS = MAX_TRACKED_ROOTS
 /**
  * Create the shared Host-level per-task override store.
  *
- * `index.js` (inside the `agy` preset) and `config-http.js` (on Host) both read
+ * `index.js` (the Host-level planner) and `config-http.js` (on Host) both read
  * and write here so a choice made via the quick UI pill, `/agy`, or the
  * `agy_routes` / `agy_delegation_budget` tools stays synchronized immediately.
  */
@@ -67,13 +67,9 @@ export function createRuntimeState(options = {}) {
   const persisted = store.snapshot()
   const routes = new Map(persisted.routes)
   const budgets = new Map(persisted.budgets)
-  // ARCH-03: per-session activation overrides survive restarts with the rest of
-  // the durable state, under the same 200-root LRU bound.
-  const activation = new Map(
-    Array.isArray(persisted.activation)
-      ? persisted.activation.filter(entry => Array.isArray(entry) && typeof entry[0] === 'string' && typeof entry[1] === 'boolean')
-      : [],
-  )
+  // ARCH-03: per-session activation overrides live in the state store, which
+  // merges disk updates from other windows on every write. Reading through it
+  // (instead of a one-time local copy) keeps this window in step after a merge.
   /** Listeners told when activation or the global activation defaults change. */
   const activationListeners = new Set()
   const notifyActivation = (rootId) => {
@@ -84,7 +80,6 @@ export function createRuntimeState(options = {}) {
   return {
     routes,
     budgets,
-    activation,
     // The orchestration record rides along with the route/budget overrides: the
     // planner runtime writes calls and gate state here, and the Host panel route
     // reads the same object. One registry, so the two halves cannot disagree.
@@ -112,21 +107,14 @@ export function createRuntimeState(options = {}) {
       store.setBudget(rootId, undefined)
     },
     /** Per-session activation override, or undefined when defaults decide. */
-    getActivation: rootId => (typeof rootId === 'string' ? activation.get(rootId) : undefined),
+    getActivation: rootId => (typeof rootId === 'string' ? store.getActivation?.(rootId) : undefined),
     setActivation: (rootId, value) => {
       if (typeof rootId !== 'string' || rootId.length === 0) return
-      if (value === undefined || value === null) {
-        activation.delete(rootId)
-        store.setActivation?.(rootId, undefined)
-      } else {
-        boundedSet(activation, rootId, value === true)
-        store.setActivation?.(rootId, value === true)
-      }
+      store.setActivation?.(rootId, value === undefined || value === null ? undefined : value === true)
       notifyActivation(rootId)
     },
     clearActivation: (rootId) => {
       if (typeof rootId !== 'string' || rootId.length === 0) return
-      activation.delete(rootId)
       store.setActivation?.(rootId, undefined)
       notifyActivation(rootId)
     },
@@ -141,7 +129,7 @@ export function createRuntimeState(options = {}) {
         ? (typeof options.readActivationDefaults === 'function' ? options.readActivationDefaults() : {})
         : (defaults.activation ?? defaults)
       return resolveSessionActivation({
-        override: typeof rootId === 'string' ? activation.get(rootId) : undefined,
+        override: typeof rootId === 'string' ? store.getActivation?.(rootId) : undefined,
         preset,
         defaults: activationDefaults,
       })
@@ -267,7 +255,8 @@ export function mountConfig(ctx, config = {}, options = {}) {
   track(() => {
     if (typeof ctx.on !== 'function') return undefined
     return ctx.on('settings/document-updated', (ns) => {
-      if (ns === ENTRY_ID) runtimeState.notifyActivationChange?.()
+      const namespace = typeof ns === 'string' ? ns : ns?.ns
+      if (namespace === ENTRY_ID) runtimeState.notifyActivationChange?.()
     })
   }, 'agy-mode.settings-activation')
 
@@ -523,7 +512,7 @@ export function mountConfig(ctx, config = {}, options = {}) {
 
   // Resolve the service before any probe can run, so a reader is available even
   // if the CLI is missing. A caller that supplies no reader still gets the
-  // config-derived one: registering `undefined` would leave the preset row
+  // config-derived one: registering `undefined` would leave the planner row
   // calling `undefined(name)` on every agy tool.
   ctx.provide(DEFAULTS_SERVICE, options.reader ?? createReader(config))
   ctx.provide(RUNTIME_STATE_SERVICE, runtimeState)
@@ -572,12 +561,40 @@ export function mountConfig(ctx, config = {}, options = {}) {
       return headerPreset
     }
   }
+  /**
+   * Whether a session already has task work behind it. A still-blank session
+   * that is only active because its host preset is on `defaultPresets` must
+   * follow the newly selected preset; pinning it to an explicit session
+   * override would turn the allow-list into a near-global default.
+   */
+  const sessionHasWork = (session, rootId) => {
+    try {
+      const events = typeof session?.snapshotEvents === 'function' ? session.snapshotEvents() : []
+      if (events.some(event => event?.type === 'user/message'
+        || event?.type === 'turn/start'
+        || event?.type === 'assistant/message')) return true
+    } catch {}
+    try {
+      if (runtimeState.getRoutes?.(rootId) !== undefined) return true
+      if (runtimeState.getBudget?.(rootId) !== undefined) return true
+      if (runtimeState.getGate?.(rootId) !== undefined) return true
+      if (runtimeState.getConversation?.(rootId) !== undefined) return true
+      const record = runtimeState.getRecord?.(rootId)
+      if (record !== undefined && (
+        (Array.isArray(record.calls) && record.calls.length > 0)
+        || (Array.isArray(record.reviews) && record.reviews.length > 0)
+        || record.plan !== undefined
+      )) return true
+    } catch {}
+    return false
+  }
   track(() => {
     if (typeof ctx.on !== 'function') return undefined
     return ctx.on('session/event', (session, event) => {
       if (event?.type !== 'agent-preset/selected') return
       const newPreset = event.data?.agentPreset
       if (typeof newPreset !== 'string' || newPreset.length === 0) return
+      const eventSessionId = session?.id ?? session?.header?.id
       let rootSession = session
       let rootId = session?.id ?? session?.header?.id
       try {
@@ -598,14 +615,23 @@ export function mountConfig(ctx, config = {}, options = {}) {
         if (rootId === undefined) rootId = header?.id
       } catch {}
       if (typeof rootId !== 'string' || rootId.length === 0) return
+      // A subagent's preset selection must never rewrite its task root's
+      // activation. Only the root session's own event may pin the root.
+      if (rootId !== eventSessionId) return
       if (runtimeState.getActivation(rootId) !== undefined) return
       const defaults = readActivationDefaults(config)
+      const beforePreset = presetBeforeSelection(rootSession, newPreset)
       const before = resolveSessionActivation({
-        preset: presetBeforeSelection(rootSession, newPreset),
+        preset: beforePreset,
         defaults,
       })
       const after = resolveSessionActivation({ preset: newPreset, defaults })
-      if (before.active && !after.active) runtimeState.setActivation(rootId, true)
+      // Legacy `agy` sessions stay active across a preset change even when
+      // blank; other sessions only pin after real work exists.
+      if (before.active && !after.active
+        && (before.source === 'legacy-preset' || sessionHasWork(rootSession, rootId))) {
+        runtimeState.setActivation(rootId, true)
+      }
     })
   }, 'agy-mode.preset-activation')
 

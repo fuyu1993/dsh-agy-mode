@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { createRuntimeState, mountConfig } from '../config-runtime.js'
 
 /** A Cordis-like context exposing just what mounting needs. */
-function makeCtx({ spawn } = {}) {
+function makeCtx({ spawn, sessions } = {}) {
   const spawned = []
   const listeners = new Map()
   const ctx = {
@@ -45,6 +45,9 @@ function makeCtx({ spawn } = {}) {
         }
       }
       if (name === 'settings') return undefined
+      if (name === 'sessions' && sessions !== undefined) {
+        return { get: id => sessions.get(id) }
+      }
       return undefined
     },
     inject(_services, fn) {
@@ -282,7 +285,10 @@ test('switching the host preset of an active preset-default session preserves ac
   const standardSession = {
     id: 'root-switch',
     header: { id: 'root-switch', agentPreset: 'standard' },
-    snapshotEvents: () => [{ type: 'agent-preset/selected', data: { agentPreset: 'ptc' } }],
+    snapshotEvents: () => [
+      { type: 'user/message', data: {} },
+      { type: 'agent-preset/selected', data: { agentPreset: 'ptc' } },
+    ],
   }
   handlers[0](standardSession, { type: 'agent-preset/selected', data: { agentPreset: 'ptc' } })
   assert.equal(runtime.runtimeState.getActivation('root-switch'), true, 'Standard → PTC must not flip off')
@@ -302,4 +308,69 @@ test('switching the host preset of an active preset-default session preserves ac
   }
   explicit.listeners.get('session/event')[0](offSession, { type: 'agent-preset/selected', data: { agentPreset: 'ptc' } })
   assert.equal(explicit.runtime.runtimeState.getActivation('root-off'), false)
+})
+
+test('a blank session follows the newly selected preset instead of being pinned (ARCH-03)', () => {
+  const { runtime, listeners } = mount({ config: { enabledByDefault: false, defaultPresets: 'standard' } })
+  const blank = {
+    id: 'root-blank',
+    header: { id: 'root-blank', agentPreset: 'standard' },
+    snapshotEvents: () => [{ type: 'agent-preset/selected', data: { agentPreset: 'minimal' } }],
+  }
+  listeners.get('session/event')[0](blank, { type: 'agent-preset/selected', data: { agentPreset: 'minimal' } })
+  assert.equal(runtime.runtimeState.getActivation('root-blank'), undefined,
+    'a still-blank session must not turn defaultPresets into a session override')
+  assert.deepEqual(runtime.runtimeState.resolveActivation('root-blank', 'minimal'),
+    { active: false, source: 'global-default' })
+})
+
+test('a child session preset event does not pin the task root activation (ARCH-03)', () => {
+  const root = {
+    id: 'root-child',
+    header: { id: 'root-child', agentPreset: 'standard' },
+    snapshotEvents: () => [],
+  }
+  const child = {
+    id: 'child-child',
+    header: { id: 'child-child', parentSession: 'root-child', agentPreset: 'minimal' },
+    snapshotEvents: () => [{ type: 'agent-preset/selected', data: { agentPreset: 'minimal' } }],
+  }
+  const sessions = new Map([['root-child', root], ['child-child', child]])
+  const { runtime, listeners } = mount({
+    config: { enabledByDefault: false, defaultPresets: 'standard' },
+    sessions,
+  })
+  listeners.get('session/event')[0](child, { type: 'agent-preset/selected', data: { agentPreset: 'minimal' } })
+  assert.equal(runtime.runtimeState.getActivation('root-child'), undefined)
+  assert.deepEqual(runtime.runtimeState.resolveActivation('root-child', 'standard'),
+    { active: true, source: 'preset-default' })
+})
+
+test('settings/document-updated re-syncs activation for string and object payloads', () => {
+  const { runtime, listeners } = mount({ config: { enabledByDefault: false, defaultPresets: '' } })
+  const notified = []
+  runtime.runtimeState.onActivationChange(rootId => notified.push(rootId))
+  for (const handler of listeners.get('settings/document-updated') ?? []) {
+    handler('agy-planner-config', 1)
+    handler({ ns: 'agy-planner-config' }, 2)
+    handler('other', 3)
+  }
+  assert.deepEqual(notified, [undefined, undefined])
+})
+
+test('runtime activation reads merged disk updates from the store', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-agy-activation-merge-'))
+  try {
+    const file = join(dir, 'state.json')
+    const first = createRuntimeState({ stateFile: file, flushMs: 0 })
+    const second = createRuntimeState({ stateFile: file, flushMs: 0 })
+    second.setActivation('root-b', true)
+    second.flushState()
+    first.setActivation('root-a', true)
+    first.flushState()
+    assert.equal(first.getActivation('root-b'), true,
+      'a merge from another window must be visible through getActivation')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
 })

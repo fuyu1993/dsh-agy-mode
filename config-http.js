@@ -242,11 +242,19 @@ function buildConfigPayload(ctx, configBridge, sessionId) {
   const sessionRoutes = rootId === undefined ? undefined : configBridge.runtimeState?.getRoutes(rootId)
   const sessionBudget = rootId === undefined ? undefined : configBridge.runtimeState?.getBudget(rootId)
   const sessionOverride = rootId === undefined ? undefined : configBridge.runtimeState?.getActivation?.(rootId)
+  // Activation belongs to the task root, just like routes/budget and the
+  // orchestration snapshot. A child session may not record a preset at all,
+  // so resolve against the root's preset rather than the child's.
+  let activationPreset = info.preset
+  if (rootId !== undefined && rootId !== sessionId) {
+    const rootInfo = inspectSession(ctx, rootId)
+    activationPreset = rootInfo.preset ?? activationPreset
+  }
   const activation = typeof configBridge.resolveActivation === 'function'
-    ? configBridge.resolveActivation(rootId, info.preset)
+    ? configBridge.resolveActivation(rootId, activationPreset)
     : resolveSessionActivation({
         override: sessionOverride,
-        preset: info.preset,
+        preset: activationPreset,
         defaults: defaults.activation,
       })
   const effectiveTiers = {}

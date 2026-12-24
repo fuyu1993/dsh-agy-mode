@@ -532,3 +532,21 @@ test('POST writes session activation, clears it, and persists global/preset defa
     assert.equal(config.defaultPresets, 'ptc')
   }, { ctx, configBridge: bridge })
 })
+
+test('GET resolves a child session activation from the task root preset (ARCH-03)', async () => {
+  const config = { enabledByDefault: false, defaultPresets: 'standard' }
+  const runtimeState = createRuntimeState()
+  const sessions = new Map([
+    ['sess-root', { header: { id: 'sess-root', agentPreset: 'standard' }, snapshotEvents: () => [] }],
+    ['sess-child', { header: { id: 'sess-child', parentSession: 'sess-root' }, snapshotEvents: () => [] }],
+  ])
+  const ctx = { get: name => (name === 'sessions' ? { get: id => sessions.get(id) } : undefined) }
+  const bridge = makeBridge(config, runtimeState)
+  await withServer(async ({ base }) => {
+    const child = await (await fetch(`${base}/config?sessionId=sess-child`)).json()
+    assert.equal(child.rootId, 'sess-root')
+    assert.equal(child.preset, undefined, 'the child has no recorded preset of its own')
+    assert.equal(child.active, true)
+    assert.equal(child.activeSource, 'preset-default')
+  }, { ctx, configBridge: bridge })
+})
