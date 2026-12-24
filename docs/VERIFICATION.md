@@ -214,7 +214,7 @@
 
 **未在 v1.1.0 真机完成的项（按路线图顺延到 v1.1.2 的 `QA-01` / `QA-02`）：** Standard / PTC / Creator / Minimal 四种模式在真实桌面 GUI 中逐项的截图冒烟（胶囊启停、插件页与弹窗新控件、`/agy`、编排面板与重启恢复）；真实 `agy` + 真实模型长对话的端到端任务回归；DSH 0.2.x 真机（本机仅有 0.3.0-rc.4）；Windows / Linux 实机。上述四模式冒烟是真实 Host 服务层面的验证（隔离 `DSH_HOME` 的真实 `dsh --profile web` 进程），不替代桌面 GUI 截图冒烟。
 
-### v1.2.0 DSH 0.4 冒烟
+### v1.1.0 DSH 0.4 冒烟
 
 DSH `0.4.0-alpha.1` 真机加载/重载与跨模式冒烟（`QA-06`），随后在 `0.3.0-rc.4` 上跑同一套检查作为兼容性回归。验证环境：macOS arm64（`darwin-arm64`）、Node `v22.23.1`（DSH 桌面版自带 `v24.22.3` 用于跑 0.3 CLI，见下）、DSH **`0.4.0-alpha.1`**（桌面版，`dsh` 在 `PATH`）与 **`0.3.0-rc.4`**（`npm --cache /tmp/agycache install @deepseek-ai/dsh@0.3.0-rc.4 --prefix …` 装进临时前缀），包版本 `dsh-agy-mode@1.1.0`，`engines.dsh` 为 `>=0.2.3-alpha.3 <0.5.0-0`。
 

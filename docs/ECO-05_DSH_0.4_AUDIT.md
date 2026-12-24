@@ -275,7 +275,7 @@ boot.evaluatePluginCompatibility(manifest) // => undefined（= 兼容，无 issu
 | `test/orchestration-http.test.js`（新增 2 项） | 非 owner Peer → 403 且**不执行控制动作**（`runtimeState.controls.interrupt` 未调用）；owner Peer → 200 且动作执行 | 回归守卫 |
 | `test/dsh-compat.test.js`（改写） | 14 个用例 / 13 组守卫：① 随包源码（**从 `package.json#files` 动态推导**）不得出现 10 个已移除接口；② 推导本身正确 + `cordis.patch.yml` / `package.json` 确被扫描（补丁级移除项只有扫这里才拦得住）；③ **先剥注释再匹配**，并用合成样本证明注释不触发、代码命中仍触发、字符串与含 `//` 的正则不被误删；④ **第二轮复核的 7 个边界反例逐条回归**（模板插值内注释 / `return /foo[/*]bar/` / `/[//]/` / YAML 块标量里的 `#` / `don't` 撇号 / 正则内 `)` 提前闭括号 / 字符串里的假 `.on(`），命中与不命中两个方向都断言；⑤ 关键字表本身被钉住（`return|throw|case|in|of|typeof|void|delete|yield|await` 后可起正则、`}` 后可起正则、标识符与 `)` `]` 后按除法）；⑥ 剥离后 15 个随包 `.js` 一律等长、可被 `vm.SourceTextModule` 解析，且导出 / `ctx.on` / `ctx.tools.register` 计数 0 丢失；⑦ 真正 semver 边界（0.2.3-alpha.3 / 0.3.0-rc.4 / 0.4.0-alpha.1 / 0.4.0 / 0.4.99 通过，0.2.3-alpha.2 / 0.5.0-0 / 0.5.0-alpha.0 / 0.5.0 / 1.0.0 拒绝，并钉住比较器本身）；⑧ README 与 DETAIL 引用同一区间；⑨ 路由 `auth` 只允许缺省或 `'required'`，禁止 `'anonymous'`/`'deny'`；⑩ 关联服务键不得写成字符串点号形式（`ctx.get('connection')` 不匹配、属性访问不匹配）；⑪ `ctx.on`/`ctx.once` 第三参不得是布尔；⑫ 不得触 workspace 移除面（`workspaceRegistry`/`Workspace.path`/`IWorkspaces`/`useWorkspaces`/`workspace/follow`）；⑬ 无 peer 时仍只服务回环 + owner 闸门的正/负断言 | 回归守卫 |
 | `README.md:93` | 兼容范围表述：新区间 + 门禁比较方式 + `-0` 哨兵语义 + 指向本审计 | 文档 |
-| `docs/DETAIL.md:28`、`:63` | 兼容范围表述 + 新增「DSH 0.4 复核（v1.2.0）」一条，记录注释订正、owner 闸门与 FIX-10 收敛 | 文档 |
+| `docs/DETAIL.md:28`、`:63` | 兼容范围表述 + 新增「DSH 0.4 复核（v1.1.0）」一条，记录注释订正、owner 闸门与 FIX-10 收敛 | 文档 |
 | `docs/VERIFICATION.md:246`、`:259`、`:267` | C6 第 3 行 `false/preset-default` → `false/global-default`；预设注册表「0.4 才异步 / 包改名」订正为两版一致、两包并存；远程配对的未覆盖说明改为「owner 闸门已落地，但仍未在真实远程配对下验证」 | 文档 |
 
 本轮**实际改动范围**见上表；`docs/ROADMAP.md`、`ds_ROADMAP.md`、`package.json` 的 `version`、`node_modules` 未改动（`scripts/` 下只新增了 `smoke-dsh04/`，`release.sh` 未改）。
@@ -283,7 +283,7 @@ boot.evaluatePluginCompatibility(manifest) // => undefined（= 兼容，无 issu
 ## 八、风险与交接
 
 1. **`V1.1.1-FIX-10`（非 owner Peer 与远程配对）**：真实存在但**不是 0.4 回归**，自 `0.2.2-rc.2` 起就有；桌面/回环场景不受影响。修法已更正为：**消费 handler 第 3 参 `peer`，校验 `peer?.principal?.kind === 'owner'`**（owner 无论是否回环都放行，非 owner 403），**不要**再自己判 `remoteAddress`，**也不要**调 `ctx.get('connection').admit(request)` —— Host 已在调用 handler 前跑完 `webserver/authorize`，重跑是重复认证，且 `admit()` 同样可能返回非 owner Peer。owner 闸门本轮已落进代码，FIX-10 剩余部分是「非 owner 的远程策略」与真实远程配对下的真机验证。守卫测试现在锁的是「`auth` 只允许缺省或 `'required'`」（`'anonymous'`/`'deny'` 被拒），不再锁「必须完全不声明 `auth`」，与 DSH 第一方显式写 `required` 的惯例一致。
-2. **0.3.0-rc.4 已由 QA-06 经临时前缀实测**：`npm --cache /tmp/agycache install @deepseek-ai/dsh@0.3.0-rc.4 --prefix /tmp/…` 装进临时前缀后，用同一套冒烟脚本跑出 **20/20 通过**（详见 `docs/VERIFICATION.md` 的「v1.2.0 DSH 0.4 冒烟」一节；本机 `app.asar` 里装的仍是 0.4.0-alpha.1）。因此本文件里凡标注 0.3.0-rc.4 的结论，除源码与升级指南外，还有一次真机回归作为背书。
+2. **0.3.0-rc.4 已由 QA-06 经临时前缀实测**：`npm --cache /tmp/agycache install @deepseek-ai/dsh@0.3.0-rc.4 --prefix /tmp/…` 装进临时前缀后，用同一套冒烟脚本跑出 **20/20 通过**（详见 `docs/VERIFICATION.md` 的「v1.1.0 DSH 0.4 冒烟」一节；本机 `app.asar` 里装的仍是 0.4.0-alpha.1）。因此本文件里凡标注 0.3.0-rc.4 的结论，除源码与升级指南外，还有一次真机回归作为背书。
 3. **注释里的版本号有坑**：指南索引那句「vT is the release being left」与实证不符（第三节）。以后引用具体版本时，以「在已安装版本里能否查到该实现」为准，不要按索引那句字面推。
 4. **鉴权依赖宿主页面已认证**：若某部署只挂 token provider 而页面尚未完成 cookie 交换，Host 会直接 401/503 —— 这是 Host 层行为，不是插件回归；排查时先看 `webserver/authorize` 的返回值，而不是插件日志。
 5. **`agy models` 目录与 pi-ai 目录无关**（A7）：0.4 的模型目录变更不会影响三档模型的可选值，但如果 `agy` CLI 自身升级改了 id，那是另一条链路，需单独回归。

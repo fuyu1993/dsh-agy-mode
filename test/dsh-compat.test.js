@@ -46,7 +46,7 @@ const SHIPPED_SOURCES = shippedSourcesFrom(MANIFEST)
 /**
  * Interfaces DSH removed by 0.4.0-alpha.1 that this plugin must not reach for.
  *
- * The list is the outcome of the v1.2.0 audit (`docs/ECO-05_DSH_0.4_AUDIT.md`):
+ * The list is the outcome of the DSH 0.4 audit shipped in v1.1.0 (`docs/ECO-05_DSH_0.4_AUDIT.md`):
  * each entry names the upgrade-guide item that removed it, so a future
  * reintroduction fails here with a pointer to the reason instead of loading and
  * failing at runtime. `outputSchema` and `structured` are deliberately distinct:
