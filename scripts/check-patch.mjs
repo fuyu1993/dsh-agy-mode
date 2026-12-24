@@ -56,7 +56,7 @@ function scalar(raw) {
  * a narrow indented list, and a dependency would defeat the zero-install guard.
  *
  * @param yamlText - contents of `cordis.patch.yml`.
- * @returns `{ rows, insertIndent, hasInsert }`.
+ * @returns `{ rows, hasInsert }`.
  */
 export function parsePatchRows(yamlText) {
   const lines = String(yamlText ?? '').split(/\r?\n/)

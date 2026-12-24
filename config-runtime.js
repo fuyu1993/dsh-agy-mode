@@ -541,13 +541,15 @@ export function mountConfig(ctx, config = {}, options = {}) {
 
   /**
    * Keep an active session active when the user switches the host preset of
-   * a still-blank session (ARCH-03 acceptance: Standard → PTC must not lose
-   * activation, routes, budget or gate).
+   * a session that already has work, or of a legacy `agy` session (ARCH-03
+   * acceptance: Standard → PTC must not lose activation, routes, budget or
+   * gate).
    *
    * A session activated only by the preset-default allow-list would otherwise
    * flip off when its preset moves to one not on the list. When that exact
    * transition happens we pin the session with an explicit `true` override;
-   * an explicit session switch (either value) is never touched.
+   * an explicit session switch (either value) is never touched. A still-blank
+   * session instead follows the newly selected preset.
    */
   const presetBeforeSelection = (session, newPreset) => {
     const headerPreset = session?.header?.agentPreset
@@ -594,6 +596,9 @@ export function mountConfig(ctx, config = {}, options = {}) {
       if (event?.type !== 'agent-preset/selected') return
       const newPreset = event.data?.agentPreset
       if (typeof newPreset !== 'string' || newPreset.length === 0) return
+      // A subagent's preset selection must never rewrite its task root's
+      // activation; reject it before any session-service lookup can fail.
+      if (session?.header?.parentSession !== undefined) return
       const eventSessionId = session?.id ?? session?.header?.id
       let rootSession = session
       let rootId = session?.id ?? session?.header?.id

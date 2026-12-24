@@ -2503,3 +2503,432 @@ test('config store reloads a cached session after a global save invalidates it (
     else globalThis.fetch = prevFetch
   }
 })
+
+test('refreshing an idle snapshot channel drops its stale inactive snapshot (ARCH-06)', async () => {
+  const tick = () => new Promise(resolve => setImmediate(resolve))
+  const { definition, seedRequire } = loadBundle()
+  const ctx = {
+    effect(fn) { fn(); return () => {} },
+    locale: { register: () => {}, bind: () => (key => key) },
+    configForms: { get: () => ({ getSnapshot: () => ({}), subscribe: () => () => {} }) },
+    slots: { inject: (_n, fn) => fn(), register: () => () => {} },
+  }
+  const bundle = definition.factory(seedRequire, ctx)
+  bundle.apply(ctx)
+  const hub = bundle.internals.snapshotHub
+  assert.ok(hub)
+  let active = false
+  const prevFetch = globalThis.fetch
+  globalThis.fetch = async (url) => {
+    const sid = /sessionId=([^&]+)/.exec(String(url))?.[1] ?? 'unknown'
+    return {
+      status: 200,
+      ok: true,
+      headers: { get: () => 'application/json' },
+      json: async () => ({
+        sessionId: sid,
+        active,
+        revision: `${active ? 'a' : 'b'}-${Date.now()}`,
+        live: { status: 'idle' },
+        seats: [],
+        steps: [],
+        calls: [],
+        reviewHistory: [],
+        derived: { calls: false, reviews: false, plan: false, gate: false },
+        updatedAt: 1,
+      }),
+    }
+  }
+  try {
+    const first = []
+    const detach = hub.attach('s-stale', true, data => first.push(data))
+    for (let i = 0; i < 6; i += 1) await tick()
+    assert.equal(first.at(-1)?.snapshot?.active, false)
+    detach()
+    assert.equal(hub.peek('s-stale')?.snapshot?.active, false, 'the idle channel keeps its cached answer')
+
+    active = true
+    hub.refresh('s-stale')
+    assert.equal(hub.peek('s-stale'), undefined,
+      'refresh must drop an idle channel instead of keeping a stale snapshot')
+
+    const second = []
+    const detach2 = hub.attach('s-stale', true, data => second.push(data))
+    for (let i = 0; i < 6; i += 1) await tick()
+    assert.equal(second.at(-1)?.snapshot?.active, true,
+      'a reopened panel must load the fresh active snapshot')
+    detach2()
+    hub.refreshAll()
+    assert.equal(hub.peek('s-stale'), undefined, 'refreshAll also drops idle channels')
+  } finally {
+    if (prevFetch === undefined) delete globalThis.fetch
+    else globalThis.fetch = prevFetch
+  }
+})
+
+test('config store ignores a superseded response when forced loads overlap (ARCH-06)', async () => {
+  const { definition, seedRequire } = loadBundle()
+  const made = definition.factory(seedRequire, {
+    effect(fn) { fn(); return () => {} },
+    locale: { register: () => {}, bind: () => (key => key) },
+    configForms: { get: () => ({ getSnapshot: () => ({}), subscribe: () => () => {} }) },
+    slots: { inject: (_n, fn) => fn(), register: () => () => {} },
+  })
+  const store = made.internals.createConfigStore({})
+  const resolvers = []
+  const prevFetch = globalThis.fetch
+  globalThis.fetch = () => new Promise(resolve => resolvers.push(resolve))
+  try {
+    const first = store.load('s-seq', true)
+    const second = store.load('s-seq', true)
+    assert.equal(resolvers.length, 2)
+    const response = nonce => ({
+      ok: true,
+      status: 200,
+      headers: { get: () => 'application/json' },
+      json: async () => ({ nonce }),
+    })
+    resolvers[1](response(2))
+    await second
+    resolvers[0](response(1))
+    await first
+    assert.equal(store.peek('s-seq').nonce, 2,
+      'a late older response must not overwrite the newer cache')
+  } finally {
+    if (prevFetch === undefined) delete globalThis.fetch
+    else globalThis.fetch = prevFetch
+  }
+})
+
+test('a mounted capsule refetches itself after a global save clears its cache (ARCH-06)', async () => {
+  const tick = () => new Promise(resolve => setImmediate(resolve))
+  const { definition, customRequire, shim } = loadBundleWithHooks()
+  const registered = []
+  const ctx = {
+    effect(fn) { fn(); return () => {} },
+    inject: (services, fn) => { if (services.includes('commandUi')) fn({ get: () => undefined, effect: f => f() }) },
+    get: () => undefined,
+    locale: { register: () => {}, bind: () => (key => key) },
+    configForms: { get: () => ({ getSnapshot: () => ({}), subscribe: () => () => {} }) },
+    slots: { inject: (_n, fn) => fn(), register: (config, component) => { registered.push({ ...config, component }); return () => {} } },
+  }
+  const bundle = definition.factory(customRequire, ctx)
+  bundle.apply(ctx)
+  const store = bundle.internals.configStore
+  assert.ok(store)
+  const hero = registered.find(entry => entry.name === 'conversation.hero.options')
+  assert.ok(hero)
+  const payload = {
+    ok: true,
+    active: true,
+    activeSource: 'session',
+    preset: 'standard',
+    isBlank: false,
+    rootId: 's-reload',
+    writable: true,
+    defaults: {
+      tiers: {},
+      delegation: { allow: true, maxChildren: 2, maxDepth: 1 },
+      behavior: {},
+      activation: { enabledByDefault: false, defaultPresets: [] },
+    },
+    session: { hasRoutes: false, routes: null, hasBudget: false, budget: null, activeOverride: true },
+    effective: {
+      tiers: {
+        plan: { model: 'm-plan', effort: 'high', enabled: true },
+        consult: { model: 'm-consult', effort: 'low', enabled: true },
+        review: { model: 'm-review', effort: 'high', enabled: true },
+      },
+      delegation: { allow: true, maxChildren: 2, maxDepth: 1 },
+      behavior: { skipStartupQuestions: true, interruptOnUserMessage: true },
+    },
+    catalog: [],
+    catalogAt: '',
+    efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+  }
+  let gets = 0
+  const prevFetch = globalThis.fetch
+  globalThis.fetch = async (url, options = {}) => {
+    if (String(url).includes('/config') && options.method !== 'POST') gets += 1
+    return { ok: true, status: 200, headers: { get: () => 'application/json' }, json: async () => payload }
+  }
+  const collect = () => {
+    shim.begin()
+    const out = { buttons: [], texts: [] }
+    const walk = (node) => {
+      if (node === null || node === undefined || typeof node !== 'object') {
+        if (typeof node === 'string' || typeof node === 'number') out.texts.push(String(node))
+        return
+      }
+      if (Array.isArray(node)) { node.forEach(walk); return }
+      if (typeof node.type === 'function') { walk(node.type({ ...node.props })); return }
+      if (node.props?.type === 'button') out.buttons.push(node)
+      if (typeof node.props?.className === 'string') out.texts.push(node.props.className)
+      walk(node.children)
+    }
+    walk(hero.component({ sessionId: 's-reload' }))
+    return out
+  }
+  try {
+    await store.load('s-reload')
+    assert.equal(gets, 1)
+    await store.save({ scope: 'global', active: true })
+    assert.equal(store.peek('s-reload'), undefined)
+
+    collect()
+    for (let i = 0; i < 6; i += 1) await tick()
+    const after = collect()
+    assert.equal(gets, 2, 'the mounted capsule must refetch its dropped cache entry')
+    assert.ok(after.buttons.some(button => String(button.props?.className).includes('agy-pill-on')),
+      'the capsule returns after the reload')
+  } finally {
+    shim.unmountAll()
+    if (prevFetch === undefined) delete globalThis.fetch
+    else globalThis.fetch = prevFetch
+  }
+})
+
+test('a stale inactive snapshot cannot auto-close a panel whose config says active (ARCH-06)', async () => {
+  const tick = () => new Promise(resolve => setImmediate(resolve))
+  const { definition, customRequire, shim } = loadBundleWithHooks()
+  const registered = []
+  const tabs = []
+  const ctx = makeCtxWithSidebar({ registered, tabs })
+  const bundle = definition.factory(customRequire, ctx)
+  bundle.apply(ctx)
+  const store = bundle.internals.configStore
+  const hub = bundle.internals.snapshotHub
+  assert.ok(store && hub)
+  const Body = registered.find(entry => entry.name === 'sidebar.right.pane.tab')?.component
+  assert.ok(Body)
+  let snapshotActive = false
+  const prevFetch = globalThis.fetch
+  globalThis.fetch = async (url) => {
+    if (String(url).includes('/orchestration')) {
+      return {
+        ok: true,
+        status: 200,
+        headers: { get: () => 'application/json' },
+        json: async () => ({
+          sessionId: 's-stale',
+          active: snapshotActive,
+          revision: `${snapshotActive ? 'a' : 'b'}-1`,
+          live: { status: 'idle' },
+          seats: [],
+          steps: [],
+          calls: [],
+          reviewHistory: [],
+          derived: { calls: false, reviews: false, plan: false, gate: false },
+          updatedAt: 1,
+        }),
+      }
+    }
+    return {
+      ok: true,
+      status: 200,
+      headers: { get: () => 'application/json' },
+      json: async () => ({ ok: true, active: true }),
+    }
+  }
+  try {
+    await store.load('s-stale')
+    assert.equal(store.peek('s-stale')?.active, true)
+    // Prime an idle hub channel with the old inactive answer.
+    const detach = hub.attach('s-stale', true, () => {})
+    for (let i = 0; i < 6; i += 1) await tick()
+    assert.equal(hub.peek('s-stale')?.snapshot?.active, false)
+    detach()
+
+    snapshotActive = true
+    let closes = 0
+    const tab = { visible: true, actions: { close: () => { closes += 1 } } }
+    const render = () => {
+      shim.begin()
+      const pageEl = Body({ sessionId: 's-stale', visible: true, tab })
+      assert.equal(typeof pageEl.type, 'function')
+      return pageEl.type({ ...pageEl.props })
+    }
+    render()
+    for (let i = 0; i < 8; i += 1) await tick()
+    const tree = render()
+    assert.equal(closes, 0, 'a known-active config must veto the stale-snapshot auto-close')
+    assert.equal(collectTexts(tree).includes('orchInactiveMode'), false)
+    assert.equal(hub.peek('s-stale')?.snapshot?.active, true, 'the reopened panel refreshes to the live answer')
+  } finally {
+    shim.unmountAll()
+    if (prevFetch === undefined) delete globalThis.fetch
+    else globalThis.fetch = prevFetch
+  }
+})
+
+test('plugin form changes refresh cached configs and invalidate idle snapshots (ARCH-06)', async () => {
+  const tick = () => new Promise(resolve => setImmediate(resolve))
+  const { definition, seedRequire } = loadBundle()
+  let formListener
+  const ctx = {
+    effect(fn) { fn(); return () => {} },
+    locale: { register: () => {}, bind: () => (key => key) },
+    configForms: {
+      get: () => ({
+        getSnapshot: () => ({}),
+        subscribe: (listener) => { formListener = listener; return () => {} },
+      }),
+    },
+    slots: { inject: (_n, fn) => fn(), register: () => () => {} },
+  }
+  const bundle = definition.factory(seedRequire, ctx)
+  bundle.apply(ctx)
+  assert.equal(typeof formListener, 'function', 'apply must subscribe to the plugin form')
+  const store = bundle.internals.configStore
+  const hub = bundle.internals.snapshotHub
+  let gets = 0
+  const prevFetch = globalThis.fetch
+  globalThis.fetch = async (url) => {
+    if (String(url).includes('/orchestration')) {
+      return {
+        ok: true,
+        status: 200,
+        headers: { get: () => 'application/json' },
+        json: async () => ({
+          sessionId: 's-form',
+          active: false,
+          revision: 'b-1',
+          live: { status: 'idle' },
+          seats: [],
+          steps: [],
+          calls: [],
+          reviewHistory: [],
+          derived: { calls: false, reviews: false, plan: false, gate: false },
+          updatedAt: 1,
+        }),
+      }
+    }
+    gets += 1
+    return {
+      ok: true,
+      status: 200,
+      headers: { get: () => 'application/json' },
+      json: async () => ({ ok: true, active: false, nonce: gets }),
+    }
+  }
+  try {
+    await store.load('s-form')
+    assert.equal(gets, 1)
+    const detach = hub.attach('s-form', true, () => {})
+    for (let i = 0; i < 6; i += 1) await tick()
+    detach()
+    assert.ok(hub.peek('s-form'), 'the idle channel is cached')
+
+    formListener()
+    for (let i = 0; i < 6; i += 1) await tick()
+    assert.equal(gets, 2, 'a form change must refetch cached session configs')
+    assert.equal(hub.peek('s-form'), undefined, 'a form change must drop idle snapshot channels')
+  } finally {
+    if (prevFetch === undefined) delete globalThis.fetch
+    else globalThis.fetch = prevFetch
+  }
+})
+
+test('the quick dialog can clear an explicit session activation override (ARCH-06)', async () => {
+  const tick = () => new Promise(resolve => setImmediate(resolve))
+  const { definition, customRequire, shim } = loadBundleWithHooks({
+    document: { addEventListener() {}, removeEventListener() {} },
+  })
+  const registered = []
+  const payload = {
+    ok: true,
+    active: true,
+    activeSource: 'session',
+    preset: 'standard',
+    isBlank: false,
+    rootId: 's-clear',
+    writable: true,
+    defaults: {
+      tiers: {},
+      delegation: { allow: true, maxChildren: 2, maxDepth: 1 },
+      behavior: {},
+      activation: { enabledByDefault: false, defaultPresets: [] },
+    },
+    session: { hasRoutes: false, routes: null, hasBudget: false, budget: null, activeOverride: true },
+    effective: {
+      tiers: {
+        plan: { model: 'm-plan', effort: 'high', enabled: true },
+        consult: { model: 'm-consult', effort: 'low', enabled: true },
+        review: { model: 'm-review', effort: 'high', enabled: true },
+      },
+      delegation: { allow: true, maxChildren: 2, maxDepth: 1 },
+      behavior: { skipStartupQuestions: true, interruptOnUserMessage: true },
+    },
+    catalog: [],
+    catalogAt: '',
+    efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+  }
+  const savedBodies = []
+  const prevFetch = globalThis.fetch
+  globalThis.fetch = async (url, options = {}) => {
+    if (String(url).includes('/config') && options.method === 'POST') {
+      savedBodies.push(JSON.parse(options.body))
+      return {
+        ok: true,
+        status: 200,
+        headers: { get: () => 'application/json' },
+        json: async () => ({
+          ...payload,
+          activeSource: 'global-default',
+          session: { ...payload.session, activeOverride: null },
+        }),
+      }
+    }
+    return { ok: true, status: 200, headers: { get: () => 'application/json' }, json: async () => payload }
+  }
+  try {
+    const ctx = {
+      effect(fn) { fn(); return () => {} },
+      inject: (services, fn) => { if (services.includes('commandUi')) fn({ get: () => undefined, effect: f => f() }) },
+      get: () => undefined,
+      locale: { register: () => {}, bind: () => (key => key) },
+      configForms: { get: () => ({ getSnapshot: () => ({}), subscribe: () => () => {} }) },
+      slots: { inject: (_n, fn) => fn(), register: (config, component) => { registered.push({ ...config, component }); return () => {} } },
+    }
+    const bundle = definition.factory(customRequire, ctx)
+    bundle.apply(ctx)
+    const store = bundle.internals.configStore
+    const hero = registered.find(entry => entry.name === 'conversation.hero.options')
+    assert.ok(hero)
+    const textOf = (node) => {
+      if (typeof node === 'string' || typeof node === 'number') return String(node)
+      if (Array.isArray(node)) return node.map(textOf).join('')
+      if (node !== null && typeof node === 'object') return (node.children ?? []).map(textOf).join('')
+      return ''
+    }
+    const collect = () => {
+      shim.begin()
+      const out = { buttons: [] }
+      const walk = (node) => {
+        if (node === null || node === undefined || typeof node !== 'object') return
+        if (Array.isArray(node)) { node.forEach(walk); return }
+        if (typeof node.type === 'function') { walk(node.type({ ...node.props })); return }
+        if (node.props?.type === 'button') out.buttons.push(node)
+        walk(node.children)
+      }
+      walk(hero.component({ sessionId: 's-clear' }))
+      return out
+    }
+
+    await store.load('s-clear')
+    collect() // mount the hero dialog host so openDialog can hand it the dialog
+    store.openDialog('s-clear')
+    let clear
+    for (let i = 0; i < 8 && clear === undefined; i += 1) {
+      await tick()
+      clear = collect().buttons.find(button => textOf(button) === 'activeClearOverride')
+    }
+    assert.ok(clear, 'the dialog must offer the clear-override action')
+    await clear.props.onClick()
+    assert.deepEqual(savedBodies.at(-1), { sessionId: 's-clear', scope: 'session', clearActive: true })
+  } finally {
+    shim.unmountAll()
+    if (prevFetch === undefined) delete globalThis.fetch
+    else globalThis.fetch = prevFetch
+  }
+})

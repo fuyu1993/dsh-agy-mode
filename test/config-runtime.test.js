@@ -328,7 +328,9 @@ test('a child session preset event does not pin the task root activation (ARCH-0
   const root = {
     id: 'root-child',
     header: { id: 'root-child', agentPreset: 'standard' },
-    snapshotEvents: () => [],
+    // The root already has work, so only the child-event guard keeps its
+    // activation from being pinned by the child's preset selection.
+    snapshotEvents: () => [{ type: 'user/message', data: {} }],
   }
   const child = {
     id: 'child-child',

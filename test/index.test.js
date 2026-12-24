@@ -4292,6 +4292,13 @@ test('prompt contexts gate on scope/session when the assembly omits agent (ARCH-
   assert.equal(provider({ scope: root.agent }), '')
   assert.equal(provider({ session: root.agent.session }), '')
   assert.equal(collaboration.text({ agent: null, scope: 'unknown' }), '')
+  assert.equal(collaboration.text({ agent: undefined }), '',
+    'an explicit undefined agent is not the empty registry-only context')
+  assert.equal(collaboration.text({ cwd: '/repo' }), '',
+    'a non-empty context without a usable identity fails closed')
+  assert.equal(provider({ agent: undefined }), '')
+  assert.equal(collaboration.text({ session: { header: {} } }), '',
+    'a session without an id cannot prove activation')
 
   runtimeState.setActivation('root-scope-gate', true)
   assert.match(collaboration.text({ scope: root.agent }), /layered on top of the current Agent mode/)

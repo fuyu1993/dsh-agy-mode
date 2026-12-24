@@ -2157,17 +2157,18 @@ export function apply(ctx, config = {}) {
       const session = assemblyContext?.session
       if (session !== undefined && session !== null && typeof session === 'object') {
         try {
-          return sessionIsActive(rootIdByHeaders(session), { session })
+          const rootId = rootIdByHeaders(session)
+          if (typeof rootId !== 'string' || rootId.length === 0) return false
+          return sessionIsActive(rootId, { session })
         } catch {
           return false
         }
       }
-      // An empty context (`{}`) is the same registry-only preview as no
-      // argument; a context that names an identity but gives us no usable
-      // agent/session fails closed.
-      if (assemblyContext.agent === undefined
-        && assemblyContext.session === undefined
-        && assemblyContext.scope === undefined) return true
+      // Only a truly empty context (`{}`) is the same registry-only preview
+      // as no argument. A context carrying any field but no usable identity
+      // (for example `{ agent: undefined }` or `{ cwd: '/repo' }`) fails closed.
+      if (typeof assemblyContext === 'object' && assemblyContext !== null
+        && Object.keys(assemblyContext).length === 0) return true
       return false
     }
     const disposeVar = systemPrompt.variable('agy_startup_policy', (assemblyContext) => {
@@ -2270,7 +2271,7 @@ export function apply(ctx, config = {}) {
   // the root task dirty too.
   ctx.effect(() => ctx.on('tools/execute', async (execution, next) => {
     const agent = execution.agent
-    if (agent === undefined) return next()
+    if (agent === undefined || agent === null) return next()
     const rootId = rootIdOf(agent)
     // ARCH-05: an inactive session is completely untouched — no cwd
     // canonicalization, baseline capture or git/fs fingerprint sampling.

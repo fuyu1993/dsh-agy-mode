@@ -86,6 +86,8 @@ window.__ModuleLoader__.load({
      * sharing without driving React.
      */
     let snapshotHub
+    /** Live config store created by `apply`, exposed for the hook-level tests. */
+    let configStore
 
     /** Right-sidebar page identity for the orchestration panel. */
     const ORCH_TAB_ID = 'dsh-agy-mode/orchestration'
@@ -2049,6 +2051,8 @@ window.__ModuleLoader__.load({
     function createConfigStore(ctx) {
       const cache = new Map()
       const inflight = new Map()
+      /** Monotonic per-key load sequence: a stale response must not overwrite a newer one. */
+      const loadSeq = new Map()
       const listeners = new Set()
       let dialogState = { open: false, sessionId: undefined, hostId: undefined }
       /** Host ids currently mounted, so the dialog can be handed to one that is. */
@@ -2070,12 +2074,15 @@ window.__ModuleLoader__.load({
         const key = keyOf(sessionId)
         if (!force && cache.has(key)) return cache.get(key)
         if (!force && inflight.has(key)) return inflight.get(key)
+        const seq = (loadSeq.get(key) ?? 0) + 1
+        loadSeq.set(key, seq)
         const pending = fetchConfig(sessionId).then((data) => {
+          if (loadSeq.get(key) !== seq) return cache.get(key)
           cache.set(key, data)
           notify()
           return data
         }).catch(() => cache.get(key)).finally(() => {
-          inflight.delete(key)
+          if (loadSeq.get(key) === seq) inflight.delete(key)
         })
         inflight.set(key, pending)
         return pending
@@ -2255,6 +2262,7 @@ window.__ModuleLoader__.load({
         // A getter, not a snapshot: the hub is created later in `apply`'s setup
         // and this object literal is evaluated first.
         get snapshotHub() { return snapshotHub },
+        get configStore() { return configStore },
       },
 
       apply(ctx) {
@@ -2262,14 +2270,19 @@ window.__ModuleLoader__.load({
         const t = ctx.locale.bind(NS)
 
         const form = ctx.configForms.get(ENTRY_ID)
-        const configStore = createConfigStore(ctx)
+        configStore = createConfigStore(ctx)
 
         // The Plugins page writes volatile fields through the settings form,
         // not the HTTP config route. Refresh cached session snapshots when that
         // form changes so capsules and /agy follow the new activation policy.
         ctx.effect(() => {
           if (form === undefined || typeof form.subscribe !== 'function') return () => {}
-          return form.subscribe(() => configStore.refreshAll())
+          return form.subscribe(() => {
+            configStore.refreshAll()
+            // A global default change also invalidates live orchestration
+            // snapshots (and any idle channel that cached the old answer).
+            snapshotHub?.refreshAll?.()
+          })
         }, 'agy-mode: config-form-sync')
 
         // React immediately when the user switches agent presets in the hero or session.
@@ -2301,15 +2314,15 @@ window.__ModuleLoader__.load({
           return ver
         }
 
-        function useConfigState(sessionId) {
-          useStoreVersion(configStore)
-          const state = configStore.peek(sessionId)
+        function useConfigState(sessionId, store = configStore) {
+          useStoreVersion(store)
+          const state = store.peek(sessionId)
           useEffect(() => {
             // A global save (or a form-driven default change) can invalidate
             // this session's cache while the pill stays mounted. Refetch when
             // the entry is gone instead of rendering null forever.
-            if (state === undefined) void configStore.load(sessionId, false)
-          }, [sessionId, state])
+            if (state === undefined) void store.load(sessionId, false)
+          }, [sessionId, state, store])
           return state
         }
 
@@ -3834,6 +3847,14 @@ window.__ModuleLoader__.load({
             refresh(sessionId) {
               const channel = typeof sessionId === 'string' ? channels.get(sessionId) : undefined
               if (channel === undefined) return
+              if (channel.subscribers.size === 0) {
+                // An idle channel keeps a stale snapshot. Drop it so the next
+                // open starts from a fresh load instead of auto-closing on
+                // yesterday's `active: false`.
+                abortInFlight(channel)
+                channels.delete(sessionId)
+                return
+              }
               // A manual control changed the task, so the cached revision is
               // stale by definition: ask for a full payload.
               channel.revision = undefined
@@ -3842,8 +3863,12 @@ window.__ModuleLoader__.load({
             },
             /** Force every live channel to reload (a global activation change). */
             refreshAll() {
-              for (const channel of channels.values()) {
-                if (channel.subscribers.size === 0) continue
+              for (const [sessionId, channel] of [...channels.entries()]) {
+                if (channel.subscribers.size === 0) {
+                  abortInFlight(channel)
+                  channels.delete(sessionId)
+                  continue
+                }
                 channel.revision = undefined
                 stopTimer(channel)
                 void load(channel)
@@ -3888,7 +3913,7 @@ window.__ModuleLoader__.load({
         function OrchestrationPage({ store, sessionId, visible, tab }) {
           // The config route is the cheapest way to know whether collaboration
           // is active; the snapshot carries the same answer after a round trip.
-          const configState = useConfigState(sessionId)
+          const configState = useConfigState(sessionId, store)
           const [stopPolling, setStopPolling] = useState(false)
           // Activation is orthogonal to the host preset; the snapshot now
           // carries both `active` and whether any history exists. Only a
@@ -3897,7 +3922,10 @@ window.__ModuleLoader__.load({
           const snapshot = data.current ? data.snapshot : undefined
           const snapshotInactive = data.loaded === true && data.current === true
             && snapshot !== null && snapshot !== undefined && snapshot.active === false
-          const inactive = snapshotInactive && !snapshotHasHistory(snapshot)
+          // A stale cached snapshot may still say active:false while the
+          // config store already knows collaboration was turned on. Never
+          // auto-close against a known-active config state.
+          const inactive = snapshotInactive && !snapshotHasHistory(snapshot) && configState?.active !== true
           const live = snapshot?.live?.status === 'running'
           const activeSteps = Array.isArray(snapshot?.steps) && snapshot.steps.some(step => step?.state === 'ACTIVE')
           const [now, setNow] = useState(() => Date.now())
@@ -3948,7 +3976,11 @@ window.__ModuleLoader__.load({
           }, [live, activeSteps])
 
           useEffect(() => {
-            if (!inactive || closedRef.current) return () => {}
+            if (!inactive) {
+              closedRef.current = false
+              return () => {}
+            }
+            if (closedRef.current) return () => {}
             closedRef.current = true
             const close = tab?.actions?.close
             if (typeof close === 'function') close()
@@ -4003,7 +4035,7 @@ window.__ModuleLoader__.load({
 
         /** The header entry that opens the panel; only in an agy task with a sidebar. */
         function OrchestrationEntryButton({ store, sessionId }) {
-          const state = useConfigState(sessionId)
+          const state = useConfigState(sessionId, store)
           if (state?.active !== true || !store.sidebarReady()) return null
           return h('button', {
             type: 'button',
