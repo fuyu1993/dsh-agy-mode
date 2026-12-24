@@ -11,12 +11,16 @@ import { ORCHESTRATION_PATH, createOrchestrationHandler, liveDescendants } from 
  *
  * Only HTTP can prove the things worth proving here: the refusal statuses, the
  * method gate, and that a snapshot is served for a session the host knows.
+ *
+ * `options.peer` is the admitted Peer the Host passes as the handler's third
+ * argument; leaving it undefined reproduces an old Host and a two-argument call.
  */
 async function withServer(fn, options = {}) {
   const ctx = options.ctx ?? makeCtx()
   const configBridge = options.configBridge
+  const peer = options.peer
   const { handler } = createOrchestrationHandler({ ctx, configBridge })
-  const server = createServer((req, res) => { void handler(req, res) })
+  const server = createServer((req, res) => { void handler(req, res, peer) })
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
   const { port } = server.address()
   const base = `http://127.0.0.1:${port}${ORCHESTRATION_PATH}`
@@ -372,6 +376,69 @@ test('an accepted-stalled ruling is visible in the same answer', async () => {
     assert.equal(body.gate.state, 'accepted')
     assert.equal(body.gate.accepted.reason, 'shipping as-is')
   }, { ctx: makeCtx({ sessions }), configBridge: makeBridge(CONFIG, runtimeState) })
+})
+
+test('a non-owner Peer never sees the snapshot or runs a control action', async () => {
+  // The socket is loopback (the reverse-proxy shape) and the Host admitted the
+  // request, so the owner gate is the only thing between a liveshare
+  // `share-viewer` and the panel's interrupt/reset controls.
+  const sessions = new Map([['sess-1', makeSession(EVENTS, { preset: 'agy' })]])
+  const runtimeState = createRuntimeState()
+  const seen = []
+  runtimeState.controls = {
+    interrupt(rootId) {
+      seen.push(['interrupt', rootId])
+      return { interrupted: 1 }
+    },
+  }
+  await withServer(async ({ base }) => {
+    const origin = new URL(base).origin
+    const read = await fetch(`${base}?sessionId=sess-1`)
+    assert.equal(read.status, 403)
+    assert.equal((await read.json()).error, 'unauthorized')
+
+    const action = await fetch(base, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin },
+      body: JSON.stringify({ sessionId: 'sess-1', action: 'interrupt' }),
+    })
+    assert.equal(action.status, 403)
+    assert.deepEqual(seen, [], 'a refused request must not reach the runtime controls')
+  }, {
+    ctx: makeCtx({ sessions }),
+    configBridge: makeBridge(CONFIG, runtimeState),
+    peer: { principal: { kind: 'share-viewer' } },
+  })
+})
+
+test('an owner Peer is served and its control action runs', async () => {
+  const sessions = new Map([['sess-1', makeSession(EVENTS, { preset: 'agy' })]])
+  const runtimeState = createRuntimeState()
+  const seen = []
+  runtimeState.controls = {
+    interrupt(rootId) {
+      seen.push(['interrupt', rootId])
+      return { interrupted: 1 }
+    },
+  }
+  await withServer(async ({ base }) => {
+    const origin = new URL(base).origin
+    const read = await fetch(`${base}?sessionId=sess-1`)
+    assert.equal(read.status, 200)
+    assert.equal((await read.json()).sessionId, 'sess-1')
+
+    const action = await fetch(base, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin },
+      body: JSON.stringify({ sessionId: 'sess-1', action: 'interrupt' }),
+    })
+    assert.equal(action.status, 200)
+    assert.deepEqual(seen, [['interrupt', 'sess-1']])
+  }, {
+    ctx: makeCtx({ sessions }),
+    configBridge: makeBridge(CONFIG, runtimeState),
+    peer: { principal: { kind: 'owner' } },
+  })
 })
 
 test('a control action is refused cross-site, unknown, or without a runtime', async () => {

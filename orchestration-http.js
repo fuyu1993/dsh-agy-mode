@@ -13,13 +13,29 @@
  * out by the planner runtime through `runtimeState.controls`, which is why a Host
  * without that runtime answers "controls unavailable" instead of guessing.
  *
- * Authorisation is this module's job for the same reason it is in
- * `config-http.js`: DSH's web server registers a raw handler and checks nothing
- * itself, so the request is offered to the `connection` service first and only a
- * loopback peer is served when that service is absent. The panel exposes models,
- * prompts (plans) and review findings — nothing that should answer to an
+ * Authorisation follows the same rule as `config-http.js`: DSH's web server
+ * gates a route before the handler runs (`auth` defaults to `'required'`, and
+ * the admitted `Peer` comes from `dsh-client-connection`), so this route also
+ * declares no `auth` field and never `'anonymous'`. The panel exposes models,
+ * prompts (plans) and review findings: nothing that should answer to an
  * unauthenticated remote caller. The POST is also same-origin guarded, because a
  * cross-site form can reach a loopback port.
+ *
+ * That gate has two halves, and the second one is the one 0.4 forced: the Host's
+ * `required` policy proves only that some live Peer sent the request, so the
+ * handler also checks the admitted Peer's principal (`peer?.principal.kind ===
+ * 'owner'`) exactly like DSH's own management routes. Without it a reverse proxy
+ * onto `127.0.0.1` plus a non-owner Peer (liveshare `share-viewer`, a
+ * remote-access policy row) could drive the panel's control actions. Only when
+ * no Peer arrives at all — a Host older than 0.2.2-rc.2, or a two-argument test
+ * call — does the loopback fallback below decide.
+ *
+ * （中文）与 `config-http.js` 同一条规则：不声明 `auth`、不得声明 `anonymous`，
+ * 并且必须校验第 3 参 `peer` —— 非 owner Peer 一律 403，因为 Host 的
+ * `required` 只保证「是任意存活 Peer」，0.4 确实会签发非 owner Peer。只有
+ * `peer === undefined` 时才退回 `rejectionFor` 的回环兜底（旧宿主与单测双参调用）。
+ * 也**不要**再调 `connection.admit(request)`：Host 已在 handler 之前完成认证，
+ * 重复调用既是重复认证，又同样放过非 owner Peer。
  *
  * The handler is a factory over injected services, so tests drive it with a real
  * ephemeral socket and plain session doubles, never the running profile.
@@ -62,7 +78,7 @@ function serviceOf(ctx, name) {
  *
  * @param options - `{ ctx, configBridge }`; the bridge is the same object the
  *   config route uses, so the record, routes and budget are read from one place.
- * @returns an async `(req, res)` handler and its registration data.
+ * @returns an async `(req, res, peer)` handler and its registration data.
  */
 export function createOrchestrationHandler(options) {
   const { ctx, configBridge } = options
@@ -79,9 +95,9 @@ export function createOrchestrationHandler(options) {
     return controls !== undefined && controls !== null && typeof controls === 'object' ? controls : undefined
   }
 
-  const handler = async (req, res) => {
+  const handler = async (req, res, peer) => {
     try {
-      const refusal = rejectionFor(ctx, req)
+      const refusal = rejectionFor(ctx, req, peer)
       if (refusal !== undefined) {
         sendJson(res, refusal, { ok: false, error: 'unauthorized', message: '此请求未被授权 / request not authorized' })
         return

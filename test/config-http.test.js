@@ -12,12 +12,17 @@ import { createConfigHandler, ROUTE_PREFIX, rejectionFor, sameOrigin } from '../
  * A hand-rolled req/res double would be easier, but the things worth testing
  * here are the ones that only exist over HTTP: origin checking, the status a
  * refused request gets, and whether an unread POST body keeps the socket alive.
+ *
+ * `options.peer` is the third argument the Host passes to the handler (the
+ * admitted Peer). Leaving it undefined reproduces a Host older than 0.2.2-rc.2
+ * and the two-argument call every other test here makes.
  */
 async function withServer(fn, options = {}) {
   const ctx = options.ctx ?? { get: () => undefined }
   const configBridge = options.configBridge
+  const peer = options.peer
   const { handler, route } = createConfigHandler({ ctx, configBridge })
-  const server = createServer((req, res) => { void handler(req, res) })
+  const server = createServer((req, res) => { void handler(req, res, peer) })
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
   const { port } = server.address()
   const base = `http://127.0.0.1:${port}${ROUTE_PREFIX}`
@@ -62,7 +67,11 @@ test('the route is registered under the shared prefix', async () => {
 })
 
 test('a rejected request is refused before any data is built', async () => {
-  // The host web server performs no auth of its own, so this is the only gate.
+  // Legacy branch: hosts older than 0.2.2-rc.2 gated the request through
+  // `connection.requestRejection`, so the plugin deferred to its verdict. That
+  // method is gone on every release this package declares (0.4.0-alpha.1
+  // included) and the loopback fallback below is what runs there; this test
+  // keeps the branch honest for an old host that still provides it.
   const ctx = { get: name => (name === 'connection' ? { requestRejection: () => 401 } : undefined) }
   await withServer(async ({ base }) => {
     const response = await fetch(`${base}/config`)
@@ -84,6 +93,72 @@ test('without a connection service only a loopback peer is served', () => {
   // A missing remote address is not evidence of a loopback caller.
   assert.equal(rejectionFor(ctx, {}), 403)
   assert.equal(rejectionFor(ctx, { socket: {} }), 403)
+})
+
+test('an admitted Peer is authorised by its principal, not by the socket address', () => {
+  // The Host ran `webserver/authorize` before calling the handler and passes the
+  // outcome as the third argument. Being authenticated is not being authorised:
+  // `auth: 'required'` only proves that *some* live Peer called, and 0.4 mints
+  // non-owner principals too (liveshare's `share-viewer`, remote-access policy
+  // rows). A loopback socket is exactly what a reverse proxy produces, so it
+  // must not stand in for an owner.
+  const ctx = { get: () => undefined }
+  const owner = { principal: { kind: 'owner' } }
+  const loopback = { socket: { remoteAddress: '127.0.0.1' } }
+  const remote = { socket: { remoteAddress: '10.0.0.5' } }
+
+  // Owner: admitted wherever the Host accepted the request.
+  assert.equal(rejectionFor(ctx, loopback, owner), undefined)
+  assert.equal(rejectionFor(ctx, remote, owner), undefined)
+  assert.equal(rejectionFor(ctx, {}, owner), undefined)
+
+  // Any other principal is refused, including from a loopback socket.
+  assert.equal(rejectionFor(ctx, loopback, { principal: { kind: 'share-viewer' } }), 403)
+  assert.equal(rejectionFor(ctx, remote, { principal: { kind: 'share-viewer' } }), 403)
+  // Fail closed on a Peer this code cannot read: no principal is not an owner.
+  assert.equal(rejectionFor(ctx, loopback, {}), 403)
+  assert.equal(rejectionFor(ctx, loopback, { principal: {} }), 403)
+  assert.equal(rejectionFor(ctx, loopback, null), 403)
+})
+
+test('a non-owner Peer never reaches the configuration', async () => {
+  // The socket is loopback here — the reverse-proxy shape — and the Host has
+  // admitted the request, so only the owner gate can stop it.
+  const config = { skipStartupQuestions: true }
+  let writes = 0
+  const bridge = {
+    ...makeBridge(config),
+    updateGlobal: async (patch) => { writes += 1; Object.assign(config, patch); return true },
+  }
+  await withServer(async ({ base }) => {
+    const read = await fetch(`${base}/config`)
+    assert.equal(read.status, 403)
+    assert.equal((await read.json()).error, 'unauthorized')
+
+    const write = await fetch(`${base}/config`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ scope: 'global', behavior: { skipStartupQuestions: false } }),
+    })
+    assert.equal(write.status, 403)
+    assert.equal(writes, 0, 'a refused request must not reach the bridge')
+    assert.equal(config.skipStartupQuestions, true)
+
+    const doctor = await fetch(`${base}/doctor`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: '{}',
+    })
+    assert.equal(doctor.status, 403)
+  }, { configBridge: bridge, peer: { principal: { kind: 'share-viewer' } } })
+})
+
+test('an owner Peer is served', async () => {
+  await withServer(async ({ base }) => {
+    const response = await fetch(`${base}/config`)
+    assert.equal(response.status, 200)
+    assert.equal((await response.json()).ok, true)
+  }, { configBridge: makeBridge({}), peer: { principal: { kind: 'owner' } } })
 })
 
 test('sameOrigin fills in the scheme default port on both sides before comparing', () => {

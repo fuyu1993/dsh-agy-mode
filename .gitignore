@@ -8,3 +8,11 @@ dsh-agy-consult.log
 
 # 本地优化文档，不纳入版本管理
 docs/OPTIMIZATION.md
+
+# 本地复核记录，不纳入版本管理
+# Local review records, kept out of version control
+review/
+
+# 子代理工作区本地记录，不纳入版本管理
+# Subagent workspace records, kept out of version control
+.worktree-space/

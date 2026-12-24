@@ -214,6 +214,68 @@
 
 **未在 v1.1.0 真机完成的项（按路线图顺延到 v1.1.2 的 `QA-01` / `QA-02`）：** Standard / PTC / Creator / Minimal 四种模式在真实桌面 GUI 中逐项的截图冒烟（胶囊启停、插件页与弹窗新控件、`/agy`、编排面板与重启恢复）；真实 `agy` + 真实模型长对话的端到端任务回归；DSH 0.2.x 真机（本机仅有 0.3.0-rc.4）；Windows / Linux 实机。上述四模式冒烟是真实 Host 服务层面的验证（隔离 `DSH_HOME` 的真实 `dsh --profile web` 进程），不替代桌面 GUI 截图冒烟。
 
+### v1.2.0 DSH 0.4 冒烟
+
+DSH `0.4.0-alpha.1` 真机加载/重载与跨模式冒烟（`QA-06`），随后在 `0.3.0-rc.4` 上跑同一套检查作为兼容性回归。验证环境：macOS arm64（`darwin-arm64`）、Node `v22.23.1`（DSH 桌面版自带 `v24.22.3` 用于跑 0.3 CLI，见下）、DSH **`0.4.0-alpha.1`**（桌面版，`dsh` 在 `PATH`）与 **`0.3.0-rc.4`**（`npm --cache /tmp/agycache install @deepseek-ai/dsh@0.3.0-rc.4 --prefix …` 装进临时前缀），包版本 `dsh-agy-mode@1.1.0`，`engines.dsh` 为 `>=0.2.3-alpha.3 <0.5.0-0`。
+
+冒烟全部在**隔离 `DSH_HOME`**（默认 `/tmp` 下新建，`--home` 可指定）内完成，未读写本机 `~/.dsh` 与 `~/.dsh/profiles/desktop`；不改仓库源码；跑完自动清理临时目录（`--keep` 保留现场）。脚本零第三方依赖，仅用 `node:` 内置模块：
+
+```sh
+# 0.4.0-alpha.1（PATH 里的 dsh）
+node scripts/smoke-dsh04/smoke.mjs --home /tmp/qa06-04-home --keep
+
+# 0.3.0-rc.4（先装进临时前缀，脚本打印要用的 --dsh-cmd）
+scripts/smoke-dsh04/prepare-dsh-version.sh 0.3.0-rc.4 /tmp/qa06-030/prefix
+node scripts/smoke-dsh04/smoke.mjs --home /tmp/qa06-030-home --keep \
+  --dsh-cmd 'ELECTRON_RUN_AS_NODE=1 "/Applications/DeepSeek Harness.app/Contents/MacOS/DeepSeek Harness" \
+             "/tmp/qa06-030/prefix/node_modules/@deepseek-ai/dsh/lib/bin.js"'
+```
+
+两个版本**各 20 项检查全部通过**（`passed 20, failed 0, skipped 0`，退出码 `0`）。逐项结果：
+
+| # | 检查 | 0.4.0-alpha.1 | 0.3.0-rc.4 | 实测证据 |
+| --- | --- | --- | --- | --- |
+| A1 | `npm pack` + `dsh plugin --profile web add <tgz>` | 通过 | 通过 | 两版本均退出码 `0`，profile `package.json` 写入 `dsh-agy-mode: file:…/dsh-agy-mode-1.1.0.tgz`；**未使用任何版本豁免** |
+| A2 | `--dump-config` 组合出两行 | 通过 | 通过 | `agy-planner-config`（`dsh-agy-mode`）与 `agy-planner`（`dsh-agy-mode/planner`）均在；合成 1430 行（0.4）/ 1453 行（0.3）；无 `Cannot find module` / `YAMLParseError` |
+| A3 | 真实启动无加载报错 | 通过 | 通过 | `dsh --profile web --no-open --port 0 --host 127.0.0.1`；首页 `200`；启动日志无 `did not activate` / `startup failed` / `failed to import` / `skippedBundles` 告警、无插件加载错误。该断言已实测能抓到问题：在 `/tmp` 副本里让 `agy-planner` 的 `apply()` 抛错后，A3 立刻报 `load error: did not activate` |
+| B4 | `GET /api/agy-mode/config` | 通过 | 通过 | `200`，`ok:true`、`active:false`、`activeSource:"global-default"`、`defaults.activation` 结构完整 |
+| B4a | 路由鉴权策略 | 通过 | 通过 | **无 cookie → `401`；带 `/?token=` 铸造的 cookie → `200`**（两版本同值） |
+| B5 | 配置行读回 + bundle 注册 | 通过 | 通过 | `agy-planner-config` 行可读回 `planModel`/`planEffort`/`consultModel`/`reviewModel`/`enabledByDefault` 等 volatile 字段；`dsh-agy-mode` 在 `dsh.profile.bundles` 中 |
+| C6 | 四模式默认关闭态 | 通过 | 通过 | Standard / PTC / Creator(`cordis`) / Minimal **各自真实会话**均为 `active:false`、`activeSource:"global-default"` |
+| C6 | 按预设默认开启 | 通过 | 通过 | `POST` 写 `defaultPresets: "ptc,cordis,minimal"` 后：Standard `false/global-default`，PTC / Creator / Minimal 均 `true/preset-default` —— **四个预设独立判定，未开启的 Standard 不被带入** |
+| C6 | 会话级显式开关优先于默认 | 通过 | 通过 | Standard 由 `false/global-default`（未在 `defaultPresets` 里，见上一行）变为 `true/session`，`session.activeOverride:true` |
+| C7 | 子会话继承任务根 | 通过 | 通过 | 子会话 `rootId = qa06-standard`，`active:true`、`activeSource:"session"`（继承根的覆盖而非重算） |
+| C8 | 旧 `agentPreset:'agy'` 会话 | 通过 | 通过 | `header.agentPreset` 仍为 `agy`（实际挂载 `standard`，`resolve('agy') → {id:'standard'}`），报 `active:true`、`activeSource:"legacy-preset"` |
+| C8 | 显式关闭压过 legacy 规则 | 通过 | 通过 | 同一 legacy 会话 `POST active:false` 后 `false/session` |
+| E11 | 编排快照路由 | 通过 | 通过 | 对**真实存在的**会话 `200`；`seats`/`steps`/`budget`/`derived`/`active` 恒在，`seats` 与 `steps` 为数组。数据型区块 `todos`/`plan`/`review`/`gate`/`calls`/`usage` 在新会话上按设计缺省（无历史即无该字段） |
+| D9 | 重启后默认值与激活保持 | 通过 | 通过 | 停进程再起：`defaultPresets` 仍为 `["ptc","cordis","minimal"]`，会话覆盖仍 `true`、`activeSource:"session"` |
+| D9 | 重启后路由重新注册 | 通过 | 通过 | config `200`；orchestration 对新进程尚未 resume 的会话返回 `404 {"ok":false,"error":"session not found"}` —— **fail-closed 正确行为**，且无重复注册报错 |
+| B4 | 写入落盘 | 通过 | 通过 | `$DSH_HOME/agy-mode-state.json` 含 `"activation"` 映射 |
+| D10 | 禁用再启用（重载路径） | 通过 | 通过 | `plugin remove` → `add`，重启后 config `200`，日志无 `duplicate route` / `already registered` |
+| Z1 | 不残留监听端口 | 通过 | 通过 | 每次 boot 记录端口，收尾逐个 `lsof` 复核：3 次 boot、全部释放。`lsof` 缺失时判 `skip` 并写明原因（实测：移除 `/usr/sbin` 后得 `skipped 1`），不静默 pass |
+| F1 | 探针完整成功 | 通过 | 通过 | 硬断言 `probe.ok === true`、`errors` 为空、`resolve('agy') → standard`。此前只把结果存进报告不判定，属假绿面 |
+| F2 | `agy-planner` 真的激活 | 通过 | 通过 | 正面证据四组：① 五个 `agy_*` 工具已由 Host 层注册（0.4 用 `names()`+`getRegistration`，0.3 用 `names()`）；② **同一 Agent** 目录对比：关闭态 32 项无 `agy_*` → `setActivation(true)` 后 37 项五项齐全（`tools.restrict` 隐藏/放开），开关已还原；③ `agyRuntimeState.controls` 四个控制函数存在并实调得 `{interrupted:0}` / `{hadConversation:false}`；④ 两个提示词上下文与 `agy_startup_policy` 变量已注册，渲染长度关闭态全 `0` / 开启态 `3507`、`22`、`649`。实测能抓到问题：`agy-planner` 抛错时 F2 报 `unregistered [...] missingControls [...] missingContexts [...]` |
+
+**0.4 的关键结论：路由鉴权没有破坏，但需要补一层授权。** `config-http.js` 与编排路由都没有声明 `auth` 字段，而 0.4 的 `dsh-host-webserver`（`lib/index.js:647-649`）对这类路由取 `policy = auth ?? 'required'`；`dsh-client-connection`（`lib/index.js:377-395`）注册的 `webserver/authorize` 再经认证提供方给出 peer。实测**回环未认证请求 `401`、页面 cookie 请求 `200`**，即 0.4 认证的是「页面」而不是「套接字」，插件两个路由在桌面 profile 下正常工作，无需改 `auth` 声明。同时确认 `@deepseek-ai/dsh-connection` 包在 0.4 已不存在，`connection` **服务**由 `@deepseek-ai/dsh-client-connection` 继续提供（`HostConnectionService`），因此 `rejectionFor()` 在无 peer 时仍会走回环兜底（`requestRejection` 自 v0.2.2-rc.2 起移除，早于本包下界 `0.2.3-alpha.3`）。
+
+**但 `auth: 'required'` 只认证、不授权。** 它只保证请求来自「任意存活 Peer」，不校验 principal（`dsh-host-webserver/lib/index.js:650-670`）；0.4 会签发非 owner 的 Peer（`dsh-experimental-liveshare` 的 `share-viewer`、`dsh-api-remote-access` 的非 owner 策略表），而 DSH 第一方管理路由的做法是 `auth: 'required'` **加** handler 内 `peer?.principal.kind !== 'owner'` → 403（`dsh-host-open-in-app/lib/index.js:1231-1249`、`dsh-experimental-inspector` 同）。上述 20 项冒烟**没有覆盖**这一点（它只测回环，且回环请求在本地反代下与远程请求无法区分）。本轮据此给两个 handler 补了第 3 参 `peer` 的 owner 闸门，三态语义为：`peer` 存在且 `principal.kind === 'owner'` → 放行（不再看 `remoteAddress`）；`peer` 存在但非 owner（含 `{}`、`null`、`share-viewer`）→ `403` fail-closed；`peer === undefined`（旧宿主与全部双参单测）→ 维持原有 `requestRejection` / 回环兜底。单测覆盖三态并断言「403 时业务逻辑不执行」（`updateGlobal` 计数 0、`runtimeState.controls.interrupt` 未被调用），见 `docs/ECO-05_DSH_0.4_AUDIT.md` 6.1。
+
+> **取舍说明（非纯收紧）。** 非 owner 一律 `403` 是纯收紧；但「owner 不再被回环地址拦下」会让**远程配对的 owner 从被拒变为放行**——这正是 `V1.1.1-FIX-10` 的目标语义，本轮提前落地。该行为**只有单测覆盖，未做真机远程配对与本机反代验证**，见下文未覆盖项。
+
+**0.4 的环境事实（非插件缺陷，记录备查）：** `agentPresets.list()` 是 `async`，`await` 之后才拿到数组；这一点**两个版本都一样** —— 0.3.0-rc.4 的 `dsh-agent-preset-registry/lib/index.js:649` 与 0.4.0-alpha.1 的 `:648` 都是 `async list()`（`resolve` / `retain` / `mount` 同样在 0.3 就已 `async`），所以它不是 0.4 的变更。另外两个包是**并存的两种角色**而非改名：`@deepseek-ai/dsh-agent-preset` 是声明式预设行（`AgentPreset`，`inject: ['agentPresets']`），`@deepseek-ai/dsh-agent-preset-registry` 才是 `agentPresets` 服务实现（`super(ctx, "agentPresets")`），两个版本都在，`dsh-web-app/package.json` 也都同时依赖；服务名 `agentPresets` 未变。插件源码不调用 `list()`，本包用到的方法（`presetForSession`/`composedPreset`/`serviceFor`/`retain`/`resolve`/`mount`）在 0.4 均存在，且桥接原样透传 Promise，见 `docs/ECO-05_DSH_0.4_AUDIT.md` 6.7。
+
+**冒烟脚本本身修掉的两个问题（不是插件缺陷，但会误导结论）：** ① 早先把探针行追加到 profile 自己的 `cordis.patch.yml`，而该文件由 settings 服务同时写入、且模板是「注释 + 裸 `[]`」，追加会得到第二个 YAML 文档并触发 `YAMLParseError`；现已改为用 `--patch <overlay>` 叠加探针行，profile 补丁层保持原样。② 脱壳 `sh -c` 后只结束 shell 不会结束真正的服务进程，端口会被残留；现在 boot 用独立进程组并按启动 URL 里的端口 `lsof` 复核，收尾未释放则直接失败（Z1），不静默通过。
+
+**未覆盖项与原因（如实记录，不代以通过）：**
+
+- **桌面 GUI 逐项截图冒烟**（未覆盖）。胶囊启停的点击、插件页表单/弹窗渲染、`/agy` 面板、编排面板 8 区块的滚动与四个控制按钮，均需真实桌面会话中的人工点击；本环境为无头自动化，无法可靠模拟。**替代手段**：Host 服务层同一条代码路径已用真实 DSH 进程验证（四个预设的真实会话 + `config` 路由的 `active`/`activeSource` + 编排快照路由 200）。**注意：首页 `200` 不能作为「客户端 bundle 已加载」的证据** —— 它只证明 DSH 静态前端存活，与 `dsh-agy-mode` 的 `./client` 是否被 `dsh-client-modules` 解析、下发、无运行时报错无关；路由可用也只覆盖后端 HTTP，不经过 `client.js`。客户端侧目前只有 `npm test` 里的 `client.test.js` / `client-bundle.test.js` 单测（含 slot/服务契约的静态断言）作保障，尚无真实浏览器内的证据。**影响评估**：GUI/加载层若与 API 层不一致本冒烟不覆盖，建议由 `lead` 安排一次人工 GUI 冒烟（含插件 bundle 路径返回 200 + 非空 JS 的探测）；**不阻塞** 0.4 适配结论。
+- **DOM 级客户端断言**（未覆盖）。脚本不断言浏览器里胶囊/面板的实际 DOM，只断言接口与发布面。原因同上（无头环境无真实渲染上下文）。
+- **远程配对 / 非 owner Peer 鉴权**（未覆盖）。按约定负面用例**只测回环**；远程路径属 v1.1.1 的 `FIX-10`。需要说明的是：本轮已给两个路由补上 **owner 闸门**（handler 第 3 参 `peer`，非 owner → 403，owner 无论是否回环都放行，详见 `docs/ECO-05_DSH_0.4_AUDIT.md` 6.1），单元测试覆盖了 owner / 非 owner / 无 peer 三态；但**真实远程配对与真实反代下的非 owner Peer 仍未做真机验证**，且「非 owner 的远程策略」本身仍待 FIX-10 决定。
+- **真实 `agy` CLI + 真实模型端到端任务**（未覆盖）。冒烟不发送任何 prompt，因此不需要 `DEEPSEEK_API_KEY`，也不触发模型计费；质量闸门的端到端行为仍由 `npm test` 与历史真机记录覆盖。
+- **DSH 0.2.x / Windows / Linux**（未覆盖）。本机 `app.asar` 内仅有 0.4.0-alpha.1，另经临时前缀装过 0.3.0-rc.4；平台为 macOS arm64。
+
+**处置结论。** 0.4.0-alpha.1 上插件**无需为接口适配改动业务代码**即可安装、加载、配置读写、跨模式激活与重载（`engines.dsh` 放宽为 `<0.5.0-0` 后不再需要版本豁免）；本轮唯一的代码级改动是**补 owner 闸门**：非 owner Peer 一律 403（收紧），而 owner Peer 不再被回环地址拦下（远程配对 owner 因此放行，这是 FIX-10 的目标语义，但未做真机远程验证）。0.3.0-rc.4 上同一套 20 项检查全绿，确认未引入回归。上述未覆盖项均为无头环境与真机远程场景的能力边界，不是已修的缺陷。
+
 ## 已实测
 
 ### 组成

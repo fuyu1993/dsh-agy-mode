@@ -6,11 +6,38 @@
  * live in the browser: the model catalog and the per-task overrides are runtime
  * state the page cannot otherwise see.
  *
- * DSH's web server hands a route raw `(req, res)` and performs no authentication
- * of its own (verified: `dsh-host-webserver` contains no auth, token or origin
- * check, and its `register` only stores the handler). So authorisation is this
- * module's job: ask the `connection` service whether the request should be
- * rejected, and refuse when it says so.
+ * DSH's web server gates every route before a handler sees it: a registration
+ * may carry `auth` (`'anonymous' | 'required' | 'deny'`, or a selector),
+ * defaults to `'required'`, and `dsh-client-connection` answers the
+ * `webserver/authorize` bail with an admitted `Peer` (verified against
+ * `dsh-host-webserver` and `dsh-client-connection` 0.4.0-alpha.1; the same
+ * contract has held since 0.2.2-rc.2, which removed `requestRejection`). This
+ * module therefore declares no `auth` field — the Host's `required` default is
+ * the gate — and must never declare `auth: 'anonymous'`, which would publish the
+ * configuration to anything that can reach the port.
+ *
+ * Being authenticated is not the same as being authorised. `auth: 'required'`
+ * only proves that *some* live Peer sent the request; 0.4 does mint non-owner
+ * principals (`dsh-experimental-liveshare/lib/index.js:7438-7439` speaks for a
+ * `share-viewer`, `dsh-api-remote-access/lib/index.js:224-225` keeps a policy
+ * table keyed by non-owner kinds), so DSH's own management routes do both:
+ * register with `auth: 'required'` *and* refuse inside the handler unless
+ * `peer?.principal.kind === 'owner'` (`dsh-host-open-in-app/lib/index.js:1231-1249`,
+ * `dsh-experimental-inspector`). This module follows the same rule on the third
+ * handler argument the Host passes as `admission.peer`
+ * (`dsh-host-webserver/lib/index.js:495-503`).
+ *
+ * 路由鉴权归 Host，但「已认证」不等于「已授权 owner」：0.4 的 `auth` 默认
+ * `required`，只保证请求来自任意存活 Peer，而 0.4 确实会签发非 owner 的 Peer。
+ * 因此本模块除不声明 `auth`、不得声明 `anonymous` 之外，还在 handler 内校验第
+ * 3 参 `peer`：有 peer 且非 owner → 403；owner 放行（Host 已经完成认证，套接字
+ * 是否回环不再说明权限）。只有 `peer === undefined`（`<0.2.2-rc.2` 的旧宿主，
+ * 或单测里裸调 `handler(req, res)`）才退回下面的回环兜底。
+ *
+ * 这里**不要**再调 `ctx.get('connection').admit(request)`：Host 在调用 handler
+ * 之前已经完整执行过 `webserver/authorize`（`isTrustedRequest` +
+ * `authentication.authenticate`）并把结果作为 `peer` 传进来，重跑一遍属于重复认证，
+ * 而且 `admit()` 返回的同样可能是非 owner Peer，仍旧漏掉这一步授权校验。
  *
  * The handler is a pure factory over an injected config bridge, so tests drive
  * it with plain request/response doubles and never bind a real socket.
@@ -48,17 +75,44 @@ export function sendJson(res, status, value) {
 /**
  * Whether this request may read or write the configuration.
  *
- * `connection.requestRejection` is the host's own gate — it already knows about
- * pairing and remote-access policy — so its verdict is treated as final rather
- * than re-derived here. A missing `connection` service means the profile has no
- * remote surface at all, in which case only a loopback peer is accepted: failing
- * open would expose the task's model routes to anyone who can reach the port.
+ * Two gates, in this order:
+ *
+ * 1. **Admitted Peer** (0.4 and anything since 0.2.2-rc.2). The Host ran
+ *    `webserver/authorize` and passes the outcome as `peer`; only the owner may
+ *    manage the profile, so a Peer of any other kind is refused. Being
+ *    authenticated proves *who* called, not *what* they may do — and the socket
+ *    address proves nothing at all at this point, because a reverse proxy onto
+ *    `127.0.0.1` makes every remote caller look local.
+ * 2. **Loopback fallback**, only when no Peer arrived: a Host older than
+ *    0.2.2-rc.2 (which still exposes `connection.requestRejection`, honoured
+ *    first as it used to be) or a two-argument call. It stays fail-closed on
+ *    purpose: the plugin cannot tell an admitted remote browser from a stray
+ *    socket by itself, so failing open would expose the task's model routes to
+ *    anyone who can reach the port.
+ *
+ * （中文）判据分两段：handler 收到第 3 参 `peer` 时只认 owner（Host 已完成认证，
+ * 回环与否不再说明权限）；只有 `peer` 缺失时才退回回环兜底 —— 即 `<0.2.2-rc.2`
+ * 的旧宿主（优先沿用其 `connection.requestRejection`）或单测的双参调用。
  *
  * @param ctx - the plugin context.
  * @param req - the incoming request.
+ * @param peer - the admitted Peer the Host passes as the handler's third
+ *   argument, or undefined when the Host predates that contract (or a test
+ *   calls the handler with two arguments).
  * @returns a status code to refuse with, or undefined to allow.
  */
-export function rejectionFor(ctx, req) {
+export function rejectionFor(ctx, req, peer) {
+  if (peer !== undefined) {
+    // Host 已认证 ≠ 已授权 owner。The Host's `webserver/authorize` already ran
+    // `isTrustedRequest` + `authentication.authenticate` for this request, so
+    // the socket address no longer says anything about authorisation: profile
+    // management is owner-only, and an owner arrives from anywhere the Host
+    // accepts. A non-owner Peer — a liveshare `share-viewer`, a remote-access
+    // policy row — is refused here instead of being mistaken for a browser
+    // that merely happens to sit behind a loopback reverse proxy.
+    const kind = peer?.principal?.kind
+    return kind === 'owner' ? undefined : 403
+  }
   let connection
   try {
     connection = ctx.get('connection')
@@ -316,14 +370,14 @@ function buildConfigPayload(ctx, configBridge, sessionId) {
  *
  * @param options - `{ ctx, configBridge }`, where `configBridge` exposes live
  *   read/write access to global defaults and per-session overrides.
- * @returns an async `(req, res)` handler and its registration data.
+ * @returns an async `(req, res, peer)` handler and its registration data.
  */
 export function createConfigHandler(options) {
   const { ctx, configBridge } = options
 
-  const handler = async (req, res) => {
+  const handler = async (req, res, peer) => {
     try {
-      const refusal = rejectionFor(ctx, req)
+      const refusal = rejectionFor(ctx, req, peer)
       if (refusal !== undefined) {
         sendJson(res, refusal, { ok: false, error: 'unauthorized', message: '此请求未被授权 / request not authorized' })
         return
