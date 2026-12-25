@@ -295,6 +295,7 @@ const NEW_LOCALE_KEYS = [
   'cmdGroupSwitch', 'cmdGroupScenes', 'cmdGroupSubagents', 'cmdGroupDiagnostics',
   'cmdSceneDetail', 'cmdResetSessionDetail', 'cmdGroupTier', 'cmdCurrent', 'cmdSourceSession',
   'cmdInactiveReason', 'cmdSubagentsAllow', 'cmdSubagentsDeny', 'cmdSubagentsDetail',
+  'cmdCurrentActive', 'cmdPickTier',
 ]
 
 // --- UI-12: /agy grouping + current values + inactive reasons --------------
@@ -360,10 +361,13 @@ test('UI-12 (active): /agy is grouped into switch, scenes, tier models, subagent
       const labelKey = tier === 'plan' ? 'tierPlan' : tier === 'consult' ? 'tierConsult' : 'tierReview'
       assert.ok(groupRows.every(row => row.group.label === fill(zh.cmdGroupTier, { tier: zh[labelKey], ...current })),
         `${tier}: group label carries the current model, effort and source`)
-      const expectedDetail = fill(zh.cmdCurrent, current)
       for (const row of groupRows) {
         assert.equal(row.id, `${tier}:${row.label}`)
-        assert.equal(row.detail, expectedDetail)
+        assert.equal(
+          row.detail,
+          row.active === true ? zh.cmdCurrentActive : zh.cmdPickTier,
+          'the row says what picking it does; the group header carries the current route',
+        )
       }
       assert.deepEqual(groupRows.filter(row => row.active === true).map(row => row.label), [current.model])
     }
@@ -419,16 +423,14 @@ test('UI-12 (sources): tier labels tell session override, saved default and CLI 
     const cliValues = { model: zh.orchNoModel, effort: zh.effortDefault, source: zh.orchSourceCli }
     assert.equal(groupLabel('plan'), fill(zh.cmdGroupTier, { tier: zh.tierPlan, ...cliValues }))
     assert.equal(groupLabel('review'), fill(zh.cmdGroupTier, { tier: zh.tierReview, ...cliValues }))
-    assert.equal(tierDetail('plan'), fill(zh.cmdCurrent, cliValues))
-    assert.equal(tierDetail('review'), fill(zh.cmdCurrent, cliValues))
+    assert.equal(tierDetail('plan'), zh.cmdPickTier)
+    assert.equal(tierDetail('review'), zh.cmdPickTier)
     assert.equal(
       groupLabel('consult'),
       fill(zh.cmdGroupTier, { tier: zh.tierConsult, model: 'gemini-3.8-flash', effort: 'low', source: zh.orchSourceDefault }),
     )
-    assert.equal(
-      tierDetail('consult'),
-      fill(zh.cmdCurrent, { model: 'gemini-3.8-flash', effort: 'low', source: zh.orchSourceDefault }),
-    )
+    assert.equal(rows.find(row => row.id === 'consult:gemini-3.8-flash').detail, zh.cmdCurrentActive)
+    assert.equal(rows.find(row => row.id === 'consult:gemini-4-hydrogen').detail, zh.cmdPickTier)
     // No effective model → no presentation-only active row.
     assert.equal(
       rows.filter(row => row.group.name === 'plan' || row.group.name === 'review').some(row => row.active === true),
@@ -466,11 +468,7 @@ test('UI-12 (sources): tier labels tell session override, saved default and CLI 
       effort: 'low',
       source: zh.cmdSourceSession,
     }))
-    assert.equal(plan.detail, fill(zh.cmdCurrent, {
-      model: zh.orchNoModel,
-      effort: 'low',
-      source: zh.cmdSourceSession,
-    }))
+    assert.equal(plan.detail, zh.cmdPickTier, 'no active model means every row offers a plain switch')
   } finally {
     second.restore()
   }
@@ -500,12 +498,9 @@ test('UI-12 (sources): tier labels tell session override, saved default and CLI 
       effort: 'low',
       source: zh.cmdSourceSession,
     }))
-    assert.equal(plan.detail, fill(zh.cmdCurrent, {
-      model: 'gemini-4-hydrogen',
-      effort: 'low',
-      source: zh.cmdSourceSession,
-    }))
     assert.equal(rows.find(row => row.id === 'plan:gemini-4-hydrogen').active, true)
+    assert.equal(rows.find(row => row.id === 'plan:gemini-4-hydrogen').detail, zh.cmdCurrentActive)
+    assert.equal(rows.find(row => row.id === 'plan:gemini-3.8-flash').detail, zh.cmdPickTier)
   } finally {
     third.restore()
   }
@@ -541,11 +536,7 @@ test('UI-12 (sources): tier labels tell session override, saved default and CLI 
       effort: 'high',
       source: zh.orchSourceDefault,
     }))
-    assert.equal(review.detail, fill(zh.cmdCurrent, {
-      model: zh.orchNoModel,
-      effort: 'high',
-      source: zh.orchSourceDefault,
-    }))
+    assert.equal(review.detail, zh.cmdPickTier)
     // The plan model is still supplied by the session route.
     assert.ok(rows.find(row => row.id === 'plan:gemini-4-hydrogen').group.label.includes(zh.cmdSourceSession))
   } finally {
@@ -603,11 +594,15 @@ test('UI-12 (inactive): gated rows stay visible with a reason and are safe no-op
     for (const id of gatedIds) {
       const row = byId(id)
       assert.ok(row, `${id} must stay in the inactive menu`)
-      assert.ok(String(row.detail ?? '').startsWith(reason), `${id}: the reason leads the detail, got ${JSON.stringify(row.detail)}`)
+      const reasonScope = id.startsWith('preset:') || /^(plan|consult|review):/.test(id)
+        ? row.group.label
+        : String(row.detail ?? '')
+      assert.ok(reasonScope.includes(reason), `${id}: the inactive reason is shown above scene/tier rows, inline on single rows`)
     }
-    const currentPrefix = zh.cmdCurrent.slice(0, zh.cmdCurrent.indexOf('{'))
-    assert.ok(byId('plan:gemini-4-hydrogen').detail.includes(currentPrefix), 'inactive tier rows keep the current-value line')
-    assert.ok(byId('plan:gemini-4-hydrogen').detail.includes('gemini-4-hydrogen'))
+    assert.equal(byId('plan:gemini-4-hydrogen').group.label, `${zh.tierPlan} · ${reason}`)
+    assert.equal(byId('preset:frugal').group.label, `${zh.cmdGroupScenes} · ${reason}`)
+    assert.equal(byId('plan:gemini-4-hydrogen').detail, zh.cmdCurrentActive)
+    assert.equal(byId('plan:gemini-3.8-flash').detail, zh.cmdPickTier, 'tier rows stay short while the group states the reason once')
     assert.ok(byId('__toggle_subagents__').detail.includes(zh.cmdSubagentsAllow))
     assert.ok(byId('__open_panel__').detail.includes(zh.cmdOpenPanelDetail))
 
@@ -680,10 +675,11 @@ test('UI-12: zh and en menus both render complete details and keep the dictionar
         assert.ok(typeof row.detail === 'string' && row.detail.trim().length > 0, `${locale}/${row.id}: detail must be non-empty`)
       }
       const tierRow = rows.find(row => row.id === 'review:gemini-4-hydrogen')
-      assert.ok(tierRow.detail.includes('gemini-4-hydrogen'))
-      assert.ok(tierRow.detail.includes('high'))
-      assert.ok(tierRow.detail.includes(d.cmdSourceSession))
+      assert.ok(tierRow.group.label.includes('gemini-4-hydrogen'))
+      assert.ok(tierRow.group.label.includes('high'))
       assert.ok(tierRow.group.label.includes(d.cmdSourceSession))
+      assert.equal(tierRow.detail, d.cmdCurrentActive)
+      assert.ok(rows.filter(row => row.group.name === 'review' && row.active !== true).every(row => row.detail === d.cmdPickTier))
       const sub = rows.find(row => row.id === '__toggle_subagents__')
       assert.ok(sub.detail.includes('3') && sub.detail.includes('2'), `${locale}: counts stay in the subagent detail`)
       assert.ok(sub.detail.includes(d.cmdSubagentsDeny))
@@ -699,8 +695,12 @@ test('UI-12: zh and en menus both render complete details and keep the dictionar
       for (const id of ['preset:frugal', 'plan:gemini-4-hydrogen', '__toggle_subagents__', '__open_panel__']) {
         const row = rows.find(entry => entry.id === id)
         assert.ok(row, `${locale}/${id}: inactive row exists`)
-        assert.ok(row.detail.includes(d.cmdInactiveReason), `${locale}/${id}: inactive reason is rendered`)
+        assert.ok(
+          row.detail.includes(d.cmdInactiveReason) || row.group.label.includes(d.cmdInactiveReason),
+          `${locale}/${id}: inactive reason is rendered once`,
+        )
       }
+      assert.equal(rows.find(entry => entry.id === 'plan:gemini-4-hydrogen').group.label, `${d.tierPlan} · ${d.cmdInactiveReason}`)
     } finally {
       inactive.restore()
     }

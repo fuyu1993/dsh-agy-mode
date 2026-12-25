@@ -201,6 +201,31 @@
 
 **质量闸门：** `agy_review` 第一轮（scope=repo）**PASS with notes**，无 blocker / major：2 minor（场景卡片只有标题按钮可点、缺 `aria-describedby`；保存预览标题只覆盖档位路线而 dirty 覆盖全部字段）与 3 nit（胶囊指示点未纳入 `forced-colors` 规则、未知激活来源回退空串、`onSave` 开始时未复位关闭确认 / 确认块缺 `aria-labelledby`；基线 `01-home-capsule-off.png` 被宿主欢迎弹窗遮挡）。全部已修复：场景卡片整卡可点（`::before` 覆盖）并以 `aria-describedby` 关联预览 id；保存预览标题改为「保存将改动的档位路线」/「Tier route changes on save」；`forced-colors` 规则加入 `.agy-pill-dot` 系列；`sourceText || '—'`；`onSave` 开始清 `confirmClose`、确认块 `aria-labelledby="agy-quick-confirm-text"`；重拍 `01-home-capsule-off.png`（先关闭宿主欢迎弹窗）。第二轮 `scope=repo` 复审 **PASS**，无遗留项。
 
+### UI 美化轮（v1.3.0-pre，未发版）
+
+**改动范围。** 仅呈现层：字号 token 从 9–14px 调到 10–19px，输入 / 按钮 / 弹窗同步放宽；新增 info 语义 token、过渡 / 入场动效与设置页容器查询；插件页增加品牌头、三列概览磁贴与三档模型单卡矩阵（模型与强度提示只渲染一次）；快捷配置弹窗加宽到 680px、改为平铺分区，场景卡只留名称 / 定位 / 选中态（路线预览仅对选中或聚焦的卡显示），「默认启用策略」「子代理与行为」收进原生 `<details>`；编排摘要 / 闸门 / 工具卡改用状态色带 + 胶囊 / 底色，review 档从 warning 橙改为 info 蓝；`/agy` 的档位分组标题显示一次当前路线，行只留「当前使用 / 切换到此模型」，未开启原因只出现在组标题。无运行时、闸门判定、配置字段变更。
+
+**自动化。** `npm test` **492 项通过**（v1.2.2 为 484 项，+8：`test/ui-polish-v15.test.js` 4 项、`test/client-bundle.test.js` 2 项、`test/quick-dialog-v122.test.js` 1 项、`test/panel-v121.test.js` 1 项；`test/agy-menu-narrow-v122.test.js` 按新 detail 契约更新）；`npm run test:coverage` 通过（97.36% 行 / 84.96% 分支 / 92.42% 函数，门槛 90 / 80 / 85）；`npm run check:client` 与 `npm run check:patch` 通过。Node v22.23.1。
+
+**真机截图（隔离 DSH_HOME）。** macOS arm64、DSH `0.4.0-alpha.1`、`npm pack` 的 `dsh-agy-mode-1.2.2.tgz`（包版本未升级）装入 `DSH_HOME=/tmp/agy-ui/home` 的 `web` profile，`dsh --profile web --no-open --port 0 --host 127.0.0.1`；由 Tabbit 的真 Chromium `1716×900 @2x` 操作。浅色是移除宿主 `body[data-ds-dark-theme]` 并设 `color-scheme: light` 后所得（宿主 chrome 随之一并切浅）；窄视口为 `1100×850`。截图与静态预览归档于 `.gitignore` 忽略的 `review/v1.3-ui/`。
+
+| # | 状态 / 界面 | 证据 / 实测 |
+|---|---|---|
+| 1 | 插件页暗色：品牌头、概览三磁贴、三档模型单卡矩阵、胶囊场景按钮；宽屏展开模型 combobox | `01-plugin-dark-top.png`、`02-plugin-matrix.png`、`16-plugin-combobox-open.png`；`.agy-card` 636px 宽、`.agy-tier-row` ×3、无横向溢出；展开规划档 combobox 后 enable / 输入框 / 强度下拉的 top 均保持 821px、高 32px（位移 0px） |
+| 2 | 插件页浅色 | `03-plugin-light-theme.png`；标题实测 `rgb(15,17,21)`、白底可读 |
+| 3 | 插件页窄视口 1100 | `04-plugin-narrow-1100.png`、`05-plugin-narrow-matrix.png`；`@container agy-settings`：概览单列、矩阵表头 `display:none`、行 `346px 98px`，`scrollWidth=1100` 无溢出 |
+| 4 | 快捷配置弹窗（空白会话 / 全局作用域） | `06-quick-dialog.png`；modal 外框 730px（内容 680）、两条 `<details>` 闭合、场景路线预览 `display:none` |
+| 5 | 选中「严格把关」：勾选、路线只在激活卡显示、同排两卡不被拉高 | `07-quick-dialog-scene-selected.png`；选中卡 228px，其它卡 61px，`data-active=true`；底部 diff 预览 3 行；未保存提示出现 |
+| 6 | 展开「子代理与行为」「默认启用策略」 | `08-quick-dialog-advanced-open.png`；两 `<details>` open，5 个输入可见，modal scrollHeight 1399 |
+| 7 | Esc 未保存关闭确认 → 再 Esc 取消 | `09-quick-dialog-unsaved-confirm.png`；确认块与「继续编辑 / 放弃修改」可见，第二次 Esc 后确认块消失；刷新后草稿丢弃 |
+| 8 | `/agy` 菜单（已开启） | `10-agy-menu-suggestion.png`、`11-agy-menu-rows.png`；三档组标题各显示一次「档位：模型 · effort · 来源」，模型行 detail 为「切换到此模型 / 当前使用」 |
+| 9 | 真实编排面板空态（`/agy` → 打开编排面板） | `12-orch-panel-empty-real-host.png`；`.agy-orch` 772×862；标题、mode 胶囊、席位 3、预算与空态提示 |
+| 10 | 带数据的编排面板 + 工具卡（含 FAIL / PASS / 运行中 / 报错展开） | `13-static-panel-tools-dark.png`、`14-static-panel-tools-light.png`、`15-static-panel-280.png`；由真实组件树（`OrchestrationPanelView` / `AgyToolView`）与真实 `GLOBAL_STYLE` 静态渲染，**非真实宿主运行态**；闸门色带、状态胶囊、工具卡 `data-tone = success / danger / brand`；280 宽面板 `scrollWidth=265=clientWidth` 无横向溢出。生成页面：`panel-tools-preview-dark.html`、`panel-tools-preview-light.html` |
+
+**复审修复。** 第一轮 `agy_review` 3 major / 3 minor / 1 nit，逐项修复：`ReviewSection` 摘要段落从 `.agy-orch-summary`（与粘性面板头同名）改为专用的 `.agy-orch-review-summary`，裁切与粘性灰带消除；`.agy-orch-call-tier[data-tier="review"]` 从 warning 改 info，与工具卡 review badge 一致；宽屏 `.agy-tier-line` 改 `align-items:start` 并给 `.agy-tier-enable` 加 `min-height:32px`（真机实测展开 combobox 同级控件位移 0px）；补 `reviewing` 状态在摘要胶囊 / 闸门卡 / 状态字 / 下一步标题的 info 样式、`forced-colors` 下的胶囊边界与激活场景卡 outline；tier 的角色说明保留为行 tooltip；新测试前缀统一为 `UI-15` 并删除被覆盖的旧 CSS 规则。新增回归：review 摘要类名隔离（`panel-v121.test.js`）、tier tooltip title（`client-bundle.test.js`）、review 调用行 info / reviewing 状态 / 强制配色 / 宽屏对齐（`ui-polish-v15.test.js`）。静态预览 13–15 与真机截图 06 / 16 已按修复后代码重拍。 第二轮 `agy_review`（scope=repo）**PASS**，无遗留项。
+
+**未覆盖。** 带数据的编排面板、工具卡（FAIL、PASS、运行中、报错展开）未在真实宿主里驱动：隔离 DSH_HOME 未登录账号 / 模型，无法发起 `agy_consult` / `agy_review`。这部分用（a）真实组件树 + 真实样式表的静态渲染截图，（b）真实宿主可达的编排面板空态截图与（c）渲染断言三层替代。Standard / PTC / Creator / Minimal 会话内其余状态、英文界面真机、窗口 <1100px 的插件页截图也未做。
+
 ### 1.2.x UI 基线
 
 **环境。** macOS arm64、DSH `0.4.0-alpha.1`、隔离 `DSH_HOME=/tmp/v122-home2`、`npm pack` 打出的 `dsh-agy-mode-1.2.1.tgz`（验证时版本号仍为 1.2.1，发布前升至 1.2.2；内容为本轮改动）经 `dsh plugin --profile web add` 安装，`dsh --profile web --no-open --port 0 --host 127.0.0.1` 启动；由 Tabbit 浏览器的真实 Chromium 打开并操作，中文界面、暗色主题（浅色为 DOM 级 `color-scheme` 切换）。截图归档于 `.gitignore` 忽略的 `review/v1.2.2-qa/`（不进仓库与 npm 包），作为 `ENG-01` 结构拆分后的回归对照基准。发布前版本号已升到 `1.2.2`，并通过发布脚本推送到 npm 与 GitHub（tag、Release、`origin/main` 与 npm `gitHead` 指向同一提交）。

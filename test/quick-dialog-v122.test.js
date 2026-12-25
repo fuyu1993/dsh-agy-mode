@@ -787,3 +787,51 @@ test('UI-11 defaults stubs: the dialog host renders null with undefined state', 
   assert.equal(out.classes.includes('agy-overlay'), false, 'no dialog is open with the default stub store')
   assert.equal(typeof react.createElement, 'function')
 })
+
+test('UI-15 quick dialog: scene routes fold until active; defaults and advanced controls use native folds', async () => {
+  const presets = [
+    { id: 'frugal', tiers: { plan: { model: 'm-cheap', effort: 'low' }, consult: { model: 'm-cheap', effort: 'none' }, review: { model: 'm-cheap', effort: 'low' } } },
+    { id: 'balanced', tiers: { plan: { model: 'm-mid', effort: 'medium' }, consult: { model: 'm-mid', effort: 'low' }, review: { model: 'm-mid', effort: 'medium' } } },
+    { id: 'strict', tiers: { plan: { model: 'm-strict', effort: 'xhigh' }, consult: { model: 'm-strict', effort: 'medium' }, review: { model: 'm-strict', effort: 'xhigh' } } },
+  ]
+  const h = createQuickDialogHarness({ payload: makePayload({ presets }) })
+  try {
+    let view = await h.open()
+    const folds = view.nodes.filter(n => n.type === 'details')
+    const globalFold = folds.find(n => hasClass(n, 'agy-quick-global-defaults'))
+    const advanced = folds.find(n => hasClass(n, 'agy-quick-advanced'))
+    assert.ok(globalFold, 'the global activation defaults sit in a details fold')
+    assert.ok(advanced, 'subagents + behaviour share one details fold')
+    assert.equal('open' in globalFold.props, false, 'global defaults start collapsed')
+    assert.equal('open' in advanced.props, false, 'advanced controls start collapsed')
+    assert.ok(hasClass(globalFold, 'agy-quick-fold'))
+    const advancedSummary = advanced.children.find(child => child?.type === 'summary')
+    assert.ok(advancedSummary, 'a native summary is the disclosure control')
+    assert.ok(textOf(advancedSummary).includes('quickAdvancedTitle'))
+    assert.ok(textOf(advancedSummary).includes('quickAdvancedHint'))
+    assert.equal(view.nodes.filter(n => hasClass(n, 'agy-quick-fold-chev')).length, 2, 'each fold gets an SVG chevron span')
+    assert.ok(view.nodes.some(n => n.type === 'svg'), 'quick dialog uses inline SVG icons')
+
+    // Fields stay in the DOM while visually folded (tests and assistive tech look them up).
+    assert.ok(globalToggle(view), 'global defaults checkbox stays reachable inside the fold')
+    assert.ok(defaultPresetsArea(view))
+    assert.equal(view.texts.filter(t => t === 'quickAdvancedTitle').length, 1)
+
+    // Scene cards advertise a short positioning line instead of dumping the full route.
+    for (const [id, key] of [['frugal', 'presetTaglineFrugal'], ['balanced', 'presetTaglineBalanced'], ['strict', 'presetTaglineStrict']]) {
+      const box = sceneBoxOf(view, id)
+      assert.ok(textOf(box).includes(key), `${id}: tagline renders`)
+      assert.equal(collect(box).nodes.filter(n => hasClass(n, 'agy-scene-tagline')).length, 1)
+    }
+    // The route preview still exists for aria-describedby and is only shown by
+    // CSS for the active or focused card; data-active is what changes on click.
+    assert.equal(scenePreviewLines(view, 'strict').length, 3)
+    assert.equal(sceneBoxOf(view, 'strict').props['data-active'], 'false')
+    sceneCardOf(view, 'strict').props.onClick()
+    view = h.render()
+    assert.equal(sceneBoxOf(view, 'strict').props['data-active'], 'true', 'selecting a scene opens its preview')
+    assert.equal(hasClass(view.nodes.find(n => n.type === 'details' && hasClass(n, 'agy-quick-advanced')), 'agy-quick-advanced'), true)
+  } finally {
+    h.close()
+  }
+})

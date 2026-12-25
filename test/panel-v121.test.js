@@ -669,3 +669,26 @@ test('UI-07: review rounds render as a verdict-coloured timeline and switching r
     shim.unmountAll()
   }
 })
+
+test('UI-15: the review summary paragraph has its own class and is not the sticky panel header', () => {
+  const snapshot = baseSnapshot({
+    reviewHistory: [{ cycle: 1, round: 1, verdict: 'pass', summary: 'REVIEW_SUMMARY_MARKER', findings: [] }],
+  })
+  const { shim, render } = panelHarness({ snapshot })
+  try {
+    const view = collect(render())
+    const review = view.nodes.find(n => hasClass(n, 'agy-orch-review'))
+    assert.ok(review, 'the review section renders')
+    const inner = collect(review)
+    const summary = inner.nodes.find(n => hasClass(n, 'agy-orch-review-summary'))
+    assert.ok(summary, 'the review paragraph gets its dedicated class')
+    assert.ok(textOf(summary).includes('REVIEW_SUMMARY_MARKER'))
+    assert.equal(
+      inner.nodes.some(n => hasClass(n, 'agy-orch-summary')),
+      false,
+      'the review paragraph must not reuse the sticky panel-header class',
+    )
+  } finally {
+    shim.unmountAll()
+  }
+})

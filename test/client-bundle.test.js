@@ -5019,3 +5019,102 @@ test('UI-09: a failed poll shows a 1s countdown only in error state, and Retry n
     else globalThis.fetch = prevFetch
   }
 })
+
+// --- UI-13: settings matrix, brand hero and tool-card status tones ----------
+
+test('UI-15 settings: brand hero, overview tiles and one-row tier matrix with shared hints', async () => {
+  const state = {
+    planModel: 'm-plan', consultModel: 'm-consult', reviewModel: 'm-review',
+    planEffort: 'high', consultEffort: 'low', reviewEffort: 'high',
+    modelCatalog: 'm-plan\nm-consult\nm-review', modelCatalogAt: '2026-12-25',
+  }
+  const form = {
+    getSnapshot: () => ({ value: state, writable: true }),
+    subscribe: () => () => {},
+    set: async () => {},
+  }
+  await withFetchStub(jsonFetch({}), async () => {
+    const { shim, render } = mountSettings({ form, storage: allGroupsOpen() })
+    try {
+      const nodes = []
+      const texts = []
+      const walk = (n) => {
+        if (n === null || n === undefined || n === false || n === true) return
+        if (Array.isArray(n)) { n.forEach(walk); return }
+        if (typeof n === 'string' || typeof n === 'number') { texts.push(String(n)); return }
+        if (typeof n !== 'object') return
+        if (typeof n.type === 'function') { walk(n.type({ ...n.props })); return }
+        nodes.push(n)
+        walk(n.children)
+      }
+      walk(render())
+      const withClass = name => nodes.filter(n =>
+        typeof n.props?.className === 'string' && n.props.className.split(' ').includes(name))
+
+      // Brand hero: existing title/description live inside one row with an icon tile.
+      const hero = withClass('agy-hero')
+      assert.equal(hero.length, 1, 'the settings card opens with a hero row')
+      assert.ok(hero[0].props.className.includes('agy-head'))
+      assert.equal(withClass('agy-hero-icon').length, 1)
+      assert.ok(nodes.some(n => n.type === 'svg'), 'icons are inline SVG, not platform-dependent glyphs')
+
+      // Overview: three tiles, each carrying its data hook and one icon.
+      const tiles = withClass('agy-summary-item')
+      assert.deepEqual(tiles.map(n => n.props['data-summary']), ['activation', 'doctor', 'usage'])
+      assert.equal(withClass('agy-summary-label').length, 3)
+
+      // Models: one matrix frame holding three compact rows, no more tier cards.
+      assert.equal(withClass('agy-matrix').length, 1)
+      assert.equal(withClass('agy-matrix-head').length, 1)
+      assert.deepEqual(withClass('agy-tier-row').map(n => n.props['data-tier']), ['plan', 'consult', 'review'])
+      assert.equal(withClass('agy-tier-head').length, 0, 'the three stacked tier cards are gone')
+      assert.deepEqual(withClass('agy-tier-line').length, 3)
+      const matrixText = texts.join(' ')
+      assert.ok(matrixText.includes('matrixTier'), 'the matrix names its tier column')
+      // Per-tier role hints stay discoverable as row tooltips (no extra vertical noise).
+      assert.deepEqual(withClass('agy-tier-enable').map(n => n.props.title), ['tierPlanHint', 'tierConsultHint', 'tierReviewHint'])
+      // The picker + model hints moved out of the rows and render once each.
+      assert.equal(texts.filter(t => t === 'modelHint').length, 1, 'modelHint is rendered once, not three times')
+      assert.equal(texts.filter(t => t === 'modelPickerHint').length, 1, 'modelPickerHint is rendered once, not three times')
+      // Scene actions are pills rather than generic buttons.
+      const presetChips = nodes.filter(n => n.type === 'button'
+        && typeof n.props?.className === 'string' && n.props.className.includes('agy-preset-chip'))
+      assert.equal(presetChips.length, 3)
+    } finally {
+      shim.unmountAll()
+    }
+  })
+})
+
+test('UI-15 tool cards: the verdict tone drives the header strip; review is not styled as a warning', () => {
+  const harness = loadV121Client('en')
+  const findHead = (node) => {
+    let found
+    const walk = (n) => {
+      if (found !== undefined || n === null || n === undefined || typeof n !== 'object') return
+      if (Array.isArray(n)) { n.forEach(walk); return }
+      if (typeof n.type === 'function') { walk(n.type({ ...n.props })); return }
+      if (typeof n.props?.className === 'string' && n.props.className.split(/\s+/).includes('agy-tool-head')) found = n
+      walk(n.children)
+    }
+    walk(node)
+    return found
+  }
+  const render = (key, block, expanded = false) => renderToolViewV121(harness, key, {
+    block,
+    useDisclosure: () => ({ expanded, toggle: () => {} }),
+  })
+  try {
+    const finished = text => ({ kind: 'tool-result', isError: false, content: [{ type: 'text', text }] })
+    assert.equal(findHead(render('agy_review', finished('agy review: PASS\nFine.'))).props['data-tone'], 'success')
+    assert.equal(findHead(render('agy_review', finished('agy review: PASS with notes\nSmall remark.'))).props['data-tone'], 'warning')
+    assert.equal(findHead(render('agy_review', finished('agy review: FAIL\nBad.'))).props['data-tone'], 'danger')
+    assert.equal(findHead(render('agy_review', { kind: 'tool-result', isError: true, content: [{ type: 'text', text: 'boom' }] })).props['data-tone'], 'danger')
+    const running = findHead(render('agy_consult', {
+      args: { text: name => name === 'model' ? 'gemini-4-hydrogen' : name === 'effort' ? 'high' : 'plan a layout' },
+    }))
+    assert.equal(running.props['data-tone'], 'brand', 'a running call carries the brand strip, not a verdict colour')
+  } finally {
+    harness.shim.unmountAll()
+  }
+})

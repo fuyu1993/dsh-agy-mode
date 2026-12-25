@@ -19,6 +19,36 @@ window.__ModuleLoader__.load({
 
     const React = require('react')
     const h = React.createElement
+
+    /** Inline stroke glyphs: weights and baselines no longer depend on platform fonts. */
+    const AGY_ICON_PATHS = {
+      spark: ['M8 1.6l1.9 4.5 4.5 1.9-4.5 1.9L8 14.4l-1.9-4.5L1.6 8l4.5-1.9z'],
+      chevron: ['M6 3.6 10.4 8 6 12.4'],
+      close: ['M4.2 4.2l7.6 7.6', 'M11.8 4.2l-7.6 7.6'],
+      activity: ['M1.6 8h2.9l2-4.6 3 9.2 2-4.6h2.9'],
+      shield: ['M8 1.6l4.9 1.9v4.1c0 3-2 5.1-4.9 6.4-2.9-1.3-4.9-3.4-4.9-6.4V3.5z'],
+      gauge: ['M2.6 12.2a5.4 5.4 0 1 1 10.8 0', 'M8 10.2l2.6-3.2'],
+      check: ['M3.2 8.4l3.1 3.1 6.5-7'],
+      alert: ['M8 2.1 14 12.8H2z', 'M8 6.4v3', 'M8 11.2h.01'],
+    }
+
+    /** One decorative inline SVG icon (16-unit grid, currentColor stroke). */
+    function AgyIcon({ name, size = 16, className }) {
+      const paths = AGY_ICON_PATHS[name] ?? []
+      return h('svg', {
+        className: className === undefined ? 'agy-icon' : `agy-icon ${className}`,
+        width: size,
+        height: size,
+        viewBox: '0 0 16 16',
+        fill: 'none',
+        stroke: 'currentColor',
+        strokeWidth: 1.6,
+        strokeLinecap: 'round',
+        strokeLinejoin: 'round',
+        'aria-hidden': 'true',
+        focusable: 'false',
+      }, ...paths.map((d, index) => h('path', { key: index, d })))
+    }
     /*
      * Every view is inlined below rather than required from a sibling file. A
      * client bundle may only `require` platform seeds (`react`, `react-dom`) or
@@ -133,6 +163,7 @@ window.__ModuleLoader__.load({
       tierConsultHint: 'agy_consult 传 mode: "quick" 时走这一档，用于一句话就能答完的问题。',
       tierReview: '审核档',
       tierReviewHint: 'agy_review 质量闸门走这一档。',
+      matrixTier: '档位',
       model: '模型',
       effort: '思考强度',
       modelPlaceholder: '留空 = 用 CLI 默认模型',
@@ -191,6 +222,9 @@ window.__ModuleLoader__.load({
       presetFrugal: '快速省钱',
       presetBalanced: '日常均衡',
       presetStrict: '严格把关',
+      presetTaglineFrugal: '更省的模型组合',
+      presetTaglineBalanced: '日常的均衡组合',
+      presetTaglineStrict: '更强的评审把关',
       presetTitle: '一键场景',
       presetHint: '只改三档模型与强度，不动开关；保存时按当前作用域生效。',
       cmdGroupPresets: '一键场景',
@@ -476,6 +510,11 @@ window.__ModuleLoader__.load({
       quickDiscardConfirm: '有未保存的修改，确定关闭？',
       quickDiscard: '放弃修改',
       quickKeepEditing: '继续编辑',
+      quickGlobalOn: '新会话默认开启',
+      quickGlobalOff: '新会话默认关闭',
+      quickAdvancedTitle: '子代理与行为',
+      quickAdvancedHint: '默认预算、开场与打断',
+      quickRoutesTitle: '三档路线',
       // v1.2.2 command/narrow keys (UI-12/13)
       cmdGroupSwitch: '开关',
       cmdGroupScenes: '场景',
@@ -485,6 +524,8 @@ window.__ModuleLoader__.load({
       cmdResetSessionDetail: '清除本会话的模型与预算覆盖',
       cmdGroupTier: '{tier}：{model} · {effort} · {source}',
       cmdCurrent: '当前：{model} · {effort} · {source}',
+      cmdCurrentActive: '当前使用',
+      cmdPickTier: '切换到此模型',
       cmdSourceSession: '会话覆盖',
       cmdInactiveReason: '需先开启本会话反重力协同',
       cmdSubagentsAllow: '允许',
@@ -562,6 +603,7 @@ window.__ModuleLoader__.load({
       tierConsultHint: 'The tier agy_consult uses with mode: "quick", for a question with a short answer.',
       tierReview: 'Review',
       tierReviewHint: 'The tier the agy_review quality gate uses.',
+      matrixTier: 'Tier',
       model: 'Model',
       effort: 'Reasoning effort',
       modelPlaceholder: 'Blank uses the CLI default model',
@@ -620,6 +662,9 @@ window.__ModuleLoader__.load({
       presetFrugal: 'Fast & frugal',
       presetBalanced: 'Balanced',
       presetStrict: 'Strict',
+      presetTaglineFrugal: 'Lower-cost routes',
+      presetTaglineBalanced: 'Everyday balance',
+      presetTaglineStrict: 'Stronger review checks',
       presetTitle: 'Scenes',
       presetHint: 'Changes the three tier routes only, in the scope you save.',
       cmdGroupPresets: 'Scenes',
@@ -905,6 +950,11 @@ window.__ModuleLoader__.load({
       quickDiscardConfirm: 'You have unsaved changes. Close anyway?',
       quickDiscard: 'Discard changes',
       quickKeepEditing: 'Keep editing',
+      quickGlobalOn: 'New sessions on by default',
+      quickGlobalOff: 'New sessions off by default',
+      quickAdvancedTitle: 'Subagents & behaviour',
+      quickAdvancedHint: 'Default budget, startup and interruption',
+      quickRoutesTitle: 'Tier routes',
       // v1.2.2 command/narrow keys (UI-12/13)
       cmdGroupSwitch: 'Switch',
       cmdGroupScenes: 'Scenes',
@@ -914,6 +964,8 @@ window.__ModuleLoader__.load({
       cmdResetSessionDetail: 'Clear this session’s model and budget overrides',
       cmdGroupTier: '{tier}: {model} · {effort} · {source}',
       cmdCurrent: 'Current: {model} · {effort} · {source}',
+      cmdCurrentActive: 'Current',
+      cmdPickTier: 'Use this model',
       cmdSourceSession: 'session override',
       cmdInactiveReason: 'Enable Antigravity collaboration for this session first',
       cmdSubagentsAllow: 'allowed',
@@ -1073,7 +1125,8 @@ window.__ModuleLoader__.load({
             'aria-controls': `agy-group-${id}`,
             onClick: () => onToggle(id),
           },
-            h('span', { className: 'agy-group-chev', 'aria-hidden': 'true' }, open ? '▾' : '▸'),
+            h('span', { className: 'agy-group-chev', 'aria-hidden': 'true' },
+              h(AgyIcon, { name: 'chevron', size: 14, className: open ? 'agy-chev-open' : undefined })),
             h('span', { className: 'agy-group-title' }, title),
             hint === undefined || hint === null || hint === '' ? null : h('span', { className: 'agy-group-hint' }, hint),
           ),
@@ -1322,9 +1375,15 @@ window.__ModuleLoader__.load({
         await save(field, next)
       }
 
-      return h('div', { className: 'agy-tier' },
-        h('div', { className: 'agy-tier-head' },
-          h('label', { className: 'agy-check' },
+      const rowStatuses = [
+        [enabledField, statuses?.[enabledField]],
+        [field, statuses?.[field]],
+        [effortField, statuses?.[effortField]],
+      ].filter(([, state]) => state !== undefined && state !== null)
+
+      return h('div', { className: 'agy-tier agy-tier-row', 'data-tier': tier.id, 'data-enabled': enabled ? 'true' : 'false' },
+        h('div', { className: 'agy-tier-line' },
+          h('label', { className: 'agy-tier-enable', title: t(tier.hintKey) },
             h('input', {
               id: `agy-${tier.id}-enabled`,
               type: 'checkbox',
@@ -1332,117 +1391,116 @@ window.__ModuleLoader__.load({
               disabled: !writable,
               onChange: (event) => { void save(enabledField, event.target.checked) },
             }),
-            h('span', null, t('tierEnabledLabel')),
+            h('span', { className: 'agy-sr-only' }, t('tierEnabledLabel')),
+            h('span', { className: 'agy-tier-name' }, t(tier.labelKey)),
           ),
-          h('span', { className: 'agy-row-label' }, t(tier.labelKey)),
-          h('span', { className: 'agy-hint' }, t(tier.hintKey)),
-          h(FieldStatus, { t, state: statuses?.[enabledField] }),
-        ),
-        h('div', { className: 'agy-field' },
-          h('div', { className: 'agy-field-row' },
-            h('label', { className: 'agy-hint', htmlFor: `agy-${tier.id}-model` }, t('model')),
-            h(FieldStatus, { t, state: statuses?.[field] }),
-          ),
-          h('div', { className: 'agy-model-picker' },
-            h('input', {
-              id: `agy-${tier.id}-model`,
-              className: 'agy-input',
-              type: 'text',
-              role: 'combobox',
-              'aria-expanded': open ? 'true' : 'false',
-              'aria-controls': `${listId}-list`,
-              'aria-autocomplete': 'list',
-              'aria-activedescendant': open && typeof active === 'number' && active >= 0 && options[active] !== undefined
-                ? optionId(active)
-                : undefined,
-              spellCheck: false,
-              autoComplete: 'off',
-              disabled: !editable,
-              placeholder: t('modelPlaceholder'),
-              value: shown,
-              onChange: (event) => {
-                setDraft(event.target.value)
-                setOpen(true)
-                setActive(-1)
-              },
-              onFocus: () => { if (catalog.length > 0) setOpen(true) },
-              onBlur: () => {
-                close()
-                if (draft !== undefined) void commit()
-                else setDraft(undefined)
-              },
-              onKeyDown: (event) => {
-                if (event.key === 'ArrowDown') {
-                  event.preventDefault()
+          h('div', { className: 'agy-field agy-tier-model-field' },
+            h('label', { className: 'agy-sr-only', htmlFor: `agy-${tier.id}-model` }, `${t(tier.labelKey)} ${t('model')}`),
+            h('div', { className: 'agy-model-picker' },
+              h('input', {
+                id: `agy-${tier.id}-model`,
+                className: 'agy-input',
+                type: 'text',
+                role: 'combobox',
+                'aria-expanded': open ? 'true' : 'false',
+                'aria-controls': `${listId}-list`,
+                'aria-autocomplete': 'list',
+                'aria-activedescendant': open && typeof active === 'number' && active >= 0 && options[active] !== undefined
+                  ? optionId(active)
+                  : undefined,
+                spellCheck: false,
+                autoComplete: 'off',
+                disabled: !editable,
+                placeholder: t('modelPlaceholder'),
+                value: shown,
+                onChange: (event) => {
+                  setDraft(event.target.value)
                   setOpen(true)
-                  if (options.length > 0) {
-                    const at = typeof active === 'number' ? active : -1
-                    setActive(Math.min(at + 1, options.length - 1))
-                  }
-                  return
-                }
-                if (event.key === 'ArrowUp') {
-                  event.preventDefault()
-                  setOpen(true)
-                  if (options.length > 0) {
-                    const at = typeof active === 'number' && active >= 0 ? active : 0
-                    setActive(Math.max(at - 1, 0))
-                  }
-                  return
-                }
-                if (event.key === 'Enter') {
-                  event.preventDefault()
-                  if (open && typeof active === 'number' && active >= 0 && options[active] !== undefined) {
-                    choose(options[active])
-                  } else {
-                    void commit()
-                  }
-                  return
-                }
-                if (event.key === 'Escape' && open) {
-                  event.preventDefault()
+                  setActive(-1)
+                },
+                onFocus: () => { if (catalog.length > 0) setOpen(true) },
+                onBlur: () => {
                   close()
-                }
-              },
-            }),
-            open && catalog.length > 0
-              ? h('div', { className: 'agy-model-list', role: 'listbox', id: `${listId}-list`, 'aria-label': t('modelPickerListLabel') },
-                  options.length === 0
-                    ? h('div', { className: 'agy-model-empty' }, t('modelsNoMatch'))
-                    : options.map((id, index) => h('div', {
-                        key: id,
-                        id: optionId(index),
-                        role: 'option',
-                        className: 'agy-model-option',
-                        'aria-selected': id === saved ? 'true' : 'false',
-                        'data-active': index === active ? 'true' : 'false',
-                        // Keep focus in the combobox so a click lands as a selection
-                        // instead of blurring the input first.
-                        onMouseDown: (event) => event.preventDefault(),
-                        onClick: () => choose(id),
-                      }, id)),
-                )
-              : null,
+                  if (draft !== undefined) void commit()
+                  else setDraft(undefined)
+                },
+                onKeyDown: (event) => {
+                  if (event.key === 'ArrowDown') {
+                    event.preventDefault()
+                    setOpen(true)
+                    if (options.length > 0) {
+                      const at = typeof active === 'number' ? active : -1
+                      setActive(Math.min(at + 1, options.length - 1))
+                    }
+                    return
+                  }
+                  if (event.key === 'ArrowUp') {
+                    event.preventDefault()
+                    setOpen(true)
+                    if (options.length > 0) {
+                      const at = typeof active === 'number' && active >= 0 ? active : 0
+                      setActive(Math.max(at - 1, 0))
+                    }
+                    return
+                  }
+                  if (event.key === 'Enter') {
+                    event.preventDefault()
+                    if (open && typeof active === 'number' && active >= 0 && options[active] !== undefined) {
+                      choose(options[active])
+                    } else {
+                      void commit()
+                    }
+                    return
+                  }
+                  if (event.key === 'Escape' && open) {
+                    event.preventDefault()
+                    close()
+                  }
+                },
+              }),
+              open && catalog.length > 0
+                ? h('div', { className: 'agy-model-list', role: 'listbox', id: `${listId}-list`, 'aria-label': t('modelPickerListLabel') },
+                    options.length === 0
+                      ? h('div', { className: 'agy-model-empty' }, t('modelsNoMatch'))
+                      : options.map((id, index) => h('div', {
+                          key: id,
+                          id: optionId(index),
+                          role: 'option',
+                          className: 'agy-model-option',
+                          'aria-selected': id === saved ? 'true' : 'false',
+                          'data-active': index === active ? 'true' : 'false',
+                          // Keep focus in the combobox so a click lands as a selection
+                          // instead of blurring the input first.
+                          onMouseDown: (event) => event.preventDefault(),
+                          onClick: () => choose(id),
+                        }, id)),
+                  )
+                : null,
+            ),
           ),
-          catalog.length > 0 ? h('span', { className: 'agy-hint' }, t('modelPickerHint')) : null,
+          h('div', { className: 'agy-field agy-tier-effort-field' },
+            h('label', { className: 'agy-sr-only', htmlFor: `agy-${tier.id}-effort` }, `${t(tier.labelKey)} ${t('effort')}`),
+            h('select', {
+              id: `agy-${tier.id}-effort`,
+              className: 'agy-select',
+              disabled: !editable,
+              value: typeof effortValue === 'string' ? effortValue : '',
+              onChange: (event) => { void save(effortField, event.target.value) },
+            },
+              h('option', { value: '' }, t('effortDefault')),
+              ...EFFORTS.map(level => h('option', { key: level, value: level }, level)),
+            ),
+          ),
         ),
-        h('div', { className: 'agy-field' },
-          h('div', { className: 'agy-field-row' },
-            h('label', { className: 'agy-hint', htmlFor: `agy-${tier.id}-effort` }, t('effort')),
-            h(FieldStatus, { t, state: statuses?.[effortField] }),
-          ),
-          h('select', {
-            id: `agy-${tier.id}-effort`,
-            className: 'agy-select',
-            disabled: !editable,
-            value: typeof effortValue === 'string' ? effortValue : '',
-            onChange: (event) => { void save(effortField, event.target.value) },
-          },
-            h('option', { value: '' }, t('effortDefault')),
-            ...EFFORTS.map(level => h('option', { key: level, value: level }, level)),
-          ),
-        ),
-        h('span', { className: 'agy-hint' }, t('modelHint')),
+        rowStatuses.length === 0
+          ? null
+          : h('div', { className: 'agy-tier-status' },
+              ...rowStatuses.map(([statusField, state]) => h('span', {
+                key: statusField,
+                className: 'agy-tier-status-item',
+                'data-field': statusField,
+              }, h(FieldStatus, { t, state }))),
+            ),
       )
     }
 
@@ -2199,8 +2257,12 @@ window.__ModuleLoader__.load({
             : (typeof snapshot?.readonlyReason === 'string' && snapshot.readonlyReason.length > 0 ? snapshot.readonlyReason : undefined))
         : undefined
 
+      const summaryIcons = { activation: 'activity', doctor: 'shield', usage: 'gauge' }
       const summaryItem = (key, label, text) => h('div', { className: 'agy-summary-item', key, 'data-summary': key },
-        h('span', { className: 'agy-summary-label' }, label),
+        h('span', { className: 'agy-summary-label' },
+          h(AgyIcon, { name: summaryIcons[key] ?? 'spark', size: 14 }),
+          label,
+        ),
         h('span', { className: 'agy-summary-value' }, text),
       )
 
@@ -2213,9 +2275,12 @@ window.__ModuleLoader__.load({
       ]
 
       return h('div', { className: 'agy-card' },
-        h('div', { className: 'agy-head' },
-          h('span', { className: 'agy-title' }, t.t('title')),
-          h('span', { className: 'agy-desc' }, t.t('description')),
+        h('div', { className: 'agy-head agy-hero' },
+          h('span', { className: 'agy-hero-icon', 'aria-hidden': 'true' }, h(AgyIcon, { name: 'spark', size: 22 })),
+          h('span', { className: 'agy-hero-copy' },
+            h('span', { className: 'agy-title' }, t.t('title')),
+            h('span', { className: 'agy-desc' }, t.t('description')),
+          ),
         ),
         snapshot?.writable !== true
           ? h('div', { className: 'agy-readonly-banner', role: 'status' },
@@ -2255,16 +2320,27 @@ window.__ModuleLoader__.load({
           }, t.t('listModels')),
           t: t.t,
           children: [
-          ...TIERS.map(tier => h(TierFields, {
-            key: tier.id,
-            tier,
-            t: t.t,
-            value,
-            catalog,
-            writable,
-            save,
-            statuses,
-          })),
+          h('div', { className: 'agy-matrix' },
+            h('div', { className: 'agy-matrix-head', 'aria-hidden': 'true' },
+              h('span', null, t.t('matrixTier')),
+              h('span', null, t.t('model')),
+              h('span', null, t.t('effort')),
+            ),
+            ...TIERS.map(tier => h(TierFields, {
+              key: tier.id,
+              tier,
+              t: t.t,
+              value,
+              catalog,
+              writable,
+              save,
+              statuses,
+            })),
+          ),
+          h('div', { className: 'agy-tier-matrix-hints' },
+            catalog.length > 0 ? h('span', { className: 'agy-hint' }, t.t('modelPickerHint')) : null,
+            h('span', { className: 'agy-hint' }, t.t('modelHint')),
+          ),
           h('div', { className: 'agy-tier' },
             h('div', { className: 'agy-row' },
               h('span', { className: 'agy-row-label' }, t.t('presetTitle')),
@@ -2277,7 +2353,7 @@ window.__ModuleLoader__.load({
               ...scenePresets.map(preset => h('button', {
                 key: preset.id,
                 type: 'button',
-                className: 'agy-btn agy-btn-sm',
+                className: 'agy-btn agy-btn-sm agy-preset-chip',
                 disabled: !writable,
                 onClick: () => { void applyPreset(preset) },
               }, presetLabel(preset.id, t.t))),
@@ -2599,6 +2675,7 @@ window.__ModuleLoader__.load({
 --agy-brand-soft-border:color-mix(in srgb,var(--agy-brand) 38%,var(--agy-border-1));
 --agy-success-fg:var(--dsw-alias-state-success-primary,light-dark(#167747,#5ac489));
 --agy-success-bg:var(--dsw-alias-state-success-surface,light-dark(#e8f6ee,#12281d));
+--agy-success-border:color-mix(in srgb,var(--agy-success-fg) 34%,var(--agy-border-1));
 --agy-warning-fg:var(--dsw-alias-state-warning-primary,light-dark(#a64c08,#d9a441));
 --agy-warning-bg:light-dark(#fef3c7,#2b2110);
 --agy-warning-border:light-dark(#e2c58d,#6b5a30);
@@ -2606,17 +2683,18 @@ window.__ModuleLoader__.load({
 --agy-danger-bg:light-dark(#fdecea,#2c1517);
 --agy-danger-border:light-dark(#e7b4ae,#6b3330);
 --agy-mono:var(--dsw-alias-font-family-mono,ui-monospace,monospace);
---agy-fs-2xs:9px;
---agy-fs-xs:10px;
---agy-fs-sm:11px;
---agy-fs-base:12px;
---agy-fs-md:13px;
---agy-fs-lg:14px;
+--agy-fs-2xs:10px;
+--agy-fs-xs:11px;
+--agy-fs-sm:12px;
+--agy-fs-base:13px;
+--agy-fs-md:14px;
+--agy-fs-lg:16px;
+--agy-fs-xl:19px;
 --agy-radius-xs:4px;
 --agy-radius-sm:6px;
 --agy-radius-md:8px;
 --agy-radius-lg:10px;
---agy-radius-xl:14px;
+--agy-radius-xl:16px;
 --agy-radius-pill:999px;
 --agy-space-1:4px;
 --agy-space-2:6px;
@@ -2627,31 +2705,37 @@ window.__ModuleLoader__.load({
 --agy-space-7:16px;
 --agy-space-8:20px;
 --agy-focus-ring:2px solid var(--agy-brand);
+--agy-info-fg:var(--agy-brand);
+--agy-info-bg:var(--agy-brand-soft-bg);
+--agy-info-border:var(--agy-brand-soft-border);
+--agy-dur-fast:120ms;
+--agy-dur:180ms;
+--agy-ease:cubic-bezier(.2,.7,.2,1);
 }
 
 
-.agy-card{display:flex;flex-direction:column;gap:14px;font-size:var(--agy-fs-md);line-height:20px;color:var(--agy-text-1)}
-.agy-head{display:flex;flex-direction:column;gap:2px}
-.agy-title{font-size:var(--agy-fs-md);font-weight:600}
-.agy-desc{font-size:var(--agy-fs-base);color:var(--agy-text-2)}
-.agy-tier{display:flex;flex-direction:column;gap:8px;padding:12px;border:1px solid var(--agy-border-2);border-radius:var(--agy-radius-lg);background:var(--agy-bg-2)}
+.agy-card{display:flex;flex-direction:column;gap:18px;container-type:inline-size;container-name:agy-settings;font-size:var(--agy-fs-md);line-height:22px;color:var(--agy-text-1)}
+.agy-head{display:flex;flex-direction:column;gap:4px}
+.agy-title{font-size:var(--agy-fs-xl);line-height:26px;font-weight:600;letter-spacing:-.01em}
+.agy-desc{font-size:var(--agy-fs-sm);line-height:19px;color:var(--agy-text-2)}
+.agy-tier{display:flex;flex-direction:column;gap:10px;padding:12px 14px;border:1px solid var(--agy-border-2);border-radius:var(--agy-radius-lg);background:var(--agy-bg-2)}
 .agy-row{display:flex;align-items:center;gap:8px}
-.agy-row-label{flex:0 0 auto;min-width:64px;font-size:var(--agy-fs-base);color:var(--agy-text-2)}
+.agy-row-label{flex:0 0 auto;min-width:72px;font-size:var(--agy-fs-base);color:var(--agy-text-2)}
 .agy-field{display:flex;flex-direction:column;gap:4px;flex:1 1 auto;min-width:0}
-.agy-input,.agy-select{box-sizing:border-box;width:100%;height:28px;padding:0 8px;border:1px solid var(--agy-border-1);border-radius:var(--agy-radius-sm);background:var(--agy-bg-1);color:inherit;font:inherit}
-.agy-textarea{box-sizing:border-box;width:100%;min-height:48px;padding:6px 8px;border:1px solid var(--agy-border-1);border-radius:var(--agy-radius-sm);background:var(--agy-bg-1);color:inherit;font:inherit;font-size:var(--agy-fs-sm);line-height:16px;resize:vertical}
+.agy-input,.agy-select{box-sizing:border-box;width:100%;height:32px;padding:0 10px;border:1px solid var(--agy-border-1);border-radius:var(--agy-radius-sm);background:var(--agy-bg-1);color:inherit;font:inherit}
+.agy-textarea{box-sizing:border-box;width:100%;min-height:60px;padding:7px 10px;border:1px solid var(--agy-border-1);border-radius:var(--agy-radius-sm);background:var(--agy-bg-1);color:inherit;font:inherit;font-size:var(--agy-fs-sm);line-height:18px;resize:vertical}
 .agy-textarea:focus-visible{outline:var(--agy-focus-ring);outline-offset:1px}
 .agy-textarea:disabled{opacity:.6;cursor:not-allowed}
 .agy-input:focus-visible,.agy-select:focus-visible,.agy-btn:focus-visible{outline:var(--agy-focus-ring);outline-offset:1px}
 .agy-input:disabled,.agy-select:disabled{opacity:.6;cursor:not-allowed}
-.agy-hint{font-size:var(--agy-fs-sm);line-height:16px;color:var(--agy-text-3)}
+.agy-hint{font-size:var(--agy-fs-sm);line-height:18px;color:var(--agy-text-3)}
 /* buttons: one base + default/primary/ghost/danger × sm/md */
 .agy-btn,.agy-orch-control,.agy-tool-abort,.agy-orch-copy{display:inline-flex;align-items:center;justify-content:center;gap:var(--agy-space-1);box-sizing:border-box;border:1px solid var(--agy-border-1);border-radius:var(--agy-radius-sm);background:var(--agy-bg-1);color:inherit;font:inherit;cursor:pointer;white-space:nowrap}
 .agy-btn:hover:not(:disabled),.agy-orch-control:hover:not(:disabled),.agy-orch-copy:hover:not(:disabled),.agy-chip:hover:not(:disabled){background:var(--agy-bg-3)}
 .agy-btn:disabled,.agy-orch-control:disabled,.agy-tool-abort:disabled,.agy-orch-copy:disabled,.agy-chip:disabled{opacity:.55;cursor:not-allowed}
 .agy-btn:focus-visible,.agy-orch-control:focus-visible,.agy-tool-abort:focus-visible,.agy-orch-copy:focus-visible,.agy-chip:focus-visible{outline:var(--agy-focus-ring);outline-offset:1px}
-.agy-btn,.agy-btn-md{height:26px;padding:0 var(--agy-space-4);font-size:var(--agy-fs-base)}
-.agy-btn-sm,.agy-orch-control,.agy-tool-abort,.agy-orch-copy{height:24px;padding:0 var(--agy-space-3);font-size:var(--agy-fs-sm)}
+.agy-btn,.agy-btn-md{height:30px;padding:0 var(--agy-space-5);font-size:var(--agy-fs-base)}
+.agy-btn-sm,.agy-orch-control,.agy-tool-abort,.agy-orch-copy{height:28px;padding:0 var(--agy-space-4);font-size:var(--agy-fs-sm)}
 .agy-btn-ghost,.agy-tool-abort,.agy-orch-copy{background:transparent;border-color:transparent;color:var(--agy-text-2)}
 .agy-btn-ghost:hover:not(:disabled),.agy-orch-copy:hover:not(:disabled){background:var(--agy-bg-2)}
 .agy-btn-danger{color:var(--agy-danger-fg);border-color:var(--agy-danger-fg);background:transparent}
@@ -2661,16 +2745,16 @@ window.__ModuleLoader__.load({
 .agy-note-ok{color:var(--agy-success-fg)}
 .agy-note-err{color:var(--agy-danger-fg)}
 .agy-chips{display:flex;flex-wrap:wrap;gap:6px;padding:8px 10px;max-height:150px;overflow:auto;border:1px solid var(--agy-border-2);border-radius:var(--agy-radius-md);background:var(--agy-bg-1)}
-.agy-chip{height:22px;padding:0 var(--agy-space-3);border:1px solid var(--agy-border-1);border-radius:var(--agy-radius-sm);background:var(--agy-bg-2);color:inherit;font:inherit;font-family:var(--agy-mono);font-size:var(--agy-fs-sm);cursor:pointer}
+.agy-chip{height:26px;padding:0 var(--agy-space-4);border:1px solid var(--agy-border-1);border-radius:var(--agy-radius-sm);background:var(--agy-bg-2);color:inherit;font:inherit;font-family:var(--agy-mono);font-size:var(--agy-fs-sm);cursor:pointer}
 .agy-chip-on{border-color:var(--agy-brand);color:var(--agy-brand);background:var(--agy-brand-soft-bg)}
 .agy-check{display:flex;align-items:center;gap:8px;cursor:pointer;font-size:var(--agy-fs-base)}
 .agy-check input{margin:0;accent-color:var(--agy-brand)}
 .agy-grid-2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
-.agy-overlay{position:fixed;inset:0;z-index:2147483000;display:flex;align-items:center;justify-content:center;padding:24px;background:var(--agy-overlay)}
-.agy-modal{position:relative;width:min(880px,100%);max-height:86vh;overflow:auto;padding:18px 20px;border:1px solid var(--agy-border-2);border-radius:var(--agy-radius-xl);background:var(--agy-bg-1);box-shadow:0 18px 48px var(--agy-shadow)}
-.agy-close{position:absolute;top:10px;inset-inline-end:12px;width:26px;height:26px;border:none;border-radius:var(--agy-radius-sm);background:transparent;color:inherit;font-size:18px;line-height:1;cursor:pointer}
-.agy-close:hover{background:var(--agy-bg-2)}
-.agy-pill,.agy-orch-pill{display:inline-flex;align-items:center;gap:var(--agy-space-1);height:26px;padding:0 9px;border:1px solid var(--agy-border-1);border-radius:var(--agy-radius-pill);background:var(--agy-bg-1);color:var(--agy-text-1);font:inherit;font-size:var(--agy-fs-sm);line-height:1;cursor:pointer;white-space:nowrap}
+.agy-overlay{position:fixed;inset:0;z-index:2147483000;display:flex;align-items:center;justify-content:center;padding:24px;background:var(--agy-overlay);animation:agy-fade-in var(--agy-dur) var(--agy-ease) both}
+.agy-modal{position:relative;width:min(880px,100%);max-height:86vh;overflow:auto;padding:22px 24px;border:1px solid var(--agy-border-2);border-radius:var(--agy-radius-xl);background:var(--agy-bg-1);box-shadow:0 18px 48px var(--agy-shadow);animation:agy-rise-in var(--agy-dur) var(--agy-ease) both}
+.agy-close{position:absolute;top:12px;inset-inline-end:14px;display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;border:none;border-radius:var(--agy-radius-sm);background:transparent;color:var(--agy-text-2);font-size:18px;line-height:1;cursor:pointer}
+.agy-close:hover{background:var(--agy-bg-2);color:var(--agy-text-1)}
+.agy-pill,.agy-orch-pill{display:inline-flex;align-items:center;gap:var(--agy-space-1);height:28px;padding:0 10px;border:1px solid var(--agy-border-1);border-radius:var(--agy-radius-pill);background:var(--agy-bg-1);color:var(--agy-text-1);font:inherit;font-size:var(--agy-fs-sm);line-height:1;cursor:pointer;white-space:nowrap}
 .agy-pill{max-width:260px}
 .agy-pill:hover,.agy-orch-pill:hover{background:var(--agy-bg-2)}
 .agy-pill:disabled{opacity:.6;cursor:default}
@@ -2682,12 +2766,11 @@ window.__ModuleLoader__.load({
 .agy-pill-model{overflow:hidden;text-overflow:ellipsis;max-width:130px}
 .agy-pill-sub{color:var(--agy-text-3)}
 .agy-pill-dot{width:6px;height:6px;border-radius:50%;flex:none;background:var(--agy-brand)}
-.agy-quick-modal{width:min(560px,100%);display:flex;flex-direction:column;gap:12px;font-size:var(--agy-fs-base);color:var(--agy-text-1)}
-.agy-quick-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding-inline-end:28px}
-.agy-quick-title{font-size:var(--agy-fs-lg);font-weight:600}
-.agy-quick-sec{display:flex;flex-direction:column;gap:8px;padding:10px 12px;border:1px solid var(--agy-border-2);border-radius:var(--agy-radius-lg);background:var(--agy-bg-2)}
-.agy-quick-presets{display:flex;flex-direction:column;gap:6px;padding:8px 10px;border:1px dashed var(--agy-border-2);border-radius:var(--agy-radius-md)}
-.agy-quick-tier{display:grid;grid-template-columns:96px minmax(0,1fr) 104px;align-items:center;gap:8px}
+.agy-quick-modal{width:min(680px,100%);display:flex;flex-direction:column;gap:14px;font-size:var(--agy-fs-base);color:var(--agy-text-1)}
+.agy-quick-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding-inline-end:34px}
+.agy-quick-title{font-size:var(--agy-fs-lg);line-height:24px;font-weight:600;letter-spacing:-.01em}
+.agy-quick-sec{display:flex;flex-direction:column;gap:10px;padding:14px 0 0;border:none;border-top:1px solid var(--agy-border-2);border-radius:0;background:transparent}
+.agy-quick-tier{display:grid;grid-template-columns:112px minmax(0,1fr) 108px;align-items:center;gap:10px}
 .agy-quick-tier-label{display:flex;align-items:center;gap:6px;cursor:pointer;min-width:0}
 .agy-quick-tier-label .agy-row-label{min-width:0}
 .agy-tier-toggle{margin:0;accent-color:var(--agy-brand)}
@@ -2702,15 +2785,14 @@ window.__ModuleLoader__.load({
 .agy-btn-primary{background:var(--agy-brand-fill);border-color:var(--agy-brand-fill);color:var(--agy-on-brand)}
 .agy-btn-primary:hover:not(:disabled){opacity:.92;background:var(--agy-brand-fill-hover)}
 .agy-tool{display:flex;flex-direction:column;gap:6px;margin:2px 0;font-size:var(--agy-fs-base);line-height:18px;color:var(--agy-text-1)}
-.agy-tool-head{display:flex;align-items:center;gap:8px;width:100%;box-sizing:border-box;padding:6px 10px;border:1px solid var(--agy-border-2);border-radius:var(--agy-radius-md);background:var(--agy-bg-2);color:inherit;font:inherit;text-align:left;cursor:pointer}
+.agy-tool-head{display:flex;align-items:center;gap:8px;width:100%;box-sizing:border-box;padding:8px 10px;border:1px solid var(--agy-border-2);border-inline-start:3px solid var(--agy-border-1);border-radius:var(--agy-radius-md);background:var(--agy-bg-2);color:inherit;font:inherit;text-align:left;cursor:pointer}
 .agy-tool-head-static{cursor:default}
 .agy-tool-head-stack{flex-wrap:wrap}
 .agy-tool-head-stack .agy-tool-meta{flex-basis:auto}
 .agy-tool-head:hover:not(.agy-tool-head-static){background:var(--agy-bg-3)}
 .agy-tool-badge{display:inline-flex;align-items:center;padding:1px 6px;border-radius:var(--agy-radius-xs);font-size:var(--agy-fs-xs);font-weight:600;text-transform:uppercase;letter-spacing:.02em;flex:none;background:var(--agy-bg-1);border:1px solid var(--agy-border-1)}
-.agy-tool-badge-plan{color:var(--agy-brand)}
+.agy-tool-badge-plan,.agy-tool-badge-review{color:var(--agy-info-fg);border-color:var(--agy-info-border);background:var(--agy-info-bg)}
 .agy-tool-badge-quick{color:var(--agy-text-2)}
-.agy-tool-badge-review{color:var(--agy-warning-fg)}
 .agy-tool-verdict{display:inline-flex;align-items:center;padding:1px 7px;border-radius:var(--agy-radius-pill);font-size:var(--agy-fs-xs);font-weight:600;flex:none}
 .agy-tool-verdict-pass,.agy-orch-verdict[data-verdict="pass"]{color:var(--agy-success-fg);background:var(--agy-success-bg)}
 .agy-tool-verdict-notes,.agy-tool-verdict-stale,.agy-orch-verdict[data-verdict="notes"],.agy-orch-verdict[data-verdict="stale"],.agy-orch-verdict[data-verdict="partial"]{color:var(--agy-warning-fg);background:var(--agy-warning-bg)}
@@ -2732,27 +2814,27 @@ window.__ModuleLoader__.load({
 .agy-tool-sev-blocker,.agy-tool-sev-major,.agy-orch-sev[data-sev="blocker"],.agy-orch-sev[data-sev="major"]{color:var(--agy-danger-fg);background:var(--agy-danger-bg)}
 .agy-tool-sev-minor,.agy-tool-sev-nit,.agy-orch-sev[data-sev="minor"],.agy-orch-sev[data-sev="nit"]{color:var(--agy-warning-fg);background:var(--agy-warning-bg)}
 .agy-tool-fix{color:var(--agy-text-2);padding-inline-start:6px}
-.agy-tool-chev{flex:none;transition:transform .12s;font-size:var(--agy-fs-sm);color:var(--agy-text-3)}
+.agy-tool-chev{display:inline-flex;flex:none;color:var(--agy-text-3);transition:transform var(--agy-dur-fast) var(--agy-ease)}
 /* The host pane clips overflow and hands scrolling to each tab: own the
    scroll here, or long content (many steps) is cut off with no way down. */
-.agy-orch{display:flex;flex-direction:column;flex:1 1 auto;min-height:0;height:100%;box-sizing:border-box;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;gap:12px;padding:12px 14px 16px;font-size:var(--agy-fs-base);line-height:18px;color:var(--agy-text-1)}
+.agy-orch{display:flex;flex-direction:column;flex:1 1 auto;min-height:0;height:100%;box-sizing:border-box;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;gap:16px;padding:12px 14px 18px;font-size:var(--agy-fs-base);line-height:20px;color:var(--agy-text-1)}
 .agy-orch>*{flex:none}
 .agy-orch-status{display:flex;flex-direction:column;flex:1 1 auto;min-height:0;height:100%;box-sizing:border-box;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;padding:18px 16px;font-size:var(--agy-fs-base);line-height:18px;color:var(--agy-text-2)}
 .agy-orch-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.agy-orch-title{font-size:var(--agy-fs-md);font-weight:600}
-.agy-orch-mode{padding:0 6px;border-radius:var(--agy-radius-xs);font-size:var(--agy-fs-xs);font-weight:600;font-family:var(--agy-mono);color:var(--agy-brand);background:var(--agy-bg-2);border:1px solid var(--agy-border-2)}
+.agy-orch-title{font-size:var(--agy-fs-lg);line-height:22px;font-weight:600;letter-spacing:-.01em}
+.agy-orch-mode{padding:1px 8px;border-radius:var(--agy-radius-pill);font-size:var(--agy-fs-xs);font-weight:600;font-family:var(--agy-mono);color:var(--agy-info-fg);background:var(--agy-info-bg);border:1px solid var(--agy-info-border)}
 .agy-orch-inactive-note{margin:2px 0 8px;padding:6px 9px;border:1px solid var(--agy-border-2);border-radius:var(--agy-radius-sm);background:var(--agy-bg-2);color:var(--agy-text-3);font-size:var(--agy-fs-sm);line-height:16px}
 .agy-orch-live{width:7px;height:7px;border-radius:50%;flex:none;background:var(--agy-border-1)}
 .agy-orch-live[data-live="true"]{background:var(--agy-success-fg);animation:agy-pulse 1.4s ease-in-out infinite}
 .agy-orch-meta{font-size:var(--agy-fs-sm);color:var(--agy-text-3)}
-.agy-orch-derived{font-size:var(--agy-fs-xs);color:var(--agy-text-3);border:1px dashed var(--agy-border-1);border-radius:var(--agy-radius-pill);padding:0 6px}
-.agy-orch-sec{display:flex;flex-direction:column;gap:6px}
+.agy-orch-derived{font-size:var(--agy-fs-xs);color:var(--agy-text-3);border:1px dashed var(--agy-border-1);border-radius:var(--agy-radius-pill);padding:1px 7px}
+.agy-orch-sec{display:flex;flex-direction:column;gap:8px}
 .agy-orch-sec-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
-.agy-orch-sec-title{font-size:var(--agy-fs-sm);font-weight:600;letter-spacing:.02em;text-transform:uppercase;color:var(--agy-text-2)}
+.agy-orch-sec-title{font-size:var(--agy-fs-sm);font-weight:600;letter-spacing:.01em;color:var(--agy-text-1)}
 .agy-orch-sec-hint{font-size:var(--agy-fs-xs);color:var(--agy-text-3)}
 .agy-orch-sub{font-size:var(--agy-fs-sm);line-height:16px;color:var(--agy-text-3)}
 .agy-orch-seats{display:flex;flex-direction:column;gap:4px}
-.agy-orch-seat{display:flex;align-items:center;gap:8px;width:100%;box-sizing:border-box;padding:5px 8px;border:1px solid var(--agy-border-2);border-radius:var(--agy-radius-md);background:var(--agy-bg-2);color:inherit;font:inherit;font-size:var(--agy-fs-sm);text-align:left;cursor:pointer}
+.agy-orch-seat{display:flex;align-items:center;gap:8px;width:100%;box-sizing:border-box;padding:6px 9px;border:1px solid var(--agy-border-2);border-radius:var(--agy-radius-md);background:var(--agy-bg-2);color:inherit;font:inherit;font-size:var(--agy-fs-sm);text-align:left;cursor:pointer}
 .agy-orch-seat[data-enabled="false"]{opacity:.55}
 .agy-orch-seat[data-enabled="false"] .agy-orch-seat-model{text-decoration:line-through}
 .agy-orch-seat:hover{background:var(--agy-bg-3)}
@@ -2762,12 +2844,11 @@ window.__ModuleLoader__.load({
 .agy-orch-effort{flex:none;padding:0 5px;border-radius:var(--agy-radius-xs);font-size:var(--agy-fs-xs);border:1px solid var(--agy-border-1);color:var(--agy-text-2)}
 .agy-orch-src{flex:none;font-size:var(--agy-fs-xs);color:var(--agy-text-3)}
 .agy-orch-src[data-src="session"]{color:var(--agy-brand)}
-.agy-orch-gate{display:flex;flex-direction:column;gap:6px;padding:8px 10px;border:1px solid var(--agy-border-2);border-radius:var(--agy-radius-md);background:var(--agy-bg-2)}
-.agy-orch-gate[data-state="fail"]{border-color:var(--agy-danger-fg)}
-.agy-orch-gate[data-state="stale"]{border-color:var(--agy-warning-fg)}
-.agy-orch-gate[data-state="reviewing"]{border-color:var(--agy-brand)}
-.agy-orch-gate[data-state="stalled"]{border-color:var(--agy-warning-fg)}
-.agy-orch-gate[data-state="accepted"]{border-color:var(--agy-success-fg)}
+.agy-orch-gate{display:flex;flex-direction:column;gap:8px;padding:10px 12px;border:1px solid var(--agy-border-2);border-inline-start:3px solid var(--agy-border-1);border-radius:var(--agy-radius-md);background:var(--agy-bg-2)}
+.agy-orch-gate[data-state="fail"]{border-color:var(--agy-danger-border);border-inline-start-color:var(--agy-danger-fg);background:color-mix(in srgb,var(--agy-danger-bg) 42%,var(--agy-bg-2))}
+.agy-orch-gate[data-state="stale"],.agy-orch-gate[data-state="dirty"],.agy-orch-gate[data-state="stalled"]{border-color:var(--agy-warning-border);border-inline-start-color:var(--agy-warning-fg);background:color-mix(in srgb,var(--agy-warning-bg) 38%,var(--agy-bg-2))}
+.agy-orch-gate[data-state="reviewing"]{border-color:var(--agy-info-border);border-inline-start-color:var(--agy-info-fg);background:color-mix(in srgb,var(--agy-info-bg) 55%,var(--agy-bg-2))}
+.agy-orch-gate[data-state="accepted"],.agy-orch-gate[data-state="clean"]{border-color:var(--agy-success-border);border-inline-start-color:var(--agy-success-fg);background:color-mix(in srgb,var(--agy-success-bg) 42%,var(--agy-bg-2))}
 .agy-orch-gate[data-state="accepted"] .agy-orch-gate-state{color:var(--agy-success-fg)}
 .agy-orch-activity{display:flex;align-items:baseline;gap:6px;flex-wrap:wrap;padding:5px 8px;border:1px dashed var(--agy-brand);border-radius:var(--agy-radius-md);background:var(--agy-bg-brand);font-size:var(--agy-fs-xs);line-height:15px}
 .agy-orch-activity-dot{flex:none;width:6px;height:6px;border-radius:50%;background:var(--agy-brand);animation:agy-pulse 1.4s ease-in-out infinite}
@@ -2782,6 +2863,7 @@ window.__ModuleLoader__.load({
 .agy-orch-gate[data-state="fail"] .agy-orch-gate-state{color:var(--agy-danger-fg)}
 .agy-orch-gate[data-state="stale"] .agy-orch-gate-state{color:var(--agy-warning-fg)}
 .agy-orch-gate[data-state="dirty"] .agy-orch-gate-state,.agy-orch-gate[data-state="stalled"] .agy-orch-gate-state{color:var(--agy-warning-fg)}
+.agy-orch-gate[data-state="reviewing"] .agy-orch-gate-state{color:var(--agy-info-fg)}
 .agy-orch-repo-policy[data-status="trusted"] .agy-orch-repo-policy-text{color:var(--agy-success-fg)}
 .agy-orch-repo-policy[data-status="degraded"] .agy-orch-repo-policy-text,.agy-orch-repo-policy[data-status="invalid"] .agy-orch-repo-policy-text{color:var(--agy-warning-fg)}
 .agy-orch-fact{font-size:var(--agy-fs-xs);padding:0 6px;border-radius:var(--agy-radius-pill);border:1px solid var(--agy-border-1);color:var(--agy-text-2)}
@@ -2793,7 +2875,7 @@ window.__ModuleLoader__.load({
 .agy-orch-review{display:flex;flex-direction:column;gap:6px}
 .agy-orch-review-head{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .agy-orch-verdict{padding:0 7px;border-radius:var(--agy-radius-pill);font-size:var(--agy-fs-xs);font-weight:600}
-.agy-orch-summary{font-size:var(--agy-fs-sm);line-height:16px;color:var(--agy-text-2)}
+.agy-orch-review-summary{font-size:var(--agy-fs-sm);line-height:18px;color:var(--agy-text-2)}
 .agy-orch-trail{display:flex;gap:4px;flex-wrap:wrap}
 .agy-orch-trail-chip{padding:0 6px;border-radius:var(--agy-radius-xs);border:1px solid var(--agy-border-1);background:transparent;color:inherit;font:inherit;font-size:var(--agy-fs-xs);cursor:pointer}
 .agy-orch-trail-chip[data-active="true"]{border-color:var(--agy-brand);color:var(--agy-brand)}
@@ -2816,8 +2898,7 @@ window.__ModuleLoader__.load({
 .agy-orch-call[data-state="running"] .agy-orch-call-head{background:var(--agy-bg-2)}
 .agy-orch-call[data-state="error"] .agy-orch-call-head{cursor:pointer}
 .agy-orch-call-tier{flex:none;font-weight:600;font-size:var(--agy-fs-xs);color:var(--agy-text-2)}
-.agy-orch-call-tier[data-tier="plan"]{color:var(--agy-brand)}
-.agy-orch-call-tier[data-tier="review"]{color:var(--agy-warning-fg)}
+.agy-orch-call-tier[data-tier="plan"],.agy-orch-call-tier[data-tier="review"]{color:var(--agy-info-fg)}
 .agy-orch-call-model{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--agy-mono);font-size:var(--agy-fs-xs);color:var(--agy-text-3)}
 .agy-orch-call-head:focus-visible{outline:var(--agy-focus-ring);outline-offset:1px}
 .agy-orch-step:focus-visible{outline:var(--agy-focus-ring);outline-offset:1px}
@@ -2856,27 +2937,26 @@ window.__ModuleLoader__.load({
 .agy-orch-settings-text{display:flex;flex-direction:column;gap:2px;min-width:0}
 
 /* ===== settings page: groups, model picker, field feedback, usage, doctor ===== */
-.agy-readonly-banner{display:flex;align-items:flex-start;gap:var(--agy-space-2);padding:var(--agy-space-3) var(--agy-space-4);border:1px solid var(--agy-warning-border);border-radius:var(--agy-radius-md);background:var(--agy-warning-bg);color:var(--agy-warning-fg);font-size:var(--agy-fs-base);line-height:18px}
+.agy-readonly-banner{display:flex;align-items:flex-start;gap:var(--agy-space-2);padding:10px 12px;border:1px solid var(--agy-warning-border);border-radius:var(--agy-radius-md);background:var(--agy-warning-bg);color:var(--agy-warning-fg);font-size:var(--agy-fs-base);line-height:20px}
 .agy-group{display:flex;flex-direction:column;border:1px solid var(--agy-border-2);border-radius:var(--agy-radius-lg);background:var(--agy-bg-1)}
-.agy-group-head{display:flex;align-items:center;gap:var(--agy-space-2);padding:var(--agy-space-2) var(--agy-space-4);border-bottom:1px solid var(--agy-border-2)}
-.agy-group[data-open="false"] .agy-group-head{border-bottom:none}
+.agy-group-head{display:flex;align-items:center;gap:var(--agy-space-3);padding:10px 14px;border-bottom:1px solid var(--agy-border-2);background:var(--agy-bg-2);border-radius:var(--agy-radius-lg) var(--agy-radius-lg) 0 0}
+.agy-group[data-open="false"] .agy-group-head{border-bottom:none;border-radius:var(--agy-radius-lg)}
 .agy-group-toggle{display:flex;align-items:center;gap:var(--agy-space-2);flex:1 1 auto;min-width:0;padding:var(--agy-space-1) 0;border:none;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer}
 .agy-group-toggle:focus-visible{outline:var(--agy-focus-ring);outline-offset:2px;border-radius:var(--agy-radius-xs)}
-.agy-group-chev{flex:none;width:12px;font-size:var(--agy-fs-sm);color:var(--agy-text-3)}
-.agy-group-title{flex:none;font-size:var(--agy-fs-md);font-weight:600}
-.agy-group-hint{flex:1 1 auto;min-width:0;font-size:var(--agy-fs-sm);line-height:16px;color:var(--agy-text-3)}
+.agy-group-chev{display:inline-flex;align-items:center;justify-content:center;flex:none;width:18px;height:18px;color:var(--agy-text-3)}
+.agy-group-title{flex:none;font-size:var(--agy-fs-lg);line-height:22px;font-weight:600;letter-spacing:-.01em}
+.agy-group-hint{flex:1 1 auto;min-width:0;font-size:var(--agy-fs-sm);line-height:18px;color:var(--agy-text-3)}
 .agy-group-actions{display:flex;align-items:center;gap:var(--agy-space-2);flex:none;flex-wrap:wrap}
-.agy-group-body{display:flex;flex-direction:column;gap:var(--agy-space-3);padding:var(--agy-space-4)}
-.agy-group-summary{display:flex;flex-wrap:wrap;gap:var(--agy-space-2) var(--agy-space-5);align-items:baseline}
-.agy-summary-item{display:flex;align-items:baseline;gap:var(--agy-space-2);min-width:0}
-.agy-summary-label{flex:none;font-size:var(--agy-fs-sm);color:var(--agy-text-3)}
-.agy-summary-value{font-size:var(--agy-fs-base);color:var(--agy-text-1)}
-.agy-tier-head{display:flex;align-items:center;gap:var(--agy-space-2);flex-wrap:wrap}
-.agy-field-status{font-size:var(--agy-fs-sm);line-height:16px;overflow-wrap:anywhere}
+.agy-group-body{display:flex;flex-direction:column;gap:12px;padding:14px}
+.agy-group-summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;align-items:stretch}
+.agy-summary-item{display:flex;flex-direction:column;gap:5px;min-width:0;padding:10px 12px;border:1px solid var(--agy-border-2);border-radius:var(--agy-radius-md);background:var(--agy-bg-2)}
+.agy-summary-label{display:inline-flex;align-items:center;gap:6px;min-width:0;font-size:var(--agy-fs-xs);line-height:16px;color:var(--agy-text-3)}
+.agy-summary-value{font-size:var(--agy-fs-sm);line-height:18px;color:var(--agy-text-1);overflow-wrap:anywhere}
+.agy-field-status{font-size:var(--agy-fs-sm);line-height:18px;overflow-wrap:anywhere}
 .agy-field-status-ok{color:var(--agy-success-fg)}
 .agy-field-status-err{color:var(--agy-danger-fg)}
 .agy-field-status-saving{color:var(--agy-text-3)}
-.agy-field-error{font-size:var(--agy-fs-sm);line-height:16px;color:var(--agy-danger-fg)}
+.agy-field-error{font-size:var(--agy-fs-sm);line-height:18px;color:var(--agy-danger-fg)}
 .agy-field-row{display:flex;align-items:center;gap:var(--agy-space-2);flex-wrap:wrap}
 .agy-model-picker{position:relative;display:flex;flex-direction:column;gap:var(--agy-space-1)}
 .agy-model-list{display:flex;flex-direction:column;max-height:168px;overflow:auto;padding:var(--agy-space-1);border:1px solid var(--agy-border-1);border-radius:var(--agy-radius-sm);background:var(--agy-bg-1)}
@@ -2893,49 +2973,52 @@ window.__ModuleLoader__.load({
 .agy-metric[data-over="true"]{border-color:var(--agy-warning-border);background:var(--agy-warning-bg)}
 .agy-metric[data-over="true"] .agy-metric-value{color:var(--agy-warning-fg)}
 .agy-metric-label{font-size:var(--agy-fs-xs);color:var(--agy-text-3)}
-.agy-metric-value{font-size:var(--agy-fs-md);font-weight:600;font-variant-numeric:tabular-nums;color:var(--agy-text-1)}
+.agy-metric-value{font-size:var(--agy-fs-lg);line-height:22px;font-weight:600;font-variant-numeric:tabular-nums;color:var(--agy-text-1)}
 .agy-metric-warn{font-size:var(--agy-fs-sm);color:var(--agy-warning-fg)}
 .agy-doctor{display:flex;flex-direction:column;gap:var(--agy-space-3)}
 .agy-doctor-toolbar{display:flex;align-items:center;gap:var(--agy-space-2);flex-wrap:wrap}
 .agy-doctor-group{display:flex;flex-direction:column;gap:var(--agy-space-1);padding:var(--agy-space-3);border:1px solid var(--agy-border-2);border-radius:var(--agy-radius-md);background:var(--agy-bg-1)}
 .agy-doctor-group-title{font-size:var(--agy-fs-sm);font-weight:600;color:var(--agy-text-2);margin-bottom:var(--agy-space-1)}
-.agy-doctor-item{display:flex;align-items:flex-start;gap:var(--agy-space-2);font-size:var(--agy-fs-base);line-height:18px}
+.agy-doctor-item{display:flex;align-items:flex-start;gap:var(--agy-space-2);font-size:var(--agy-fs-base);line-height:20px}
 .agy-doctor-glyph{flex:none;width:14px;text-align:center;font-weight:600}
 .agy-doctor-item[data-status="ok"] .agy-doctor-glyph{color:var(--agy-success-fg)}
 .agy-doctor-item[data-status="warn"] .agy-doctor-glyph{color:var(--agy-warning-fg)}
 .agy-doctor-item[data-status="fail"] .agy-doctor-glyph{color:var(--agy-danger-fg)}
 .agy-doctor-item-body{display:flex;flex-direction:column;gap:1px;flex:1 1 auto;min-width:0}
 .agy-doctor-item-label{color:var(--agy-text-1);overflow-wrap:anywhere}
-.agy-doctor-item-detail{font-size:var(--agy-fs-sm);line-height:16px;color:var(--agy-text-3);overflow-wrap:anywhere}
-.agy-doctor-advice{font-size:var(--agy-fs-sm);line-height:16px;color:var(--agy-warning-fg);overflow-wrap:anywhere}
+.agy-doctor-item-detail{font-size:var(--agy-fs-sm);line-height:18px;color:var(--agy-text-3);overflow-wrap:anywhere}
+.agy-doctor-advice{font-size:var(--agy-fs-sm);line-height:18px;color:var(--agy-warning-fg);overflow-wrap:anywhere}
 .agy-doctor-summary{display:flex;align-items:center;gap:var(--agy-space-2);flex-wrap:wrap;font-size:var(--agy-fs-sm);color:var(--agy-text-2)}
 /* v1.2.1 panel styles (UI-05..UI-07) */
-.agy-orch-summary{position:sticky;top:0;z-index:3;display:flex;flex-direction:column;gap:6px;margin:-12px -14px 0;padding:12px 14px 8px;border-bottom:1px solid var(--agy-border-2);background:var(--agy-bg-1)}
+.agy-orch-summary{position:sticky;top:0;z-index:3;display:flex;flex-direction:column;gap:8px;margin:-12px -14px 0;padding:14px 14px 10px;border-bottom:1px solid var(--agy-border-2);background:var(--agy-bg-2)}
 .agy-orch-summary-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:var(--agy-fs-sm);color:var(--agy-text-2)}
 .agy-orch-summary-run{display:inline-flex;align-items:center;gap:4px;font-weight:600;color:var(--agy-text-2)}
 .agy-orch-summary-run[data-live="true"]{color:var(--agy-success-fg)}
-.agy-orch-summary-gate[data-state="fail"]{color:var(--agy-danger-fg)}
-.agy-orch-summary-gate[data-state="dirty"],.agy-orch-summary-gate[data-state="stalled"],.agy-orch-summary-gate[data-state="stale"]{color:var(--agy-warning-fg)}
-.agy-orch-summary-gate[data-state="clean"],.agy-orch-summary-gate[data-state="accepted"]{color:var(--agy-success-fg)}
+.agy-orch-summary-gate{padding:1px 8px;border-radius:var(--agy-radius-pill);font-weight:600}
+.agy-orch-summary-gate[data-state="reviewing"]{color:var(--agy-info-fg);background:var(--agy-info-bg)}
+.agy-orch-summary-gate[data-state="fail"]{color:var(--agy-danger-fg);background:var(--agy-danger-bg)}
+.agy-orch-summary-gate[data-state="dirty"],.agy-orch-summary-gate[data-state="stalled"],.agy-orch-summary-gate[data-state="stale"]{color:var(--agy-warning-fg);background:var(--agy-warning-bg)}
+.agy-orch-summary-gate[data-state="clean"],.agy-orch-summary-gate[data-state="accepted"]{color:var(--agy-success-fg);background:var(--agy-success-bg)}
 .agy-orch-summary-usage{color:var(--agy-text-3);font-variant-numeric:tabular-nums}
 .agy-orch-summary-cost{margin:0;font-size:var(--agy-fs-sm)}
 .agy-orch-sec-toggle{display:flex;align-items:center;gap:6px;flex:1 1 auto;min-width:0;padding:2px 0;border:none;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer}
 .agy-orch-sec-toggle:focus-visible{outline:var(--agy-focus-ring);outline-offset:2px;border-radius:var(--agy-radius-xs)}
-.agy-orch-sec-chev{flex:none;width:10px;font-size:var(--agy-fs-xs);color:var(--agy-text-3)}
-.agy-orch-sec-count{flex:none;padding:0 6px;border-radius:var(--agy-radius-pill);background:var(--agy-bg-2);color:var(--agy-text-2);font-size:var(--agy-fs-xs);font-weight:600;line-height:16px}
+.agy-orch-sec-chev{display:inline-flex;align-items:center;justify-content:center;flex:none;width:18px;height:18px;color:var(--agy-text-3)}
+.agy-orch-sec-count{flex:none;padding:1px 7px;border-radius:var(--agy-radius-pill);background:var(--agy-bg-3);color:var(--agy-text-2);font-size:var(--agy-fs-xs);font-weight:600;line-height:16px}
 .agy-orch-sec-body{display:flex;flex-direction:column;gap:6px}
 .agy-orch-showall{align-self:flex-start;padding:2px 8px;border:1px solid var(--agy-border-1);border-radius:var(--agy-radius-sm);background:transparent;color:var(--agy-text-2);font:inherit;font-size:var(--agy-fs-sm);cursor:pointer}
 .agy-orch-showall:hover{background:var(--agy-bg-2)}
 .agy-orch-showall:focus-visible{outline:var(--agy-focus-ring);outline-offset:1px}
-.agy-orch-gate-next{display:flex;flex-direction:column;gap:2px;padding:6px 8px;border-radius:var(--agy-radius-sm);background:var(--agy-bg-1);border:1px solid var(--agy-border-2)}
+.agy-orch-gate-next{display:flex;flex-direction:column;gap:3px;padding:8px 10px;border-radius:var(--agy-radius-sm);background:var(--agy-bg-1);border:1px solid var(--agy-border-2)}
 .agy-orch-gate-next-title{font-size:var(--agy-fs-base);font-weight:600;color:var(--agy-text-1)}
-.agy-orch-gate-next-advice{font-size:var(--agy-fs-sm);line-height:16px;color:var(--agy-text-2)}
+.agy-orch-gate-next-advice{font-size:var(--agy-fs-sm);line-height:18px;color:var(--agy-text-2)}
 .agy-orch-gate[data-state="fail"] .agy-orch-gate-next-title{color:var(--agy-danger-fg)}
 .agy-orch-gate[data-state="stalled"] .agy-orch-gate-next-title,.agy-orch-gate[data-state="dirty"] .agy-orch-gate-next-title,.agy-orch-gate[data-state="stale"] .agy-orch-gate-next-title{color:var(--agy-warning-fg)}
 .agy-orch-gate[data-state="clean"] .agy-orch-gate-next-title,.agy-orch-gate[data-state="accepted"] .agy-orch-gate-next-title{color:var(--agy-success-fg)}
-.agy-orch-gate-dirs-toggle{align-self:flex-start}
+.agy-orch-gate[data-state="reviewing"] .agy-orch-gate-next-title{color:var(--agy-info-fg)}
+.agy-orch-gate-dirs-toggle{align-self:flex-start;display:inline-flex;align-items:center;gap:4px}
 .agy-orch-gate-dir-list{display:flex;flex-direction:column;gap:2px;margin-top:4px}
-.agy-orch-gate-dir{display:flex;align-items:center;gap:6px;padding:2px 6px;border-radius:var(--agy-radius-xs);background:var(--agy-bg-1);font-size:var(--agy-fs-sm)}
+.agy-orch-gate-dir{display:flex;align-items:center;gap:6px;padding:4px 7px;border-radius:var(--agy-radius-sm);background:var(--agy-bg-1);font-size:var(--agy-fs-sm)}
 .agy-orch-gate-dir-state{flex:none;font-weight:600;color:var(--agy-text-2)}
 .agy-orch-gate-dir[data-state="fail"] .agy-orch-gate-dir-state{color:var(--agy-danger-fg)}
 .agy-orch-gate-dir[data-state="dirty"] .agy-orch-gate-dir-state,.agy-orch-gate-dir[data-state="stale"] .agy-orch-gate-dir-state{color:var(--agy-warning-fg)}
@@ -2986,8 +3069,8 @@ window.__ModuleLoader__.load({
 .agy-status[data-tone="warn"] .agy-status-icon{background:var(--agy-warning-bg);color:var(--agy-warning-fg)}
 .agy-status[data-tone="brand"] .agy-status-icon{color:var(--agy-brand)}
 .agy-status-copy{display:flex;flex-direction:column;gap:4px;flex:1 1 auto;min-width:0}
-.agy-status-title{font-size:var(--agy-fs-base);font-weight:600;line-height:18px;color:var(--agy-text-1);overflow-wrap:anywhere}
-.agy-status-desc{font-size:var(--agy-fs-sm);line-height:17px;color:var(--agy-text-2);overflow-wrap:anywhere}
+.agy-status-title{font-size:var(--agy-fs-base);font-weight:600;line-height:20px;color:var(--agy-text-1);overflow-wrap:anywhere}
+.agy-status-desc{font-size:var(--agy-fs-sm);line-height:18px;color:var(--agy-text-2);overflow-wrap:anywhere}
 .agy-status-actions{display:flex;align-items:center;gap:var(--agy-space-2);flex-wrap:wrap;margin-top:6px}
 .agy-status-count{font-size:var(--agy-fs-sm);color:var(--agy-text-2);font-variant-numeric:tabular-nums}
 .agy-skeleton{display:flex;flex-direction:column;gap:8px;margin-top:8px}
@@ -3008,38 +3091,38 @@ window.__ModuleLoader__.load({
 .agy-quick-scope-bar{display:flex;flex-direction:column;gap:var(--agy-space-2)}
 .agy-quick-scope-row{display:flex;align-items:center;gap:var(--agy-space-3);flex-wrap:wrap}
 .agy-quick-scope{display:inline-flex;align-items:center;gap:2px;padding:2px;border:1px solid var(--agy-border-2);border-radius:var(--agy-radius-md);background:var(--agy-bg-2)}
-.agy-scope-option{height:24px;padding:0 var(--agy-space-4);border:1px solid transparent;border-radius:var(--agy-radius-sm);background:transparent;color:var(--agy-text-2);font:inherit;font-size:var(--agy-fs-sm);cursor:pointer;white-space:nowrap}
+.agy-scope-option{height:28px;padding:0 var(--agy-space-5);border:1px solid transparent;border-radius:var(--agy-radius-sm);background:transparent;color:var(--agy-text-2);font:inherit;font-size:var(--agy-fs-sm);cursor:pointer;white-space:nowrap}
 .agy-scope-option:hover:not(:disabled){color:var(--agy-text-1);background:var(--agy-bg-3)}
 .agy-scope-option[aria-pressed="true"]{border-color:var(--agy-brand-soft-border);background:var(--agy-brand-soft-bg);color:var(--agy-brand);font-weight:600}
 .agy-scope-option:disabled{opacity:.5;cursor:not-allowed}
 .agy-scope-option:focus-visible{outline:var(--agy-focus-ring);outline-offset:1px}
 .agy-quick-source{color:var(--agy-text-2)}
-.agy-quick-global-defaults{display:flex;flex-direction:column;gap:var(--agy-space-3);margin-top:var(--agy-space-2);padding-top:var(--agy-space-4);border-top:1px dashed var(--agy-border-2)}
-.agy-quick-presets{gap:var(--agy-space-3);padding:var(--agy-space-4)}
-.agy-quick-scene-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:var(--agy-space-3)}
-.agy-scene-card-box{position:relative;display:flex;flex-direction:column;gap:var(--agy-space-2);min-width:0;padding:var(--agy-space-3) var(--agy-space-4);border:1px solid var(--agy-border-2);border-radius:var(--agy-radius-md);background:var(--agy-bg-1)}
-.agy-scene-card-box[data-active="true"]{border-color:var(--agy-brand-soft-border);background:var(--agy-brand-soft-bg)}
+.agy-quick-presets{display:flex;flex-direction:column;gap:10px;padding:14px 0 0;border:0;border-top:1px solid var(--agy-border-2);border-radius:0;background:transparent}
+.agy-quick-scene-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;align-items:start}
+.agy-scene-card-box{position:relative;display:flex;flex-direction:column;gap:4px;min-width:0;padding:10px 12px;border:1px solid var(--agy-border-2);border-radius:var(--agy-radius-md);background:var(--agy-bg-1)}
+.agy-scene-card-box[data-active="true"]{border-color:var(--agy-brand-soft-border);background:var(--agy-brand-soft-bg);box-shadow:0 0 0 1px var(--agy-brand-soft-border)}
 .agy-scene-card{display:flex;align-items:center;justify-content:space-between;gap:var(--agy-space-2);width:100%;padding:0;border:none;background:transparent;color:var(--agy-text-1);font:inherit;font-size:var(--agy-fs-base);font-weight:600;text-align:left;cursor:pointer}
 .agy-scene-card:hover:not(:disabled){color:var(--agy-brand)}
+.agy-scene-tagline{display:block;font-size:var(--agy-fs-xs);line-height:16px;font-weight:400;color:var(--agy-text-3)}
 .agy-scene-card[aria-pressed="true"]{color:var(--agy-brand)}
-.agy-scene-card[aria-pressed="true"]::after{content:"✓";flex:none;font-size:var(--agy-fs-sm);color:var(--agy-brand)}
 .agy-scene-card:disabled{opacity:.55;cursor:not-allowed}
 .agy-scene-card:focus-visible{outline:var(--agy-focus-ring);outline-offset:2px;border-radius:var(--agy-radius-xs)}
 /* The whole scene card is the click target; the preview lines stay selectable. */
 .agy-scene-card::before{content:"";position:absolute;inset:0;border-radius:var(--agy-radius-md)}
-.agy-scene-preview{display:flex;flex-direction:column;gap:2px;font-size:var(--agy-fs-xs);line-height:15px;color:var(--agy-text-2);overflow-wrap:anywhere}
-.agy-scene-preview-line,.agy-quick-diff-line{font-family:var(--agy-mono);font-size:var(--agy-fs-xs);line-height:15px}
+.agy-scene-preview{display:none;flex-direction:column;gap:3px;margin-top:4px;padding-top:8px;border-top:1px solid var(--agy-border-2);font-size:var(--agy-fs-xs);line-height:16px;color:var(--agy-text-2);overflow-wrap:anywhere}
+.agy-scene-card-box[data-active="true"] .agy-scene-preview,.agy-scene-card-box:focus-within .agy-scene-preview{display:flex}
+.agy-scene-preview-line,.agy-quick-diff-line{font-family:var(--agy-mono);font-size:var(--agy-fs-xs);line-height:16px}
 .agy-scene-preview-none{color:var(--agy-text-3)}
-.agy-quick-save-preview{display:flex;flex-direction:column;gap:2px;padding:var(--agy-space-3) var(--agy-space-4);border:1px solid var(--agy-border-2);border-radius:var(--agy-radius-md);background:var(--agy-bg-2);font-size:var(--agy-fs-sm);line-height:16px}
+.agy-quick-save-preview{display:flex;flex-direction:column;gap:4px;padding:10px 12px;border:1px solid var(--agy-border-2);border-radius:var(--agy-radius-md);background:var(--agy-bg-2);font-size:var(--agy-fs-sm);line-height:18px}
 .agy-quick-diff-line{color:var(--agy-text-2);overflow-wrap:anywhere}
 .agy-quick-dirty{display:inline-flex;align-items:center;gap:var(--agy-space-1);font-size:var(--agy-fs-sm);font-weight:600;color:var(--agy-warning-fg)}
 .agy-quick-dirty::before{content:"";flex:none;width:6px;height:6px;border-radius:50%;background:var(--agy-warning-fg)}
 .agy-quick-confirm{display:flex;flex-direction:column;gap:var(--agy-space-3);padding:var(--agy-space-4);border:1px solid var(--agy-warning-border);border-radius:var(--agy-radius-md);background:var(--agy-warning-bg);color:var(--agy-warning-fg)}
-.agy-quick-confirm-text{font-size:var(--agy-fs-base);font-weight:600;line-height:18px}
+.agy-quick-confirm-text{font-size:var(--agy-fs-base);font-weight:600;line-height:20px}
 .agy-quick-confirm .agy-btn{color:var(--agy-text-1)}
 .agy-quick-confirm .agy-btn-danger{color:var(--agy-danger-fg)}
 .agy-quick-modal{padding-bottom:0}
-.agy-quick-foot{position:sticky;bottom:0;z-index:2;margin:0 -20px;padding:10px 20px 18px;border-top:1px solid var(--agy-border-2);background:var(--agy-bg-1)}
+.agy-quick-foot{position:sticky;bottom:0;z-index:2;margin:0 -24px;padding:12px 24px 20px;border-top:1px solid var(--agy-border-2);background:var(--agy-bg-1)}
 .agy-quick-foot>.agy-quick-confirm{flex:1 1 100%}
 .agy-quick-foot-info{display:flex;align-items:center;gap:var(--agy-space-2);flex-wrap:wrap;min-width:0}
 /* v1.2.2 command menu & narrow sidebar styles (UI-12/13) */
@@ -3101,14 +3184,83 @@ window.__ModuleLoader__.load({
 .agy-orch-gate-next{padding:5px 6px}
 .agy-orch-call-metrics{padding-left:2px}
 }
+/* ===== v1.3 polish: brand header, overview tiles, tier matrix, status bands ===== */
+.agy-sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+.agy-icon{display:block;flex:none}
+.agy-hero{flex-direction:row;align-items:flex-start;gap:12px}
+.agy-hero-icon{flex:none;display:inline-flex;align-items:center;justify-content:center;width:42px;height:42px;border:1px solid var(--agy-info-border);border-radius:12px;background:var(--agy-info-bg);color:var(--agy-info-fg)}
+.agy-hero-copy{display:flex;flex-direction:column;gap:4px;min-width:0}
+.agy-chev-open{transform:rotate(90deg)}
+.agy-group-chev .agy-icon,.agy-orch-sec-chev .agy-icon{transition:transform var(--agy-dur-fast) var(--agy-ease)}
+.agy-group-chev .agy-chev-open,.agy-orch-sec-chev .agy-chev-open{transform:rotate(90deg)}
+.agy-matrix{display:flex;flex-direction:column;border:1px solid var(--agy-border-2);border-radius:var(--agy-radius-lg);background:var(--agy-bg-2)}
+.agy-matrix-head{display:grid;grid-template-columns:128px minmax(0,1fr) 112px;gap:10px;align-items:center;padding:8px 14px;border-bottom:1px solid var(--agy-border-2);font-size:var(--agy-fs-xs);font-weight:600;line-height:16px;color:var(--agy-text-3)}
+.agy-tier-row{display:flex;flex-direction:column;gap:8px;padding:11px 14px;border:none;border-radius:0;background:transparent}
+.agy-tier-row+.agy-tier-row{border-top:1px solid var(--agy-border-2)}
+.agy-tier-line{display:grid;grid-template-columns:128px minmax(0,1fr) 112px;gap:10px;align-items:start;min-width:0}
+.agy-tier-enable{display:flex;align-items:center;gap:8px;min-width:0;min-height:32px;font-size:var(--agy-fs-base);font-weight:600;color:var(--agy-text-1);cursor:pointer}
+.agy-tier-enable input{margin:0;accent-color:var(--agy-brand);flex:none}
+.agy-tier-row[data-enabled="false"] .agy-tier-enable{color:var(--agy-text-3)}
+.agy-tier-model-field,.agy-tier-effort-field{min-width:0}
+.agy-tier-status{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;padding-inline-start:24px}
+.agy-tier-matrix-hints{display:flex;flex-direction:column;gap:2px}
+.agy-preset-chip{height:30px;padding:0 12px;border-radius:var(--agy-radius-pill);font-size:var(--agy-fs-sm)}
+.agy-tool-head[data-tone="success"]{border-inline-start-color:var(--agy-success-fg);background:color-mix(in srgb,var(--agy-success-bg) 42%,var(--agy-bg-2))}
+.agy-tool-head[data-tone="warning"]{border-inline-start-color:var(--agy-warning-fg);background:color-mix(in srgb,var(--agy-warning-bg) 38%,var(--agy-bg-2))}
+.agy-tool-head[data-tone="danger"]{border-inline-start-color:var(--agy-danger-fg);background:color-mix(in srgb,var(--agy-danger-bg) 42%,var(--agy-bg-2))}
+.agy-tool-head[data-tone="brand"]{border-inline-start-color:var(--agy-info-fg)}
+.agy-orch-panel-sec{padding-top:16px;border-top:1px solid var(--agy-border-2)}
+.agy-orch-panel-sec:first-of-type{padding-top:0;border-top:none}
+.agy-quick-section-title{font-size:var(--agy-fs-sm);font-weight:600;line-height:18px;color:var(--agy-text-1)}
+.agy-quick-fold{display:flex;flex-direction:column;gap:8px;margin-top:2px;padding-top:10px;border-top:1px dashed var(--agy-border-2)}
+.agy-quick-fold>summary{display:flex;align-items:center;gap:8px;flex-wrap:wrap;cursor:pointer;list-style:none;color:var(--agy-text-2);font-size:var(--agy-fs-sm);line-height:18px;user-select:none}
+.agy-quick-fold>summary::-webkit-details-marker{display:none}
+.agy-quick-fold-chev{display:inline-flex;align-items:center;justify-content:center;flex:none;color:var(--agy-text-3);transition:transform var(--agy-dur-fast) var(--agy-ease)}
+.agy-quick-fold[open] .agy-quick-fold-chev{transform:rotate(90deg)}
+.agy-quick-fold-title{font-weight:600;color:var(--agy-text-2)}
+.agy-quick-fold>summary:focus-visible{outline:var(--agy-focus-ring);outline-offset:2px;border-radius:var(--agy-radius-xs)}
+.agy-quick-fold-body{display:flex;flex-direction:column;gap:10px;padding-top:4px}
+.agy-quick-advanced{display:flex;flex-direction:column;gap:10px}
+.agy-quick-advanced>.agy-quick-fold-body>.agy-quick-sec{border-top:0;padding-top:0}
+.agy-quick-global-defaults .agy-quick-fold-body{padding-top:0}
+.agy-quick-dialog-head{display:inline-flex;align-items:center;gap:8px;min-width:0}
+.agy-quick-head-icon{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:8px;border:1px solid var(--agy-info-border);background:var(--agy-info-bg);color:var(--agy-info-fg)}
+.agy-scene-card-check{display:inline-flex;align-items:center;justify-content:center;flex:none;width:16px;height:16px;border-radius:50%;border:1px solid var(--agy-border-1);background:var(--agy-bg-1);color:var(--agy-text-3)}
+.agy-scene-card-box[data-active="true"] .agy-scene-card-check{border-color:var(--agy-brand);background:var(--agy-brand);color:var(--agy-on-brand)}
+.agy-scene-card-check .agy-icon{opacity:0}
+.agy-scene-card-box[data-active="true"] .agy-scene-card-check .agy-icon{opacity:1}
+.agy-btn,.agy-orch-control,.agy-tool-abort,.agy-orch-copy,.agy-chip,.agy-pill,.agy-orch-pill,.agy-scope-option,.agy-orch-filter-chip,.agy-orch-timeline-chip,.agy-orch-seat,.agy-orch-showall,.agy-orch-link,.agy-tool-head,.agy-group-toggle,.agy-orch-sec-toggle,.agy-model-option,.agy-close{transition:background-color var(--agy-dur-fast) var(--agy-ease),border-color var(--agy-dur-fast) var(--agy-ease),color var(--agy-dur-fast) var(--agy-ease),box-shadow var(--agy-dur-fast) var(--agy-ease)}
+.agy-input,.agy-select,.agy-textarea{transition:border-color var(--agy-dur-fast) var(--agy-ease),box-shadow var(--agy-dur-fast) var(--agy-ease)}
+.agy-input:hover:not(:disabled),.agy-select:hover:not(:disabled),.agy-textarea:hover:not(:disabled){border-color:color-mix(in srgb,var(--agy-text-3) 45%,var(--agy-border-1))}
+.agy-btn-primary:hover:not(:disabled){box-shadow:0 2px 8px var(--agy-shadow)}
+.agy-tool-head:hover:not(.agy-tool-head-static){box-shadow:0 2px 10px var(--agy-shadow)}
+.agy-orch-seat:hover,.agy-orch-gate-dir:hover{box-shadow:0 1px 6px var(--agy-shadow)}
+@keyframes agy-fade-in{from{opacity:0}to{opacity:1}}
+@keyframes agy-rise-in{from{opacity:0;transform:translateY(6px) scale(.992)}to{opacity:1;transform:none}}
+
+@container agy-settings (max-width: 560px) {
+.agy-matrix-head{display:none}
+.agy-tier-line{grid-template-columns:minmax(0,1fr) 98px;gap:8px;align-items:start}
+.agy-tier-enable{grid-column:1/-1}
+.agy-tier-status{padding-inline-start:0}
+.agy-tier-effort-field .agy-select,.agy-tier-model-field .agy-input{height:36px}
+.agy-group-summary{grid-template-columns:minmax(0,1fr)}
+.agy-group-head{flex-wrap:wrap}
+}
+@container agy-settings (max-width: 420px) {
+.agy-tier-line{grid-template-columns:minmax(0,1fr)}
+.agy-tier-effort-field{grid-column:1}
+}
 @media (max-width:420px){.agy-metrics{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:560px){.agy-quick-scene-grid{grid-template-columns:minmax(0,1fr)}.agy-quick-tier{grid-template-columns:minmax(0,1fr) 92px;row-gap:6px}.agy-quick-tier-label{grid-column:1/-1}}
+
 @media (prefers-reduced-motion:reduce){
 [class^="agy-"],[class*=" agy-"]{animation:none!important;transition:none!important}
 }
 @media (forced-colors:active){
-.agy-chip-on,.agy-pill-on,.agy-orch-seat[data-live="true"],.agy-orch-gate{outline:2px solid Highlight;outline-offset:-1px}
+.agy-chip-on,.agy-pill-on,.agy-orch-seat[data-live="true"],.agy-orch-gate,.agy-scene-card-box[data-active="true"]{outline:2px solid Highlight;outline-offset:-1px}
 .agy-pill-dot,.agy-pill-dot-live,.agy-pill-dot-gate,.agy-tool-live-dot,.agy-orch-live[data-live="true"],.agy-orch-activity-dot{background:Highlight;forced-color-adjust:none}
-.agy-tool-verdict,.agy-tool-sev,.agy-orch-sev,.agy-orch-verdict{border:1px solid CanvasText}
+.agy-tool-verdict,.agy-tool-sev,.agy-orch-sev,.agy-orch-verdict,.agy-orch-summary-gate{border:1px solid CanvasText}
 .agy-btn,.agy-orch-control,.agy-tool-abort,.agy-orch-copy,.agy-input,.agy-select,.agy-textarea,.agy-model-list{border-color:CanvasText}
 .agy-doctor-glyph{forced-color-adjust:none}
 }
@@ -4074,6 +4226,22 @@ window.__ModuleLoader__.load({
         }
 
         /** Quick configuration dialog for routes, delegation budget, and behavior switches. */
+        /**
+         * A collapsed block of secondary quick-dialog controls. A native
+         * details element keeps keyboard behaviour and its fields stay in the
+         * DOM for form lookups even while visually folded away.
+         */
+        function QuickFold({ title, hint, className, children }) {
+          return h('details', { className: className === undefined ? 'agy-quick-fold' : `agy-quick-fold ${className}` },
+            h('summary', null,
+              h('span', { className: 'agy-quick-fold-chev', 'aria-hidden': 'true' }, h(AgyIcon, { name: 'chevron', size: 12 })),
+              h('span', { className: 'agy-quick-fold-title' }, title),
+              hint === undefined || hint === null || hint === '' ? null : h('span', { className: 'agy-hint' }, hint),
+            ),
+            h('div', { className: 'agy-quick-fold-body' }, children),
+          )
+        }
+
         function QuickConfigDialogHost({ hostId }) {
           const ReactDOM = require('react-dom')
           useStoreVersion(configStore)
@@ -4338,9 +4506,12 @@ window.__ModuleLoader__.load({
                   className: 'agy-close',
                   'aria-label': t('close'),
                   onClick: requestClose,
-                }, '×'),
+                }, h(AgyIcon, { name: 'close', size: 16 })),
                 h('div', { className: 'agy-quick-head' },
-                  h('span', { className: 'agy-quick-title', id: 'agy-quick-title' }, t('quickTitle')),
+                  h('span', { className: 'agy-quick-dialog-head' },
+                    h('span', { className: 'agy-quick-head-icon', 'aria-hidden': 'true' }, h(AgyIcon, { name: 'spark', size: 15 })),
+                    h('span', { className: 'agy-quick-title', id: 'agy-quick-title' }, t('quickTitle')),
+                  ),
                 ),
                 h('div', { className: 'agy-quick-scope-bar', key: 'scope' },
                   h('div', { className: 'agy-quick-scope-row' },
@@ -4401,10 +4572,14 @@ window.__ModuleLoader__.load({
                       }, t('activeClearOverride'))
                     : null,
                   state.rootId !== undefined ? h('span', { className: 'agy-hint' }, t('activeSessionHint')) : null,
-                  h('div', { className: 'agy-quick-global-defaults' },
-                    h('span', { className: 'agy-row-label' }, t('activationTitle')),
-                    h('span', { className: 'agy-hint' }, t('activationHint')),
-                    h('label', { className: 'agy-check' },
+                  h(QuickFold, {
+                    key: 'global-defaults',
+                    className: 'agy-quick-global-defaults',
+                    title: t('activationTitle'),
+                    hint: draft.enabledByDefault === true ? t('quickGlobalOn') : t('quickGlobalOff'),
+                    children: [
+                    h('span', { className: 'agy-hint', key: 'hint' }, t('activationHint')),
+                    h('label', { className: 'agy-check', key: 'toggle' },
                       h('input', {
                         type: 'checkbox',
                         className: 'agy-activation-global',
@@ -4414,7 +4589,7 @@ window.__ModuleLoader__.load({
                       }),
                       h('span', null, t('activationGlobal')),
                     ),
-                    h('div', { className: 'agy-field' },
+                    h('div', { className: 'agy-field', key: 'presets' },
                       h('span', { className: 'agy-hint' }, t('activationPresets')),
                       h('textarea', {
                         className: 'agy-textarea',
@@ -4426,9 +4601,10 @@ window.__ModuleLoader__.load({
                       }),
                     ),
                     !globalEditable
-                      ? h('span', { className: 'agy-hint' }, t('activationScopeHint'))
+                      ? h('span', { className: 'agy-hint', key: 'scope' }, t('activationScopeHint'))
                       : null,
-                  ),
+                    ],
+                  }),
                 ),
                 doctor.loading === true || doctor.report !== undefined || doctor.error !== undefined
                   ? h('div', { className: 'agy-quick-sec', key: 'doctor' },
@@ -4449,6 +4625,11 @@ window.__ModuleLoader__.load({
                         ...presets.map(preset => {
                           const active = presetActive(preset)
                           const changes = presetPreview(preset)
+                          const tagline = preset.id === 'frugal'
+                            ? t('presetTaglineFrugal')
+                            : preset.id === 'balanced'
+                              ? t('presetTaglineBalanced')
+                              : preset.id === 'strict' ? t('presetTaglineStrict') : ''
                           return h('div', {
                             key: preset.id,
                             className: 'agy-scene-card-box',
@@ -4463,7 +4644,12 @@ window.__ModuleLoader__.load({
                               'aria-describedby': `agy-scene-preview-${preset.id}`,
                               disabled: saving,
                               onClick: () => applyPreset(preset),
-                            }, h('span', { className: 'agy-scene-card-label' }, presetLabel(preset.id, t))),
+                            },
+                              h('span', { className: 'agy-scene-card-label' }, presetLabel(preset.id, t)),
+                              h('span', { className: 'agy-scene-card-check', 'aria-hidden': 'true' },
+                                active ? h(AgyIcon, { name: 'check', size: 12 }) : null),
+                            ),
+                            h('span', { className: 'agy-scene-tagline' }, tagline),
                             h('div', { className: 'agy-scene-preview', id: `agy-scene-preview-${preset.id}` },
                               changes.length === 0
                                 ? h('span', { className: 'agy-scene-preview-none agy-hint' }, t('quickNoChanges'))
@@ -4488,6 +4674,7 @@ window.__ModuleLoader__.load({
                       }, change.text)),
                 ),
                 h('div', { className: 'agy-quick-sec' },
+                  h('span', { className: 'agy-quick-section-title' }, t('quickRoutesTitle')),
                   ...TIERS.map(tier => {
                     const listId = `agy-quick-models-${tier.id}`
                     const tierOn = draft[`${tier.id}Enabled`] !== false
@@ -4530,7 +4717,13 @@ window.__ModuleLoader__.load({
                     h('button', { type: 'button', className: 'agy-btn', disabled: saving, onClick: onRefreshModels }, t('listModels')),
                   ),
                 ),
-                h('div', { className: 'agy-quick-sec' },
+                h(QuickFold, {
+                  key: 'advanced',
+                  className: 'agy-quick-advanced',
+                  title: t('quickAdvancedTitle'),
+                  hint: t('quickAdvancedHint'),
+                  children: [
+                h('div', { className: 'agy-quick-sec', key: 'delegation' },
                   h('label', { className: 'agy-check' },
                     h('input', {
                       type: 'checkbox',
@@ -4572,7 +4765,7 @@ window.__ModuleLoader__.load({
                     ),
                   ),
                 ),
-                h('div', { className: 'agy-quick-sec' },
+                h('div', { className: 'agy-quick-sec', key: 'behavior' },
                   h('label', { className: 'agy-check' },
                     h('input', {
                       type: 'checkbox',
@@ -4591,6 +4784,8 @@ window.__ModuleLoader__.load({
                   ),
                   h('span', { className: 'agy-hint' }, t('behaviorGlobalHint')),
                 ),
+                  ],
+                }),
                 policyLine === undefined
                   ? null
                   : h('div', { className: 'agy-quick-repo-policy', 'data-status': policyLine.status, key: 'repo-policy' }, [
@@ -4708,7 +4903,7 @@ window.__ModuleLoader__.load({
             const activityText = formatActivity(live?.snapshot?.live?.activity, key => t(key))
             const canAbort = typeof sessionId === 'string' && sessionId.length > 0
             return h('div', { className: 'agy-tool' },
-              h('div', { className: 'agy-tool-head agy-tool-head-static agy-tool-head-stack', role: 'status' },
+              h('div', { className: 'agy-tool-head agy-tool-head-static agy-tool-head-stack', role: 'status', 'data-tone': 'brand' },
                 h('span', { className: 'agy-tool-live-dot', 'aria-hidden': true }),
                 h('span', { className: `agy-tool-badge agy-tool-badge-${tier}` }, tierLabel),
                 h('span', { className: 'agy-tool-title' }, toolName),
@@ -4785,10 +4980,23 @@ window.__ModuleLoader__.load({
             return [parsedArgs.model, ...facts, firstPrompt].filter(Boolean).join(' · ')
           })()
 
+          const headTone = isError
+            ? 'danger'
+            : parsedReview === undefined
+              ? 'brand'
+              : parsedReview.verdictKind === 'pass'
+                ? 'success'
+                : parsedReview.verdictKind === 'fail'
+                  ? 'danger'
+                  : parsedReview.verdictKind === 'notes' || parsedReview.verdictKind === 'stale' || parsedReview.verdictKind === 'partial'
+                    ? 'warning'
+                    : 'brand'
+
           return h('div', { className: 'agy-tool' },
             h('button', {
               type: 'button',
               className: 'agy-tool-head',
+              'data-tone': headTone,
               'aria-expanded': disclosure.expanded === true,
               onClick: () => disclosure.toggle?.(),
             },
@@ -4799,7 +5007,7 @@ window.__ModuleLoader__.load({
               h('span', {
                 className: 'agy-tool-chev',
                 style: { transform: disclosure.expanded ? 'rotate(90deg)' : 'none' },
-              }, '▸'),
+              }, h(AgyIcon, { name: 'chevron', size: 14 })),
             ),
             disclosure.expanded
               ? h('div', { className: 'agy-tool-body' },
@@ -4901,7 +5109,8 @@ window.__ModuleLoader__.load({
                 'aria-controls': `agy-orch-sec-${id}`,
                 onClick: () => onToggle?.(id),
               },
-                h('span', { className: 'agy-orch-sec-chev', 'aria-hidden': 'true' }, open === true ? '▾' : '▸'),
+                h('span', { className: 'agy-orch-sec-chev', 'aria-hidden': 'true' },
+                  h(AgyIcon, { name: 'chevron', size: 14, className: open === true ? 'agy-chev-open' : undefined })),
                 h('span', { className: 'agy-orch-sec-title', key: 'title' }, title),
                 count === undefined || count === null || count === '' ? null : h('span', { className: 'agy-orch-sec-count', key: 'count' }, String(count)),
                 hint === undefined || hint === null || hint === '' ? null : h('span', { className: 'agy-orch-sec-hint', key: 'hint' }, hint),
@@ -5228,7 +5437,8 @@ window.__ModuleLoader__.load({
                     key: 'toggle',
                     'aria-expanded': dirsOpen === true ? 'true' : 'false',
                     onClick: () => setDirsOpen(value => value !== true),
-                  }, `${t('orchGateDirs')} (${dirs.length}) ${dirsOpen === true ? '▾' : '▸'}`),
+                  }, h('span', null, `${t('orchGateDirs')} (${dirs.length})`),
+                    h(AgyIcon, { name: 'chevron', size: 12, className: dirsOpen === true ? 'agy-chev-open' : undefined })),
                   dirsOpen === true
                     ? h('div', { className: 'agy-orch-gate-dir-list', key: 'list' }, dirs.map((entry, index) => {
                         const dirState = typeof entry?.state === 'string' ? entry.state : 'clean'
@@ -5421,7 +5631,7 @@ window.__ModuleLoader__.load({
               active.derived === true ? h('span', { className: 'agy-orch-derived', key: 'derived' }, t('orchDerived')) : null,
             ]),
             typeof active.summary === 'string' && active.summary.length > 0
-              ? h('div', { className: 'agy-orch-summary', key: 'summary' }, active.summary)
+              ? h('div', { className: 'agy-orch-review-summary', key: 'summary' }, active.summary)
               : null,
             findings.length === 0
               ? null
@@ -6853,12 +7063,15 @@ window.__ModuleLoader__.load({
                     group: switchGroup,
                   })
                 }
+                // Inactive groups state the reason once above the rows instead
+                // of repeating it on every option.
+                const inactiveGroupLabel = (label) => active ? label : `${label} · ${inactiveReason}`
                 for (const preset of Array.isArray(st?.presets) ? st.presets : []) {
                   rows.push({
                     id: `preset:${preset.id}`,
                     label: presetLabel(preset.id, t),
-                    detail: active ? t('cmdSceneDetail') : `${inactiveReason} · ${t('cmdSceneDetail')}`,
-                    group: { name: 'scenes', label: t('cmdGroupScenes') },
+                    detail: t('cmdSceneDetail'),
+                    group: { name: 'scenes', label: inactiveGroupLabel(t('cmdGroupScenes')) },
                   })
                 }
                 for (const tier of ['plan', 'consult', 'review']) {
@@ -6869,15 +7082,18 @@ window.__ModuleLoader__.load({
                     effort: current.effort.length > 0 ? current.effort : t('effortDefault'),
                     source: sourceLabel(current.source),
                   }
-                  const currentDetail = fillTemplate(t('cmdCurrent'), values)
-                  const groupLabel = fillTemplate(t('cmdGroupTier'), { tier: t(labelKey), ...values })
+                  // While collaboration is off the route is not in effect, so
+                  // the group states the one reason instead of a stale route.
+                  const groupLabel = active
+                    ? fillTemplate(t('cmdGroupTier'), { tier: t(labelKey), ...values })
+                    : `${t(labelKey)} · ${inactiveReason}`
                   for (const id of catalog) {
                     rows.push({
                       id: `${tier}:${id}`,
                       label: id,
-                      // Every tier row carries the current effective value,
-                      // and keeps the `active` mark for the current model.
-                      detail: active ? currentDetail : `${inactiveReason} · ${currentDetail}`,
+                      // The group header carries the current model, effort and
+                      // source once; each row only says what picking it does.
+                      detail: current.model === id ? t('cmdCurrentActive') : t('cmdPickTier'),
                       group: { name: tier, label: groupLabel },
                       ...current.model === id ? { active: true } : {},
                     })
