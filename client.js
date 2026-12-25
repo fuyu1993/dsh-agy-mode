@@ -3184,7 +3184,7 @@ window.__ModuleLoader__.load({
 .agy-orch-gate-next{padding:5px 6px}
 .agy-orch-call-metrics{padding-left:2px}
 }
-/* ===== v1.3 polish: brand header, overview tiles, tier matrix, status bands ===== */
+/* ===== v1.2.3 polish: brand header, overview tiles, tier matrix, status bands ===== */
 .agy-sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 .agy-icon{display:block;flex:none}
 .agy-hero{flex-direction:row;align-items:flex-start;gap:12px}

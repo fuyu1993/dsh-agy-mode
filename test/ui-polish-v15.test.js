@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 
-// UI-15 (v1.3 visual polish): contracts for the larger type scale, the
+// UI-15 (v1.2.3 visual polish): contracts for the larger type scale, the
 // semantic info colour, the compact settings matrix, the folded quick dialog
 // and the status bands shared by the orchestration panel and the tool cards.
 
