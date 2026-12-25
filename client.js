@@ -2817,7 +2817,7 @@ window.__ModuleLoader__.load({
 .agy-tool-chev{display:inline-flex;flex:none;color:var(--agy-text-3);transition:transform var(--agy-dur-fast) var(--agy-ease)}
 /* The host pane clips overflow and hands scrolling to each tab: own the
    scroll here, or long content (many steps) is cut off with no way down. */
-.agy-orch{display:flex;flex-direction:column;flex:1 1 auto;min-height:0;height:100%;box-sizing:border-box;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;gap:16px;padding:12px 14px 18px;font-size:var(--agy-fs-base);line-height:20px;color:var(--agy-text-1)}
+.agy-orch{display:flex;flex-direction:column;flex:1 1 auto;min-height:0;height:100%;box-sizing:border-box;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;gap:16px;padding:0 14px 18px;font-size:var(--agy-fs-base);line-height:20px;color:var(--agy-text-1)}
 .agy-orch>*{flex:none}
 .agy-orch-status{display:flex;flex-direction:column;flex:1 1 auto;min-height:0;height:100%;box-sizing:border-box;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;padding:18px 16px;font-size:var(--agy-fs-base);line-height:18px;color:var(--agy-text-2)}
 .agy-orch-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
@@ -2990,7 +2990,8 @@ window.__ModuleLoader__.load({
 .agy-doctor-advice{font-size:var(--agy-fs-sm);line-height:18px;color:var(--agy-warning-fg);overflow-wrap:anywhere}
 .agy-doctor-summary{display:flex;align-items:center;gap:var(--agy-space-2);flex-wrap:wrap;font-size:var(--agy-fs-sm);color:var(--agy-text-2)}
 /* v1.2.1 panel styles (UI-05..UI-07) */
-.agy-orch-summary{position:sticky;top:0;z-index:3;display:flex;flex-direction:column;gap:8px;margin:-12px -14px 0;padding:14px 14px 10px;border-bottom:1px solid var(--agy-border-2);background:var(--agy-bg-2)}
+/* top:0 sticks the margin box: keep the scroller top padding and this header top margin at zero, or scrolled content leaks through the strip above the sticky header. */
+.agy-orch-summary{position:sticky;top:0;z-index:3;display:flex;flex-direction:column;gap:8px;margin:0 -14px 0;padding:14px 14px 10px;border-bottom:1px solid var(--agy-border-2);background:var(--agy-bg-2)}
 .agy-orch-summary-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:var(--agy-fs-sm);color:var(--agy-text-2)}
 .agy-orch-summary-run{display:inline-flex;align-items:center;gap:4px;font-weight:600;color:var(--agy-text-2)}
 .agy-orch-summary-run[data-live="true"]{color:var(--agy-success-fg)}

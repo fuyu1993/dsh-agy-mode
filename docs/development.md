@@ -444,7 +444,8 @@ flowchart LR
   - 现状：字号 9–14px（119 处字号声明中 95 处 ≤11px）、控件 24–28px；插件页三档卡各自重复同样的两行提示；快捷弹窗的场景卡把完整模型路线铺成多行等宽文字，且「默认启用策略」常驻首屏；面板 / 工具卡的状态分别用描边、胶囊、文字三套语言，review 档误用 warning 橙；`/agy` 每行 detail 重复完整当前值。
   - 方案：字号压到 10–19px 并放大控件与弹窗；新增 `--agy-info-*` 语义色与过渡 / 入场动效 token；插件页加品牌头、三列概览磁贴与单卡三行矩阵（提示只出现一次）；弹窗 680px 宽、场景卡只留名称 / 定位 / 选中态（路线在选中或聚焦时显示），默认策略与子代理 / 行为折进原生 `<details>`；摘要 / 闸门 / 工具卡改色带 + 胶囊，review 档改 info；`/agy` 当前值仅放在组标题，行只留「当前使用 / 切换到此模型」，未开启原因只出现在组标题。
   - 验收：令牌、布局、语义色与双语 key 有渲染 / 静态守卫；真机（隔离 DSH_HOME）暗 / 浅 / 1100px 窄视口 / 弹窗选中与确认 / `/agy` 菜单截图通过；带数据面板与工具卡以真实组件树静态预览 + 渲染断言验证。
-  - ✅ 2026-12-25（未发版）：`npm test` 492 项通过（+8）；`npm run test:coverage`（97.36% / 84.96% / 92.42%）、`check:client`、`check:patch` 通过；截图归档 `review/v1.2.3-ui/` 并在 `docs/VERIFICATION.md` 新增「v1.2.3 — UI 美化轮（开发中，未发布）」；`agy_review` 首轮 3 major / 3 minor / 1 nit（review 摘要类名冲突、调用行 review 仍为 warning 橙、宽屏 combobox 展开时行错位等）已全部修复并补回归；第二轮（scope=repo）**PASS**，无遗留项。**未覆盖**：带数据的真实宿主编排面板 / 工具卡（无模型登录），以真实组件树静态截图与渲染断言替代。`package.json` 版本记为 `1.2.3`（开发版本，未发布；发布待开发完成）。
+  - ✅ 2026-12-25（未发版）：`npm test` 492 项通过（+8）；`npm run test:coverage`（97.36% / 84.96% / 92.42%）、`check:client`、`check:patch` 通过；截图归档 `review/v1.2.3-ui/` 并在 `docs/VERIFICATION.md` 新增「v1.2.3 — UI 美化轮（开发中，未发布）」；`agy_review` 首轮 3 major / 3 minor / 1 nit（review 摘要类名冲突、调用行 review 仍为 warning 橙、宽屏 combobox 展开时行错位等）已全部修复并补回归；第二轮（scope=repo）**PASS**，无遗留项。
+  - 滚动遮挡修复（2026-12-25 后续）：用户反馈编排页滚动时闸门的「下一步：审核进行中」从粘性摘要头上方露出。定位为 `.agy-orch` 顶部 12px padding + 摘要头 `margin-top:-12px` 与 sticky「吸附 margin box」的叠加效应；将二者改为 `padding-top:0` / `margin-top:0` 并补 CSS 守卫。真实宿主右栏用 reviewing 快照复现：修复前 summary.top−scrollport.top=12px，修复后 0px；`test/ui-polish-v15.test.js` 4 项仍通过（总测试数 492）。**未覆盖**：带数据的真实宿主编排面板 / 工具卡（无模型登录），以真实组件树静态截图与渲染断言替代。`package.json` 版本记为 `1.2.3`（开发版本，未发布；发布待开发完成）。
 
 ### v1.3.0 — 结构拆分与契约测试
 

@@ -89,6 +89,12 @@ test('UI-15 semantic colours: verdict tones drive the strip, review uses info ra
   assert.match(css, /\.agy-orch-gate\[data-state="accepted"\],\.agy-orch-gate\[data-state="clean"\]\{/)
   assert.match(css, /\.agy-orch-summary\{position:sticky;top:0;z-index:3;[^}]*background:var\(--agy-bg-2\)/)
   assert.match(css, /\.agy-orch-panel-sec\{padding-top:16px;border-top:1px solid var\(--agy-border-2\)\}/)
+  // Sticky top:0 positions the margin box. The scrollport's top padding and
+  // the header's top margin must both be zero, otherwise scrolled content
+  // leaks through a strip above the summary (the gate "下一步" line showed there).
+  assert.match(css, /\.agy-orch\{[^}]*padding:0 14px 18px;/)
+  assert.match(css, /\.agy-orch-summary\{[^}]*margin:0 -14px 0;/)
+  assert.equal(/\.agy-orch-summary\{[^}]*margin:-12px/.test(css), false)
 
   // Review-tier call rows follow the same info colour as their tool badges.
   assert.match(css, /\.agy-orch-call-tier\[data-tier="plan"\],\.agy-orch-call-tier\[data-tier="review"\]\{color:var\(--agy-info-fg\)\}/)
