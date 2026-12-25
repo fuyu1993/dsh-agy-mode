@@ -460,6 +460,9 @@ window.__ModuleLoader__.load({
       toolErrorGenericLabel: '调用失败',
       toolErrorGenericHint: '这次 agy 调用失败了。',
       toolErrorGenericAdvice: '展开下方原始输出查看详情；确认 CLI 可用且已登录后再重试。',
+      // v1.2.2 capsule/entry keys (UI-10)
+      // v1.2.2 quick dialog keys (UI-11)
+      // v1.2.2 command/narrow keys (UI-12/13)
       groupOverview: '状态概览',
       groupOverviewHint: '激活来源、自检摘要与今日用量',
       groupModels: '模型与场景',
@@ -859,6 +862,9 @@ window.__ModuleLoader__.load({
       toolErrorGenericLabel: 'Call failed',
       toolErrorGenericHint: 'This agy call failed.',
       toolErrorGenericAdvice: 'Expand the raw output below for details; check that the CLI is available and signed in, then retry.',
+      // v1.2.2 capsule/entry keys (UI-10)
+      // v1.2.2 quick dialog keys (UI-11)
+      // v1.2.2 command/narrow keys (UI-12/13)
       groupOverview: 'Overview',
       groupOverviewHint: 'Activation source, check summary and today’s usage',
       groupModels: 'Models & scenes',
@@ -2934,6 +2940,9 @@ window.__ModuleLoader__.load({
 .agy-skeleton-bar{display:block;height:10px;border-radius:var(--agy-radius-sm);background:var(--agy-bg-3);animation:agy-pulse 1.4s ease-in-out infinite}
 .agy-skeleton-bar[data-span="2"]{width:82%}
 .agy-skeleton-bar[data-span="3"]{width:56%}
+/* v1.2.2 capsule/entry styles (UI-10) */
+/* v1.2.2 quick dialog styles (UI-11) */
+/* v1.2.2 command menu & narrow sidebar styles (UI-12/13) */
 @media (max-width:420px){.agy-metrics{grid-template-columns:minmax(0,1fr)}}
 @media (prefers-reduced-motion:reduce){
 [class^="agy-"],[class*=" agy-"]{animation:none!important;transition:none!important}
