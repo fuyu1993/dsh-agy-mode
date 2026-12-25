@@ -11,8 +11,27 @@
  * @module dsh-agy-mode/config-model
  */
 
-/** Reasoning efforts the CLI accepts, in ascending order. */
-export const AGY_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max']
+/** Reasoning efforts the CLI accepts, in ascending order. `none` turns thinking off. */
+export const AGY_EFFORTS = ['none', 'low', 'medium', 'high', 'xhigh', 'max']
+
+/**
+ * The safety flags the planner's argv actually carries (UX-07).
+ *
+ * One shared definition, read both by the argv builder in `index.js` and by
+ * the doctor's safety posture, so the self-check cannot report a protection
+ * the call does not really use. Today the call is read-only plan mode with
+ * Turbo and no sandbox / deny rules / custom agent / explicit `--server`; the
+ * SEC-03 and PERF-02 work will replace these constants with configuration
+ * lookups in one place.
+ */
+export const CLI_SAFETY = Object.freeze({
+  readOnlyMode: true,
+  sandbox: false,
+  turbo: true,
+  permissionDeny: false,
+  sharedServer: false,
+  customReadOnlyAgent: false,
+})
 
 /** The tier names this row configures, in the order the form shows them. */
 export const TIERS = ['plan', 'consult', 'review']
@@ -223,7 +242,9 @@ export const SCENE_PRESETS = [
     id: 'frugal',
     tiers: {
       plan: { model: 'gemini-3.8-flash', effort: 'medium' },
-      consult: { model: 'gemini-3.8-flash', effort: 'low' },
+      // `none` is the reason a cost-saving scene exists: a quick lookup needs speed
+      // and a small bill, not deep thinking (UX-01).
+      consult: { model: 'gemini-3.8-flash', effort: 'none' },
       review: { model: 'gemini-3.8-flash', effort: 'medium' },
     },
   },
@@ -244,6 +265,95 @@ export const SCENE_PRESETS = [
     },
   },
 ]
+
+/**
+ * Account-aware model preferences for each scene and tier, most preferred first.
+ *
+ * `agy models` lists the ids the signed-in account may actually use. Hard-coding
+ * a flagship id would fail with an entitlement error on a Free / Starter
+ * account, so the presets are resolved against that catalog before they are
+ * offered (UX-01). Each list ends in hydrogen, and the resolver finally falls
+ * back to the first catalog entry, so it can never name a model the account is
+ * not entitled to.
+ */
+const SCENE_MODEL_PREFERENCES = {
+  frugal: {
+    plan: ['gemini-3.8-flash', 'gemini-4-hydrogen'],
+    consult: ['gemini-3.8-flash', 'gemini-4-hydrogen'],
+    review: ['gemini-3.8-flash', 'gemini-4-hydrogen'],
+  },
+  balanced: {
+    plan: ['gemini-4-carbon', 'gemini-4-neon', 'gemini-pro-orchestrator', 'gemini-4-hydrogen'],
+    consult: ['gemini-3.8-flash', 'gemini-4-carbon', 'gemini-pro-orchestrator', 'gemini-4-neon', 'gemini-4-hydrogen'],
+    review: ['gemini-4-carbon', 'gemini-4-neon', 'gemini-pro-orchestrator', 'gemini-4-hydrogen'],
+  },
+  strict: {
+    plan: ['gemini-4-neon', 'gemini-4-carbon', 'gemini-pro-orchestrator', 'gemini-4-hydrogen'],
+    consult: ['gemini-4-carbon', 'gemini-pro-orchestrator', 'gemini-4-neon', 'gemini-4-hydrogen'],
+    review: ['gemini-4-neon', 'gemini-4-carbon', 'gemini-pro-orchestrator', 'gemini-4-hydrogen'],
+  },
+}
+
+/**
+ * Find the catalog entry for one preferred model family.
+ *
+ * `agy models` may list a plain id (`gemini-4-neon`) or ids carrying their own
+ * effort suffix (`gemini-4-neon-high`). Prefer the plain id, then the variant
+ * whose suffix matches the tier's effort, then any suffixed variant of the
+ * family. A suffixed id overrides `--effort`, so the matching variant is the
+ * closest thing to the requested effort.
+ * @param catalog - normalized, non-empty list of model ids.
+ * @param base - preferred base model id.
+ * @param effort - the tier's effort, used to pick a matching suffixed variant.
+ */
+function pickCatalogModel(catalog, base, effort) {
+  if (catalog.includes(base)) return base
+  const prefix = `${base}-`
+  if (typeof effort === 'string' && catalog.includes(`${base}-${effort}`)) return `${base}-${effort}`
+  return catalog.find(id => id.startsWith(prefix) && AGY_EFFORTS.includes(id.slice(prefix.length)))
+}
+
+/**
+ * Resolve the one-click scene presets against the account's model catalog.
+ *
+ * Pure data in, data out: the config row stores only the raw catalog string, so
+ * every caller (plugin page, quick dialog and `/agy`) receives the same
+ * account-specific presets in its config response. An empty catalog means the
+ * account's models are not known yet, and the static defaults are returned.
+ *
+ * @param catalog - model ids from `agy models` (usually `modelCatalog` in the row).
+ * @returns presets with `{ id, tiers: { plan, consult, review } }`; the effort of
+ *   every tier is preserved, only `model` is resolved against the catalog.
+ */
+export function resolveScenePresets(catalog) {
+  const available = Array.isArray(catalog)
+    ? [...new Set(catalog.map(id => (typeof id === 'string' ? id.trim() : '')).filter(id => id.length > 0))]
+    : []
+  const cloneStatic = () => SCENE_PRESETS.map(preset => ({
+    id: preset.id,
+    tiers: Object.fromEntries(Object.entries(preset.tiers).map(([tier, route]) => [tier, { ...route }])),
+  }))
+  // An unknown catalog (never refreshed, or a failed probe) cannot say which
+  // models the account may use; the documented defaults remain the fallback.
+  if (available.length === 0) return cloneStatic()
+  return SCENE_PRESETS.map(preset => {
+    const preferences = SCENE_MODEL_PREFERENCES[preset.id] ?? {}
+    const tiers = {}
+    for (const [tier, route] of Object.entries(preset.tiers)) {
+      const preferred = preferences[tier] ?? [route.model, 'gemini-4-hydrogen']
+      let model = available[0]
+      for (const candidate of preferred) {
+        const found = pickCatalogModel(available, candidate, route.effort)
+        if (found !== undefined) {
+          model = found
+          break
+        }
+      }
+      tiers[tier] = { ...route, model }
+    }
+    return { id: preset.id, tiers }
+  })
+}
 
 /**
  * How the adaptive review policy is read (FEAT-08, V1-FIX-02).
@@ -455,4 +565,40 @@ export function parseModelCatalog(stdout) {
     .split(/\r?\n/)
     .map(line => line.split('\t')[0].trim())
     .filter(line => line.length > 0 && !/\s/.test(line))
+}
+
+/**
+ * Read an `agy --help` answer into the capability matrix the doctor reports
+ * (UX-07).
+ *
+ * `flags` keeps the original five switches so old clients and tests stay
+ * honest; `capabilities` is the 1.6.x matrix. Subcommands are matched only at
+ * the start of a help line, so a description that happens to contain the word
+ * "usage" cannot turn into a false positive.
+ *
+ * @param helpText - combined stdout/stderr of `agy --help`.
+ */
+export function parseCliCapabilities(helpText) {
+  const text = String(helpText ?? '')
+  return {
+    flags: {
+      stdin: /--input-format/i.test(text),
+      streamJson: /stream-json/i.test(text),
+      jsonSchema: /--json-schema/i.test(text),
+      disableSlashCommands: /--disable-slash-commands/i.test(text),
+      addDir: /--add-dir/i.test(text),
+    },
+    capabilities: {
+      sandbox: /(?:^|\s)--sandbox\b/m.test(text),
+      settings: /(?:^|\s)--settings\b/m.test(text),
+      server: /(?:^|\s)--server\b/m.test(text),
+      agent: /(?:^|\s)--agent\b/m.test(text),
+      // Same help entry only: a 1.5.x `--input-format` (text) followed on the
+      // same line by an unrelated `--output-format stream-json` must not read
+      // as streamed *input*. The negative lookahead stops at the next flag.
+      streamJsonInput: /--input-format(?:(?!--)[^\n])*\bstream-json\b/i.test(text),
+      usage: /^\s*usage\s{2,}\S/m.test(text),
+      conversations: /^\s*conversations\s{2,}\S/m.test(text),
+    },
+  }
 }

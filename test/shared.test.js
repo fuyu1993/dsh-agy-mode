@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { isAbsolute, join } from 'node:path'
 
 import {
   FILE_MUTATING_TOOLS,
@@ -75,7 +75,7 @@ test('shared: findRepoRootSync walks up to the nearest .git marker (CHORE-02)', 
       // `/tmp` itself is not a checkout on this machine, so a fresh temp dir has
       // no marker above it — unless the temp root happens to sit in one.
       const answer = findRepoRootSync(outside)
-      assert.ok(answer === undefined || answer.startsWith('/'), 'a root is a directory or undefined')
+      assert.ok(answer === undefined || isAbsolute(answer), 'a root is a directory or undefined')
       if (answer !== undefined) assert.ok(outside.startsWith(answer))
     } finally {
       rmSync(outside, { recursive: true, force: true })

@@ -2,10 +2,13 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 
 import {
+  AGY_EFFORTS,
+  CLI_SAFETY,
   SCENE_PRESETS,
   createReader,
   evaluateCostGuard,
   normalizeDefaultPresets,
+  parseCliCapabilities,
   readActivationDefaults,
   readAllConfig,
   readCliOptions,
@@ -13,6 +16,7 @@ import {
   readPreflight,
   readRepoPolicy,
   readReviewPolicy,
+  resolveScenePresets,
   resolveSessionActivation,
   resolveSessionActive,
 } from '../config-model.js'
@@ -29,6 +33,163 @@ test('the scene presets cover all three tiers and never disable one', () => {
   }
   assert.equal(SCENE_PRESETS[0].tiers.plan.model, 'gemini-3.8-flash')
   assert.equal(SCENE_PRESETS[2].tiers.review.effort, 'xhigh')
+})
+
+test('UX-01: efforts include none and the cost-saving scene keeps it', () => {
+  assert.equal(AGY_EFFORTS[0], 'none')
+  assert.equal(SCENE_PRESETS[0].tiers.consult.effort, 'none')
+  // An unknown catalog must keep the documented defaults (and never alias the
+  // exported constant, so a caller mutating the response cannot corrupt it).
+  const unknown = resolveScenePresets([])
+  assert.deepEqual(unknown, SCENE_PRESETS)
+  assert.deepEqual(resolveScenePresets(undefined), SCENE_PRESETS)
+  unknown[0].tiers.plan.model = 'tampered'
+  assert.equal(SCENE_PRESETS[0].tiers.plan.model, 'gemini-3.8-flash')
+  // Only the model changes; efforts are preserved in every resolved preset.
+  const resolved = resolveScenePresets(['gemini-4-hydrogen'])
+  for (const [index, preset] of resolved.entries()) {
+    assert.equal(preset.id, SCENE_PRESETS[index].id)
+    for (const tier of ['plan', 'consult', 'review']) {
+      assert.equal(preset.tiers[tier].model, 'gemini-4-hydrogen')
+      assert.equal(preset.tiers[tier].effort, SCENE_PRESETS[index].tiers[tier].effort)
+      assert.equal(preset.tiers[tier].enabled, undefined)
+    }
+  }
+})
+
+test('UX-01: scene presets prefer account-available flagships and fall back to hydrogen', () => {
+  const paid = ['gemini-4-neon', 'gemini-4-carbon', 'gemini-pro-orchestrator', 'gemini-4-hydrogen', 'gemini-3.8-flash']
+  const pick = (catalog, id) => resolveScenePresets(catalog).find(preset => preset.id === id)
+  const strict = pick(paid, 'strict')
+  assert.equal(strict.tiers.plan.model, 'gemini-4-neon')
+  assert.equal(strict.tiers.review.model, 'gemini-4-neon')
+  assert.equal(strict.tiers.consult.model, 'gemini-4-carbon')
+  const balanced = pick(paid, 'balanced')
+  assert.equal(balanced.tiers.plan.model, 'gemini-4-carbon')
+  assert.equal(balanced.tiers.review.model, 'gemini-4-carbon')
+  assert.equal(balanced.tiers.consult.model, 'gemini-3.8-flash')
+  assert.equal(pick(paid, 'frugal').tiers.plan.model, 'gemini-3.8-flash')
+  assert.equal(pick(paid, 'frugal').tiers.consult.effort, 'none')
+
+  // No flagship in the catalog: smooth fallback to hydrogen, never neon/carbon.
+  for (const preset of resolveScenePresets(['gemini-4-hydrogen', 'gemini-3.8-flash'])) {
+    if (preset.id === 'frugal') continue
+    assert.equal(preset.tiers.plan.model, 'gemini-4-hydrogen')
+    assert.equal(preset.tiers.review.model, 'gemini-4-hydrogen')
+  }
+
+  // A Free/Starter account that only has Flash: every suggested model is Flash,
+  // and a catalog with only unknown ids still resolves inside the catalog.
+  for (const preset of resolveScenePresets(['gemini-3.8-flash'])) {
+    for (const tier of Object.values(preset.tiers)) assert.equal(tier.model, 'gemini-3.8-flash')
+  }
+  assert.deepEqual(resolveScenePresets(['', ' ']), SCENE_PRESETS)
+  const unknownOnly = resolveScenePresets(['custom-model-x'])
+  for (const preset of unknownOnly) {
+    for (const tier of Object.values(preset.tiers)) assert.equal(tier.model, 'custom-model-x')
+  }
+})
+
+test('UX-01: suffixed catalog ids are matched by family and effort', () => {
+  const suffixed = ['gemini-4-neon-high', 'gemini-4-carbon-high', 'gemini-3.8-flash-none', 'gemini-4-hydrogen-high']
+  const strict = resolveScenePresets(suffixed).find(preset => preset.id === 'strict')
+  // No plain id exists, so the matching family variant carries the model; a
+  // suffixed id keeps its own effort rather than silently naming a missing id.
+  assert.equal(strict.tiers.plan.model, 'gemini-4-neon-high')
+  assert.equal(strict.tiers.consult.model, 'gemini-4-carbon-high')
+  const frugal = resolveScenePresets(suffixed).find(preset => preset.id === 'frugal')
+  assert.equal(frugal.tiers.consult.model, 'gemini-3.8-flash-none')
+  // Trimming and de-duplication keep a dirty stored catalog usable.
+  const cleaned = resolveScenePresets([' gemini-4-neon ', 'gemini-4-neon', ''])
+  assert.equal(cleaned.find(preset => preset.id === 'strict').tiers.plan.model, 'gemini-4-neon')
+})
+
+test('UX-07: the --help capability matrix distinguishes agy 1.5 from 1.6.4', () => {
+  const help15 = [
+    'Usage of agy:',
+    '  --add-dir                       Add a directory to the workspace (repeatable) (default [])',
+    '  --disable-slash-commands        Disable slash command and skill expansion in print mode',
+    '  --input-format                  Input format for print mode (default text)',
+    '  --json-schema                   Optional JSON schema string or path to a schema file to enforce structured output',
+    '  --output-format                 Output format for print mode (text, json, stream-json) (default text)',
+    '  --print                         Run a single prompt non-interactively and print the response',
+    '',
+    'Available subcommands:',
+    '  models          List available models',
+  ].join('\n')
+  const help164 = [
+    'Usage of agy:',
+    '  --add-dir                       Add a directory to the workspace (repeatable) (default [])',
+    '  --agent                         Agent for the current CLI session',
+    '  --dangerously-skip-permissions  Auto-approve all tool permission requests without prompting',
+    '  --disable-slash-commands        Disable slash command and skill expansion in print mode',
+    '  --effort                        Reasoning effort for the current CLI session (none|low|medium|high|xhigh|max)',
+    '  --input-format                  Input format for print mode (text, stream-json). stream-json reads one NDJSON message per line from stdin',
+    '  --json-schema                   Optional JSON schema string or path to a schema file to enforce structured output',
+    '  --mode                          Set the agent execution mode for this session (accept-edits, auto, plan)',
+    '  --no-server                     Run with an embedded language server instead of attaching to or starting a shared server',
+    '  --output-format                 Output format for print mode (text, json, stream-json) (default text)',
+    '  --sandbox                       Run in a sandbox with terminal restrictions enabled',
+    '  --server                        Attach to a running shared CLI server (fail if none is running)',
+    '  --settings                      Settings for this session only, never saved: a JSON object of settings.json keys, inline or as a file path',
+    '',
+    'Available subcommands:',
+    '  acp             Start the Agent Client Protocol (ACP) stdio server',
+    '  agent           List available agents',
+    '  conversations   Manage saved conversations (list, clean, compact)',
+    '  models          List available models',
+    '  server          Manage the shared local CLI server (start, status, stop, restart, run)',
+    '  usage           Show account quota usage',
+  ].join('\n')
+  const oldCli = parseCliCapabilities(help15)
+  assert.deepEqual(oldCli.flags, {
+    stdin: true,
+    streamJson: true,
+    jsonSchema: true,
+    disableSlashCommands: true,
+    addDir: true,
+  })
+  // 1.5.x has text --input-format and stream-json *output*; neither may be
+  // reported as the 1.6 streamed-input capability.
+  assert.deepEqual(oldCli.capabilities, {
+    sandbox: false,
+    settings: false,
+    server: false,
+    agent: false,
+    streamJsonInput: false,
+    usage: false,
+    conversations: false,
+  })
+  const newCli = parseCliCapabilities(help164)
+  assert.deepEqual(newCli.flags, {
+    stdin: true,
+    streamJson: true,
+    jsonSchema: true,
+    disableSlashCommands: true,
+    addDir: true,
+  })
+  assert.deepEqual(newCli.capabilities, {
+    sandbox: true,
+    settings: true,
+    server: true,
+    agent: true,
+    streamJsonInput: true,
+    usage: true,
+    conversations: true,
+  })
+  // A `--no-server` line must not read as an explicit `--server` capability.
+  assert.equal(parseCliCapabilities('  --no-server  built-in').capabilities.server, false)
+  // Subcommand words in descriptions are not subcommands.
+  assert.equal(parseCliCapabilities('  --settings  usage example').capabilities.usage, false)
+  // The safety posture is the one shared with the argv builder.
+  assert.deepEqual(CLI_SAFETY, {
+    readOnlyMode: true,
+    sandbox: false,
+    turbo: true,
+    permissionDeny: false,
+    sharedServer: false,
+    customReadOnlyAgent: false,
+  })
 })
 
 test('CLI options split newline-separated roots, cap them, and default the flags on', () => {

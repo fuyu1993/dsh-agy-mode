@@ -179,6 +179,16 @@ step 'tests'
 npm test >/tmp/dsh-agy-mode-test.log 2>&1 || { tail -20 /tmp/dsh-agy-mode-test.log >&2; fail 'tests failed'; }
 grep -E '^# (tests|pass|fail)' /tmp/dsh-agy-mode-test.log >&2
 
+# 客户端生成块与补丁结构是两处静默漂移点：测试全绿但生成块过期 / 补丁结构损坏
+# 仍然会把坏包发出去。测试之后、任何打包或推送之前必须依次跑这两个守卫。
+# The generated client block and the patch structure can drift while every test
+# stays green. Run both guards after the tests and before packing or pushing.
+step 'client guard'
+npm run check:client >/tmp/dsh-agy-mode-check-client.log 2>&1 || { tail -20 /tmp/dsh-agy-mode-check-client.log >&2; fail 'check:client failed'; }
+
+step 'patch guard'
+npm run check:patch >/tmp/dsh-agy-mode-check-patch.log 2>&1 || { tail -20 /tmp/dsh-agy-mode-check-patch.log >&2; fail 'check:patch failed'; }
+
 if [ -n "$NOTES" ] && [ ! -f "$NOTES" ]; then
   fail "release notes file not found: $NOTES"
 fi

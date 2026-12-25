@@ -304,15 +304,15 @@ agy 跑高思考强度时，面板顶部会多一行**当前活动**：最新一
 
 ### 一键场景
 
-插件页与快捷配置弹窗提供三个预设，只改三档模型与强度、不关任何档：
+插件页与快捷配置弹窗提供三个预设，只改三档模型与强度、不关任何档。预设会结合 `agy models` 读到的账号模型目录动态选型：严格把关在账号可用时优先 `gemini-4-neon`（快问 `gemini-4-carbon`），日常均衡优先 `gemini-4-carbon`，`gemini-pro-orchestrator` 作为混合路由候选；不可用时平滑回落 `gemini-4-hydrogen`，免费账号只列出 Flash 时不会选出无权使用的旗舰模型。下表给出模型目录已知时各场景的优先顺序（括号内为不可用时的回落）；模型目录尚未读取或读取失败时使用静态兜底：快速省钱全部 `gemini-3.8-flash`，日常均衡的规划/审核与严格把关的规划/审核/快问回落到 `gemini-4-hydrogen`，日常均衡快问保持 `gemini-3.8-flash`。
 
 | 场景 | 规划 | 快问 | 审核 |
 |---|---|---|---|
-| 快速省钱 | `gemini-3.8-flash` / medium | `gemini-3.8-flash` / low | `gemini-3.8-flash` / medium |
-| 日常均衡 | `gemini-4-hydrogen` / high | `gemini-3.8-flash` / low | `gemini-4-hydrogen` / high |
-| 严格把关 | `gemini-4-hydrogen` / xhigh | `gemini-4-hydrogen` / medium | `gemini-4-hydrogen` / xhigh |
+| 快速省钱 | `gemini-3.8-flash` / medium | `gemini-3.8-flash` / none | `gemini-3.8-flash` / medium |
+| 日常均衡 | `gemini-4-carbon`（回落 `gemini-4-hydrogen`） / high | `gemini-3.8-flash` / low | `gemini-4-carbon`（回落 `gemini-4-hydrogen`） / high |
+| 严格把关 | `gemini-4-neon`（回落 `gemini-4-carbon` → `gemini-4-hydrogen`） / xhigh | `gemini-4-carbon`（回落 `gemini-4-hydrogen`） / medium | `gemini-4-neon`（回落 `gemini-4-carbon` → `gemini-4-hydrogen`） / xhigh |
 
-在 `/agy` 里同样可以直接选场景；保存时按当前作用域生效（空白会话写全局默认，进行中的会话写本任务覆盖）。插件页的一键场景是**一次原子写入**（与快捷弹窗、`/agy` 共用同一个 `POST /api/agy-mode/config`），不再逐字段写九次；场景只选模型与强度，不会把你手动关掉的档位重新打开。
+思考强度可选 `none` / `low` / `medium` / `high` / `xhigh` / `max`；`none` 关闭思考，省钱场景的快问档默认使用它。在 `/agy` 里同样可以直接选场景；保存时按当前作用域生效（空白会话写全局默认，进行中的会话写本任务覆盖）。插件页的一键场景是**一次原子写入**（与快捷弹窗、`/agy` 共用同一个 `POST /api/agy-mode/config`），不再逐字段写九次；场景只选模型与强度，不会把你手动关掉的档位重新打开。
 
 ### 自适应快审（默认关闭）
 
@@ -326,7 +326,7 @@ agy 跑高思考强度时，面板顶部会多一行**当前活动**：最新一
 
 ### 环境自检（`/agy` 之外的手动入口）
 
-插件页「环境自检」按钮运行一次零额度诊断：实际解析到的 agy 路径、版本、登录状态、CLI 能力（stdin / stream-json / json-schema / `--disable-slash-commands` / `--add-dir`）、最近一次真实调用观测到的工具数，以及持久化状态文件的位置与条目数。它只跑 `--version` / `--help` / `models` 三个不消耗额度的子进程，不发送提示词、不轮询。
+插件页「环境自检」按钮运行一次零额度诊断：实际解析到的 agy 路径、版本、登录状态、CLI 能力矩阵（旧五项 stdin / stream-json / json-schema / `--disable-slash-commands` / `--add-dir` 之外，还报告 `sandbox` / `settings` / `server` / `agent` / `streamJsonInput` / `usage` / `conversations`）、安全与合规水位（只读 `--mode plan`、是否启用 `--sandbox`、Turbo / 权限 deny、是否显式 `--server`、自定义只读 Agent）、共享本地 server 状态（CLI 支持时附查 `agy server status`）、最近一次真实调用观测到的工具数，以及持久化状态文件的位置与条目数。它只跑 `--version` / `--help` / `models` 三个不消耗额度的子进程（1.6.x 支持 `server` 子命令时多一次 `server status`），不发送提示词、不轮询。
 
 ### 成本软上限与累计用量
 
@@ -363,7 +363,7 @@ agy 跑高思考强度时，面板顶部会多一行**当前活动**：最新一
 
 见 [docs/VERIFICATION.md](docs/VERIFICATION.md)：记录了本机实测过什么、哪些还没验。
 
-简要：质量闸门用故意写错的代码测出 `fail` + blocker，用正确代码测出 `pass`；收尾拦截在「改过东西」时触发一次、同回合不重复、审核后不再触发、失败的工具调用不会误触发；五个工具与子任务预算的判定路径全部通过。1.1.0 起 `npm test` 共 **330 项**（v1.1.0 加 19 项：14 项 DSH 0.4 接口使用面守卫 + 5 项路由 owner 闸门回归，共 349 项；v1.1.1 加 50 项：`V1.1.1-FIX-01` ~ `FIX-11` 的回归与合规守卫，共 399 项），覆盖跨模式激活模型与持久化、`activeSource` 与 HTTP 写入路径、任意宿主预设的编排快照与 `Standard + agy` 面板标题、未开启会话零侵入与按会话工具隐藏、动态协作提示词注入（含 Minimal `required:true` 与旧 `agy` 预设运行时桥接）、`execution.arguments` + `workdir` 兼容、真实 DSH 0.3 profile 挂载/配置接口冒烟，以及原有质量闸门、仓库策略与编排面板回归。1.0.3 曾为 288 项，覆盖 shell 指纹、审核期间并发改动、`cwd` 白名单、超大中文 diff 的字节截断与 `diffMaxBytes` 上限、无提交仓库的暂存改动、编辑器目录过滤、未跟踪符号链接的跳过、非 Git 工作区快照与截图路径校验、stdin 提示词与 `--print` 回退、用户新消息打断（含排队中的调用）、折叠 `notice` 形态、快捷配置接口（含跨站与 `Origin: null` 拒绝、非默认端口 Origin 拒绝、会话级行为开关落库）、`/agy` 命令（含快问档切换）与两个 toolview 的注册、审核通过后基线前移、干净仓库不再多跑 `git diff`，配置行的服务注册（`provide` 契约）、模型目录读取、按需刷新与卸载清理，以及编排层：共享记录的增删与上限、闸门快照的六种状态、快照从事件日志还原调用/评审/计划/闸门、路由的鉴权与方法门、子会话归到根任务、内存记录优先于日志、运行时的调用/计划/评审/闸门发布（含失败调用收尾），和客户端编排页的注册（无 guide 入口）、八个区块的渲染与插件页入口的显隐。0.8.1 的加固项也各有回归用例：无 `schema` 时 JSON 答复保留为文本、`init` 会话 id 回退、中文与空格路径进出 diff、登录/限流/503 的失败分类与会话保留、只有不可续接才冷启动、symlink `cwd` 的复用、`stdin→argv` 回退仍保留评审尾段、审核中状态的实时发布、队列取消后的 `live` 回弹、评审耗时与 tokens、配置写盘生命周期、自定义 CLI 路径、快捷配置宿主选择与评审轮次钳制。
+简要：质量闸门用故意写错的代码测出 `fail` + blocker，用正确代码测出 `pass`；收尾拦截在「改过东西」时触发一次、同回合不重复、审核后不再触发、失败的工具调用不会误触发；五个工具与子任务预算的判定路径全部通过。1.1.0 起 `npm test` 共 **330 项**（v1.1.0 加 19 项：14 项 DSH 0.4 接口使用面守卫 + 5 项路由 owner 闸门回归，共 349 项；v1.1.1 加 50 项：`V1.1.1-FIX-01` ~ `FIX-11` 的回归与合规守卫，共 399 项；v1.1.2 加 23 项：`UX-01` / `UX-07` / `QA-03` / `QA-04` 的回归、`config.js` 真实加载契约、`npm pack` 加载冒烟、CI/lockfile 契约与平台相关用例拆分，共 422 项），覆盖跨模式激活模型与持久化、`activeSource` 与 HTTP 写入路径、任意宿主预设的编排快照与 `Standard + agy` 面板标题、未开启会话零侵入与按会话工具隐藏、动态协作提示词注入（含 Minimal `required:true` 与旧 `agy` 预设运行时桥接）、`execution.arguments` + `workdir` 兼容、真实 DSH 0.3 profile 挂载/配置接口冒烟，以及原有质量闸门、仓库策略与编排面板回归。1.0.3 曾为 288 项，覆盖 shell 指纹、审核期间并发改动、`cwd` 白名单、超大中文 diff 的字节截断与 `diffMaxBytes` 上限、无提交仓库的暂存改动、编辑器目录过滤、未跟踪符号链接的跳过、非 Git 工作区快照与截图路径校验、stdin 提示词与 `--print` 回退、用户新消息打断（含排队中的调用）、折叠 `notice` 形态、快捷配置接口（含跨站与 `Origin: null` 拒绝、非默认端口 Origin 拒绝、会话级行为开关落库）、`/agy` 命令（含快问档切换）与两个 toolview 的注册、审核通过后基线前移、干净仓库不再多跑 `git diff`，配置行的服务注册（`provide` 契约）、模型目录读取、按需刷新与卸载清理，以及编排层：共享记录的增删与上限、闸门快照的六种状态、快照从事件日志还原调用/评审/计划/闸门、路由的鉴权与方法门、子会话归到根任务、内存记录优先于日志、运行时的调用/计划/评审/闸门发布（含失败调用收尾），和客户端编排页的注册（无 guide 入口）、八个区块的渲染与插件页入口的显隐。0.8.1 的加固项也各有回归用例：无 `schema` 时 JSON 答复保留为文本、`init` 会话 id 回退、中文与空格路径进出 diff、登录/限流/503 的失败分类与会话保留、只有不可续接才冷启动、symlink `cwd` 的复用、`stdin→argv` 回退仍保留评审尾段、审核中状态的实时发布、队列取消后的 `live` 回弹、评审耗时与 tokens、配置写盘生命周期、自定义 CLI 路径、快捷配置宿主选择与评审轮次钳制。
 
 补丁结构与导出一致性守卫：`npm run check:patch`（`scripts/check-patch.mjs`）解析本包 `cordis.patch.yml`，要求它在 Host 层恰好插入 `agy-planner-config` 与 `agy-planner` 两行、禁止重新引入 `preset-agy` / `@deepseek-ai/dsh-agent-preset` 镜像，并核对两行插件名能通过 `package.json#exports` 解析到存在且导出 `name`/`apply` 的模块、补丁里的配置键确实被对应行读取、所有导出目标都被发布清单覆盖。
 

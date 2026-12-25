@@ -47,10 +47,10 @@
 
 import {
   AGY_EFFORTS,
-  SCENE_PRESETS,
   TIERS,
   effectiveTier,
   normalizeDefaultPresets,
+  resolveScenePresets,
   resolveSessionActivation,
 } from './config-model.js'
 
@@ -360,7 +360,10 @@ function buildConfigPayload(ctx, configBridge, sessionId) {
     catalog: defaults.catalog,
     catalogAt: defaults.catalogAt,
     efforts: [...AGY_EFFORTS],
-    presets: SCENE_PRESETS,
+    // The scene pickers must only offer models this account can actually use:
+    // resolve against the catalog `agy models` reported, not a hard-coded
+    // flagship that a Free / Starter account would be refused (UX-01).
+    presets: resolveScenePresets(defaults.catalog),
     stats: configBridge.runtimeState?.getStats?.() ?? undefined,
   }
 }

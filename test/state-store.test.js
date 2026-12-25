@@ -21,7 +21,7 @@ test('resolveStateFile honours an explicit path, null, and $DSH_HOME', () => {
   const previous = process.env.DSH_HOME
   process.env.DSH_HOME = '/tmp/dsh-home'
   try {
-    assert.equal(resolveStateFile(), '/tmp/dsh-home/agy-mode-state.json')
+    assert.equal(resolveStateFile(), join('/tmp/dsh-home', 'agy-mode-state.json'))
   } finally {
     if (previous === undefined) delete process.env.DSH_HOME
     else process.env.DSH_HOME = previous
@@ -358,7 +358,7 @@ test('per-session activation overrides persist additively and merge across write
   assert.equal(fromDirty.getActivation('bad'), undefined)
 }))
 
-test('V1.1.1-FIX-11: an unreadable state file is reported and never overwritten', () => withDir((dir) => {
+test('V1.1.1-FIX-11: an unreadable state file is reported and never overwritten', { skip: process.platform === 'win32' ? 'chmod 000 does not make a file unreadable on Windows' : false }, () => withDir((dir) => {
   const file = join(dir, 'unreadable.json')
   writeFileSync(file, JSON.stringify({
     version: 1, revision: 5, writerId: 'other',
@@ -380,7 +380,9 @@ test('V1.1.1-FIX-11: an unreadable state file is reported and never overwritten'
   const original = JSON.parse(readFileSync(file, 'utf8'))
   assert.equal(original.routes[0][0], 'keep')
   assert.equal(original.revision, 5)
+}))
 
+test('V1.1.1-FIX-11: a directory in the state file place is reported and never overwritten', () => withDir((dir) => {
   // The same refusal holds for a directory in the state file's place (EISDIR).
   const asDir = join(dir, 'state-dir')
   // Make the path a directory, then try to write through it.

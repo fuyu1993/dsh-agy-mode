@@ -54,7 +54,7 @@ test('glob matcher handles *, **, ? and stays anchored', () => {
   assert.ok(!matchesAny(compileGlobs(['**/*.snap']), 'src/app.js'))
 })
 
-test('readRepoConfig reads a regular in-root file, refuses symlinks and oversize files', async () => {
+test('readRepoConfig reads a regular in-root file and refuses oversize files', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'dsh-agy-repo-'))
   try {
     assert.equal((await readRepoConfig(dir)).config, undefined)
@@ -63,18 +63,6 @@ test('readRepoConfig reads a regular in-root file, refuses symlinks and oversize
     const loaded = await readRepoConfig(dir)
     assert.deepEqual(loaded.config.focus, ['security'])
 
-    const linkDir = mkdtempSync(join(tmpdir(), 'dsh-agy-repo-link-'))
-    try {
-      writeFileSync(join(linkDir, 'real.json'), JSON.stringify({ focus: ['x'] }))
-      rmSync(join(dir, '.dsh-agy.json'), { force: true })
-      symlinkSync(join(linkDir, 'real.json'), join(dir, '.dsh-agy.json'))
-      const linked = await readRepoConfig(dir)
-      assert.equal(linked.config, undefined)
-      assert.match(linked.warnings.join(' '), /not a regular file/)
-    } finally {
-      rmSync(linkDir, { recursive: true, force: true })
-    }
-
     rmSync(join(dir, '.dsh-agy.json'), { force: true })
     writeFileSync(join(dir, '.dsh-agy.json'), 'x'.repeat(MAX_REPO_CONFIG_BYTES + 1))
     const huge = await readRepoConfig(dir)
@@ -82,5 +70,20 @@ test('readRepoConfig reads a regular in-root file, refuses symlinks and oversize
     assert.match(huge.warnings.join(' '), /larger than/)
   } finally {
     rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('readRepoConfig refuses a symlinked config file', { skip: process.platform === 'win32' ? 'file symlinks require Developer Mode or SeCreateSymbolicLinkPrivilege on Windows' : false }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-agy-repo-'))
+  const linkDir = mkdtempSync(join(tmpdir(), 'dsh-agy-repo-link-'))
+  try {
+    writeFileSync(join(linkDir, 'real.json'), JSON.stringify({ focus: ['x'] }))
+    symlinkSync(join(linkDir, 'real.json'), join(dir, '.dsh-agy.json'))
+    const linked = await readRepoConfig(dir)
+    assert.equal(linked.config, undefined)
+    assert.match(linked.warnings.join(' '), /not a regular file/)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+    rmSync(linkDir, { recursive: true, force: true })
   }
 })

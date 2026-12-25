@@ -14,7 +14,9 @@
  */
 
 import {
+  CLI_SAFETY,
   createReader,
+  parseCliCapabilities,
   parseModelCatalog,
   readActivationDefaults,
   readAllConfig,
@@ -432,12 +434,33 @@ export function mountConfig(ctx, config = {}, options = {}) {
       report.version = version.stdout.trim().split(/\r?\n/)[0] || version.stderr.trim().split(/\r?\n/)[0] || undefined
       const help = await runProbe([command, '--help'])
       const helpText = `${help.stdout}\n${help.stderr}`
-      report.flags = {
-        stdin: /--input-format/i.test(helpText),
-        streamJson: /stream-json/i.test(helpText),
-        jsonSchema: /--json-schema/i.test(helpText),
-        disableSlashCommands: /--disable-slash-commands/i.test(helpText),
-        addDir: /--add-dir/i.test(helpText),
+      const parsed = parseCliCapabilities(helpText)
+      report.flags = parsed.flags
+      report.capabilities = parsed.capabilities
+      // What this build of the plugin actually enforces (UX-07). The values are
+      // shared with the argv builder in `index.js`, so the self-check cannot
+      // claim a protection the call does not use.
+      report.safety = { ...CLI_SAFETY }
+      report.server = { supported: report.capabilities.server === true, active: false, status: 'unsupported' }
+      if (report.capabilities.server) {
+        // Zero-quota: asks the local CLI server for its state only; it never
+        // sends a prompt and never starts the server.
+        // Optional probe: a timeout or spawn error must not abort the rest of
+        // the doctor (models / auth / repoConfig still have to run).
+        try {
+          const server = await runProbe([command, 'server', 'status'], 5_000)
+          const serverText = `${server.stdout}\n${server.stderr}`.trim()
+          const active = /status\s*:\s*(?:active|running|started|online)/i.test(serverText)
+          const inactive = /status\s*:\s*(?:inactive|stopped|offline)/i.test(serverText)
+          report.server = {
+            supported: true,
+            active,
+            status: active ? 'active' : inactive ? 'inactive' : 'unknown',
+            ...serverText.length === 0 ? {} : { message: serverText.split(/\r?\n/)[0].slice(0, 200) },
+          }
+        } catch (error) {
+          report.server = { supported: true, active: false, status: 'unknown', error: String(error?.message ?? error) }
+        }
       }
       const models = await runProbe([command, 'models'])
       if (models.exitCode === 0) {

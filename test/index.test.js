@@ -11,11 +11,13 @@ import {
   COLLABORATION_GUIDANCE,
   INACTIVE_SESSION_MESSAGE,
   PROMPT_LIMIT_BYTES,
+  accountRestrictionHint,
   apply,
   authHint,
   boundedSet,
   buildCollaborationGuidance,
   clipToUnits,
+  failureHint,
   installLegacyPresetBridge,
   inject,
   isUntrackedNoise,
@@ -28,6 +30,7 @@ import {
   validateStructuredReview,
   summarise,
   transientHint,
+  workspaceHint,
   workspaceSnapshot,
 } from '../index.js'
 import { collectUntrackedDiffs, porcelainPath } from '../agy-git.js'
@@ -204,6 +207,19 @@ function withRealGit(agyHandler) {
   }
 }
 
+/**
+ * True when a mocked spawn is the preflight shell. The planner hands the
+ * preflight command to /bin/sh on POSIX and to ComSpec /d /s /c on Windows, so
+ * tests must recognise both shapes instead of only /bin/sh.
+ */
+function isPreflightShell(opts) {
+  const first = String(opts.argv[0])
+  if (first === '/bin/sh') return true
+  if (process.platform !== 'win32') return false
+  const base = first.split(/[\\/]/).pop().toLowerCase()
+  return (base === 'cmd.exe' || base === 'cmd') && opts.argv.includes('/c')
+}
+
 test('pure helpers: reconcileEffort, resolveVerdict, hints, summarise, boundedSet', () => {
   assert.deepEqual(reconcileEffort('gemini-4-hydrogen', 'high'), { model: 'gemini-4-hydrogen', effort: 'high' })
   assert.deepEqual(reconcileEffort('gemini-4-hydrogen-high', 'low'), { model: 'gemini-4-hydrogen-high', effort: undefined, implied: 'high' })
@@ -227,6 +243,94 @@ test('pure helpers: reconcileEffort, resolveVerdict, hints, summarise, boundedSe
   boundedSet(map, 'a', 10, 2)
   boundedSet(map, 'c', 3, 2)
   assert.deepEqual([...map.entries()], [['a', 10], ['c', 3]])
+})
+
+test('UX-01: Workspace policy and ToS failures are classified with the right advice', () => {
+  const workspaceSamples = [
+    'error: your Google Workspace AI Credits are exhausted for this billing period',
+    'RESOURCE_EXHAUSTED: Workspace spending limit reached',
+    '403: model gemini-4-neon is disabled by your administrator',
+    'This model is not enabled for your organization',
+    '403: Your Google Workspace account is disabled by your administrator',
+    'Workspace user access is restricted by your administrator for model gemini-4-neon',
+    'Enterprise policy violation: model disabled by administrator',
+  ]
+  for (const sample of workspaceSamples) {
+    const hint = workspaceHint(sample)
+    assert.match(hint ?? '', /administrator|gemini\.admin\.google\.com/, `expected Workspace advice for ${sample}`)
+    // The consumer credit links are explicitly forbidden for Workspace accounts.
+    assert.ok(!/one\.google\.com|\/credits/i.test(hint ?? ''), 'Workspace advice must not point at consumer credits')
+    // A Workspace admin decision must win over the generic account-restriction
+    // classifier even when it talks about an account or an enterprise policy.
+    assert.equal(accountRestrictionHint(sample), undefined, `Workspace admin error must not read as ToS: ${sample}`)
+    assert.match(failureHint(sample) ?? '', /gemini\.admin\.google\.com/, `failureHint must pick Workspace advice: ${sample}`)
+  }
+  assert.equal(workspaceHint('HTTP 429: rate limit exceeded'), undefined)
+  assert.equal(workspaceHint('boom: authentication failed'), undefined)
+
+  const tosSamples = [
+    'Your account has been restricted due to a violation of the Terms of Service.',
+    '403: ToS violation detected for this account',
+    'This account is suspended pending review',
+    'Your account has been restricted for a policy violation',
+  ]
+  for (const sample of tosSamples) {
+    const hint = accountRestrictionHint(sample)
+    assert.match(hint ?? '', /Terms of Service|appeal/i, `expected ToS advice for ${sample}`)
+    assert.match(hint ?? '', /Retrying will not help/i)
+  }
+  assert.equal(accountRestrictionHint('HTTP 503 overloaded'), undefined)
+  // Ordinary CLI / gateway messages that merely contain "user", "review",
+  // "flag" or "policy" must stay ordinary errors (and keep their retry).
+  for (const sample of [
+    '503 Service Unavailable: user requested review timed out',
+    'error: user flag --foo is unknown',
+    'output violates content policy',
+  ]) {
+    assert.equal(accountRestrictionHint(sample), undefined, `not an account restriction: ${sample}`)
+    assert.equal(failureHint(sample), undefined, `must not classify as a fast failure: ${sample}`)
+  }
+  assert.equal(transientHint('503 Service Unavailable: user requested review timed out'), true)
+  // The most specific diagnosis wins: account restriction is checked before
+  // the generic entitlement/rate-limit hints, Workspace before auth.
+  assert.match(failureHint('403: account suspended due to a Terms of Service violation') ?? '', /Terms of Service/)
+  assert.match(failureHint('Workspace AI Credits exhausted') ?? '', /gemini\.admin\.google\.com/)
+  assert.match(failureHint('not logged into Antigravity') ?? '', /Sign in/)
+  assert.match(failureHint('HTTP 429: rate limit exceeded') ?? '', /rate-limited/)
+  assert.equal(failureHint('invalid model selection'), undefined)
+})
+
+test('UX-01: a Workspace policy or ToS failure is a fast failure with zero retries', async () => {
+  const samples = [
+    'error: Workspace AI Credits exhausted for your organization',
+    'error: Your account has been restricted due to a Terms of Service violation',
+  ]
+  for (const [index, stderr] of samples.entries()) {
+    const { ctx, callTool, spawned } = makeMockCtx({
+      spawnHandler: () => ({ exitCode: 1, stdout: '', stderr }),
+    })
+    apply(ctx, { retries: 2 })
+    const agent = makeAgent({ id: `root-fast-${index}`, depth: 0 }).agent
+    await assert.rejects(() => callTool('agy_consult', { prompt: 'x' }, agent), /Google Workspace \/ Gemini Enterprise policy|restricted or flagged for a Terms of Service/i)
+    assert.equal(spawned.length, 1, 'a policy/ToS failure must not be retried')
+  }
+})
+
+test('UX-01: effort none reaches the agy argv and a -none model suffix is implied', async () => {
+  const { ctx, callTool, spawned } = makeMockCtx({
+    spawnHandler: () => ({
+      exitCode: 0,
+      stdout: JSON.stringify({ status: 'SUCCESS', conversation_id: 'conv-none', num_turns: 1, response: 'ok' }),
+      stderr: '',
+    }),
+  })
+  apply(ctx, { retries: 0 })
+  const agent = makeAgent({ id: 'root-effort-none', depth: 0 }).agent
+  const outcome = await callTool('agy_consult', { prompt: 'x', effort: 'none' }, agent)
+  assert.equal(outcome.isError, false)
+  const argv = spawned[0].argv
+  assert.equal(argv[argv.indexOf('--effort') + 1], 'none')
+  assert.deepEqual(reconcileEffort('gemini-3.8-flash-none', 'low'), { model: 'gemini-3.8-flash-none', effort: undefined, implied: 'none' })
 })
 
 test('V1.1.1-FIX-01: validateStructuredReview rejects malformed review shapes and resolveVerdict stays closed', () => {
@@ -1581,7 +1685,7 @@ test('collectUntrackedDiffs treats a symlinked cwd as the workspace root', async
   const holder = mkdtempSync(join(tmpdir(), 'dsh-agy-link-'))
   const link = join(holder, 'work')
   try {
-    symlinkSync(real, link)
+    symlinkSync(real, link, process.platform === 'win32' ? 'junction' : 'dir')
     writeFileSync(join(real, 'ordinary.js'), 'export const ok = true\n')
     const result = await collectUntrackedDiffs(link, ['ordinary.js'], 64 * 1024)
     assert.match(result.text, /diff --git a\/ordinary\.js/)
@@ -1597,7 +1701,7 @@ test('an implicit symlinked cwd and an explicit one share one conversation', asy
   const holder = mkdtempSync(join(tmpdir(), 'dsh-agy-cwd-link-'))
   const link = join(holder, 'work')
   try {
-    symlinkSync(real, link)
+    symlinkSync(real, link, process.platform === 'win32' ? 'junction' : 'dir')
     const root = makeAgent({ id: 'root-sym', depth: 0, cwd: link })
     const { ctx, callTool, spawned } = makeMockCtx({
       spawnHandler: () => ({
@@ -2310,7 +2414,7 @@ test('the configuration row supplies a reader even when the caller passes none',
   assert.deepEqual(reader('plan'), { present: true, enabled: true, model: 'only-model', effort: 'medium' })
 })
 
-test('collectDiff skips an untracked symlink instead of quoting its target', async () => {
+test('collectDiff skips an untracked symlink instead of quoting its target', { skip: process.platform === 'win32' ? 'file symlinks require Developer Mode or SeCreateSymbolicLinkPrivilege on Windows' : false }, async () => {
   // An untracked `leak -> <outside file>` passes a path-prefix check, and both
   // `stat` and `readFile` follow it. Before lstat, the target's bytes were
   // quoted into the diff and sent to agy.
@@ -3966,7 +4070,7 @@ test('a trusted .dsh-agy.json adds rubric/focus/ignores and may supply the prefl
     const shells = []
     const { ctx, callTool } = makeMockCtx({
       spawnHandler: withRealGit((opts) => {
-        if (opts.argv[0] === '/bin/sh') {
+        if (isPreflightShell(opts)) {
           shells.push(opts.argv.join(' '))
           return { exitCode: 0, stdout: 'preflight ok', stderr: '' }
         }
@@ -4016,7 +4120,7 @@ test('a clean policy file without a task baseline is still not trusted (V1-FIX-0
     let shells = 0
     const { ctx, callTool } = makeMockCtx({
       spawnHandler: withRealGit((opts) => {
-        if (opts.argv[0] === '/bin/sh') {
+        if (isPreflightShell(opts)) {
           shells += 1
           return { exitCode: 0, stdout: 'should not run', stderr: '' }
         }
@@ -4056,7 +4160,7 @@ test('a .dsh-agy.json touched by the task is not trusted with ignores or a prefl
     let shells = 0
     const { ctx, callTool } = makeMockCtx({
       spawnHandler: withRealGit((opts) => {
-        if (opts.argv[0] === '/bin/sh') {
+        if (isPreflightShell(opts)) {
           shells += 1
           return { exitCode: 0, stdout: 'should not run', stderr: '' }
         }
@@ -4103,7 +4207,7 @@ test('V1.1.1-FIX-02: a .dsh-agy.json hidden by .gitignore is not trusted', async
     const { ctx, callTool } = makeMockCtx({
       runtimeState,
       spawnHandler: withRealGit((opts) => {
-        if (opts.argv[0] === '/bin/sh') {
+        if (isPreflightShell(opts)) {
           shells += 1
           return { exitCode: 0, stdout: 'should not run', stderr: '' }
         }
@@ -4162,7 +4266,7 @@ test('V1.1.1-FIX-02: a tracked baseline policy in a subdirectory stays trusted f
     const { ctx, callTool } = makeMockCtx({
       runtimeState,
       spawnHandler: withRealGit((opts) => {
-        if (opts.argv[0] === '/bin/sh') {
+        if (isPreflightShell(opts)) {
           shells += 1
           return { exitCode: 0, stdout: 'preflight ok', stderr: '' }
         }
@@ -4253,7 +4357,7 @@ test('V1.1.1-FIX-02: modified, staged and renamed policy files are not trusted',
       const { ctx, callTool } = makeMockCtx({
         runtimeState,
         spawnHandler: withRealGit((opts) => {
-          if (opts.argv[0] === '/bin/sh') {
+          if (isPreflightShell(opts)) {
             shells += 1
             return { exitCode: 0, stdout: 'should not run', stderr: '' }
           }
@@ -4299,7 +4403,7 @@ test('a subdirectory review keeps the root task baseline and distrusts a committ
     let shells = 0
     const { ctx, callTool } = makeMockCtx({
       spawnHandler: withRealGit((opts) => {
-        if (opts.argv[0] === '/bin/sh') {
+        if (isPreflightShell(opts)) {
           shells += 1
           return { exitCode: 0, stdout: 'should not run', stderr: '' }
         }
@@ -4410,7 +4514,7 @@ test('the CLI gets --disable-slash-commands and --add-dir, and drops a rejected 
     const agyCalls = calls.filter(argv => argv.includes('--output-format'))
     assert.equal(agyCalls.length, 2)
     assert.ok(agyCalls[0].includes('--disable-slash-commands'))
-    assert.equal(agyCalls[0][agyCalls[0].indexOf('--add-dir') + 1], execFileSync('realpath', [extra], { encoding: 'utf8' }).trim())
+    assert.equal(agyCalls[0][agyCalls[0].indexOf('--add-dir') + 1], realpathSync(extra))
     // The rejected flag is dropped for the retry and remembered afterwards.
     assert.ok(!agyCalls[1].includes('--disable-slash-commands'))
     assert.ok(agyCalls[1].includes('--add-dir'))
@@ -4558,7 +4662,7 @@ test('a repo config in a non-Git workspace is not trusted with rules or a prefli
     let shells = 0
     const { ctx, callTool } = makeMockCtx({
       spawnHandler: withRealGit((opts) => {
-        if (opts.argv[0] === '/bin/sh') {
+        if (isPreflightShell(opts)) {
           shells += 1
           return { exitCode: 0, stdout: '', stderr: '' }
         }
@@ -4618,8 +4722,8 @@ test('Host-configured allowedRoots are accepted as a review cwd and passed to th
     const withDirs = spawned.filter(argv => argv.includes('--add-dir'))
     assert.ok(withDirs.length >= 1)
     const dirs = withDirs.flatMap(argv => argv.flatMap((value, index) => value === '--add-dir' ? [argv[index + 1]] : []))
-    assert.ok(dirs.includes(execFileSync('realpath', [outside], { encoding: 'utf8' }).trim()))
-    assert.ok(dirs.includes(execFileSync('realpath', [presetExtra], { encoding: 'utf8' }).trim()))
+    assert.ok(dirs.includes(realpathSync(outside)))
+    assert.ok(dirs.includes(realpathSync(presetExtra)))
   } finally {
     rmSync(outside, { recursive: true, force: true })
     rmSync(presetExtra, { recursive: true, force: true })

@@ -136,7 +136,10 @@ cannot recur.
 ## 合并前 / Before merging
 
 ```bash
+npm ci            # 安装锁定的依赖（config.js 真实加载测试需要 / real config.js load test）
 npm test          # 必须全过 / must be green
+npm run check:client
+npm run check:patch
 ```
 
 改动过代码的提交应经 `agy_review` 签收（本仓库自身运行在「反重力规划模式」下）。

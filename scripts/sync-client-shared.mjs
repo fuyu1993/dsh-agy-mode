@@ -17,8 +17,8 @@
  */
 
 import { readFileSync, writeFileSync } from 'node:fs'
-import { fileURLToPath } from 'node:url'
-import { dirname, join } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { dirname, join, resolve } from 'node:path'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 const SOURCE = join(ROOT, 'review-parser.js')
@@ -32,20 +32,28 @@ const CLIENT_START = '/* @shared-generated:start */'
 const CLIENT_END = '/* @shared-generated:end */'
 
 /**
+ * Normalise CRLF (a Windows checkout without .gitattributes) to LF before the
+ * generated block is compared. Otherwise every line of `client.js` ends in
+ * `\r` on windows-latest while `renderSharedBlock()` joins with plain `\n`,
+ * and `check:client` fails on a perfectly clean checkout.
+ */
+const normalizeEol = text => String(text).replace(/\r\n?/g, '\n')
+
+/**
  * The exact text `client.js` must contain between its generated markers.
  *
  * The block is indented four spaces because `client.js` is one factory body; the
  * indentation is part of the expected string, so a re-indent is caught rather
  * than silently shipped.
  */
-export function renderSharedBlock() {
-  const source = readFileSync(SOURCE, 'utf8')
+export function renderSharedBlock(sourceText = readFileSync(SOURCE, 'utf8')) {
+  const source = normalizeEol(sourceText)
   const start = source.indexOf(SOURCE_START)
   const end = source.indexOf(SOURCE_END)
   if (start === -1 || end === -1 || end < start) {
     throw new Error(`${SOURCE} is missing its @client-shared markers`)
   }
-  const body = source.slice(start + SOURCE_START.length, end).replace(/^\r?\n/, '').trimEnd()
+  const body = source.slice(start + SOURCE_START.length, end).replace(/^\n/, '').trimEnd()
   const indented = body.split('\n').map(line => (line.length === 0 ? '' : `    ${line}`)).join('\n')
   return [
     '    // Generated from review-parser.js by scripts/sync-client-shared.mjs.',
@@ -56,15 +64,18 @@ export function renderSharedBlock() {
 
 /** The current generated block in `client.js`, or undefined when it is absent. */
 export function clientSharedBlock(clientSource = readFileSync(CLIENT, 'utf8')) {
-  const start = clientSource.indexOf(CLIENT_START)
-  const end = clientSource.indexOf(CLIENT_END)
+  const source = normalizeEol(clientSource)
+  const start = source.indexOf(CLIENT_START)
+  const end = source.indexOf(CLIENT_END)
   if (start === -1 || end === -1 || end < start) return undefined
-  return clientSource.slice(start + CLIENT_START.length, end).replace(/^\r?\n/, '').trimEnd()
+  return source.slice(start + CLIENT_START.length, end).replace(/^\n/, '').trimEnd()
 }
 
 /** Rewrite `client.js` with the current shared block. Returns whether it changed. */
 export function syncClient() {
-  const source = readFileSync(CLIENT, 'utf8')
+  const raw = readFileSync(CLIENT, 'utf8')
+  const eol = raw.includes('\r\n') ? '\r\n' : '\n'
+  const source = normalizeEol(raw)
   const block = renderSharedBlock()
   const start = source.indexOf(CLIENT_START)
   const end = source.indexOf(CLIENT_END)
@@ -76,13 +87,15 @@ export function syncClient() {
   const suffixStart = source.lastIndexOf('\n', end)
   const suffix = suffixStart === -1 ? `\n${source.slice(end)}` : source.slice(suffixStart)
   const next = `${source.slice(0, start + CLIENT_START.length)}\n${block}${suffix}`
-  if (next === source) return false
-  writeFileSync(CLIENT, next)
+  // Keep the checkout's own line-ending convention when rewriting.
+  const output = eol === '\n' ? next : next.replace(/\n/g, eol)
+  if (output === raw) return false
+  writeFileSync(CLIENT, output)
   return true
 }
 
 const invokedDirectly = process.argv[1] !== undefined
-  && fileURLToPath(import.meta.url) === process.argv[1]
+  && pathToFileURL(resolve(process.argv[1])).href === import.meta.url
 
 if (invokedDirectly) {
   const check = process.argv.includes('--check')

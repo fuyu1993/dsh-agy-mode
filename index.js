@@ -35,6 +35,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'nod
 import { createStreamParser, netUsage, normaliseResult } from './stream-parser.js'
 import { aggregateGateDirs, reviveGate, serializeGate, snapshotGate } from './orchestration-store.js'
 import {
+  CLI_SAFETY,
   evaluateCostGuard,
   readActivationDefaults,
   readCliOptions,
@@ -107,8 +108,8 @@ export const name = 'agy-planner'
 // (or missing) object at apply time.
 export const inject = ['tools', 'subprocess', 'agyRuntimeState']
 
-/** Reasoning efforts the CLI accepts, in ascending order. */
-export const AGY_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max']
+/** Reasoning efforts the CLI accepts, in ascending order. `none` turns thinking off. */
+export const AGY_EFFORTS = ['none', 'low', 'medium', 'high', 'xhigh', 'max']
 
 /** Tool names that start delegated work, and so consume the budget. */
 const DELEGATION_TOOLS = new Set(['subagent', 'subagent_fork', 'workflow'])
@@ -543,6 +544,73 @@ export function entitlementHint(output) {
   return /\bentitlement\b|not entitled|no entitlement/i.test(output)
     ? 'Antigravity reports an entitlement problem for this account. Retrying the same call will not help: check the plan in Antigravity, or run this call on another model.'
     : undefined
+}
+
+/**
+ * Whether a failure is a Google Workspace / Gemini Enterprise policy or budget
+ * decision (UX-01). The advice is deliberately Workspace-only: personal plan
+ * guidance (and especially consumer credit links) must never be shown here,
+ * and an administrator is the only one who can lift these limits.
+ *
+ * @param output - stderr and/or stream text of a failed call.
+ */
+export function workspaceHint(output) {
+  const text = String(output ?? '')
+  const credits = /ai\s+credits?/i.test(text)
+    && /(?:exhaust|exceed|reach|insufficient|used\s*up|out\s+of|depleted|empty|limit)/i.test(text)
+  const budget = /spending\s+(?:limit|cap)|credit\s+(?:limit|balance)|workspace\s+(?:limit|quota|budget)/i.test(text)
+  const admin = /(?:admins?(?:istrator)?|google\s+workspace|workspace|organi[sz]ation|enterprise)/i.test(text)
+    && /(?:disabled?|blocked|not\s+(?:enabled|available|allowed|permitted)|restricted|denied|disallowed|policy)/i.test(text)
+    && /(?:model|feature|access|ai\s+credits?|usage|request|service|account|tool)/i.test(text)
+  if (!(credits || budget || admin)) return undefined
+  return 'Antigravity refused this call under a Google Workspace / Gemini Enterprise policy or credit limit (AI Credits, spending limit, or a model disabled by your administrator). Retrying will not help: ask your administrator to adjust the limit or enable the model at gemini.admin.google.com.'
+}
+
+/**
+ * Whether an account looks restricted or flagged for a Terms of Service issue
+ * (UX-01). This is a fast failure: retries cannot lift an account restriction
+ * and could make the situation worse. The advice points at official guidance
+ * only; the plugin does not try to resolve an appeal on the user's behalf.
+ *
+ * @param output - stderr and/or stream text of a failed call.
+ */
+export function accountRestrictionHint(output) {
+  const text = String(output ?? '')
+  // Explicit Terms-of-Service wording is unambiguous.
+  const explicitTerms = /terms?\s+of\s+(?:service|use)|terms?\s+violation|\btos\b/i.test(text)
+  // A Workspace / enterprise administrator message is a policy decision, not an
+  // account restriction, unless it explicitly names the Terms of Service.
+  if (!explicitTerms && /google\s+workspace|workspace|organi[sz]ation|enterprise|administrator|\badmin\b/i.test(text)) return undefined
+  // A generic "policy violation" needs an account/user context; a content or
+  // CLI policy message must not be misread as an account restriction.
+  const accountPolicy = /(?:account|user|subscription)[^\n]{0,60}(?:violat(?:e|ed|es|ion|ing)[^\n]{0,30}(?:terms|polic(?:y|ies))|policy\s+violation)/i.test(text)
+  // Account-restriction phrasing only: "user requested review" or "user flag
+  // --foo" is ordinary CLI output, not a restriction.
+  const restricted = /(?:account|user|subscription)\s+(?:has\s+been|have\s+been|is|was|were|got)\s+(?:permanently\s+|temporarily\s+)?(?:suspend(?:ed)?|restrict(?:ed)?|disabl(?:ed)?|block(?:ed)?|bann?(?:ed)?|flagged|under\s+review)/i.test(text)
+    || /(?:suspend|restrict|disable|block|ban)[a-z]*\s+(?:the\s+|this\s+|your\s+)?(?:google\s+|workspace\s+)?account/i.test(text)
+    || /(?:account|user)\s+(?:is\s+|has\s+been\s+)?(?:under|pending)\s+(?:a\s+)?review/i.test(text)
+    || /(?:account|user)\s+(?:is\s+)?not\s+in\s+good\s+standing/i.test(text)
+    || /\baccount\b[^\n]{0,30}\b(?:suspended|restricted|disabled|blocked|banned|flagged)\b/i.test(text)
+  if (!(explicitTerms || accountPolicy || restricted)) return undefined
+  return 'Antigravity reports that this account is restricted or flagged for a Terms of Service issue. Retrying will not help: review the official Antigravity Terms of Service and account appeal guidance before calling again.'
+}
+
+/**
+ * The advice to append to a failed call, in priority order (UX-01).
+ *
+ * Workspace policy comes before account restriction: an admin-disabled
+ * Workspace account or an enterprise policy message would otherwise read as a
+ * ToS restriction. Both come before the generic entitlement and rate-limit
+ * hints because their messages often mention a limit, a 403 or an entitlement
+ * as well; the most specific diagnosis must win.
+ * @param output - stderr and/or stream text of a failed call.
+ */
+export function failureHint(output) {
+  return workspaceHint(output)
+    ?? accountRestrictionHint(output)
+    ?? authHint(output)
+    ?? entitlementHint(output)
+    ?? rateLimitHint(output)
 }
 
 /**
@@ -3316,12 +3384,12 @@ export function apply(ctx, config = {}) {
             // prompt for the smaller argv budget (`rebuildPrompt`).
             argv.push('--print', clipToUnits(prompt, argvPromptLimit, `\n…[prompt truncated at ${argvPromptLimit} units to fit the CLI argv limit]`))
           }
-          argv.push(
-            '--dangerously-skip-permissions',
-            '--output-format', useStream ? 'stream-json' : 'json',
-            // The CLI's own plan mode is read-only: it may inspect, never modify.
-            '--mode', 'plan',
-          )
+          // One shared safety policy with the doctor (UX-07): what the
+          // self-check reports as in effect is exactly what the argv carries.
+          if (CLI_SAFETY.turbo) argv.push('--dangerously-skip-permissions')
+          argv.push('--output-format', useStream ? 'stream-json' : 'json')
+          // The CLI's own plan mode is read-only: it may inspect, never modify.
+          if (CLI_SAFETY.readOnlyMode) argv.push('--mode', 'plan')
           if (model !== undefined) argv.push('--model', model)
           if (effort !== undefined) argv.push('--effort', effort)
           // Slash/skill expansion in print mode can turn diff text into a
@@ -3493,7 +3561,7 @@ export function apply(ctx, config = {}) {
             // hiccup: retrying costs a launch, can hammer the limit, and must
             // not throw away a healthy conversation. Fail fast with advice and
             // keep `resume` so signing in later continues the same context.
-            if (authHint(haystack) !== undefined || entitlementHint(haystack) !== undefined || rateLimitHint(haystack) !== undefined) {
+            if (failureHint(haystack) !== undefined) {
               break
             }
             // A gateway hiccup is worth another attempt on the same conversation.
@@ -3514,7 +3582,7 @@ export function apply(ctx, config = {}) {
 
           if (output.exitCode !== 0) {
             const haystack = `${output.stream?.raw ?? ''}\n${output.stderr}`
-            const hint = authHint(output.stderr) ?? entitlementHint(haystack) ?? rateLimitHint(haystack)
+            const hint = failureHint(haystack)
             const transient = transientHint(haystack)
             throw new Error(`agy exited with code ${output.exitCode}${hint === undefined ? '' : `. ${hint}`}${
               hint === undefined && transient ? ' The gateway looked temporarily unavailable; retrying the same call later may work, or run it on another model.' : ''
@@ -3546,7 +3614,7 @@ export function apply(ctx, config = {}) {
           } catch {
             const plain = summarise(raw)
             if (plain.length === 0) {
-              const hint = authHint(output.stderr)
+              const hint = failureHint(`${output.stream?.raw ?? ''}\n${output.stderr}`)
               throw new Error(`agy returned an empty answer.${hint === undefined ? ` stderr: ${summarise(output.stderr, 2000)}` : ` ${hint}`}`)
             }
             // V1.1.1-FIX-07: a CLI build that prints raw prose (no JSON envelope,
@@ -3632,7 +3700,7 @@ export function apply(ctx, config = {}) {
           // must see, not a success with nothing in it. Checked BEFORE spend is
           // recorded, so a failed call is not counted (V1.1.1-FIX-07).
           if (result.structured === undefined && plain.length === 0) {
-            const hint = authHint(output.stderr)
+            const hint = failureHint(`${output.stream?.raw ?? ''}\n${output.stderr}`)
             throw new Error(`agy returned no structured output and an empty answer.${hint === undefined ? '' : ` ${hint}`}`)
           }
           if (rootId !== undefined) {
@@ -4278,7 +4346,7 @@ export function apply(ctx, config = {}) {
       assertSessionActive(exec)
       const { exitCode, stdout, stderr } = await runCommand([resolveCommand(), 'models'], homedir(), exec.signal, 256 * 1024)
       if (exitCode !== 0) {
-        const hint = authHint(stderr)
+        const hint = failureHint(stderr)
         throw new Error(`agy models exited with code ${exitCode}${hint === undefined ? '' : `. ${hint}`}: ${summarise(stderr, 2000)}`)
       }
       const models = stdout

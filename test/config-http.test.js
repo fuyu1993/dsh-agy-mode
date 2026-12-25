@@ -416,6 +416,31 @@ test('the config payload carries scene presets and cumulative stats', async () =
   }, { configBridge: makeBridge(config, runtimeState) })
 })
 
+test('UX-01: config payload resolves scene presets from the account model catalog', async () => {
+  const config = {
+    modelCatalog: ['gemini-4-neon', 'gemini-4-carbon', 'gemini-pro-orchestrator', 'gemini-4-hydrogen', 'gemini-3.8-flash'].join('\n'),
+  }
+  await withServer(async ({ base }) => {
+    const response = await fetch(`${base}/config`)
+    assert.equal(response.status, 200)
+    const body = await response.json()
+    assert.deepEqual(body.presets.map(preset => preset.id), ['frugal', 'balanced', 'strict'])
+    assert.equal(body.presets.find(preset => preset.id === 'strict').tiers.plan.model, 'gemini-4-neon')
+    assert.equal(body.presets.find(preset => preset.id === 'balanced').tiers.plan.model, 'gemini-4-carbon')
+    assert.equal(body.presets.find(preset => preset.id === 'frugal').tiers.consult.effort, 'none')
+    assert.deepEqual(body.efforts.slice(0, 2), ['none', 'low'])
+  }, { configBridge: makeBridge(config) })
+
+  // When the catalog only offers Flash, no preset may point at a flagship the
+  // account cannot use (the reason hard-coded neon/carbon ids were a bug).
+  const free = { modelCatalog: 'gemini-3.8-flash' }
+  await withServer(async ({ base }) => {
+    const body = await (await fetch(`${base}/config`)).json()
+    const models = new Set(body.presets.flatMap(preset => Object.values(preset.tiers).map(tier => tier.model)))
+    assert.deepEqual([...models], ['gemini-3.8-flash'])
+  }, { configBridge: makeBridge(free) })
+})
+
 test('the manual doctor requires POST, same origin and a Host implementation', async () => {
   const sessions = makeSessions()
   const ctx = { get: name => (name === 'sessions' ? { get: id => sessions.get(id) } : undefined) }

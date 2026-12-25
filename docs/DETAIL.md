@@ -157,7 +157,7 @@ config-runtime.js（Host 配置行）┘                 │
 
 ## 手动自检
 
-`POST /api/agy-mode/doctor` 与写操作同一套鉴权（connection 裁决、loopback、同源）。它跑三个不消耗额度的子进程：`--version`、`--help`（推断 stdin / stream-json / json-schema / `--disable-slash-commands` / `--add-dir`）、`models`（登录与模型数）；工具数来自最近一次真实调用 `init` 事件上报并持久化的值，所以冷启动时显示“未观测”。没有后台轮询，没有提示词调用。
+`POST /api/agy-mode/doctor` 与写操作同一套鉴权（connection 裁决、loopback、同源）。它跑三个不消耗额度的子进程：`--version`、`--help`（保留旧 `flags` 的 stdin / stream-json / json-schema / `--disable-slash-commands` / `--add-dir`，并输出 1.6.x `capabilities` 矩阵：`sandbox` / `settings` / `server` / `agent` / `streamJsonInput` / `usage` / `conversations`）、`models`（登录与模型数）；CLI 支持 `server` 子命令时再附查一次 `agy server status`（`server: { supported, active, status }`）。报告还带 `safety` 安全与合规水位（`readOnlyMode` / `sandbox` / `turbo` / `permissionDeny` / `sharedServer` / `customReadOnlyAgent`），这些布尔值与 `index.js` 实际拼装的 argv 共用 `config-model.js` 的 `CLI_SAFETY` 定义，自检不会声称调用没有使用的保护。工具数来自最近一次真实调用 `init` 事件上报并持久化的值，所以冷启动时显示“未观测”。没有后台轮询，没有提示词调用。
 
 ## 计划版本与问题演进
 
@@ -229,7 +229,7 @@ config-runtime.js（Host 配置行）┘                 │
 
 ## 要求与限制
 
-- 本机必须装好并登录 `agy`；未登录时 CLI 只在 stderr 报错，插件会把它翻译成登录提示。
+- 本机必须装好并登录 `agy`；未登录时 CLI 只在 stderr 报错，插件会把它翻译成登录提示。账号受限 / ToS 告警与 Google Workspace / Gemini Enterprise 的 AI Credits、spending limit、管理员禁用模型同样归为不可重试的快失败（零重试、保留会话）：前者提示查看官方 Antigravity 申诉说明，后者只引导联系管理员到 `gemini.admin.google.com`，绝不出现消费级 `/credits` 购买链接。
 - `agy` 始终以 `--mode plan` 运行，即使给了 `--dangerously-skip-permissions` 也改不了仓库（实测确认）。
 - agy 看不到这段对话，提示词必须自包含。
 - CLI 接受时提示词走 stdin（`--input-format text`），从而绕开 argv 上限；不接受的旧版本一次性回退到 `--print` 并保持。

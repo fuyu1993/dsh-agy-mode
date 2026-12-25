@@ -47,10 +47,21 @@ jobs:
       - name: Use a current npm
         run: npm install --global npm@12.2.3
 
-      # The suite needs no install step: the plugin has no runtime dependencies and
-      # its tests use only Node builtins.
+      # config.js imports @deepseek-ai/schemastery, so the real-load contract test
+      # needs the committed lockfile installed before the suite runs (QA-04).
+      - name: Install dependencies
+        run: npm ci
+
       - name: Test
         run: npm test
+
+      # The generated client block and the patch structure can drift while every
+      # test stays green; refuse to publish a package that fails either guard.
+      - name: Check generated client block
+        run: npm run check:client
+
+      - name: Check patch structure
+        run: npm run check:patch
 
       # The tag is the release's name, so a mismatch means the wrong commit is being
       # published. Fail before publishing rather than after.

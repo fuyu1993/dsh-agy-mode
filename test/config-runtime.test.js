@@ -112,6 +112,108 @@ test('doctor probes version, capabilities and login without running a prompt tur
   }
 })
 
+test('UX-07: doctor reports the 1.6.x capability matrix, safety posture and local server state', async () => {
+  const help = [
+    'Usage of agy:',
+    '  --add-dir                       Add a directory to the workspace (repeatable) (default [])',
+    '  --agent                         Agent for the current CLI session',
+    '  --disable-slash-commands        Disable slash command and skill expansion in print mode',
+    '  --input-format                  Input format for print mode (text, stream-json). stream-json reads one NDJSON message per line from stdin',
+    '  --json-schema                   Optional JSON schema string or path to a schema file to enforce structured output',
+    '  --sandbox                       Run in a sandbox with terminal restrictions enabled',
+    '  --server                        Attach to a running shared CLI server (fail if none is running)',
+    '  --settings                      Settings for this session only, never saved: a JSON object of settings.json keys, inline or as a file path',
+    '',
+    'Available subcommands:',
+    '  conversations   Manage saved conversations (list, clean, compact)',
+    '  models          List available models',
+    '  server          Manage the shared local CLI server (start, status, stop, restart, run)',
+    '  usage           Show account quota usage',
+  ].join('\n')
+  const { runtime, spawned } = mount({
+    spawn: (options) => {
+      const argv = options.argv.join(' ')
+      if (argv.includes('--version')) return { exitCode: 0, stdout: 'agy 1.6.4\n' }
+      if (argv.includes('--help')) return { exitCode: 0, stdout: help }
+      if (argv.includes(' server status')) return { exitCode: 0, stdout: 'Status: inactive\n' }
+      if (argv.includes(' models')) return { exitCode: 0, stdout: 'gemini-4-neon\tNeon\n' }
+      return { exitCode: 1, stdout: '', stderr: 'unexpected' }
+    },
+  })
+  const report = await runtime.doctor({})
+  assert.equal(report.ok, true)
+  assert.match(report.version, /1\.6\.4/)
+  assert.deepEqual(report.flags, {
+    stdin: true,
+    streamJson: true,
+    jsonSchema: true,
+    disableSlashCommands: true,
+    addDir: true,
+  })
+  assert.deepEqual(report.capabilities, {
+    sandbox: true,
+    settings: true,
+    server: true,
+    agent: true,
+    streamJsonInput: true,
+    usage: true,
+    conversations: true,
+  })
+  assert.deepEqual(report.safety, {
+    readOnlyMode: true,
+    sandbox: false,
+    turbo: true,
+    permissionDeny: false,
+    sharedServer: false,
+    customReadOnlyAgent: false,
+  })
+  assert.equal(report.server.supported, true)
+  assert.equal(report.server.status, 'inactive')
+  assert.equal(report.server.active, false)
+  // Four zero-quota probes (version, help, server status, models), never a prompt.
+  assert.equal(spawned.length, 4)
+  assert.ok(spawned.some(argv => argv.includes('server') && argv.includes('status')))
+  for (const argv of spawned) {
+    assert.ok(!argv.includes('--print'), 'doctor must never run a prompt')
+  }
+})
+
+test('UX-07: a failing optional server status probe does not abort auth, models or repo config', async () => {
+  const help = [
+    'Usage of agy:',
+    '  --input-format                  Input format for print mode (text, stream-json). stream-json reads NDJSON from stdin',
+    '  --sandbox                       Run in a sandbox with terminal restrictions enabled',
+    '  --server                        Attach to a running shared CLI server (fail if none is running)',
+    '  --settings                      Settings for this session only',
+    '  --agent                         Agent for the current CLI session',
+    '',
+    'Available subcommands:',
+    '  conversations   Manage saved conversations (list, clean, compact)',
+    '  server          Manage the shared local CLI server (start, status, stop, restart, run)',
+    '  usage           Show account quota usage',
+  ].join('\n')
+  const { runtime, spawned } = mount({
+    spawn: (options) => {
+      const argv = options.argv.join(' ')
+      if (argv.includes('--version')) return { exitCode: 0, stdout: 'agy 1.6.4\n' }
+      if (argv.includes('--help')) return { exitCode: 0, stdout: help }
+      if (argv.includes(' server status')) throw new Error('server status timed out')
+      if (argv.includes(' models')) return { exitCode: 0, stdout: 'gemini-4-neon\tNeon\n' }
+      return { exitCode: 1, stdout: '', stderr: 'unexpected' }
+    },
+  })
+  const report = await runtime.doctor({})
+  assert.equal(report.ok, true)
+  assert.equal(report.server.supported, true)
+  assert.equal(report.server.status, 'unknown')
+  assert.match(report.server.error, /timed out/)
+  // The remaining probes still ran and produced their diagnostics.
+  assert.equal(report.auth.status, 'ok')
+  assert.equal(report.auth.modelCount, 1)
+  assert.equal(spawned.length, 4)
+  assert.ok(spawned.some(argv => argv.includes('models')))
+})
+
 test('doctor reports a signed-out CLI and a missing executable without throwing', async () => {
   const signedOut = mount({
     spawn: (options) => {

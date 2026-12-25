@@ -35,7 +35,7 @@ window.__ModuleLoader__.load({
     const NS = 'agyMode'
 
     /** Reasoning efforts `agy` accepts, in the order the CLI documents them. */
-    const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max']
+    const EFFORTS = ['none', 'low', 'medium', 'high', 'xhigh', 'max']
 
     /** The three cost tiers this configuration sets, with their field prefixes. */
     const TIERS = [
@@ -58,7 +58,7 @@ window.__ModuleLoader__.load({
         id: 'frugal',
         tiers: {
           plan: { model: 'gemini-3.8-flash', effort: 'medium' },
-          consult: { model: 'gemini-3.8-flash', effort: 'low' },
+          consult: { model: 'gemini-3.8-flash', effort: 'none' },
           review: { model: 'gemini-3.8-flash', effort: 'medium' },
         },
       },
@@ -205,7 +205,7 @@ window.__ModuleLoader__.load({
       statsRefresh: '刷新用量',
       statsEmpty: '还没有调用记录；持久化状态启用后会跨重启累计。',
       doctorTitle: '环境自检',
-      doctorHint: '手动运行一次：可执行文件、版本、登录、CLI 能力与暴露工具数，不消耗 agy 额度。',
+      doctorHint: '手动运行一次：可执行文件、版本、登录、CLI 能力矩阵、安全水位与暴露工具数，不消耗 agy 额度。',
       doctorRun: '运行自检',
       doctorRunning: '自检中…',
       doctorFailed: '自检失败',
@@ -213,6 +213,28 @@ window.__ModuleLoader__.load({
       doctorStateFile: '状态文件',
       doctorRepoConfig: '仓库配置',
       doctorFlags: 'CLI 能力',
+      doctorCapabilities: '能力矩阵',
+      doctorCapSandbox: '终端沙箱（--sandbox）',
+      doctorCapSettings: '会话级设置（--settings）',
+      doctorCapServer: '共享本地服务（--server）',
+      doctorCapAgent: '自定义 Agent（--agent）',
+      doctorCapStreamJsonInput: '多轮流式输入（--input-format stream-json）',
+      doctorCapUsage: '账户额度（agy usage）',
+      doctorCapConversations: '会话管理（agy conversations）',
+      doctorSafety: '安全与合规水位',
+      safetyReadOnly: '只读模式（--mode plan）',
+      safetySandbox: '终端沙箱（--sandbox）',
+      safetyTurbo: 'Turbo（--dangerously-skip-permissions）',
+      safetyPermissionDeny: '权限 deny 规则（--settings）',
+      safetySharedServer: '显式附着共享本地 server（--server）',
+      safetyCustomAgent: '自定义只读 Agent（--agent）',
+      safetyOn: '已启用',
+      safetyOff: '未启用',
+      doctorServer: '共享本地 server',
+      serverStatusActive: '运行中',
+      serverStatusInactive: '未运行',
+      serverStatusUnsupported: '当前 CLI 不支持',
+      serverStatusUnknown: '状态未知',
       doctorNotObserved: '尚未观测（跑一次 agy 调用后记录）',
       strategyTitle: '评审与成本策略',
       repoConfigAllow: '读取仓库 .dsh-agy.json',
@@ -461,7 +483,7 @@ window.__ModuleLoader__.load({
       statsRefresh: 'Refresh usage',
       statsEmpty: 'No calls recorded yet; with the durable state enabled this survives restarts.',
       doctorTitle: 'Environment check',
-      doctorHint: 'Runs once on demand: executable, version, login, CLI capabilities and exposed tool count. Spends no agy quota.',
+      doctorHint: 'Runs once on demand: executable, version, login, CLI capability matrix, safety posture and exposed tool count. Spends no agy quota.',
       doctorRun: 'Run check',
       doctorRunning: 'Checking…',
       doctorFailed: 'Check failed',
@@ -469,6 +491,28 @@ window.__ModuleLoader__.load({
       doctorStateFile: 'State file',
       doctorRepoConfig: 'Repo config',
       doctorFlags: 'CLI capabilities',
+      doctorCapabilities: 'Capability matrix',
+      doctorCapSandbox: 'Terminal sandbox (--sandbox)',
+      doctorCapSettings: 'Session settings (--settings)',
+      doctorCapServer: 'Shared local server (--server)',
+      doctorCapAgent: 'Custom agent (--agent)',
+      doctorCapStreamJsonInput: 'Streamed multi-turn input (--input-format stream-json)',
+      doctorCapUsage: 'Account usage (agy usage)',
+      doctorCapConversations: 'Conversation management (agy conversations)',
+      doctorSafety: 'Safety & compliance posture',
+      safetyReadOnly: 'Read-only plan mode (--mode plan)',
+      safetySandbox: 'Terminal sandbox (--sandbox)',
+      safetyTurbo: 'Turbo (--dangerously-skip-permissions)',
+      safetyPermissionDeny: 'Permission deny rules (--settings)',
+      safetySharedServer: 'Explicit shared local server (--server)',
+      safetyCustomAgent: 'Custom read-only agent (--agent)',
+      safetyOn: 'on',
+      safetyOff: 'off',
+      doctorServer: 'Shared local server',
+      serverStatusActive: 'running',
+      serverStatusInactive: 'not running',
+      serverStatusUnsupported: 'not supported by this CLI',
+      serverStatusUnknown: 'unknown',
       doctorNotObserved: 'not observed yet (recorded by the next agy call)',
       strategyTitle: 'Review & cost policy',
       repoConfigAllow: 'Read repo .dsh-agy.json',
@@ -1330,6 +1374,42 @@ window.__ModuleLoader__.load({
       if (typeof report.auth?.message === 'string' && report.auth.message.length > 0) lines.push(report.auth.message)
       const flags = report.flags ?? {}
       lines.push(`${lookup('doctorFlags')}: ${Object.entries(flags).filter(([, on]) => on === true).map(([name]) => name).join(', ') || '—'}`)
+      // UX-07: the 1.6.x capability matrix is rendered item by item with a
+      // visible on/off mark, not only as a comma-joined list of switches.
+      const capabilities = report.capabilities
+      if (capabilities !== undefined && capabilities !== null && typeof capabilities === 'object') {
+        lines.push(`${lookup('doctorCapabilities')}:`)
+        for (const name of ['sandbox', 'settings', 'server', 'agent', 'streamJsonInput', 'usage', 'conversations']) {
+          if (typeof capabilities[name] !== 'boolean') continue
+          const labelKey = `doctorCap${name.charAt(0).toUpperCase()}${name.slice(1)}`
+          lines.push(`  ${capabilities[name] ? '✓' : '✗'} ${lookup(labelKey)}`)
+        }
+      }
+      if (report.server !== undefined && report.server !== null) {
+        const statusKey = report.server.status === 'active'
+          ? 'serverStatusActive'
+          : report.server.status === 'inactive'
+            ? 'serverStatusInactive'
+            : report.server.status === 'unsupported' ? 'serverStatusUnsupported' : 'serverStatusUnknown'
+        const message = typeof report.server.message === 'string' && report.server.message.length > 0 ? ` (${report.server.message})` : ''
+        lines.push(`${lookup('doctorServer')}: ${lookup(statusKey)}${message}`)
+      }
+      // UX-07: safety / compliance posture. A check mark is the safer state for
+      // each item; `turbo` is inverted because broad auto-approval is the
+      // riskier setting. `sharedServer: false` means the plugin passes no
+      // explicit --server (the CLI's own default applies), so it stays neutral.
+      const safety = report.safety
+      if (safety !== undefined && safety !== null && typeof safety === 'object') {
+        const state = value => (value === true ? lookup('safetyOn') : lookup('safetyOff'))
+        const mark = safe => (safe ? '✓' : '⚠')
+        lines.push(`${lookup('doctorSafety')}:`)
+        if (typeof safety.readOnlyMode === 'boolean') lines.push(`  ${mark(safety.readOnlyMode)} ${lookup('safetyReadOnly')}: ${state(safety.readOnlyMode)}`)
+        if (typeof safety.sandbox === 'boolean') lines.push(`  ${mark(safety.sandbox)} ${lookup('safetySandbox')}: ${state(safety.sandbox)}`)
+        if (typeof safety.turbo === 'boolean') lines.push(`  ${mark(!safety.turbo)} ${lookup('safetyTurbo')}: ${state(safety.turbo)}`)
+        if (typeof safety.permissionDeny === 'boolean') lines.push(`  ${mark(safety.permissionDeny)} ${lookup('safetyPermissionDeny')}: ${state(safety.permissionDeny)}`)
+        if (typeof safety.sharedServer === 'boolean') lines.push(`  • ${lookup('safetySharedServer')}: ${state(safety.sharedServer)}`)
+        if (typeof safety.customReadOnlyAgent === 'boolean') lines.push(`  ${mark(safety.customReadOnlyAgent)} ${lookup('safetyCustomAgent')}: ${state(safety.customReadOnlyAgent)}`)
+      }
       lines.push(`${lookup('doctorTools')}: ${typeof report.exposedTools?.toolsCount === 'number' ? report.exposedTools.toolsCount : lookup('doctorNotObserved')}`)
       if (report.stateFile !== undefined) lines.push(`${lookup('doctorStateFile')}: ${report.stateFile.path ?? '—'} (${report.stateFile.persisted === true ? 'on' : 'off'}, ${report.stateFile.roots ?? 0} roots)`)
       if (report.repoConfig !== undefined) {
@@ -2348,7 +2428,7 @@ window.__ModuleLoader__.load({
       internals: {
         pickDialogHost, clampReviewIndex, toggleOnKey, isSessionMissing404, formatCount, fillTemplate,
         severityLabel, scopeLabel, formatTokenBits, formatReviewCycleLabel, formatActivity,
-        findingClipboardText, parseReviewText, repoPolicyLine, presetLabel, SCENE_PRESETS, sceneTierPayload,
+        findingClipboardText, parseReviewText, repoPolicyLine, presetLabel, SCENE_PRESETS, sceneTierPayload, doctorLines,
         hostPresetLabel, hostModeLabel, snapshotHasHistory, activeSourceLabel,
         createConfigStore,
         // A getter, not a snapshot: the hub is created later in `apply`'s setup

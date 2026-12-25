@@ -1807,6 +1807,66 @@ test('the built-in scene presets match the server copy exactly', () => {
   assert.deepEqual(bundle.internals.SCENE_PRESETS, SCENE_PRESETS)
 })
 
+test('QA-04: the generated client block comparison tolerates a CRLF checkout (Windows)', () => {
+  const source = readFileSync(new URL('../review-parser.js', import.meta.url), 'utf8')
+  const lf = renderSharedBlock(source)
+  assert.equal(renderSharedBlock(source.replace(/\n/g, '\r\n')), lf)
+  const crlfClient = `/* @shared-generated:start */\r\n${lf.replace(/\n/g, '\r\n')}\r\n/* @shared-generated:end */`
+  assert.equal(clientSharedBlock(crlfClient), lf)
+  const lfClient = `/* @shared-generated:start */\n${lf}\n/* @shared-generated:end */`
+  assert.equal(clientSharedBlock(lfClient), lf)
+})
+
+test('UX-07: doctorLines renders the capability matrix, server state and safety posture with aligned zh/en keys', () => {
+  const { definition, seedRequire } = loadBundle()
+  const registered = []
+  const tabs = []
+  const dictionaries = {}
+  const ctx = makeCtxWithSidebar({ registered, tabs })
+  ctx.locale = {
+    register: (_ns, dicts) => { Object.assign(dictionaries, dicts) },
+    bind: () => (key => dictionaries.zh?.[key] ?? key),
+  }
+  const bundle = definition.factory(seedRequire, ctx)
+  bundle.apply(ctx)
+  assert.ok(dictionaries.zh && dictionaries.en)
+  assert.deepEqual(Object.keys(dictionaries.zh).sort(), Object.keys(dictionaries.en).sort(), 'zh and en dictionaries must stay aligned')
+
+  const report = {
+    ok: true,
+    flags: { stdin: true, streamJson: true, jsonSchema: true, disableSlashCommands: true, addDir: true },
+    capabilities: { sandbox: true, settings: true, server: true, agent: false, streamJsonInput: true, usage: true, conversations: false },
+    safety: { readOnlyMode: true, sandbox: false, turbo: true, permissionDeny: false, sharedServer: false, customReadOnlyAgent: false },
+    server: { supported: true, active: false, status: 'inactive', message: 'Status: inactive' },
+    auth: { status: 'ok', modelCount: 5 },
+    exposedTools: { toolsCount: 12 },
+  }
+  const zh = bundle.internals.doctorLines(report, key => dictionaries.zh?.[key] ?? key).join('\n')
+  assert.match(zh, /能力矩阵:/)
+  assert.match(zh, /✓ 终端沙箱（--sandbox）/)
+  assert.match(zh, /✗ 自定义 Agent（--agent）/)
+  assert.match(zh, /✓ 多轮流式输入（--input-format stream-json）/)
+  assert.match(zh, /✗ 会话管理（agy conversations）/)
+  assert.match(zh, /共享本地 server: 未运行 \(Status: inactive\)/)
+  assert.match(zh, /安全与合规水位:/)
+  assert.match(zh, /✓ 只读模式（--mode plan）: 已启用/)
+  assert.match(zh, /⚠ 终端沙箱（--sandbox）: 未启用/)
+  assert.match(zh, /⚠ Turbo（--dangerously-skip-permissions）: 已启用/)
+  assert.match(zh, /⚠ 权限 deny 规则（--settings）: 未启用/)
+  assert.match(zh, /• 显式附着共享本地 server（--server）: 未启用/)
+  assert.match(zh, /⚠ 自定义只读 Agent（--agent）: 未启用/)
+  const en = bundle.internals.doctorLines(report, key => dictionaries.en?.[key] ?? key).join('\n')
+  assert.match(en, /Capability matrix:/)
+  assert.match(en, /Safety & compliance posture:/)
+  assert.match(en, /Shared local server: not running/)
+
+  // A report from an older host (no capabilities / safety / server fields)
+  // keeps rendering the original flags line instead of throwing or blanking.
+  const legacy = bundle.internals.doctorLines({ flags: { stdin: true } }, key => dictionaries.zh?.[key] ?? key).join('\n')
+  assert.match(legacy, /CLI 能力: stdin/)
+  assert.ok(!legacy.includes('能力矩阵'))
+})
+
 test('one snapshot channel serves every surface of a session (V1-UX-02)', async () => {
   // The hub is the thing that used to be duplicated: each surface held its own
   // timer and its own `revision`. Assert the contract directly and against the

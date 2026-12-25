@@ -1,0 +1,50 @@
+name: ci
+
+# QA-04: every push and pull request runs the full suite plus both static
+# guards on the three supported operating systems and both active Node lines.
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: ${{ matrix.os }} · Node ${{ matrix.node }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        node: ['22', '24']
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+
+      # The committed lockfile is the single source of dependency versions; the
+      # real config.js load test needs @deepseek-ai/schemastery installed.
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Test
+        run: npm test
+
+      - name: Check generated client block
+        run: npm run check:client
+
+      - name: Check patch structure
+        run: npm run check:patch
+
+      # Run the coverage floors once per matrix, on the oldest supported Node.
+      - name: Core module coverage gate
+        if: runner.os == 'Linux' && matrix.node == '22'
+        run: npm run test:coverage

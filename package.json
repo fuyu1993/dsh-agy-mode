@@ -29,6 +29,7 @@
   "main": "./config.js",
   "scripts": {
     "test": "node --test",
+    "test:coverage": "node --test --experimental-test-coverage --test-coverage-include=config-model.js --test-coverage-include=config-runtime.js --test-coverage-include=state-store.js --test-coverage-include=orchestration-store.js --test-coverage-include=orchestration-snapshot.js --test-coverage-include=review-parser.js --test-coverage-include=stream-parser.js --test-coverage-include=shared.js --test-coverage-include=repo-config.js --test-coverage-include=agy-git.js --test-coverage-branches=80 --test-coverage-lines=90 --test-coverage-functions=85",
     "prepublishOnly": "node --test",
     "release": "scripts/release.sh",
     "release:check": "scripts/release.sh --dry-run",
