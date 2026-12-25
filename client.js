@@ -325,6 +325,14 @@ window.__ModuleLoader__.load({
       orchLoading: '正在读取编排状态…',
       orchEmpty: '本次任务还没有 agy 编排记录。',
       orchEmptyHint: '发起一次 agy_consult 或 agy_review 后，这里会显示席位、闸门与调用轨迹。',
+      orchEmptyAction: '打开快捷配置',
+      orchNoProcess: '还没有调用或步骤记录。',
+      orchTabConclusion: '结论',
+      orchTabProcess: '过程',
+      orchTabConfig: '配置',
+      orchPlanProgress: '计划与进度',
+      orchTodoProgress: '待办进度',
+      orchGateViewReview: '查看评审中的问题',
       orchUnavailable: '读不到编排状态：这台 Host 没有提供编排路由。通常是插件已更新但 DSH 还跑着旧的 Host —— 重启 DSH 再试。',
       orchRetry: '重试',
       orchInactiveMode: '本会话尚未开启反重力协同；用标题栏胶囊或 /agy 开启后即可使用编排面板。',
@@ -765,6 +773,14 @@ window.__ModuleLoader__.load({
       orchLoading: 'Reading orchestration state…',
       orchEmpty: 'No agy orchestration in this task yet.',
       orchEmptyHint: 'Once an agy_consult or agy_review runs, this panel shows the seats, the gate and the call trail.',
+      orchEmptyAction: 'Open quick config',
+      orchNoProcess: 'No calls or steps recorded yet.',
+      orchTabConclusion: 'Summary',
+      orchTabProcess: 'Process',
+      orchTabConfig: 'Config',
+      orchPlanProgress: 'Plan & progress',
+      orchTodoProgress: 'Checklist progress',
+      orchGateViewReview: 'View findings in review',
       orchUnavailable: 'Could not read orchestration state: this host does not serve the orchestration route. This usually means the plugin was updated while DSH is still running an older host build; restart DSH and retry.',
       orchRetry: 'Retry',
       orchInactiveMode: 'Antigravity collaboration is not enabled for this session yet. Turn it on from the header capsule or /agy to use the orchestration panel.',
@@ -2990,8 +3006,11 @@ window.__ModuleLoader__.load({
 .agy-doctor-advice{font-size:var(--agy-fs-sm);line-height:18px;color:var(--agy-warning-fg);overflow-wrap:anywhere}
 .agy-doctor-summary{display:flex;align-items:center;gap:var(--agy-space-2);flex-wrap:wrap;font-size:var(--agy-fs-sm);color:var(--agy-text-2)}
 /* v1.2.1 panel styles (UI-05..UI-07) */
-/* top:0 sticks the margin box: keep the scroller top padding and this header top margin at zero, or scrolled content leaks through the strip above the sticky header. */
-.agy-orch-summary{position:sticky;top:0;z-index:3;display:flex;flex-direction:column;gap:8px;margin:0 -14px 0;padding:14px 14px 10px;border-bottom:1px solid var(--agy-border-2);background:var(--agy-bg-2)}
+/* top:0 sticks the margin box: the scrollport has zero top padding and this
+   wrapper has zero top margin, so scrolled content cannot leak through a
+   strip above the sticky block. The tabs travel with the summary. */
+.agy-orch-top{position:sticky;top:0;z-index:3;display:flex;flex-direction:column;gap:6px;margin:0 -14px;padding:10px 14px 0;border-bottom:1px solid var(--agy-border-2);background:var(--agy-bg-2)}
+.agy-orch-summary{display:flex;flex-direction:column;gap:4px;min-width:0}
 .agy-orch-summary-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:var(--agy-fs-sm);color:var(--agy-text-2)}
 .agy-orch-summary-run{display:inline-flex;align-items:center;gap:4px;font-weight:600;color:var(--agy-text-2)}
 .agy-orch-summary-run[data-live="true"]{color:var(--agy-success-fg)}
@@ -3151,7 +3170,7 @@ window.__ModuleLoader__.load({
 .agy-orch-summary-run,.agy-orch-summary-gate,.agy-orch-summary-usage{min-width:0;max-width:100%;overflow-wrap:anywhere}
 .agy-orch-fact{max-width:100%;overflow-wrap:anywhere}
 @container agy-orch (max-width: 480px) {
-.agy-orch-summary{padding:10px 12px 8px}
+.agy-orch-top{padding:10px 12px 0}
 .agy-orch-seat{gap:4px 6px;padding:5px 7px}
 .agy-orch-seat-label{width:auto}
 .agy-orch-seat .agy-orch-effort{margin-left:auto}
@@ -3162,7 +3181,7 @@ window.__ModuleLoader__.load({
 .agy-orch-plan-text{padding:6px}
 }
 @container agy-orch (max-width: 360px) {
-.agy-orch-summary{padding:8px 10px 6px}
+.agy-orch-top{padding:8px 10px 0}
 .agy-orch-sec-head{gap:4px 6px}
 .agy-orch-seat{align-items:flex-start}
 .agy-orch-seat-label{flex:1 1 auto}
@@ -3176,8 +3195,7 @@ window.__ModuleLoader__.load({
 .agy-orch-controls{gap:4px}
 }
 @container agy-orch (max-width: 280px) {
-.agy-orch-summary{padding:7px 8px 6px}
-.agy-orch-summary-run{flex:1 1 100%}
+.agy-orch-top{padding:7px 8px 0}
 .agy-orch-seat{padding:4px 6px}
 .agy-orch-gate{padding:6px 7px}
 .agy-orch-reason{height:32px}
@@ -3239,6 +3257,46 @@ window.__ModuleLoader__.load({
 @keyframes agy-fade-in{from{opacity:0}to{opacity:1}}
 @keyframes agy-rise-in{from{opacity:0;transform:translateY(6px) scale(.992)}to{opacity:1;transform:none}}
 
+
+/* ===== v1.2.3 orchestration tabs, compact top bar and wide layout ===== */
+.agy-orch-tabs{display:flex;align-items:stretch;gap:2px;margin:0 -2px;min-width:0}
+.agy-orch-tab{flex:1 1 0;min-width:0;display:inline-flex;align-items:center;justify-content:center;gap:6px;height:32px;padding:0 8px;border:none;border-bottom:2px solid transparent;border-radius:var(--agy-radius-sm) var(--agy-radius-sm) 0 0;background:transparent;color:var(--agy-text-2);font:inherit;font-size:var(--agy-fs-sm);font-weight:600;line-height:18px;cursor:pointer;white-space:nowrap;transition:background-color var(--agy-dur-fast) var(--agy-ease),color var(--agy-dur-fast) var(--agy-ease),border-color var(--agy-dur-fast) var(--agy-ease)}
+.agy-orch-tab:hover{color:var(--agy-text-1);background:var(--agy-bg-3)}
+.agy-orch-tab[aria-selected="true"]{color:var(--agy-text-1);border-bottom-color:var(--agy-brand);background:var(--agy-brand-soft-bg)}
+.agy-orch-tab:focus-visible{outline:var(--agy-focus-ring);outline-offset:-2px;border-radius:var(--agy-radius-xs)}
+.agy-orch-tab-label{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.agy-orch-tab-badge{display:inline-flex;align-items:center;justify-content:center;min-width:16px;height:16px;padding:0 4px;border-radius:var(--agy-radius-pill);background:var(--agy-warning-bg);color:var(--agy-warning-fg);font-size:var(--agy-fs-2xs);font-weight:600;line-height:1;flex:none}
+.agy-orch-tab-badge[data-tone="danger"]{background:var(--agy-danger-bg);color:var(--agy-danger-fg)}
+.agy-orch-tab-live{width:6px;height:6px;border-radius:50%;background:var(--agy-success-fg);flex:none;animation:agy-pulse 1.4s ease-in-out infinite}
+.agy-orch-tabpanel{min-width:0}
+.agy-orch-tabpanel[hidden]{display:none!important}
+.agy-orch-conclusion-grid,.agy-orch-config-grid{display:flex;flex-direction:column;gap:16px;min-width:0}
+.agy-orch-col-main,.agy-orch-col-side{display:flex;flex-direction:column;gap:16px;min-width:0}
+.agy-orch-usage-card{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;padding:10px 12px;border:1px solid var(--agy-border-2);border-radius:var(--agy-radius-md);background:var(--agy-bg-2);font-size:var(--agy-fs-sm);line-height:18px}
+.agy-orch-usage-title{font-weight:600;color:var(--agy-text-1)}
+.agy-orch-usage-bit{color:var(--agy-text-2);font-variant-numeric:tabular-nums}
+.agy-orch-plan-progress{display:flex;flex-direction:column;gap:10px}
+.agy-orch-todo-progress{display:flex;flex-direction:column;gap:4px}
+.agy-orch-todo-progress-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+.agy-orch-progressbar{height:6px;border-radius:var(--agy-radius-pill);background:var(--agy-bg-3);overflow:hidden}
+.agy-orch-progressbar-fill{display:block;height:100%;border-radius:inherit;background:var(--agy-success-fg)}
+.agy-orch-plan-details{min-width:0}
+.agy-orch-plan-summary{display:flex;align-items:center;gap:6px;min-width:0;padding:4px 0;list-style:none;cursor:pointer;font-size:var(--agy-fs-sm);font-weight:600;line-height:18px;color:var(--agy-text-2);user-select:none}
+.agy-orch-plan-summary::-webkit-details-marker{display:none}
+.agy-orch-plan-summary:focus-visible{outline:var(--agy-focus-ring);outline-offset:2px;border-radius:var(--agy-radius-xs)}
+.agy-orch-plan-summary-chev{display:inline-flex;align-items:center;justify-content:center;flex:none;color:var(--agy-text-3);transition:transform var(--agy-dur-fast) var(--agy-ease)}
+.agy-orch-plan-details[open] .agy-orch-plan-summary-chev{transform:rotate(90deg)}
+.agy-orch-plan-summary-title{min-width:0;overflow-wrap:anywhere}
+.agy-orch-plan-details-body{display:flex;flex-direction:column;gap:8px;padding-top:6px}
+.agy-orch-gate-unresolved{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.agy-orch-gate-review-link{font-size:var(--agy-fs-sm);font-weight:600}
+.agy-orch-empty{gap:8px;align-items:flex-start;padding:14px}
+.agy-orch-empty-icon{display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;border:1px solid var(--agy-info-border);border-radius:10px;background:var(--agy-info-bg);color:var(--agy-info-fg)}
+.agy-orch-empty-copy{display:flex;flex-direction:column;gap:2px;min-width:0}
+.agy-orch-empty-title{font-size:var(--agy-fs-base);font-weight:600;line-height:20px;color:var(--agy-text-1)}
+.agy-orch-empty-compact{gap:2px;border-style:solid}
+.agy-orch-tab,.agy-orch-gate-review-link,.agy-orch-plan-summary{transition:background-color var(--agy-dur-fast) var(--agy-ease),color var(--agy-dur-fast) var(--agy-ease),border-color var(--agy-dur-fast) var(--agy-ease)}
+
 @container agy-settings (max-width: 560px) {
 .agy-matrix-head{display:none}
 .agy-tier-line{grid-template-columns:minmax(0,1fr) 98px;gap:8px;align-items:start}
@@ -3255,13 +3313,31 @@ window.__ModuleLoader__.load({
 @media (max-width:420px){.agy-metrics{grid-template-columns:minmax(0,1fr)}}
 @media (max-width:560px){.agy-quick-scene-grid{grid-template-columns:minmax(0,1fr)}.agy-quick-tier{grid-template-columns:minmax(0,1fr) 92px;row-gap:6px}.agy-quick-tier-label{grid-column:1/-1}}
 
+
+@container agy-orch (max-width: 560px) {
+.agy-orch-summary-usage{display:none}
+}
+@container agy-orch (min-width: 720px) {
+.agy-orch-conclusion-grid{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,.9fr);gap:16px;align-items:start}
+.agy-orch-config-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;align-items:start}
+}
+@container agy-orch (max-width: 480px) {
+.agy-orch-tab{height:30px;padding:0 6px;gap:4px}
+}
+@container agy-orch (max-width: 360px) {
+.agy-orch-tab{height:28px}
+}
+@container agy-orch (max-width: 280px) {
+.agy-orch-tab{padding:0 4px;font-size:var(--agy-fs-xs);gap:3px}
+}
+
 @media (prefers-reduced-motion:reduce){
 [class^="agy-"],[class*=" agy-"]{animation:none!important;transition:none!important}
 }
 @media (forced-colors:active){
-.agy-chip-on,.agy-pill-on,.agy-orch-seat[data-live="true"],.agy-orch-gate,.agy-scene-card-box[data-active="true"]{outline:2px solid Highlight;outline-offset:-1px}
+.agy-chip-on,.agy-pill-on,.agy-orch-seat[data-live="true"],.agy-orch-gate,.agy-scene-card-box[data-active="true"],.agy-orch-tab[aria-selected="true"]{outline:2px solid Highlight;outline-offset:-1px}
 .agy-pill-dot,.agy-pill-dot-live,.agy-pill-dot-gate,.agy-tool-live-dot,.agy-orch-live[data-live="true"],.agy-orch-activity-dot{background:Highlight;forced-color-adjust:none}
-.agy-tool-verdict,.agy-tool-sev,.agy-orch-sev,.agy-orch-verdict,.agy-orch-summary-gate{border:1px solid CanvasText}
+.agy-tool-verdict,.agy-tool-sev,.agy-orch-sev,.agy-orch-verdict,.agy-orch-summary-gate,.agy-orch-tab-badge,.agy-orch-progressbar{border:1px solid CanvasText}
 .agy-btn,.agy-orch-control,.agy-tool-abort,.agy-orch-copy,.agy-input,.agy-select,.agy-textarea,.agy-model-list{border-color:CanvasText}
 .agy-doctor-glyph{forced-color-adjust:none}
 }
@@ -5065,6 +5141,8 @@ window.__ModuleLoader__.load({
 
         /** Where the panel remembers folded sections (client-only, UI-05). */
         const ORCH_FOLD_STORAGE_KEY = 'dsh-agy-mode:orch-panel-fold:v1'
+        /** Top-level panel tabs, in keyboard order (v1.2.3). */
+        const ORCH_TAB_IDS = ['conclusion', 'process', 'config']
         /** Calls / steps shown before "show all"; running and failed entries stay visible. */
         const ORCH_RECENT_CALLS = 8
         const ORCH_RECENT_STEPS = 12
@@ -5393,7 +5471,7 @@ window.__ModuleLoader__.load({
          * summary (additive `gate.dirs`, absent on old snapshots), facts and the
          * unresolved findings.
          */
-        function GateSection({ gate, repoPolicy, latestReview }) {
+        function GateSection({ gate, repoPolicy, latestReview, onReview }) {
           const [dirsOpen, setDirsOpen] = useState(false)
           // A different gate state or epoch starts with the directory list folded.
           useEffect(() => { setDirsOpen(false) }, [gate?.epoch, gate?.state])
@@ -5479,9 +5557,14 @@ window.__ModuleLoader__.load({
               : h('div', { className: 'agy-orch-sub', key: 'accepted' }, `${t('orchGateAccepted')}: ${acceptedReason}`),
             unresolved.length === 0
               ? h('div', { className: 'agy-orch-sub', key: 'settled' }, t('orchGateSettled'))
-              : h('div', { key: 'unresolved' }, [
-                  h('div', { className: 'agy-orch-sub', key: 'title' }, `${t('orchGateUnresolved')} (${unresolved.length})`),
-                  ...unresolved.map((finding, index) => h(FindingRow, { key: `u${index}`, finding })),
+              : h('div', { className: 'agy-orch-gate-unresolved', key: 'unresolved' }, [
+                  h('span', { className: 'agy-orch-sub', key: 'count' }, `${t('orchGateUnresolved')} (${unresolved.length})`),
+                  h('button', {
+                    type: 'button',
+                    className: 'agy-orch-link agy-orch-gate-review-link',
+                    key: 'review-link',
+                    onClick: onReview,
+                  }, t('orchGateViewReview')),
                 ]),
           ])
         }
@@ -5768,6 +5851,55 @@ window.__ModuleLoader__.load({
           ])
         }
 
+        /**
+         * Checklist progress plus the agy plan, with the full plan and its
+         * version trail folded into a native details block (v1.2.3). The
+         * conclusion tab stays about the current outcome; the evidence remains
+         * one click away and is still in the DOM for the existing tests.
+         */
+        function PlanProgress({ plan, history, todos, sessionId, planVisible }) {
+          const list = Array.isArray(todos) ? todos : []
+          const done = list.filter(todo => todo?.status === 'completed').length
+          const pct = list.length === 0 ? 0 : Math.round((done / list.length) * 100)
+          const versions = Array.isArray(history) && history.length > 0 ? history : (plan === undefined || plan === null ? [] : [plan])
+          const current = versions[versions.length - 1] ?? plan
+          const versionText = typeof current?.version === 'number' ? ` v${current.version}` : ''
+          return h('div', { className: 'agy-orch-plan-progress' }, [
+            list.length === 0
+              ? null
+              : h('div', { className: 'agy-orch-todo-progress', key: 'progress' }, [
+                  h('div', { className: 'agy-orch-todo-progress-head', key: 'head' }, [
+                    h('span', { className: 'agy-orch-sub', key: 'label' }, `${t('orchTodoProgress')} ${done}/${list.length}`),
+                    h('span', { className: 'agy-orch-plan-meta', key: 'pct' }, `${pct}%`),
+                  ]),
+                  h('div', {
+                    className: 'agy-orch-progressbar',
+                    key: 'bar',
+                    role: 'progressbar',
+                    'aria-label': t('orchTodoProgress'),
+                    'aria-valuemin': 0,
+                    'aria-valuemax': 100,
+                    'aria-valuenow': pct,
+                  }, h('span', { className: 'agy-orch-progressbar-fill', key: 'fill', style: { width: `${pct}%` } })),
+                ]),
+            list.length === 0
+              ? null
+              : h('div', { className: 'agy-orch-todos', key: 'todos' },
+                  list.map((todo, todoIndex) => h(TodoRow, { key: `todo${todoIndex}`, todo }))),
+            planVisible
+              ? h('details', { className: 'agy-orch-plan-details', key: 'plan' }, [
+                  h('summary', { className: 'agy-orch-plan-summary', key: 'summary' }, [
+                    h('span', { className: 'agy-orch-plan-summary-chev', key: 'chev', 'aria-hidden': 'true' },
+                      h(AgyIcon, { name: 'chevron', size: 12 })),
+                    h('span', { className: 'agy-orch-plan-summary-title', key: 'title' }, `${t('orchPlan')}${versionText}`),
+                  ]),
+                  h('div', { className: 'agy-orch-plan-details-body', key: 'body' },
+                    h(PlanBlock, { plan, history, sessionId })),
+                ])
+              : null,
+          ])
+        }
+
         /** One agy call; a failed call expands to the error the CLI produced. */
         function CallRow({ call }) {
           const [open, setOpen] = useState(false)
@@ -5908,19 +6040,25 @@ window.__ModuleLoader__.load({
           const history = Array.isArray(snapshot?.reviewHistory) && snapshot.reviewHistory.length > 0
             ? snapshot.reviewHistory
             : (snapshot?.review === undefined || snapshot?.review === null ? [] : [snapshot.review])
+          const [activeTab, setActiveTab] = useState('conclusion')
           const [selectedRound, setSelectedRound] = useState(undefined)
           // UI-05: folded sections and the "show all" switches are local state;
           // the fold state persists client-side across panel re-opens.
           const [foldState, setFoldState] = useState(readOrchFold)
           const [showAllCalls, setShowAllCalls] = useState(false)
           const [showAllSteps, setShowAllSteps] = useState(false)
-          // A reused panel must not keep the previous task's round selection:
-          // switching from a three-round task to a one-round task used to point
-          // `history[index]` past the end, hiding the review section entirely.
+          const rootRef = useRef(undefined)
+          const tabScrollRef = useRef(undefined)
+          if (tabScrollRef.current === undefined) tabScrollRef.current = {}
+          // A reused panel must not keep the previous task's tab, round selection
+          // or expanded lists: they all belong to the task that was open.
           useEffect(() => {
+            setActiveTab('conclusion')
             setSelectedRound(undefined)
             setShowAllCalls(false)
             setShowAllSteps(false)
+            tabScrollRef.current = {}
+            if (rootRef.current !== undefined && rootRef.current !== null) rootRef.current.scrollTop = 0
           }, [snapshot?.sessionId])
           // A new turn replaces the step list: drop an expanded view from the
           // previous turn so no no-op "show less" control remains (review round 1).
@@ -5928,6 +6066,34 @@ window.__ModuleLoader__.load({
             setShowAllCalls(false)
             setShowAllSteps(false)
           }, [snapshot?.turn])
+          // Each top-level tab keeps its own scroll offset; polling re-renders
+          // never touch it, and switching tabs restores where the reader was.
+          useEffect(() => {
+            const scroller = rootRef.current
+            if (scroller === undefined || scroller === null) return
+            scroller.scrollTop = tabScrollRef.current[activeTab] ?? 0
+          }, [activeTab])
+          const selectTab = (next) => {
+            if (next === activeTab) return
+            const scroller = rootRef.current
+            if (scroller !== undefined && scroller !== null) tabScrollRef.current[activeTab] = scroller.scrollTop ?? 0
+            setActiveTab(next)
+          }
+          const onTabKeyDown = (event, id) => {
+            const key = event?.key
+            if (key !== 'ArrowLeft' && key !== 'ArrowRight' && key !== 'Home' && key !== 'End') return
+            event.preventDefault?.()
+            const at = ORCH_TAB_IDS.indexOf(id)
+            const next = key === 'Home'
+              ? ORCH_TAB_IDS[0]
+              : key === 'End'
+                ? ORCH_TAB_IDS[ORCH_TAB_IDS.length - 1]
+                : ORCH_TAB_IDS[(at + (key === 'ArrowRight' ? 1 : -1) + ORCH_TAB_IDS.length) % ORCH_TAB_IDS.length]
+            selectTab(next)
+            if (typeof document !== 'undefined' && document !== null && typeof document.getElementById === 'function') {
+              document.getElementById(`agy-orch-tab-${next}`)?.focus?.()
+            }
+          }
           const index = clampReviewIndex(
             typeof reviewIndex === 'number' ? reviewIndex : selectedRound,
             history.length,
@@ -5954,9 +6120,19 @@ window.__ModuleLoader__.load({
                 `${formatCount(usage.calls)} ${t('orchCallsUnit')}`,
                 ...formatTokenBits(usage, key => t(key)).map(bit => bit.text),
               ]
+          const usageShort = usage === undefined || usage === null
+            ? undefined
+            : `${t('orchUsage')}: ${formatCount(usage.calls ?? 0)} ${t('orchCallsUnit')} · ${formatCount((usage.input ?? 0) + (usage.output ?? 0) + (usage.thinking ?? 0))} tokens`
           const inactiveHistory = snapshot?.active === false && snapshotHasHistory(snapshot)
           const latestReview = history.length > 0 ? history[history.length - 1] : undefined
-          const gateUnresolved = Array.isArray(snapshot?.gate?.unresolved) ? snapshot.gate.unresolved.length : 0
+          const gate = snapshot?.gate
+          const gateState = typeof gate?.state === 'string' ? gate.state : undefined
+          const gateUnresolved = Array.isArray(gate?.unresolved) ? gate.unresolved.length : 0
+          const gateLine = gateSummaryLine(gate, key => t(key))
+          // A single live-region string derived from the same snapshot: React only
+          // mutates the text node when the state actually changes, so polling the
+          // same answer does not make a screen reader repeat itself.
+          const statusAnnouncement = [live ? t('orchLive') : t('orchIdle'), gateLine].filter(Boolean).join(' · ')
           // UI-05: long call / step lists show only the newest N by default;
           // running and failed entries always stay visible.
           const callItems = calls.map((call, callIndex) => ({
@@ -5986,217 +6162,315 @@ window.__ModuleLoader__.load({
           const planVisible = snapshot?.plan !== undefined && snapshot?.plan !== null
             && typeof snapshot?.plan?.text === 'string' && snapshot.plan.text.length > 0
           const todos = Array.isArray(snapshot?.todos) ? snapshot.todos : []
-          return h('div', { className: 'agy-orch' }, [
-            // Sticky summary header (UI-05): run state, one-line gate state,
-            // cumulative usage and the cost warning that used to sit in the footer.
-            h('div', { className: 'agy-orch-summary', key: 'summary' }, [
-              h('div', { className: 'agy-orch-head', key: 'head' }, [
-                h('span', { className: 'agy-orch-live', key: 'live', 'data-live': live, 'aria-hidden': true }),
-                h('span', { className: 'agy-orch-title', key: 'title' }, t('orchTab')),
-                h('span', { className: 'agy-orch-mode', key: 'mode' }, hostModeLabel(snapshot?.preset)),
-                typeof snapshot?.turn === 'number'
-                  ? h('span', { className: 'agy-orch-meta', key: 'turn' }, `#${snapshot.turn}`)
+          const completedTodos = todos.filter(todo => todo?.status === 'completed').length
+          const focusReview = () => {
+            if (!isOpen('review')) {
+              const nextFold = { ...fold, review: true }
+              setFoldState(nextFold)
+              writeOrchFold(nextFold)
+            }
+            setActiveTab('conclusion')
+            if (typeof document !== 'undefined' && document !== null && typeof document.getElementById === 'function') {
+              const jump = () => {
+                const target = document.getElementById('agy-orch-sec-review')
+                if (target !== null && typeof target.scrollIntoView === 'function') target.scrollIntoView({ block: 'start' })
+              }
+              jump()
+              // If the review section was folded, wait one commit for its body
+              // to exist before asking the browser to scroll to it.
+              if (typeof window !== 'undefined' && window !== null && typeof window.setTimeout === 'function') window.setTimeout(jump, 0)
+            }
+          }
+
+          const gateSection = gate === undefined || gate === null
+            ? null
+            : h(PanelSection, {
+                key: 'gate',
+                id: 'gate',
+                title: t('orchGate'),
+                count: gateUnresolved > 0 ? `${t('orchGateUnresolved')} ${gateUnresolved}` : undefined,
+                open: isOpen('gate'),
+                onToggle: toggleSection,
+                children: [
+                  h(GateSection, {
+                    key: 'body',
+                    gate,
+                    repoPolicy: snapshot.repoPolicy,
+                    latestReview,
+                    onReview: focusReview,
+                  }),
+                  h(GateControls, {
+                    key: 'controls',
+                    gate,
+                    live: snapshot.live,
+                    conversation: snapshot.conversation,
+                    onAction,
+                    busy: actionBusy,
+                    error: actionError,
+                    sessionId: snapshot.sessionId,
+                  }),
+                ],
+              })
+
+          const reviewSection = history.length === 0
+            ? null
+            : h(PanelSection, {
+                key: 'review',
+                id: 'review',
+                title: t('orchReview'),
+                count: history.length,
+                open: isOpen('review'),
+                onToggle: toggleSection,
+                children: [
+                  h(ReviewSection, {
+                    key: 'body',
+                    history,
+                    selected: index,
+                    onSelect: setSelectedRound,
+                    sessionId: snapshot.sessionId,
+                  }),
+                ],
+              })
+
+          const planSection = !planVisible && todos.length === 0
+            ? null
+            : h(PanelSection, {
+                key: 'plan',
+                id: 'plan',
+                title: t('orchPlanProgress'),
+                count: todos.length > 0 ? `${completedTodos}/${todos.length}` : undefined,
+                open: isOpen('plan'),
+                onToggle: toggleSection,
+                children: [
+                  h(PlanProgress, {
+                    key: 'body',
+                    plan: snapshot.plan,
+                    history: snapshot.planHistory,
+                    todos,
+                    sessionId: snapshot.sessionId,
+                    planVisible,
+                  }),
+                ],
+              })
+
+          const callsSection = empty
+            ? null
+            : h(PanelSection, {
+                key: 'calls',
+                id: 'calls',
+                title: t('orchCalls'),
+                count: calls.length,
+                open: isOpen('calls'),
+                onToggle: toggleSection,
+                children: [
+                  calls.length === 0
+                    ? h('div', { className: 'agy-orch-sub', key: 'empty' }, t('orchNoCalls'))
+                    : h('div', { className: 'agy-orch-calls', key: 'rows' }, visibleCalls.map(item => h(CallRow, {
+                        key: item.call?.id ?? `call${item.index}`,
+                        call: item.call,
+                      }))),
+                  collapsibleCalls
+                    ? h('button', {
+                        type: 'button',
+                        className: 'agy-orch-showall',
+                        key: 'showall',
+                        'aria-expanded': showAllCalls === true ? 'true' : 'false',
+                        onClick: () => setShowAllCalls(value => value !== true),
+                      }, showAllCalls === true ? t('orchShowLess') : `${t('orchShowAll')} (${hiddenCalls})`)
+                    : null,
+                ],
+              })
+
+          const stepsSection = empty
+            ? null
+            : h(PanelSection, {
+                key: 'steps',
+                id: 'steps',
+                title: t('orchSteps'),
+                count: steps.length,
+                open: isOpen('steps'),
+                onToggle: toggleSection,
+                children: [
+                  steps.length === 0
+                    ? h('div', { className: 'agy-orch-sub', key: 'empty' }, t('orchNoSteps'))
+                    : h('div', { className: 'agy-orch-steps', key: 'rows' }, visibleSteps.map(item => h(StepRow, {
+                        key: item.step?.id ?? `step${item.index}`,
+                        step: item.step,
+                        now,
+                      }))),
+                  collapsibleSteps
+                    ? h('button', {
+                        type: 'button',
+                        className: 'agy-orch-showall',
+                        key: 'showall',
+                        'aria-expanded': showAllSteps === true ? 'true' : 'false',
+                        onClick: () => setShowAllSteps(value => value !== true),
+                      }, showAllSteps === true ? t('orchShowLess') : `${t('orchShowAll')} (${hiddenSteps})`)
+                    : null,
+                ],
+              })
+
+          const seatsSection = h(PanelSection, {
+            key: 'seats',
+            id: 'seats',
+            title: t('orchSeats'),
+            count: seats.length,
+            hint: t('orchSeatsHint'),
+            open: isOpen('seats'),
+            onToggle: toggleSection,
+            children: [
+              h('div', { className: 'agy-orch-seats', key: 'rows' }, seats.map(seat => h(SeatRow, {
+                key: seat?.tier ?? 'seat',
+                seat,
+                onOpen: onOpenSettings,
+              }))),
+            ],
+          })
+
+          const budgetSection = h(PanelSection, {
+            key: 'budget',
+            id: 'budget',
+            title: t('orchBudget'),
+            open: isOpen('budget'),
+            onToggle: toggleSection,
+            children: [
+              h(BudgetSection, { key: 'body', budget: snapshot?.budget }),
+            ],
+          })
+
+          const tabDefs = [
+            {
+              id: 'conclusion',
+              label: t('orchTabConclusion'),
+              badge: gateUnresolved > 0 ? String(gateUnresolved) : undefined,
+              badgeTone: gateState === 'fail' ? 'danger' : 'warning',
+            },
+            { id: 'process', label: t('orchTabProcess'), live },
+            { id: 'config', label: t('orchTabConfig') },
+          ]
+          const tabPanelProps = id => ({
+            key: `panel-${id}`,
+            className: 'agy-orch-tabpanel',
+            role: 'tabpanel',
+            id: `agy-orch-panel-${id}`,
+            'aria-labelledby': `agy-orch-tab-${id}`,
+            hidden: activeTab !== id,
+          })
+          const emptyBlock = empty
+            ? h('div', { className: 'agy-orch-empty', key: 'empty' }, [
+                h('span', { className: 'agy-orch-empty-icon', key: 'icon', 'aria-hidden': 'true' },
+                  h(AgyIcon, { name: 'spark', size: 20 })),
+                h('div', { className: 'agy-orch-empty-copy', key: 'copy' }, [
+                  h('div', { className: 'agy-orch-empty-title', key: 'title' }, t('orchEmpty')),
+                  h('div', { className: 'agy-orch-sub', key: 'hint' }, t('orchEmptyHint')),
+                ]),
+                typeof onOpenSettings === 'function'
+                  ? h('button', {
+                      type: 'button',
+                      className: 'agy-btn agy-btn-sm',
+                      key: 'action',
+                      onClick: onOpenSettings,
+                    }, t('orchEmptyAction'))
                   : null,
-                derivedAny ? h('span', { className: 'agy-orch-derived', key: 'derived' }, t('orchDerived')) : null,
-              ]),
-              h('div', { className: 'agy-orch-summary-row', key: 'row' }, [
-                h('span', { className: 'agy-orch-summary-run', key: 'run', 'data-live': live }, live ? t('orchLive') : t('orchIdle')),
-                snapshot?.gate === undefined || snapshot?.gate === null
+              ])
+            : null
+          const conclusionHasSections = gateSection !== null || reviewSection !== null || planSection !== null
+
+          return h('div', { className: 'agy-orch', ref: rootRef }, [
+            // Compact sticky top block (v1.2.3): title/run/gate in two lines,
+            // then the three top-level tabs. Usage detail lives in 过程; the
+            // short usage summary hides on narrow containers via CSS.
+            h('div', { className: 'agy-orch-top', key: 'top' }, [
+              h('div', { className: 'agy-orch-summary', key: 'summary' }, [
+                h('div', { className: 'agy-orch-head', key: 'head' }, [
+                  h('span', { className: 'agy-orch-live', key: 'live', 'data-live': live, 'aria-hidden': true }),
+                  h('span', { className: 'agy-orch-title', key: 'title' }, t('orchTab')),
+                  h('span', { className: 'agy-orch-mode', key: 'mode' }, hostModeLabel(snapshot?.preset)),
+                  typeof snapshot?.turn === 'number'
+                    ? h('span', { className: 'agy-orch-meta', key: 'turn' }, `#${snapshot.turn}`)
+                    : null,
+                  derivedAny ? h('span', { className: 'agy-orch-derived', key: 'derived' }, t('orchDerived')) : null,
+                ]),
+                h('div', { className: 'agy-orch-summary-row', key: 'row' }, [
+                  h('span', { className: 'agy-orch-summary-run', key: 'run', 'data-live': live }, live ? t('orchLive') : t('orchIdle')),
+                  gateLine === undefined
+                    ? null
+                    : h('span', {
+                        className: 'agy-orch-summary-gate',
+                        key: 'gate',
+                        'data-state': gateState ?? 'dirty',
+                      }, gateLine),
+                  usageShort === undefined
+                    ? null
+                    : h('span', { className: 'agy-orch-summary-usage', key: 'usage', title: usageBits.join(' · ') }, usageShort),
+                ]),
+                costGuardLine === undefined
                   ? null
-                  : h('span', {
-                      className: 'agy-orch-summary-gate',
-                      key: 'gate',
-                      'data-state': typeof snapshot.gate.state === 'string' ? snapshot.gate.state : 'dirty',
-                    }, gateSummaryLine(snapshot.gate, key => t(key))),
-                usageBits.length === 0
-                  ? null
-                  : h('span', { className: 'agy-orch-summary-usage', key: 'usage', title: t('orchCallsNote') },
-                      `${t('orchUsage')}: ${usageBits.join(' · ')}`),
+                  : h('div', { className: 'agy-orch-control-error agy-orch-summary-cost', key: 'cost' }, costGuardLine),
               ]),
-              costGuardLine === undefined
-                ? null
-                : h('div', { className: 'agy-orch-control-error agy-orch-summary-cost', key: 'cost' }, costGuardLine),
+              h('div', { className: 'agy-orch-tabs', role: 'tablist', 'aria-label': t('orchTab'), key: 'tabs' },
+                tabDefs.map(tab => h('button', {
+                  key: tab.id,
+                  type: 'button',
+                  role: 'tab',
+                  id: `agy-orch-tab-${tab.id}`,
+                  className: 'agy-orch-tab',
+                  'data-tab': tab.id,
+                  'aria-selected': activeTab === tab.id ? 'true' : 'false',
+                  'aria-controls': `agy-orch-panel-${tab.id}`,
+                  tabIndex: activeTab === tab.id ? 0 : -1,
+                  onClick: () => selectTab(tab.id),
+                  onKeyDown: event => onTabKeyDown(event, tab.id),
+                }, [
+                  tab.live === true
+                    ? h('span', { className: 'agy-orch-tab-live', key: 'live', 'aria-hidden': true })
+                    : null,
+                  h('span', { className: 'agy-orch-tab-label', key: 'label' }, tab.label),
+                  tab.badge === undefined
+                    ? null
+                    : h('span', { className: 'agy-orch-tab-badge', key: 'badge', 'data-tone': tab.badgeTone ?? 'warning' }, tab.badge),
+                ])),
+              ),
             ]),
+            h('span', { className: 'agy-sr-only', role: 'status', 'aria-live': 'polite', key: 'announce' }, statusAnnouncement),
             inactiveHistory
               ? h('div', { className: 'agy-orch-inactive-note', key: 'inactive' }, t('orchInactiveHistory'))
               : null,
-            activityText.length === 0
-              ? null
-              : h('div', { className: 'agy-orch-activity', key: 'activity' }, [
-                  h('span', { className: 'agy-orch-activity-dot', key: 'dot', 'aria-hidden': true }),
-                  h('span', { className: 'agy-orch-activity-label', key: 'label' }, `${t('orchActivity')}:`),
-                  h('span', { className: 'agy-orch-activity-text', key: 'text' }, activityText),
-                ]),
-            // Sections follow "conclusion → process → configuration" (UI-05).
-            snapshot?.gate === undefined || snapshot?.gate === null
-              ? null
-              : h(PanelSection, {
-                  key: 'gate',
-                  id: 'gate',
-                  title: t('orchGate'),
-                  count: gateUnresolved > 0 ? `${t('orchGateUnresolved')} ${gateUnresolved}` : undefined,
-                  open: isOpen('gate'),
-                  onToggle: toggleSection,
-                  children: [
-                    h(GateSection, {
-                      key: 'body',
-                      gate: snapshot.gate,
-                      repoPolicy: snapshot.repoPolicy,
-                      latestReview,
-                    }),
-                    h(GateControls, {
-                      key: 'controls',
-                      gate: snapshot.gate,
-                      live: snapshot.live,
-                      conversation: snapshot.conversation,
-                      onAction,
-                      busy: actionBusy,
-                      error: actionError,
-                      sessionId: snapshot.sessionId,
-                    }),
-                  ],
-                }),
-            history.length === 0
-              ? null
-              : h(PanelSection, {
-                  key: 'review',
-                  id: 'review',
-                  title: t('orchReview'),
-                  count: history.length,
-                  open: isOpen('review'),
-                  onToggle: toggleSection,
-                  children: [
-                    h(ReviewSection, {
-                      key: 'body',
-                      history,
-                      selected: index,
-                      onSelect: setSelectedRound,
-                      sessionId: snapshot.sessionId,
-                    }),
-                  ],
-                }),
-            !planVisible
-              ? null
-              : h(PanelSection, {
-                  key: 'plan',
-                  id: 'plan',
-                  title: t('orchPlan'),
-                  count: Array.isArray(snapshot.planHistory) && snapshot.planHistory.length > 1 ? snapshot.planHistory.length : undefined,
-                  open: isOpen('plan'),
-                  onToggle: toggleSection,
-                  children: [
-                    h(PlanBlock, {
-                      key: 'body',
-                      plan: snapshot.plan,
-                      history: snapshot.planHistory,
-                      sessionId: snapshot.sessionId,
-                    }),
-                  ],
-                }),
-            todos.length === 0
-              ? null
-              : h(PanelSection, {
-                  key: 'todos',
-                  id: 'todos',
-                  title: t('orchTodos'),
-                  count: todos.length,
-                  open: isOpen('todos'),
-                  onToggle: toggleSection,
-                  children: [
-                    h('div', { className: 'agy-orch-todos', key: 'rows' },
-                      todos.map((todo, todoIndex) => h(TodoRow, {
-                        key: `todo${todoIndex}`,
-                        todo,
-                      }))),
-                  ],
-                }),
-            empty
-              ? null
-              : h(PanelSection, {
-                  key: 'calls',
-                  id: 'calls',
-                  title: t('orchCalls'),
-                  count: calls.length,
-                  open: isOpen('calls'),
-                  onToggle: toggleSection,
-                  children: [
-                    calls.length === 0
-                      ? h('div', { className: 'agy-orch-sub', key: 'empty' }, t('orchNoCalls'))
-                      : h('div', { className: 'agy-orch-calls', key: 'rows' }, visibleCalls.map(item => h(CallRow, {
-                          key: item.call?.id ?? `call${item.index}`,
-                          call: item.call,
-                        }))),
-                    collapsibleCalls
-                      ? h('button', {
-                          type: 'button',
-                          className: 'agy-orch-showall',
-                          key: 'showall',
-                          'aria-expanded': showAllCalls === true ? 'true' : 'false',
-                          onClick: () => setShowAllCalls(value => value !== true),
-                        }, showAllCalls === true ? t('orchShowLess') : `${t('orchShowAll')} (${hiddenCalls})`)
-                      : null,
-                  ],
-                }),
-            empty
-              ? null
-              : h(PanelSection, {
-                  key: 'steps',
-                  id: 'steps',
-                  title: t('orchSteps'),
-                  count: steps.length,
-                  open: isOpen('steps'),
-                  onToggle: toggleSection,
-                  children: [
-                    steps.length === 0
-                      ? h('div', { className: 'agy-orch-sub', key: 'empty' }, t('orchNoSteps'))
-                      : h('div', { className: 'agy-orch-steps', key: 'rows' }, visibleSteps.map(item => h(StepRow, {
-                          key: item.step?.id ?? `step${item.index}`,
-                          step: item.step,
-                          now,
-                        }))),
-                    collapsibleSteps
-                      ? h('button', {
-                          type: 'button',
-                          className: 'agy-orch-showall',
-                          key: 'showall',
-                          'aria-expanded': showAllSteps === true ? 'true' : 'false',
-                          onClick: () => setShowAllSteps(value => value !== true),
-                        }, showAllSteps === true ? t('orchShowLess') : `${t('orchShowAll')} (${hiddenSteps})`)
-                      : null,
-                  ],
-                }),
-            h(PanelSection, {
-              key: 'seats',
-              id: 'seats',
-              title: t('orchSeats'),
-              count: seats.length,
-              hint: t('orchSeatsHint'),
-              open: isOpen('seats'),
-              onToggle: toggleSection,
-              children: [
-                h('div', { className: 'agy-orch-seats', key: 'rows' }, seats.map(seat => h(SeatRow, {
-                  key: seat?.tier ?? 'seat',
-                  seat,
-                  onOpen: onOpenSettings,
-                }))),
-              ],
-            }),
-            h(PanelSection, {
-              key: 'budget',
-              id: 'budget',
-              title: t('orchBudget'),
-              open: isOpen('budget'),
-              onToggle: toggleSection,
-              children: [
-                h(BudgetSection, { key: 'body', budget: snapshot?.budget }),
-              ],
-            }),
-            empty
-              ? h('div', { className: 'agy-orch-empty', key: 'empty' }, [
-                  h('div', { key: 'title' }, t('orchEmpty')),
-                  h('div', { className: 'agy-orch-sub', key: 'hint' }, t('orchEmptyHint')),
-                ])
-              : null,
+            h('div', tabPanelProps('conclusion'), [
+              conclusionHasSections
+                ? h('div', { className: 'agy-orch-conclusion-grid', key: 'grid' }, [
+                    h('div', { className: 'agy-orch-col-main', key: 'main' }, [gateSection, reviewSection]),
+                    h('div', { className: 'agy-orch-col-side', key: 'side' }, [planSection]),
+                  ])
+                : null,
+              emptyBlock,
+            ]),
+            h('div', tabPanelProps('process'), [
+              usage === undefined || usage === null
+                ? null
+                : h('div', { className: 'agy-orch-usage-card', key: 'usage' }, [
+                    h('span', { className: 'agy-orch-usage-title', key: 'title' }, t('orchUsage')),
+                    ...usageBits.map((bit, bitIndex) => h('span', { className: 'agy-orch-usage-bit', key: `b${bitIndex}` }, bit)),
+                  ]),
+              activityText.length === 0
+                ? null
+                : h('div', { className: 'agy-orch-activity', key: 'activity' }, [
+                    h('span', { className: 'agy-orch-activity-dot', key: 'dot', 'aria-hidden': true }),
+                    h('span', { className: 'agy-orch-activity-label', key: 'label' }, `${t('orchActivity')}:`),
+                    h('span', { className: 'agy-orch-activity-text', key: 'text' }, activityText),
+                  ]),
+              callsSection,
+              stepsSection,
+              empty
+                ? h('div', { className: 'agy-orch-empty agy-orch-empty-compact', key: 'empty' }, [
+                    h('div', { className: 'agy-orch-empty-title', key: 'title' }, t('orchEmpty')),
+                    h('div', { className: 'agy-orch-sub', key: 'hint' }, t('orchNoProcess')),
+                  ])
+                : null,
+            ]),
+            h('div', tabPanelProps('config'), [
+              h('div', { className: 'agy-orch-config-grid', key: 'grid' }, [seatsSection, budgetSection]),
+            ]),
             h('div', { className: 'agy-orch-foot', key: 'foot' }, [
               h('div', { className: 'agy-orch-foot-meta', key: 'session' },
                 `${t('orchSession')} ${String(snapshot?.sessionId ?? '').replace(/^session-/, '').slice(0, 8)}`),

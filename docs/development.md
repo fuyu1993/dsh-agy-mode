@@ -7,7 +7,7 @@
 > 当前开发版本：`v1.2.3`（UI 美化轮 / `UI-15`，开发完成后发布，尚未发布）
 >
 > 下一个目标版本：`v1.3.0`（结构拆分与契约测试）  
-> 开发中（2026-12-25）：`v1.2.3` UI 美化轮（`UI-15`）：字号 / 控件放大、info 语义色与状态色带、插件页品牌头 + 概览磁贴 + 三档模型单卡矩阵、快捷弹窗平铺与折叠、`/agy` 菜单瘦身；`npm test` **492 项通过**，覆盖率 97.36% 行 / 84.96% 分支 / 92.42% 函数；详见 [VERIFICATION.md](./VERIFICATION.md) 的「UI 美化轮」小节。
+> 开发中（2026-12-25）：`v1.2.3` 的 UI 美化轮（`UI-15`）+ 编排面板整体优化（`UI-16` ~ `UI-20`）：字号 / 控件放大、info 语义色与状态色带、插件页品牌头 + 概览磁贴 + 三档模型单卡矩阵、快捷弹窗平铺与折叠、`/agy` 菜单瘦身；编排面板三页签（结论 / 过程 / 配置）、紧凑吸顶头、闸门 finding 去重、计划进度与宽窄布局；`npm test` **495 项通过**，覆盖率 97.36% 行 / 84.96% 分支 / 92.42% 函数；详见 [VERIFICATION.md](./VERIFICATION.md)。
 > 最近更新：2026-12-25（完成并发布 `v1.2.2` 的 `UI-10` ~ `UI-14`：胶囊与入口状态、快捷配置弹窗重排、`/agy` 菜单分组与当前值、窄侧栏容器查询与中间省略、`1.2.x UI 基线` 与渲染守卫；`npm test` 484 项通过，覆盖率 97.41% 行 / 85.01% 分支 / 92.42% 函数）  
 > 上一版更新：2026-12-25（完成并发布 `v1.2.1` 的 `UI-05` ~ `UI-09`：编排面板吸顶摘要头与折叠分组、`gate.dirs` 只读目录摘要与闸门「下一步」/放行二次确认、finding 分组与演进筛选/时间线、工具卡结论摘要与报错分类、统一状态视图与轮询失败重试倒计时；`npm test` 458 项通过，覆盖率 97.41% 行 / 85.01% 分支 / 92.42% 函数）  
 > 上一版更新：2026-12-25（完成并发布 `v1.2.0` 的 `UI-01` ~ `UI-04`：`--agy-*` token 基座与组件变体、插件页五组信息架构与内嵌可搜索模型选择、字段级保存反馈/防抖/回滚、用量指标网格与自检分组清单；`npm test` 436 项通过，覆盖率 97.38% 行 / 84.70% 分支 / 92.38% 函数；并在隔离 DSH_HOME 的真实 DSH 0.4.0-alpha.1 + agy 1.6.4 上完成插件页渲染与交互验证（23 个真实模型过滤选择、折叠重载保持、自检 19 项 / 6 组））  
@@ -74,7 +74,7 @@
 | **v1.2.0** | UI 优化①：样式基座与插件页信息架构（✅ 2026-12-25 已发布） | `UI-01` ~ `UI-04` |
 | **v1.2.1** | UI 优化②：编排面板与工具卡（✅ 2026-12-25 已发布） | `UI-05` ~ `UI-09` |
 | **v1.2.2** | UI 优化③：入口、快捷配置、窄屏适配与视觉基线刷新（✅ 2026-12-25 已发布） | `UI-10` ~ `UI-14` |
-| **v1.2.3** | UI 美化轮：字号、状态层与信息密度（开发中，未发布） | `UI-15` |
+| **v1.2.3** | UI 美化轮 + 编排面板整体优化（开发中，未发布） | `UI-15` ~ `UI-20` |
 | **v1.3.0** | 结构拆分与契约测试（不改行为） | `ENG-01` ~ `ENG-03`、`QA-05` |
 | **v1.4.0** | 送审安全、官方权限引擎加固、大改动评审与多进程同步 | `SEC-01` ~ `SEC-03`、`REV-01`、`REV-02`、`REV-07`、`REL-01`、`OBS-01` |
 | **v1.5.0** | 评审闭环、计划驱动与交互体验 | `REV-03` ~ `REV-06`、`REV-08`、`UX-02`、`UX-05`、`UX-06` |
@@ -446,6 +446,14 @@ flowchart LR
   - 验收：令牌、布局、语义色与双语 key 有渲染 / 静态守卫；真机（隔离 DSH_HOME）暗 / 浅 / 1100px 窄视口 / 弹窗选中与确认 / `/agy` 菜单截图通过；带数据面板与工具卡以真实组件树静态预览 + 渲染断言验证。
   - ✅ 2026-12-25（未发版）：`npm test` 492 项通过（+8）；`npm run test:coverage`（97.36% / 84.96% / 92.42%）、`check:client`、`check:patch` 通过；截图归档 `review/v1.2.3-ui/` 并在 `docs/VERIFICATION.md` 新增「v1.2.3 — UI 美化轮（开发中，未发布）」；`agy_review` 首轮 3 major / 3 minor / 1 nit（review 摘要类名冲突、调用行 review 仍为 warning 橙、宽屏 combobox 展开时行错位等）已全部修复并补回归；第二轮（scope=repo）**PASS**，无遗留项。
   - 滚动遮挡修复（2026-12-25 后续）：用户反馈编排页滚动时闸门的「下一步：审核进行中」从粘性摘要头上方露出。定位为 `.agy-orch` 顶部 12px padding + 摘要头 `margin-top:-12px` 与 sticky「吸附 margin box」的叠加效应；将二者改为 `padding-top:0` / `margin-top:0` 并补 CSS 守卫。真实宿主右栏用 reviewing 快照复现：修复前 summary.top−scrollport.top=12px，修复后 0px；`test/ui-polish-v15.test.js` 4 项仍通过（总测试数 492）。**未覆盖**：带数据的真实宿主编排面板 / 工具卡（无模型登录），以真实组件树静态截图与渲染断言替代。`package.json` 版本记为 `1.2.3`（开发版本，未发布；发布待开发完成）。
+
+#### v1.2.3 — 编排面板整体优化（UI-16 ~ UI-20，开发中）
+
+- [x] **UI-16：三页签信息架构。** 编排面板顶部改为 `.agy-orch-top`（吸顶摘要 + 页签）；一级页签为「结论 / 过程 / 配置」，`role="tablist" / "tab" / "tabpanel"`、roving tabIndex、左右方向键 / Home / End，三个 panel 都保留在 DOM 用 `hidden` 切换（`aria-selected` 同步）。默认结论；轮询刷新不重置页签，切页用 ref 记录 / 恢复各自 `scrollTop`，会话切换回结论；`role="status" aria-live="polite"` 的 sr-only 文本只在 live / gate 文案变化时更新。回归：`panel-v121` UI-16 1 项 + `ui-polish-v15` CSS 守卫。
+- [x] **UI-17：紧凑吸顶头。** `.agy-orch-summary` 不再自己 sticky，改为与页签一起放进 `.agy-orch-top`（sticky top:0）；`.agy-orch` 顶部 padding 0 与 top 的顶部 margin 0 保持粘性遮挡。用量摘要改短并在容器 ≤560px 隐藏（完整用量移入过程页）；超预算警示行保留。实测：360px 宽正常态 93px（含警示 117px）、280px 92px、772px 99px；真实宿主 675px 宽含 usage + 超预算为 123px。滚动到 scrollTop 280 时 top 与 scroller top 同为 38px 且 `elementFromPoint` 命中 `.agy-orch-top`。
+- [x] **UI-18：闸门 / 评审去重与计划进度。** `GateSection` 不再渲染未解决 finding 行，改为「未解决 N 项 + 查看评审中的问题」链接；若评审折叠先展开再 `scrollIntoView`，评审区成为 finding 唯一来源。`PlanProgress` 合并计划与清单为「计划与进度」小节（`data-sec="plan"`）：待办进度条（`role="progressbar"`，`aria-valuenow`）、清单、原生 details 折叠的 `agy 计划 vN`（内部保留版本切换）。回归：`panel-v121` UI-18 1 项。
+- [x] **UI-19：过程页、配置页与宽栏布局。** 过程页：用量卡、当前活动、agy 调用、步骤；配置页：席位、子代理预算。`@container agy-orch (min-width: 720px)` 时结论页（1.1fr / 0.9fr）与配置页（1fr / 1fr）两列；窄栏保持单列。空态加图标 / CTA「打开快捷配置」（有 `onOpenSettings` 时），加载 / 错误态沿用 StatusView。
+- [x] **UI-20：响应式、无障碍与回归基线。** 页签 / 选中态 / 进度条 / 徽章补 `forced-colors` 守卫；保留 `prefers-reduced-motion`。更新 UI-05 小节顺序（`gate/review/plan/calls/steps/seats/budget`）与计划进度断言、FIX-26 键盘 handler 选择（页签也有 onKeyDown）、`makeHooksShim.reset()`（避免跨组件状态串位）。`npm test` **495 项通过**（+3）；真机 mock fixture 验证页签点击 / 方向键 / 轮询保持 / scrollTop 恢复 / sticky；同一 reviewing 快照内容高 1772px → 962px（一屏）；静态预览覆盖 430 / 360 / 280 / 772。截图见 `review/v1.2.3-ui/20–28-*.png`，未覆盖项（mock 数据、加载/错误态、英文真机）见 VERIFICATION。
 
 ### v1.3.0 — 结构拆分与契约测试
 

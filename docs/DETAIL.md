@@ -111,7 +111,7 @@ config-runtime.js（Host 配置行）┘                 │
                  orchestration-http.js（GET /api/agy-mode/orchestration）
                                             │
                                             ▼
-                        client.js（右侧栏 Tab：轮询 → 八个小节）
+                        client.js（右侧栏 Tab：轮询 → 三个页签）
 ```
 
 - **共享记录**（`orchestration-store.js`）挂在 `agyRuntimeState` 上，和 `agy_routes` / `agy_delegation_budget` 用同一份对象：规划器写调用、计划、评审、闸门、实时活动、仓库策略摘要与会话轮数，Host 配置行的面板路由读它。记录是有上限的快照（40 次调用 / 24 轮评审 / 200 个任务根），读出去的是深拷贝，所以两侧不会通过引用互相改坏。**记录本体不落盘**——重启后调用/评审/计划由日志还原；但闸门另有一份持久化的「durable half」，挂载时先水合再发布，所以重启后第一屏就能看到上一轮留下的阻塞态（见「任务状态持久化」）。
@@ -125,7 +125,7 @@ config-runtime.js（Host 配置行）┘                 │
 2. 编排路由与快照对任意宿主预设按 `resolveSessionActivation` 计算 `active` 与 `activeSource`，并携带当前 `preset` 与 `hasHistory`；
 3. 只有「快照 `active: false` 且 `hasHistory: false`」才渲染未启用提示并调用标签页自己的 `close()`；有历史数据时面板保留并可回看（顶部提示协同已关闭），切换底层预设不误判失效。
 
-八个小节的意义：**席位**（三档实际路由 + 来源，点击进快捷配置）、**质量闸门**（状态、轮数、未审目录、收尾拦截、未解决项，以及 `.dsh-agy.json` 的实际生效状态、运行中活动与四个手动控制）、**agy 计划**（最近一次 plan 档答复）、**评审**（最近一轮 + 可回看的轮次串）、**清单**（`todo/write` 的最新一版）、**agy 调用**（档位、模型、耗时、token，失败可展开原始报错）、**子代理预算**（生效值、来源、在跑数量）、**步骤**（本回合工具步骤，agy 标 planner、其余标 executor）。
+三个页签（`ORCH_TAB_IDS`）的内容：**结论**（默认）依次是 **质量闸门**（状态、轮数、未审目录、收尾拦截、下一步提示、按目录摘要、`.dsh-agy.json` 实际生效状态与四个手动控制；未解决项只显示数量并链接到评审，不再重复列 finding）、**评审**（最近一轮 + 可回看的轮次串）、**计划与进度**（待办进度条 + `todo/write` 清单 + 可展开的 agy 计划版本）。**过程**包含用量卡、当前活动、**agy 调用**（档位、模型、耗时、token，失败可展开原始报错）与 **步骤**（本回合工具步骤，agy 标 planner、其余标 executor）。**配置**包含 **席位**（三档实际路由 + 来源，点击进快捷配置）与 **子代理预算**（生效值、来源、在跑数量）。
 
 面板上有四个手动控制，全部只由用户点击触发：**中止运行中的 agy**、**重置 agy 会话**（旁边显示 `续接 7/12 轮`）、停下后的**接受现状放行**（记录原因，下一次真实改动会重新变脏）与**重置轮次继续修复**。实现上它们不是工具：规划器把 `interrupt` / `resetConversation` / `acceptStalled` / `resetRounds` 作为普通函数发布到 `agyRuntimeState.controls`，Host 路由的 `POST` 直接调用，因此模型没有可达入口，DSH 也不能自行放行。
 
@@ -241,6 +241,7 @@ config-runtime.js（Host 配置行）┘                 │
 - 自适应快审默认关闭，且只作用于首轮、无显式模型选择、无附件、未裁剪的文档/极小改动。
 - 成本上限是软提醒，不拦截调用；累计统计基于本机状态文件，清掉文件即清零。
 - 编排面板平时只是视图，不参与闸门判定；中止、重置会话、放行与重置轮次四个控制仅由用户点击触发，模型没有工具入口。它的记录随 Host 重启清空，之后由会话日志还原的那部分会标明来源。
+- 面板（v1.2.3）：`.agy-orch-top` 把摘要与「结论 / 过程 / 配置」三个页签一起粘在顶部（`role=tablist/tab/tabpanel`、roving tabIndex、方向键 / Home / End、隐藏 panel 用 `hidden`、轮询保持页签、每页签恢复 `scrollTop`、`aria-live=polite` 状态行）；`.agy-orch` 顶部 padding 0、top 顶部 margin 0 防止 sticky 漏缝；容器 ≤560px 隐藏顶部用量摘要，≥720px 结论与配置页两列。闸门未解决项改为跳转评审的链接；计划与清单合并为带 `progressbar` 的「计划与进度」并折叠完整计划（`details`）；空态带「打开快捷配置」CTA。详见 `docs/VERIFICATION.md` 的 UI-16~20 小节。
 - 面板（v1.2.2）：`.agy-orch` 为容器查询上下文（`container-type:inline-size`），480 / 360 / 280px 三档 `@container` 规则与基础 flex 换行回退；长模型 ID / 路径用 `middleEllipsis` 中间省略并在 `title` 给全文。面板（v1.2.1）：吸顶摘要头展示运行态、闸门一句话、成本告警与本任务用量；八节可折叠（`localStorage['dsh-agy-mode:orch-panel-fold:v1']`）并带计数，调用默认最近 8 条 / 步骤最近 12 条（运行中与失败始终可见）；闸门卡片给出下一步提示、`gate.dirs` 按目录展开（快照加法字段：`{ dir, state, rounds, unresolved }`，`snapshotGate` 仅对带非空目录 Map 的运行时闸门输出，旧 / 派生闸门省略，最多 32 行，按 fail → stale → dirty → clean 排序），放行为危险按钮且必须填写原因并二次确认；评审 finding 按严重度分组、可按 new / persisted 筛选、轮次为判定配色时间线、长文本两行截断可展开、宿主提供打开文件服务时 `file:line` 可点；工具卡结束态头部给出判定 + 严重度计数 + 耗时 / tokens（仅使用 block 实际携带的字段），失败卡先给 `classifyToolError` 的分类提示与建议并把原始 stderr 收进折叠区，运行中活动行限高；面板加载 / 空 / 未启用 / 不可用 / 轮询失败统一走 `StatusView`（骨架占位、`data-state`），轮询失败显示倒计时与「立即重试」（`refresh` 只发一次完整请求并清除错误态），hub 数据加法 `error` / `retryAt`。
 - 编排页按会话激活态显隐，不绑定宿主预设：关闭协同且无历史数据时提示未启用并关闭；有历史时保留可读；切换宿主预设不会误判失效。
 - 未开启反重力协同的会话零侵入：不注入提示词、不执行 git/fs 采样、不写基线、不拦收尾与子代理、不抢打断，`agy_*` 工具隐藏（旧宿主无按会话隐藏 API 时由守卫拒绝）。

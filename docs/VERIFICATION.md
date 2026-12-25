@@ -205,7 +205,7 @@
 
 **改动范围。** 仅呈现层：字号 token 从 9–14px 调到 10–19px，输入 / 按钮 / 弹窗同步放宽；新增 info 语义 token、过渡 / 入场动效与设置页容器查询；插件页增加品牌头、三列概览磁贴与三档模型单卡矩阵（模型与强度提示只渲染一次）；快捷配置弹窗加宽到 680px、改为平铺分区，场景卡只留名称 / 定位 / 选中态（路线预览仅对选中或聚焦的卡显示），「默认启用策略」「子代理与行为」收进原生 `<details>`；编排摘要 / 闸门 / 工具卡改用状态色带 + 胶囊 / 底色，review 档从 warning 橙改为 info 蓝；`/agy` 的档位分组标题显示一次当前路线，行只留「当前使用 / 切换到此模型」，未开启原因只出现在组标题。无运行时、闸门判定、配置字段变更。
 
-**自动化。** `npm test` **492 项通过**（v1.2.2 为 484 项，+8：`test/ui-polish-v15.test.js` 4 项、`test/client-bundle.test.js` 2 项、`test/quick-dialog-v122.test.js` 1 项、`test/panel-v121.test.js` 1 项；`test/agy-menu-narrow-v122.test.js` 按新 detail 契约更新）；`npm run test:coverage` 通过（97.36% 行 / 84.96% 分支 / 92.42% 函数，门槛 90 / 80 / 85）；`npm run check:client` 与 `npm run check:patch` 通过。Node v22.23.1。
+**自动化。** `npm test` **495 项通过**（v1.2.2 为 484 项，+11：UI-15 的 `test/ui-polish-v15.test.js` 4 项、`test/client-bundle.test.js` 2 项、`test/quick-dialog-v122.test.js` 1 项、`test/panel-v121.test.js` 1 项；UI-16~20 再加 `test/panel-v121.test.js` 2 项、`test/ui-polish-v15.test.js` 1 项；`test/agy-menu-narrow-v122.test.js` 按新 detail 契约更新）；`npm run test:coverage` 通过（97.36% 行 / 84.96% 分支 / 92.42% 函数，门槛 90 / 80 / 85）；`npm run check:client` 与 `npm run check:patch` 通过。Node v22.23.1。
 
 **真机截图（隔离 DSH_HOME）。** macOS arm64、DSH `0.4.0-alpha.1`、`npm pack` 的 `dsh-agy-mode-1.2.2.tgz`（验证时 package.json 还是 1.2.2；收尾时按分支目标版本升到 1.2.3）装入 `DSH_HOME=/tmp/agy-ui/home` 的 `web` profile，`dsh --profile web --no-open --port 0 --host 127.0.0.1`；由 Tabbit 的真 Chromium `1716×900 @2x` 操作。浅色是移除宿主 `body[data-ds-dark-theme]` 并设 `color-scheme: light` 后所得（宿主 chrome 随之一并切浅）；窄视口为 `1100×850`。截图与静态预览归档于 `.gitignore` 忽略的 `review/v1.2.3-ui/`。
 
@@ -228,6 +228,31 @@
 **滚动遮挡修复（2026-12-25 后续）。** 用户反馈：编排面板上下滚动时，闸门的「下一步：审核进行中」会从粘性摘要头上方露出。根因：`.agy-orch` 顶部 12px padding 配合 `.agy-orch-summary` 的 `margin-top:-12px` 贴边，而 `top:0` 的 sticky 吸附 margin box，滚动时摘要头在滚动容器顶边下移 12px、留出一条缝。修复：`.agy-orch` 顶部 padding 改为 0、摘要头 `margin-top` 改为 0（`.agy-orch-summary{margin:0 -14px 0}`），并加 CSS 回归断言。验证：在隔离 DSH 0.4.0-alpha.1 的真实右栏用 Playwright route mock 返回 reviewing 状态的 orchestration 快照；复现时 `.agy-orch` top=38 / 摘要 top=50（gap 12），修复后 top 同为 38（gap 0），顶部 `elementFromPoint` 命中 `.agy-orch-summary`；截图 `17-orch-sticky-bug-before.png`（修复前）与 `18/19-orch-sticky-fixed-*.png`（修复后）。`npm test` 仍 492 项通过。
 
 **未覆盖。** 带数据的编排面板、工具卡（FAIL、PASS、运行中、报错展开）未在真实宿主里驱动：隔离 DSH_HOME 未登录账号 / 模型，无法发起 `agy_consult` / `agy_review`。这部分用（a）真实组件树 + 真实样式表的静态渲染截图，（b）真实宿主可达的编排面板空态截图与（c）渲染断言三层替代。Standard / PTC / Creator / Minimal 会话内其余状态、英文界面真机、窗口 <1100px 的插件页截图也未做。
+
+#### 编排面板整体优化（UI-16 ~ UI-20，v1.2.3 开发中）
+
+**改动。** 编排面板从「吸顶摘要 + 八个可折叠小节」改为「紧凑吸顶栏 + 三页签」：
+
+- **结论**（默认）：质量闸门 → 评审 → 计划与进度。闸门卡不再重复渲染 finding 行（评审区是唯一来源），只保留未解决数量与「查看评审中的问题」链接；若评审小节被折叠，点击会先展开再 `scrollIntoView`。计划与清单合并为「计划与进度」：`role="progressbar"` 的待办进度条、待办列表，以及默认折叠的 `agy 计划 vN` 原生 `<details>`（内部保留 `PlanBlock` 的版本切换）。
+- **过程**：用量卡（调用 / 输入 / 缓存 / 输出 / 思考）、当前活动行、agy 调用、步骤；调用与步骤继续只显示最近 8 / 12 条，运行中 / 失败始终可见，可展开全部。
+- **配置**：席位与子代理预算。
+- **页签行为**：`role="tablist" / "tab" / "tabpanel"`、roving `tabIndex`、左右方向键与 Home/End；三个 panel 都保留在 DOM，用 `hidden` 切换（`aria-selected` 同步）；轮询刷新不重置页签，会话切换回到「结论」。`selectTab` 记录 / 恢复各页签的 `scrollTop`；`aria-live="polite"` 的 sr-only 状态行只在 live / gate 文案变化时改变。
+- **吸顶与宽度**：`.agy-orch-summary` 与页签包在 `.agy-orch-top`（`position:sticky; top:0`）；`.agy-orch` 顶部 padding 与 top 的顶部 margin 保持 0。用量摘要容器 ≤560px 隐藏（完整用量在过程页）。`@container agy-orch (min-width: 720px)` 时结论页（1.1fr / 0.9fr）与配置页（1fr / 1fr）两列。
+- **空态**：图标 + 说明 + 「打开快捷配置」CTA（宿主提供 `onOpenSettings` 时）；加载 / 错误 / 不可用仍复用既有 `StatusView`。
+
+**自动化。** `test/panel-v121.test.js` 新增 2 项（UI-16 页签结构 / 点击 / 方向键 / Home/End / 轮询保持 / 会话重置 / aria-live / 隐藏 panel；UI-18 闸门去重 / 评审链接 / 计划进度条与折叠 / 空态 CTA），`test/ui-polish-v15.test.js` 新增 1 项（页签 / 720px 两列 / 进度条 / 强制配色 CSS 守卫）；并更新 UI-05 的小节顺序与计划进度断言、FIX-26 的键盘 handler 选择（页签也有 onKeyDown）、UI-15 的 sticky 规则断言与 `makeHooksShim.reset()`（避免 panel 与 settings 共用 shim 的状态串位）。`npm test` **495 项通过**；`npm run test:coverage` 通过（97.36% 行 / 84.96% 分支 / 92.42% 函数）；`check:client` / `check:patch` 通过。
+
+**真机验证（隔离 DSH_HOME，真实宿主右栏）。** macOS arm64、DSH `0.4.0-alpha.1`、`DSH_HOME=/tmp/agy-ui/home`、真实 Chromium `1500×1000`（以及 `1500×500` 小视口测滚动）；用 Playwright route mock 给 `/api/agy-mode/orchestration` 返回 reviewing 状态 fixture（`gate.state=reviewing`、`live.status=running`、3 次调用、2 条评审、4 条待办、计划 v2、超预算 3/2 calls），由真实 `OrchestrationPanelView` 在 675px 宽右栏里渲染：
+
+- 初始 `结论` 被选中，`agy-orch-panel-conclusion` 可见，过程 / 配置 `hidden=true`；点击 过程 / 配置 后对应 `aria-selected` 与可见 panel 同步；焦点在 `agy-orch-tab-conclusion` 按 `ArrowRight` 后选中过程且 `activeElement.id = agy-orch-tab-process`；在过程页等待 2.6s（live 轮询）后仍停在过程页。
+- 视口 1500×500 时：结论页 `scrollTop=150` → 过程页（0）→ 回结论页恢复 150；过程页 `scrollTop=100` → 结论页 → 回过程页恢复 100。
+- 滚动到 `scrollTop=280`：`.agy-orch-top` 的 top = `.agy-orch` 的 top = 38px，顶部 `elementFromPoint` 命中 `.agy-orch-top`，粘性遮挡不回退。
+- 同一 reviewing 快照：改版前 `.agy-orch` 内容高 1772px（clientHeight 962，需要滚动）；改版后结论页 `scrollHeight=962`（clientHeight 962，一屏放下）。
+- 静态预览（真实组件树 + 真实 `GLOBAL_STYLE`，非真实运行态）：430px 结论 / 过程 / 配置三页；360px 顶栏正常态 93px（含超预算警示行 117px），280px 92px（含警示 116px），772px 99px（含警示 123px）；772px 时结论页 grid 列 `400.4px 327.6px`、配置页 `364px 364px`。实际宿主 675px 宽（含 usage + 超预算行）顶栏 123px。
+
+**截图。** `20-orch-conclusion-real-host.png`、`21-orch-process-real-host.png`、`22-orch-config-real-host.png`、`23-orch-scroll-sticky-real-host.png`（真实宿主 + mock fixture）；静态预览 `24-orch-conclusion-wide-772.png`、`25-orch-conclusion-narrow-360.png`、`26-orch-process-430.png`、`27-orch-config-wide-772.png`、`28-orch-conclusion-430.png`。
+
+**未覆盖。** 数据来自 Playwright route mock（隔离宿主无模型登录，不能发起真实 agy 调用），不是真实 agy 运行结果；加载 / 错误态仍为既有 `StatusView`，未重拍新截图；280 / 360 宽是静态预览量测，真实宿主只测 675px 宽；英文界面未重拍。
 
 ### 1.2.x UI 基线
 

@@ -207,14 +207,16 @@ test('UI-05: the panel shows a sticky summary header and orders sections conclus
     assert.ok(foot)
     assert.equal(/orchUsage|costGuardWarn/.test(textOf(foot)), false, 'usage and cost warning moved out of the footer')
 
-    // Sections follow conclusion → process → configuration.
+    // Sections stay in conclusion → process → configuration order. Plan and
+    // checklist share one "plan & progress" section in the conclusion tab.
     const sections = nodesWithClass(view, 'agy-orch-panel-sec')
-    assert.deepEqual(sections.map(n => n.props['data-sec']), ['gate', 'review', 'plan', 'todos', 'calls', 'steps', 'seats', 'budget'])
+    assert.deepEqual(sections.map(n => n.props['data-sec']), ['gate', 'review', 'plan', 'calls', 'steps', 'seats', 'budget'])
     // Counts are part of the section headers.
     const sectionText = id => textOf(sections.find(n => n.props['data-sec'] === id))
     assert.match(sectionText('gate'), /orchGateUnresolved 2/)
     assert.match(sectionText('review'), /orchReview 1/)
-    assert.match(sectionText('todos'), /orchTodos 2/)
+    assert.match(sectionText('plan'), /orchPlanProgress/)
+    assert.match(sectionText('plan'), /orchTodoProgress 1\/2/, 'the plan section carries checklist progress')
     assert.match(sectionText('calls'), /orchCalls 2/)
     assert.match(sectionText('steps'), /orchSteps 1/)
     assert.match(sectionText('seats'), /orchSeats 3/)
@@ -690,5 +692,134 @@ test('UI-15: the review summary paragraph has its own class and is not the stick
     )
   } finally {
     shim.unmountAll()
+  }
+})
+
+test('UI-16: conclusion/process/config tabs switch with ARIA and keyboard, and keep their tab across polls', () => {
+  const snapshot = baseSnapshot({
+    live: { status: 'running', activity: { index: 2, type: 'tool', state: 'ACTIVE', text: 'working' } },
+    calls: [{ id: 'c1', tier: 'plan', state: 'done' }],
+    steps: [{ id: 's1', tool: 'read', state: 'DONE', ms: 10 }],
+    reviewHistory: [{ cycle: 1, round: 1, verdict: 'fail', summary: 'bad', findings: [{ severity: 'major', problem: 'p' }] }],
+    gate: { state: 'fail', dirty: 1, cwds: ['/r'], epoch: 1, rounds: 1, reviewing: 0, unresolved: [{ severity: 'major', problem: 'p' }] },
+    todos: [{ status: 'completed', content: 'a' }],
+  })
+  const { shim, render } = panelHarness({ snapshot })
+  const tabs = () => nodesWithClass(collect(render()), 'agy-orch-tab')
+  try {
+    let view = collect(render())
+    assert.deepEqual(tabs().map(tab => tab.props['data-tab']), ['conclusion', 'process', 'config'])
+    assert.equal(tabs().length, 3)
+    for (const tab of tabs()) {
+      assert.equal(tab.props.role, 'tab')
+      assert.equal(tab.props.id, `agy-orch-tab-${tab.props['data-tab']}`)
+      assert.equal(tab.props['aria-controls'], `agy-orch-panel-${tab.props['data-tab']}`)
+      assert.equal(typeof tab.props['aria-selected'], 'string')
+    }
+    assert.equal(tabs()[0].props['aria-selected'], 'true')
+    assert.equal(tabs()[0].props.tabIndex, 0)
+    assert.equal(tabs()[1].props.tabIndex, -1)
+    assert.match(textOf(tabs()[0]), /orchTabConclusion/)
+    assert.match(textOf(tabs()[0]), /1/, 'the conclusion tab carries the unresolved count badge')
+    assert.ok(nodesWithClass(collect(tabs()[1]), 'agy-orch-tab-live').length === 1, 'the process tab shows a live dot')
+    const announce = view.nodes.find(n => n.props?.role === 'status' && n.props?.['aria-live'] === 'polite')
+    assert.ok(announce, 'state changes get a polite live region')
+    assert.match(textOf(announce), /orchLive/)
+    assert.match(textOf(announce), /orchGateFail/)
+    const panels = () => nodesWithClass(view, 'agy-orch-tabpanel')
+    view = collect(render())
+    assert.deepEqual(panels().map(p => [p.props.id, p.props.hidden]), [
+      ['agy-orch-panel-conclusion', false],
+      ['agy-orch-panel-process', true],
+      ['agy-orch-panel-config', true],
+    ])
+    assert.equal(panels()[0].props.role, 'tabpanel')
+    assert.equal(panels()[0].props['aria-labelledby'], 'agy-orch-tab-conclusion')
+
+    // Clicking 过程 reveals only that panel.
+    tabs()[1].props.onClick()
+    view = collect(render())
+    assert.equal(tabs()[1].props['aria-selected'], 'true')
+    assert.equal(tabs()[0].props['aria-selected'], 'false')
+    assert.equal(panels().find(p => p.props.id === 'agy-orch-panel-process').props.hidden, false)
+    assert.equal(panels().find(p => p.props.id === 'agy-orch-panel-conclusion').props.hidden, true)
+    // A poll result for the same session must not snap the reader back.
+    view = collect(render({ ...snapshot, usage: { calls: 9, input: 10, output: 1, cached: 0 } }))
+    assert.equal(tabs()[1].props['aria-selected'], 'true')
+
+    // Roving tab: ArrowRight moves 过程 → 配置; Home/End jump to the ends.
+    let prevented = 0
+    tabs()[1].props.onKeyDown({ key: 'ArrowRight', preventDefault: () => { prevented += 1 } })
+    assert.equal(prevented, 1)
+    view = collect(render())
+    assert.equal(tabs()[2].props['aria-selected'], 'true')
+    tabs()[2].props.onKeyDown({ key: 'Home', preventDefault() {} })
+    view = collect(render())
+    assert.equal(tabs()[0].props['aria-selected'], 'true')
+    tabs()[0].props.onKeyDown({ key: 'End', preventDefault() {} })
+    view = collect(render())
+    assert.equal(tabs()[2].props['aria-selected'], 'true')
+    // A different session starts on the conclusion tab again.
+    view = collect(render({ ...snapshot, sessionId: 'session-another' }))
+    assert.equal(tabs()[0].props['aria-selected'], 'true')
+  } finally {
+    shim.unmountAll()
+  }
+})
+
+test('UI-18: the gate links to the single findings list, plan progress folds the plan, and empty state offers a CTA', () => {
+  const snapshot = baseSnapshot({
+    calls: [{ id: 'c1', tier: 'plan', state: 'done' }],
+    steps: [{ id: 's1', tool: 'read', state: 'DONE', ms: 10 }],
+    reviewHistory: [{ cycle: 1, round: 1, verdict: 'fail', summary: 'bad', findings: [{ severity: 'major', problem: 'p1' }, { severity: 'minor', problem: 'p2' }] }],
+    gate: { state: 'fail', dirty: 1, cwds: ['/r'], epoch: 1, rounds: 1, reviewing: 0, unresolved: [{ severity: 'major', problem: 'p1' }, { severity: 'minor', problem: 'p2' }] },
+    todos: [{ status: 'completed', content: 'a' }, { status: 'pending', content: 'b' }],
+    plan: { version: 1, text: 'Plan v1' },
+    planHistory: [{ version: 1, text: 'Plan v1' }],
+  })
+  const { shim, render } = panelHarness({ snapshot })
+  try {
+    const view = collect(render())
+    const gateNode = view.nodes.find(n => hasClass(n, 'agy-orch-gate'))
+    assert.ok(gateNode)
+    assert.equal(nodesWithClass(collect(gateNode), 'agy-orch-finding').length, 0, 'gate no longer repeats finding rows')
+    assert.match(textOf(gateNode), /orchGateUnresolved \(2\)/)
+    const gateView = collect(gateNode)
+    const link = gateView.buttons.find(b => hasClass(b, 'agy-orch-gate-review-link'))
+    assert.ok(link, 'the gate card links to the review list')
+    assert.equal(textOf(link), 'orchGateViewReview')
+    assert.equal(nodesWithClass(view, 'agy-orch-finding').length, 2, 'the review section is the single source of finding rows')
+    link.props.onClick() // no DOM in this harness: must stay a safe no-op
+
+    const planSec = view.nodes.find(n => n.props['data-sec'] === 'plan')
+    assert.ok(planSec, 'plan and checklist share one plan-progress section')
+    assert.match(textOf(planSec), /orchPlanProgress/)
+    assert.match(textOf(planSec), /orchTodoProgress 1\/2/)
+    const planView = collect(planSec)
+    const bar = planView.nodes.find(n => hasClass(n, 'agy-orch-progressbar'))
+    assert.ok(bar)
+    assert.equal(bar.props['aria-valuenow'], 50)
+    assert.ok(planView.nodes.some(n => n.type === 'details' && hasClass(n, 'agy-orch-plan-details')), 'the full plan is folded')
+    assert.equal(planView.nodes.some(n => n.props['data-sec'] === 'todos'), false, 'todos no longer render as their own accordion')
+  } finally {
+    shim.unmountAll()
+  }
+
+  let clicks = 0
+  const emptySnapshot = baseSnapshot({ gate: undefined, calls: [], steps: [], reviewHistory: [], plan: undefined, todos: [] })
+  const second = panelHarness({ snapshot: emptySnapshot, options: { onOpenSettings: () => { clicks += 1 } } })
+  try {
+    const view = collect(second.render())
+    const empty = nodesWithClass(view, 'agy-orch-empty')[0]
+    assert.ok(empty, 'an empty task keeps the empty state')
+    assert.ok(textOf(empty).includes('orchEmpty'))
+    assert.ok(textOf(empty).includes('orchEmptyHint'))
+    const action = collect(empty).buttons.find(b => hasClass(b, 'agy-btn'))
+    assert.ok(action, 'the empty state offers an action when the host can open quick config')
+    assert.equal(textOf(action), 'orchEmptyAction')
+    action.props.onClick()
+    assert.equal(clicks, 1)
+  } finally {
+    second.shim.unmountAll()
   }
 })

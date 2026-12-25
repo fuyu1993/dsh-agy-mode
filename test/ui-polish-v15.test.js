@@ -87,14 +87,16 @@ test('UI-15 semantic colours: verdict tones drive the strip, review uses info ra
   assert.match(css, /\.agy-orch-gate\[data-state="fail"\]\{[^}]*border-inline-start-color:var\(--agy-danger-fg\)/)
   assert.match(css, /\.agy-orch-gate\[data-state="stale"\],\.agy-orch-gate\[data-state="dirty"\],\.agy-orch-gate\[data-state="stalled"\]\{/)
   assert.match(css, /\.agy-orch-gate\[data-state="accepted"\],\.agy-orch-gate\[data-state="clean"\]\{/)
-  assert.match(css, /\.agy-orch-summary\{position:sticky;top:0;z-index:3;[^}]*background:var\(--agy-bg-2\)/)
+  assert.match(css, /\.agy-orch-top\{position:sticky;top:0;z-index:3;[^}]*background:var\(--agy-bg-2\)/)
+  assert.match(css, /\.agy-orch-tabs\{display:flex;/)
   assert.match(css, /\.agy-orch-panel-sec\{padding-top:16px;border-top:1px solid var\(--agy-border-2\)\}/)
   // Sticky top:0 positions the margin box. The scrollport's top padding and
   // the header's top margin must both be zero, otherwise scrolled content
   // leaks through a strip above the summary (the gate "下一步" line showed there).
   assert.match(css, /\.agy-orch\{[^}]*padding:0 14px 18px;/)
-  assert.match(css, /\.agy-orch-summary\{[^}]*margin:0 -14px 0;/)
+  assert.match(css, /\.agy-orch-top\{[^}]*margin:0 -14px;padding:10px 14px 0;/)
   assert.equal(/\.agy-orch-summary\{[^}]*margin:-12px/.test(css), false)
+  assert.equal(/\.agy-orch-top\{[^}]*margin-top:-12px/.test(css), false)
 
   // Review-tier call rows follow the same info colour as their tool badges.
   assert.match(css, /\.agy-orch-call-tier\[data-tier="plan"\],\.agy-orch-call-tier\[data-tier="review"\]\{color:var\(--agy-info-fg\)\}/)
@@ -106,8 +108,8 @@ test('UI-15 semantic colours: verdict tones drive the strip, review uses info ra
   assert.match(css, /\.agy-orch-gate\[data-state="reviewing"\] \.agy-orch-gate-state\{color:var\(--agy-info-fg\)\}/)
   assert.match(css, /\.agy-orch-gate\[data-state="reviewing"\] \.agy-orch-gate-next-title\{color:var\(--agy-info-fg\)\}/)
   // Forced colours keep the new pill boundary and the active scene card.
-  assert.match(css, /\.agy-orch-summary-gate\{border:1px solid CanvasText\}/)
-  assert.match(css, /\.agy-scene-card-box\[data-active="true"\]\{outline:2px solid Highlight/)
+  assert.match(css, /\.agy-orch-summary-gate[^{]*\{border:1px solid CanvasText\}/)
+  assert.match(css, /\.agy-scene-card-box\[data-active="true"\][^{]*\{outline:2px solid Highlight/)
 
   // The review paragraph no longer collides with the sticky panel header.
   assert.match(css, /\.agy-orch-review-summary\{font-size:var\(--agy-fs-sm\);line-height:18px;color:var\(--agy-text-2\)\}/)
@@ -130,4 +132,23 @@ test('UI-15 localization: every new label exists in both zh and en dictionaries'
   ]) {
     assert.equal(source.split(`      ${key}:`).length - 1, 2, `${key} must have one zh and one en entry`)
   }
+})
+
+
+test('UI-16 layout: tab panels hide cleanly, the wide grid engages at 720px and plan progress has tokens', () => {
+  assert.match(css, /\.agy-orch-tabpanel\[hidden\]\{display:none!important\}/)
+  assert.match(css, /\.agy-orch-tabs\{display:flex;/)
+  assert.match(css, /\.agy-orch-tab\[aria-selected="true"\]\{[^}]*border-bottom-color:var\(--agy-brand\)/)
+  assert.match(css, /@container agy-orch \(min-width: 720px\) \{[\s\S]*?\.agy-orch-conclusion-grid\{display:grid;grid-template-columns:minmax\(0,1\.1fr\) minmax\(0,\.9fr\)/)
+  assert.match(css, /@container agy-orch \(min-width: 720px\) \{[\s\S]*?\.agy-orch-config-grid\{display:grid;grid-template-columns:minmax\(0,1fr\) minmax\(0,1fr\)/)
+  assert.match(css, /@container agy-orch \(max-width: 560px\) \{\n\.agy-orch-summary-usage\{display:none\}\n\}/)
+  assert.match(css, /\.agy-orch-progressbar\{[^}]*background:var\(--agy-bg-3\)/)
+  assert.match(css, /\.agy-orch-progressbar-fill\{[^}]*background:var\(--agy-success-fg\)/)
+  assert.match(css, /\.agy-orch-plan-details\[open\] \.agy-orch-plan-summary-chev\{transform:rotate\(90deg\)\}/)
+  assert.match(css, /\.agy-orch-gate-review-link\{/)
+  assert.match(css, /\.agy-orch-usage-card\{/)
+  assert.match(css, /\.agy-orch-empty-icon\{/)
+  // forced colours keep the selected tab and progress bar visible
+  assert.match(css, /\.agy-orch-tab\[aria-selected="true"\]\{outline:2px solid Highlight/)
+  assert.match(css, /\.agy-orch-tab-badge,\.agy-orch-progressbar\{border:1px solid CanvasText\}/)
 })

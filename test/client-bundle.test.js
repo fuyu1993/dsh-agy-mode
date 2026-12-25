@@ -949,6 +949,14 @@ function makeHooksShim() {
   return {
     hooks,
     begin() { cursor = 0 },
+    // Drop state left by one component tree before rendering another with
+    // the same shim (e.g. the panel's extra tab state vs. the settings card).
+    reset() {
+      slots.length = 0
+      effectDeps.length = 0
+      cleanups.length = 0
+      cursor = 0
+    },
     unmountAll() { for (const fn of cleanups) { try { fn?.() } catch {} } },
   }
 }
@@ -1310,7 +1318,11 @@ test('CallRow and StepRow expand from the keyboard, and the footer hint renders 
       if (node === null || node === undefined || typeof node !== 'object') return
       if (Array.isArray(node)) { node.forEach(walk); return }
       if (typeof node.type === 'function') { walk(node.type({ ...node.props })); return }
-      if (typeof node.props?.onKeyDown === 'function') handlers.push(node.props.onKeyDown)
+      const cls = typeof node.props?.className === 'string' ? node.props.className : ''
+      // The tablist also has onKeyDown; this test is about the call / step rows.
+      if (typeof node.props?.onKeyDown === 'function' && (cls.includes('agy-orch-call-head') || cls.includes('agy-orch-step'))) {
+        handlers.push(node.props.onKeyDown)
+      }
       walk(node.children)
     }
     walk(root)
@@ -1347,6 +1359,7 @@ test('CallRow and StepRow expand from the keyboard, and the footer hint renders 
     walk(root)
     return found
   }
+  shim.reset()
   shim.begin()
   let tree = card.component({})
   const button = findButton(tree)
