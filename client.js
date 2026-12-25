@@ -397,6 +397,8 @@ window.__ModuleLoader__.load({
       orchOpenFailedHint: '打不开编排面板：当前没有可用的侧边栏，或本会话尚未开启反重力协同。',
       cmdOpenPanel: '打开编排面板',
       cmdOpenPanelDetail: '查看 agy 席位、质量闸门、调用轨迹与步骤流',
+      // v1.2.1 panel keys (UI-05..UI-07)
+      // v1.2.1 toolcard/status keys (UI-08..UI-09)
       groupOverview: '状态概览',
       groupOverviewHint: '激活来源、自检摘要与今日用量',
       groupModels: '模型与场景',
@@ -733,6 +735,8 @@ window.__ModuleLoader__.load({
       orchOpenFailedHint: 'Could not open the orchestration panel: no sidebar is available, or Antigravity collaboration is not enabled for this session.',
       cmdOpenPanel: 'Open orchestration panel',
       cmdOpenPanelDetail: 'See agy seats, quality gate, call trail and step flow',
+      // v1.2.1 panel keys (UI-05..UI-07)
+      // v1.2.1 toolcard/status keys (UI-08..UI-09)
       groupOverview: 'Overview',
       groupOverviewHint: 'Activation source, check summary and today’s usage',
       groupModels: 'Models & scenes',
@@ -2723,6 +2727,8 @@ window.__ModuleLoader__.load({
 .agy-doctor-item-detail{font-size:var(--agy-fs-sm);line-height:16px;color:var(--agy-text-3);overflow-wrap:anywhere}
 .agy-doctor-advice{font-size:var(--agy-fs-sm);line-height:16px;color:var(--agy-warning-fg);overflow-wrap:anywhere}
 .agy-doctor-summary{display:flex;align-items:center;gap:var(--agy-space-2);flex-wrap:wrap;font-size:var(--agy-fs-sm);color:var(--agy-text-2)}
+/* v1.2.1 panel styles (UI-05..UI-07) */
+/* v1.2.1 toolcard/status styles (UI-08..UI-09) */
 @media (max-width:420px){.agy-metrics{grid-template-columns:minmax(0,1fr)}}
 @media (prefers-reduced-motion:reduce){
 [class^="agy-"],[class*=" agy-"]{animation:none!important;transition:none!important}
