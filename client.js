@@ -450,6 +450,14 @@ window.__ModuleLoader__.load({
       doctorAdviceRepoConfig: '仓库里没有可用的 .dsh-agy.json；需要时在仓库根目录创建。',
       doctorCopyRaw: '复制原始报告',
       doctorCopied: '已复制',
+      doctorDone: '已完成',
+      statsRefreshing: '刷新中…',
+      statsRefreshed: '已刷新',
+      statsFailed: '刷新失败',
+      modelsRefreshing: '读取中…',
+      modelsRefreshed: '已读取',
+      modelsFailed: '读取失败',
+      doctorAdviceSharedServerOn: '已显式附着共享本地 server；请确认它是可信的本地进程。',
     }
 
     const en = {
@@ -778,6 +786,14 @@ window.__ModuleLoader__.load({
       doctorAdviceRepoConfig: 'No usable .dsh-agy.json in this repo; add one at the repo root if needed.',
       doctorCopyRaw: 'Copy raw report',
       doctorCopied: 'Copied',
+      doctorDone: 'done',
+      statsRefreshing: 'Refreshing…',
+      statsRefreshed: 'Refreshed',
+      statsFailed: 'Refresh failed',
+      modelsRefreshing: 'Reading…',
+      modelsRefreshed: 'Read',
+      modelsFailed: 'Read failed',
+      doctorAdviceSharedServerOn: 'An explicit shared local server is attached; make sure it is a trusted local process.',
     }
 
 
@@ -827,18 +843,31 @@ window.__ModuleLoader__.load({
       } catch {}
     }
 
-    /** Per-field save feedback: saving → ✓ saved → fades; failure stays with its reason. */
+    /**
+     * Status verbs per kind of action: form writes say saved, while the
+     * read-only doctor / usage / model-refresh actions must not claim a save.
+     */
+    const FIELD_STATUS_LABELS = {
+      save: { saving: 'saving', ok: 'saved', err: 'saveFailed' },
+      doctor: { saving: 'doctorRunning', ok: 'doctorDone', err: 'doctorFailed' },
+      stats: { saving: 'statsRefreshing', ok: 'statsRefreshed', err: 'statsFailed' },
+      models: { saving: 'modelsRefreshing', ok: 'modelsRefreshed', err: 'modelsFailed' },
+    }
+
+    /** Per-field feedback: saving → ✓ done → fades; failure stays with its reason. */
     function FieldStatus({ t, state }) {
       if (state === undefined || state === null) return null
+      const labels = FIELD_STATUS_LABELS[state.kind] ?? FIELD_STATUS_LABELS.save
+      const kind = state.kind ?? 'save'
       if (state.state === 'saving') {
-        return h('span', { className: 'agy-field-status agy-field-status-saving', role: 'status' }, t('saving'))
+        return h('span', { className: 'agy-field-status agy-field-status-saving', 'data-kind': kind, role: 'status' }, t(labels.saving))
       }
       if (state.state === 'ok') {
-        return h('span', { className: 'agy-field-status agy-field-status-ok', role: 'status' }, `✓ ${t('saved')}`)
+        return h('span', { className: 'agy-field-status agy-field-status-ok', 'data-kind': kind, role: 'status' }, `✓ ${t(labels.ok)}`)
       }
       if (state.state === 'err') {
         const reason = typeof state.message === 'string' && state.message.length > 0 ? `: ${state.message}` : ''
-        return h('span', { className: 'agy-field-status agy-field-status-err', role: 'alert' }, `⚠ ${t('saveFailed')}${reason}`)
+        return h('span', { className: 'agy-field-status agy-field-status-err', 'data-kind': kind, role: 'alert' }, `⚠ ${t(labels.err)}${reason}`)
       }
       return null
     }
@@ -915,6 +944,8 @@ window.__ModuleLoader__.load({
       const current = typeof value === 'number' && Number.isFinite(value) ? Math.trunc(value) : fallback
       const [draft, setDraft] = useState(undefined)
       const debounce = useDebouncedScheduler()
+      const submitRef = useRef(undefined)
+      if (submitRef.current === undefined) submitRef.current = { inFlight: undefined }
       const shown = draft ?? String(current)
       const text = draft === undefined ? '' : String(draft).trim()
       const parsed = text === '' ? Number.NaN : Number(text)
@@ -931,14 +962,23 @@ window.__ModuleLoader__.load({
           setDraft(undefined)
           return
         }
-        if (next === current) {
+        const inFlight = submitRef.current.inFlight
+        if (next === current && inFlight === undefined) {
           setDraft(undefined)
           return
         }
-        await save(field, next)
-        // Success: the snapshot now carries `next`. Failure: clearing the draft
-        // rolls the field back to the value that is still in effect.
-        setDraft(undefined)
+        // The same value is already being written (a blur or Enter arrived
+        // while the debounced write is in flight): never send it twice.
+        if (inFlight === next) return
+        submitRef.current.inFlight = next
+        try {
+          await save(field, next)
+        } finally {
+          if (submitRef.current.inFlight === next) submitRef.current.inFlight = undefined
+          // Only clear the draft while it still holds the committed text. If the
+          // user typed something newer during the write, their edit stays.
+          setDraft(cur => (cur === raw ? undefined : cur))
+        }
       }
 
       return h('div', { className: 'agy-field' },
@@ -983,18 +1023,29 @@ window.__ModuleLoader__.load({
       const current = typeof value === 'string' ? value : ''
       const [draft, setDraft] = useState(undefined)
       const debounce = useDebouncedScheduler()
+      const submitRef = useRef(undefined)
+      if (submitRef.current === undefined) submitRef.current = { inFlight: undefined }
       const shown = draft ?? current
       const commit = async (raw) => {
         debounce.cancel()
         if (raw === undefined) return
         const next = trim === true ? String(raw).trim() : String(raw)
-        if (next === current) {
+        const inFlight = submitRef.current.inFlight
+        if (next === current && inFlight === undefined) {
           setDraft(undefined)
           return
         }
-        await save(field, next)
-        // Success shows the snapshot's new value; failure falls back to the old one.
-        setDraft(undefined)
+        // Same value already being written: a blur/Enter must not duplicate it.
+        if (inFlight === next) return
+        submitRef.current.inFlight = next
+        try {
+          await save(field, next)
+        } finally {
+          if (submitRef.current.inFlight === next) submitRef.current.inFlight = undefined
+          // Keep newer keystrokes; only clear a draft that still equals the
+          // committed text (success shows the new snapshot, failure rolls back).
+          setDraft(cur => (cur === raw ? undefined : cur))
+        }
       }
       const shared = {
         id,
@@ -1659,7 +1710,16 @@ window.__ModuleLoader__.load({
         add('sandbox', 'safetySandbox', safety.sandbox === true, 'doctorAdviceSafety')
         add('turbo', 'safetyTurbo', safety.turbo !== true, 'doctorAdviceTurbo')
         add('permissionDeny', 'safetyPermissionDeny', safety.permissionDeny === true, 'doctorAdviceSafety')
-        add('sharedServer', 'safetySharedServer', safety.sharedServer !== true, 'doctorAdviceServer')
+        if (typeof safety.sharedServer === 'boolean') {
+          const attached = safety.sharedServer === true
+          safetyItems.push({
+            id: 'safety-sharedServer',
+            status: attached ? 'warn' : 'ok',
+            label: lookup('safetySharedServer'),
+            detail: state(safety.sharedServer),
+            ...attached ? { advice: lookup('doctorAdviceSharedServerOn') } : {},
+          })
+        }
         add('customReadOnlyAgent', 'safetyCustomAgent', safety.customReadOnlyAgent === true, 'doctorAdviceSafety')
       }
       push('safety', 'doctorGroupSafety', safetyItems)
@@ -1719,6 +1779,8 @@ window.__ModuleLoader__.load({
     function DoctorReport({ report, t }) {
       const lookup = typeof t === 'function' ? t : (key => key)
       const [copied, setCopied] = useState(false)
+      // A fresh report (another click) must not keep the old "copied" label.
+      useEffect(() => { setCopied(false) }, [report])
       const groups = doctorSections(report, lookup)
       if (groups.length === 0) {
         return h('pre', { className: 'agy-tool-pre' }, doctorLines(report, lookup).join('\n'))
@@ -1819,7 +1881,7 @@ window.__ModuleLoader__.load({
        * fails) after a newer one for the same field must not overwrite the
        * newer status. Different fields never touch each other's status.
        */
-      const runAction = async (field, action) => {
+      const runAction = async (field, action, kind = 'save') => {
         const seq = (seqRef.current[field] ?? 0) + 1
         seqRef.current[field] = seq
         const pendingFade = fadeRef.current[field]
@@ -1827,11 +1889,11 @@ window.__ModuleLoader__.load({
           cancelLater(pendingFade)
           delete fadeRef.current[field]
         }
-        setField(field, { state: 'saving' })
+        setField(field, { state: 'saving', kind })
         try {
           await action()
           if (seqRef.current[field] !== seq) return true
-          setField(field, { state: 'ok' })
+          setField(field, { state: 'ok', kind })
           fadeRef.current[field] = later(() => {
             delete fadeRef.current[field]
             if (seqRef.current[field] === seq) setField(field, undefined)
@@ -1842,7 +1904,7 @@ window.__ModuleLoader__.load({
           const message = typeof error?.message === 'string' && error.message.length > 0
             ? error.message.slice(0, 160)
             : undefined
-          setField(field, { state: 'err', message })
+          setField(field, { state: 'err', kind, message })
           return false
         }
       }
@@ -1862,8 +1924,11 @@ window.__ModuleLoader__.load({
         if (list.length === 0) return undefined
         const failed = list.find(state => state.state === 'err')
         if (failed !== undefined) return failed
-        if (list.some(state => state.state === 'saving')) return { state: 'saving' }
-        return { state: 'ok' }
+        const busy = list.find(state => state.state === 'saving')
+        if (busy !== undefined) return busy
+        // Keep the first state's `kind` so a read-only action's header does not
+        // turn into a "saved" label (review round 1).
+        return list[0]
       }
 
       /** Ask the Host row to re-read `agy models` (moved to the models group header). */
@@ -1871,7 +1936,7 @@ window.__ModuleLoader__.load({
         await runAction('models', async () => {
           const data = await configStore.save({ refreshModels: true })
           if (data !== undefined) setRemote(data)
-        })
+        }, 'models')
       }
 
       /**
@@ -1897,14 +1962,14 @@ window.__ModuleLoader__.load({
       const refreshStats = async () => {
         await runAction('stats', async () => {
           setRemote(await fetchConfig())
-        })
+        }, 'stats')
       }
 
       const runDoctor = async () => {
         setDoctorBusy(true)
         await runAction('doctor', async () => {
           setDoctor(await postDoctor())
-        })
+        }, 'doctor')
         setDoctorBusy(false)
       }
 
@@ -2107,7 +2172,7 @@ window.__ModuleLoader__.load({
                 className: 'agy-btn agy-btn-sm',
                 disabled: statuses.stats?.state === 'saving',
                 onClick: () => { void refreshStats() },
-              }, statuses.stats?.state === 'saving' ? t.t('saving') : t.t('statsRefresh')),
+              }, statuses.stats?.state === 'saving' ? t.t('statsRefreshing') : t.t('statsRefresh')),
             ),
             h(UsageGrid, {
               stats: remote?.stats,
@@ -2421,7 +2486,8 @@ window.__ModuleLoader__.load({
 .agy-close:hover{background:var(--agy-bg-2)}
 .agy-pill,.agy-orch-pill{display:inline-flex;align-items:center;gap:var(--agy-space-1);height:26px;padding:0 9px;border:1px solid var(--agy-border-1);border-radius:var(--agy-radius-pill);background:var(--agy-bg-1);color:var(--agy-text-1);font:inherit;font-size:var(--agy-fs-sm);line-height:1;cursor:pointer;white-space:nowrap}
 .agy-pill{max-width:260px}
-.agy-pill:hover,.agy-pill:disabled{opacity:.6;cursor:default}
+.agy-pill:hover,.agy-orch-pill:hover{background:var(--agy-bg-2)}
+.agy-pill:disabled{opacity:.6;cursor:default}
 .agy-pill-on{border-color:var(--agy-brand-soft-border);background:var(--agy-brand-soft-bg)}
 .agy-pill-off{border-color:var(--agy-border-2);background:transparent;color:var(--agy-text-3)}
 .agy-pill-off:hover{background:var(--agy-bg-2)}
@@ -2598,7 +2664,6 @@ window.__ModuleLoader__.load({
 .agy-orch-empty{display:flex;flex-direction:column;gap:2px;padding:10px 12px;border:1px dashed var(--agy-border-2);border-radius:var(--agy-radius-md);font-size:var(--agy-fs-sm);color:var(--agy-text-2)}
 .agy-orch-foot{display:flex;flex-direction:column;gap:2px;padding-top:10px;border-top:1px solid var(--agy-border-2);font-size:var(--agy-fs-xs);color:var(--agy-text-3)}
 .agy-orch-foot-meta{font-family:var(--agy-mono)}
-.agy-orch-pill:hover{background:var(--agy-bg-2)}
 .agy-orch-glyph{font-size:var(--agy-fs-sm);color:var(--agy-brand)}
 .agy-orch-tab-chip{display:inline-flex;align-items:center;gap:4px;font-size:var(--agy-fs-sm)}
 .agy-orch-settings{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:12px;padding:12px;border:1px solid var(--agy-border-2);border-radius:var(--agy-radius-lg);background:var(--agy-bg-2)}

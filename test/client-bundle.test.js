@@ -3849,6 +3849,11 @@ test('UI-01: raw colours live only in the --agy-* token block and every rule con
   // The dialog and the panel share one repo-policy rule and one pill rule.
   assert.match(rest, /\.agy-quick-repo-policy,\.agy-orch-repo-policy\{/)
   assert.match(rest, /\.agy-pill,\.agy-orch-pill\{/)
+  // Hovering the capsule highlights it; only a disabled pill is dimmed (review round 1).
+  const pillHover = rest.match(/^\.agy-pill:hover[^\n]*\{[^\n]*\}/m)?.[0] ?? ''
+  assert.match(pillHover, /background:var\(--agy-bg-2\)/, 'hover highlights the capsule background')
+  assert.equal(/^\.agy-pill:hover[^\n]*opacity/m.test(rest), false, 'hover never takes the disabled opacity')
+  assert.match(rest, /^\.agy-pill:disabled\{[^}]*opacity:\.6[^}]*cursor:default\}/m)
   // The old per-component duplicates are gone.
   assert.equal(/^\.agy-orch-control\{/m.test(rest), false, '.agy-orch-control folds into the shared button base')
   assert.equal(/^\.agy-orch-copy\{[^}]*background/m.test(rest), false, '.agy-orch-copy takes its surface from the shared ghost variant')
@@ -4063,6 +4068,109 @@ test('UI-03: overlapping writes to one field keep the newest status (last write 
   })
 })
 
+test('UI-03: typing during an in-flight save keeps the newer keystrokes (review round 1)', async () => {
+  const timers = []
+  let nextId = 1
+  const fakeWindow = {
+    setTimeout: (fn, ms) => { const id = nextId++; timers.push({ id, fn, ms, cleared: false }); return id },
+    clearTimeout: (id) => { const timer = timers.find(t => t.id === id); if (timer !== undefined) timer.cleared = true },
+  }
+  const runTimers = () => { for (const timer of timers.splice(0)) if (!timer.cleared) timer.fn() }
+  const writes = []
+  const state = { defaultMaxChildren: 2 }
+  let resolveFirst
+  const form = {
+    getSnapshot: () => ({ value: state, writable: true }),
+    subscribe: () => () => {},
+    set: (field, value) => {
+      writes.push([field, value])
+      if (value === 5) return new Promise((resolve) => { resolveFirst = () => { state[field] = value; resolve() } })
+      state[field] = value
+      return Promise.resolve()
+    },
+  }
+  await withFetchStub(jsonFetch({}), async () => {
+    const { shim, render } = mountSettings({ form, windowExtras: fakeWindow })
+    try {
+      let view = collectTree(render())
+      const field = () => view.inputs.find(n => n.props?.id === 'agy-default-children')
+      field().props.onChange({ target: { value: '5' } })
+      view = collectTree(render())
+      runTimers()
+      await flush(2)
+      assert.deepEqual(writes, [['defaultMaxChildren', 5]])
+      view = collectTree(render())
+      assert.ok(view.statuses.some(t => textOf(t) === 'saving'), 'the write is in flight')
+
+      // The user types a newer value while the first write is still pending.
+      field().props.onChange({ target: { value: '6' } })
+      view = collectTree(render())
+      assert.equal(field().props.value, '6')
+      resolveFirst()
+      await flush()
+      view = collectTree(render())
+      assert.equal(field().props.value, '6', 'the settling save must not wipe the newer draft')
+
+      // The newer value is then debounced and written on its own.
+      runTimers()
+      await flush()
+      assert.deepEqual(writes, [['defaultMaxChildren', 5], ['defaultMaxChildren', 6]])
+      view = collectTree(render())
+      assert.equal(field().props.value, '6')
+      assert.ok(view.statuses.some(t => textOf(t).includes('saved')))
+    } finally {
+      shim.unmountAll()
+    }
+  })
+})
+
+test('UI-03: blur during an in-flight debounced save does not duplicate the write (review round 1)', async () => {
+  const timers = []
+  let nextId = 1
+  const fakeWindow = {
+    setTimeout: (fn, ms) => { const id = nextId++; timers.push({ id, fn, ms, cleared: false }); return id },
+    clearTimeout: (id) => { const timer = timers.find(t => t.id === id); if (timer !== undefined) timer.cleared = true },
+  }
+  const runTimers = () => { for (const timer of timers.splice(0)) if (!timer.cleared) timer.fn() }
+  const writes = []
+  const state = { defaultMaxChildren: 2 }
+  let resolveSave
+  const form = {
+    getSnapshot: () => ({ value: state, writable: true }),
+    subscribe: () => () => {},
+    set: (field, value) => {
+      writes.push([field, value])
+      return new Promise((resolve) => { resolveSave = () => { state[field] = value; resolve() } })
+    },
+  }
+  await withFetchStub(jsonFetch({}), async () => {
+    const { shim, render } = mountSettings({ form, windowExtras: fakeWindow })
+    try {
+      let view = collectTree(render())
+      const field = () => view.inputs.find(n => n.props?.id === 'agy-default-children')
+      field().props.onChange({ target: { value: '5' } })
+      view = collectTree(render())
+      runTimers()
+      await flush(2)
+      assert.deepEqual(writes, [['defaultMaxChildren', 5]])
+      view = collectTree(render())
+
+      // Blurring while the debounced write is in flight must not send it again.
+      field().props.onBlur()
+      await flush(2)
+      assert.deepEqual(writes, [['defaultMaxChildren', 5]], 'the same value is written once')
+
+      resolveSave()
+      await flush()
+      view = collectTree(render())
+      assert.equal(field().props.value, '5')
+      assert.ok(view.statuses.some(t => textOf(t).includes('saved')))
+    } finally {
+      shim.unmountAll()
+    }
+  })
+})
+
 // --- UI-04: usage grid and doctor checklist ---------------------------------
 
 const DOCTOR_CAPABILITIES_16 = {
@@ -4122,6 +4230,17 @@ test('UI-04: doctorSections renders agy 1.5 and 1.6.4 reports as grouped checkli
   assert.equal(cap16.items.find(i => i.id === 'server').status, 'ok')
   assert.match(cap16.items.find(i => i.id === 'server').detail, /Status: active/)
   assert.equal(g16.find(g => g.id === 'models').items[0].detail, '23')
+
+  // An explicit shared server is a warning with advice that matches the state
+  // (not the "unsupported / not detected" advice used when it is absent).
+  const sharedOn = doctorSections({ ...doctorReport16(), safety: { ...DOCTOR_SAFETY, sharedServer: true } }, key => key)
+    .find(g => g.id === 'safety').items.find(i => i.id === 'safety-sharedServer')
+  assert.equal(sharedOn.status, 'warn')
+  assert.equal(sharedOn.advice, 'doctorAdviceSharedServerOn')
+  const sharedOff = doctorSections({ ...doctorReport16(), safety: { ...DOCTOR_SAFETY, sharedServer: false } }, key => key)
+    .find(g => g.id === 'safety').items.find(i => i.id === 'safety-sharedServer')
+  assert.equal(sharedOff.status, 'ok')
+  assert.equal(sharedOff.advice, undefined)
 
   // Signed-out auth is a failure with the login advice; the model catalog warns.
   const signedOut = doctorSections({ ...doctorReport16(), auth: { status: 'signed-out', hint: 'Run agy once in a terminal and finish the Google sign-in.' } }, key => key)
@@ -4189,12 +4308,30 @@ test('UI-04: the plugin page renders the doctor checklist, copies the raw report
         assert.ok(view.texts.some(t => t.includes('doctorAdviceCapability')), 'a warning carries its advice')
         assert.ok(view.texts.some(t => t.includes('doctorGroupVersion')))
         assert.ok(view.texts.some(t => t.includes('doctorGroupSafety')))
+        // Read-only actions use their own verbs, never "saved" (review round 1).
+        const doctorStatuses = view.statuses.map(textOf)
+        assert.ok(doctorStatuses.some(t => t.includes('doctorDone')), 'a finished check says done')
+        const wrongStatuses = view.statuses.filter(n => ['save', 'stats', 'models'].includes(n.props['data-kind'] ?? 'save')).map(textOf)
+        assert.deepEqual(wrongStatuses, [], `a check never claims a save: ${JSON.stringify(doctorStatuses)}`)
 
         // Copy raw report copies the untouched JSON.
         findButton('doctorCopyRaw').props.onClick()
         await flush(2)
         assert.equal(copied.length, 1)
         assert.deepEqual(JSON.parse(copied[0]), report)
+        view = collectTree(render())
+        assert.ok(findButton('doctorCopied'), 'the copy button reports copied')
+
+        // A second report resets the copy label and renders the 1.6.4 checklist.
+        report = doctorReport16()
+        findButton('doctorRun').props.onClick()
+        await flush()
+        view = collectTree(render())
+        // The reset runs in an effect, so the shim needs one more render to see it.
+        view = collectTree(render())
+        assert.ok(findButton('doctorCopyRaw'), 'a fresh report resets the copied label')
+        assert.ok(view.texts.some(t => t.includes('doctorVersion') && t.includes('1.6.4')), 'the second report replaces the first one')
+        assert.ok(view.texts.some(t => t.includes('可用模型数') || t.includes('doctorModels')), 'the 1.6.4 sample renders its model count')
 
         // An old report with no structured fields falls back to the text lines.
         report = { ok: true, flags: { streamJson: true } }
@@ -4205,7 +4342,7 @@ test('UI-04: the plugin page renders the doctor checklist, copies the raw report
         assert.equal(view.doctorItems.length, 0)
         assert.ok(view.classes.some(c => c.includes('agy-tool-pre')), 'falls back to the text <pre>')
         assert.ok(view.texts.some(t => t.includes('auth: unknown')), 'the fallback shows the doctorLines text')
-        assert.equal(posts.filter(p => p.url.includes('/doctor')).length, 2, 'only the two manual clicks called the doctor')
+        assert.equal(posts.filter(p => p.url.includes('/doctor')).length, 3, 'only the three manual clicks called the doctor')
       } finally {
         shim.unmountAll()
       }

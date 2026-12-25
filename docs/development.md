@@ -1,9 +1,9 @@
 # 开发与演进规划 / Development Roadmap（v1.1.0 → v2.0.0）
 
 > 当前已发布版本：`v1.1.2`（2026-12-25 发布到 npm 与 GitHub），`npm test` **423 项通过**  
-> 已实现待发布：`v1.2.0`（UI 优化①：样式基座与插件页信息架构，`UI-01` ~ `UI-04` 全部完成），`npm test` **434 项通过**  
+> 已实现待发布：`v1.2.0`（UI 优化①：样式基座与插件页信息架构，`UI-01` ~ `UI-04` 全部完成），`npm test` **436 项通过**  
 > 下一个目标版本：`v1.2.1`（UI 优化②：编排面板与工具卡）  
-> 最近更新：2026-12-25（完成 `v1.2.0` 的 `UI-01` ~ `UI-04`：`--agy-*` token 基座与组件变体、插件页五组信息架构与内嵌可搜索模型选择、字段级保存反馈/防抖/回滚、用量指标网格与自检分组清单；`npm test` 434 项通过，覆盖率 97.38% 行 / 84.70% 分支 / 92.38% 函数；并在隔离 DSH_HOME 的真实 DSH 0.4.0-alpha.1 + agy 1.6.4 上完成插件页渲染与交互验证（23 个真实模型过滤选择、折叠重载保持、自检 19 项 / 6 组））  
+> 最近更新：2026-12-25（完成 `v1.2.0` 的 `UI-01` ~ `UI-04`：`--agy-*` token 基座与组件变体、插件页五组信息架构与内嵌可搜索模型选择、字段级保存反馈/防抖/回滚、用量指标网格与自检分组清单；`npm test` 436 项通过，覆盖率 97.38% 行 / 84.70% 分支 / 92.38% 函数；并在隔离 DSH_HOME 的真实 DSH 0.4.0-alpha.1 + agy 1.6.4 上完成插件页渲染与交互验证（23 个真实模型过滤选择、折叠重载保持、自检 19 项 / 6 组））  
 > 关联文档：[DETAIL.md](./DETAIL.md)（架构与交互说明）· [VERIFICATION.md](./VERIFICATION.md)（测试与真机验证记录）
 
 ---
@@ -331,7 +331,7 @@ flowchart LR
     2. 按钮 / 徽标 / 胶囊收敛为少量变体（`default` / `primary` / `ghost` / `danger` × `sm` / `md`），severity 与 verdict 配色各只定义一次，合并两套 repo-policy 样式；
     3. `prefers-reduced-motion: reduce` 下关闭脉冲动画、改为静态标记；`forced-colors: active` 下状态不只靠颜色区分（补图标或文字）。
   - 验收：与 `QA-01` 截图对比，除有意调整外无视觉回归；新增静态守卫测试——token 块之外不出现裸十六进制色值；明暗主题下各状态文字对比度满足 WCAG AA。
-  - ✅ v1.2.0：`GLOBAL_STYLE` 头部以 `:root` 定义 40+ 个 `--agy-*` token（文字/背景/边框/品牌/状态前景与底色/圆角/间距/字号/焦点环），宿主 `--dsw-alias-*` 只在 token 块出现；全部规则改为只引用 `--agy-*`，原始十六进制与 rgba 兜底清零（字号 9–14px 阶梯化、圆角 4–14px 归并）。按钮收敛为 `.agy-btn` 基座 + `primary` / `ghost` / `danger` × `sm` / `md` 变体，`.agy-orch-control`、`.agy-tool-abort`、`.agy-orch-copy` 折叠进共享基座；`.agy-pill` 与 `.agy-orch-pill`、两套 repo-policy、tool card 与编排面板的 severity / verdict 配色各合并为一条分组规则。新增 `prefers-reduced-motion: reduce`（作用域限于 `agy-*` 元素，关闭脉冲与过渡）与 `forced-colors: active`（系统高亮描边/边框 + 现有 ✓/⚠/✗ 文本与图标）两块。兜底色的明暗对比度按 WCAG AA 重新校准（如浅色 text-3 `#676e7d`、brand `#1d6ab0/#6cb6f0`、success `#167747`、warning `#a64c08`、danger `#a3211b`）。回归：`client-bundle` 新增 3 项——token 边界守卫（token 块外无 hex/rgb/host token、引用 token 都有定义、变体与合并规则存在）、AA 对比度（15 组前景/背景 × 明暗 + 主按钮）、动效与强制配色块。
+  - ✅ v1.2.0：`GLOBAL_STYLE` 头部以 `:root` 定义 40+ 个 `--agy-*` token（文字/背景/边框/品牌/状态前景与底色/圆角/间距/字号/焦点环），宿主 `--dsw-alias-*` 只在 token 块出现；全部规则改为只引用 `--agy-*`，原始十六进制与 rgba 兜底清零（字号 9–14px 阶梯化、圆角 4–14px 归并）。按钮收敛为 `.agy-btn` 基座 + `primary` / `ghost` / `danger` × `sm` / `md` 变体，`.agy-orch-control`、`.agy-tool-abort`、`.agy-orch-copy` 折叠进共享基座；`.agy-pill` 与 `.agy-orch-pill`、两套 repo-policy、tool card 与编排面板的 severity / verdict 配色各合并为一条分组规则。新增 `prefers-reduced-motion: reduce`（作用域限于 `agy-*` 元素，关闭脉冲与过渡）与 `forced-colors: active`（系统高亮描边/边框 + 现有 ✓/⚠/✗ 文本与图标）两块。兜底色的明暗对比度按 WCAG AA 重新校准（如浅色 text-3 `#676e7d`、brand `#1d6ab0/#6cb6f0`、success `#167747`、warning `#a64c08`、danger `#a3211b`）。回归：`client-bundle` 新增 3 项——token 边界守卫（token 块外无 hex/rgb/host token、引用 token 都有定义、变体与合并规则存在、胶囊 hover 不继承 disabled 样式）、AA 对比度（15 组前景/背景 × 明暗 + 主按钮）、动效与强制配色块。
 
 - [x] **UI-02：插件页信息架构重组**
   - 现状：[SettingsCard](../client.js#L859-L1184) 自上而下平铺约 12 个区块（三档模型、场景、子代理、行为、默认启用、预检、评审策略、保存状态、用量、自检、模型目录），既不分组也不能折叠；模型目录 chip 在页面最底部，要先聚焦某一档的输入框再滚到底部点选（隐式 `focusedTier` 耦合）；「刷新模型列表」按钮和保存状态挤在页面中部。
@@ -346,14 +346,14 @@ flowchart LR
   - 现状：全页只有一个 `note`（已保存 / 保存失败），离被修改的字段很远；子代理数字输入框 `onChange` 每按一次键就 `form.set` 一次，每次都会触发一次 DSH profile 重组；保存失败后输入框仍显示未生效的新值。
   - 方案：保存状态下沉到字段 / 分组（保存中 → ✓ 已保存 → 数秒后淡出；失败就地显示原因并回滚为已生效值）；数字与文本输入改为失焦、回车或短防抖后提交，越界值在本地即时提示、不发请求；同一字段的并发保存以最后一次为准。
   - 验收：连续键入 `12` 只产生一次写入；模拟写入失败时字段回滚并就地报错；不同字段的保存状态互不干扰。
-  - ✅ v1.2.0：移除页面级 `saving`/`note`，改为每字段 `FieldStatus`（`saving` → `✓ saved` → 4 秒后淡出；`err` 带错误原因）与分组标题聚合状态；`runAction` 以每字段序号做 last-write-wins，过期成功/失败不会覆盖较新状态。新增 `NumberInput` / `TextInputField` / `useDebouncedScheduler`：数字与文本在失焦、回车或 450ms 静默后提交（模型框只在失焦/回车/点选时提交，避免把未输完的 id 写进配置）；越界整数即时显示 `numberRangeHint` 并 `aria-invalid`，不发请求，失焦回滚；`form.set` 失败时清空草稿回到快照中的已生效值。回归：`client-bundle` 新增 3 项——连续键入 1→12 仅一次写入 + 越界本地拦截 + 失焦回滚、失败字段就地报错回滚而另一字段保持成功、同字段重叠写入以最后一次为准（旧请求随后失败被忽略）。
+  - ✅ v1.2.0：移除页面级 `saving`/`note`，改为每字段 `FieldStatus`（`saving` → `✓ saved` → 4 秒后淡出；`err` 带错误原因）与分组标题聚合状态；`runAction` 以每字段序号做 last-write-wins，过期成功/失败不会覆盖较新状态。新增 `NumberInput` / `TextInputField` / `useDebouncedScheduler`：数字与文本在失焦、回车或 450ms 静默后提交（模型框只在失焦/回车/点选时提交，避免把未输完的 id 写进配置）；越界整数即时显示 `numberRangeHint` 并 `aria-invalid`，不发请求，失焦回滚；`form.set` 失败时清空草稿回到快照中的已生效值。回归：`client-bundle` 新增 5 项——连续键入 1→12 仅一次写入 + 越界本地拦截 + 失焦回滚、失败字段就地报错回滚而另一字段保持成功、同字段重叠写入以最后一次为准（旧请求随后失败被忽略）、保存进行中继续输入的新草稿不被回写清除、防抖写入在途时失焦不重复提交同一值。
 
 - [x] **UI-04：用量统计与自检结果可视化**
   - 现状：用量是一整行 `今日: … | 近 7 天: …` 的拼接字符串；自检结果是 `doctorLines` 输出的 `<pre>` 纯文本。
   - 方案：用量改为「今日 / 近 7 天」两列小指标网格（调用、输入、输出、思考、缓存命中率），超过软上限的指标标黄；自检改为分组清单（版本 / 登录 / 模型目录 / 能力矩阵 / 安全与合规水位），每项 ✓ / ⚠ / ✗ 附一句处置建议，直接消费 `UX-07` 的能力与水位字段，并保留「复制原始报告」。仍然只在用户点击时执行，不加后台刷新。
   - 依赖：`UX-07`。
   - 验收：模拟 `agy 1.5` 与 `agy 1.6.4` 的自检样本都能正确渲染；字段缺失时回落为文本行而不报错；没有任何后台请求。
-  - ✅ v1.2.0：`UsageGrid` 将今日 / 近 7 天改为两列 × 五指标（调用、输入、输出、思考、缓存命中率），调用数与输入+输出+思考超过 `softCallLimit` / `softTokenLimit`（0=关闭，与成本护栏同口径）的指标 `data-over="true"` 标黄并显示软预算告警；概览组显示今日用量摘要。新增 `doctorSections` + `DoctorReport`：按版本 / 登录 / 模型目录 / 能力矩阵 / 安全与合规水位（另有运行环境：暴露工具、状态文件、仓库配置）分组，每项 ✓/⚠/✗ + 详情 + 处置建议，直接消费 `report.capabilities` / `report.safety` / `report.server`（含 `server.error` 兜底）；结构化字段全缺时回落为 `doctorLines` 的 `<pre>` 文本；保留「复制原始报告」（复制未修改的 JSON）。插件页与 `/agy` 弹窗共用该组件，仍只在点击时请求。回归：`client-bundle` 新增 2 项——1.5 / 1.6.4 / 未登录 / 缺失字段的 `doctorSections` 纯函数断言，以及页面渲染（两列十项指标与标黄、点击前零 doctor 请求、分组清单与建议、复制原始 JSON、旧报告回落文本、两次点击仅两次 doctor 请求）。
+  - ✅ v1.2.0：`UsageGrid` 将今日 / 近 7 天改为两列 × 五指标（调用、输入、输出、思考、缓存命中率），调用数与输入+输出+思考超过 `softCallLimit` / `softTokenLimit`（0=关闭，与成本护栏同口径）的指标 `data-over="true"` 标黄并显示软预算告警；概览组显示今日用量摘要。新增 `doctorSections` + `DoctorReport`：按版本 / 登录 / 模型目录 / 能力矩阵 / 安全与合规水位（另有运行环境：暴露工具、状态文件、仓库配置）分组，每项 ✓/⚠/✗ + 详情 + 处置建议，直接消费 `report.capabilities` / `report.safety` / `report.server`（含 `server.error` 兜底）；结构化字段全缺时回落为 `doctorLines` 的 `<pre>` 文本；保留「复制原始报告」（复制未修改的 JSON），新报告到达时重置「已复制」；只读动作使用各自的动词（自检：运行中/已完成/自检失败；用量：刷新中/已刷新/刷新失败；模型：读取中/已读取/读取失败），不再显示「已保存」。插件页与 `/agy` 弹窗共用该组件，仍只在点击时请求。回归：`client-bundle` 新增 2 项——1.5 / 1.6.4 / 未登录 / 缺失字段 / sharedServer 开与关的 `doctorSections` 纯函数断言，以及页面渲染（两列十项指标与标黄、点击前零 doctor 请求、分组清单与建议、只读动作不显示 saved、复制原始 JSON 与新报告重置、旧报告回落文本、三次点击仅三次 doctor 请求）。
 
 #### v1.2.1 — 编排面板与工具卡
 
