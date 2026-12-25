@@ -241,7 +241,7 @@ config-runtime.js（Host 配置行）┘                 │
 - 自适应快审默认关闭，且只作用于首轮、无显式模型选择、无附件、未裁剪的文档/极小改动。
 - 成本上限是软提醒，不拦截调用；累计统计基于本机状态文件，清掉文件即清零。
 - 编排面板平时只是视图，不参与闸门判定；中止、重置会话、放行与重置轮次四个控制仅由用户点击触发，模型没有工具入口。它的记录随 Host 重启清空，之后由会话日志还原的那部分会标明来源。
-- 面板（v1.2.1）：吸顶摘要头展示运行态、闸门一句话、成本告警与本任务用量；八节可折叠（`localStorage['dsh-agy-mode:orch-panel-fold:v1']`）并带计数，调用默认最近 8 条 / 步骤最近 12 条（运行中与失败始终可见）；闸门卡片给出下一步提示、`gate.dirs` 按目录展开（快照加法字段：`{ dir, state, rounds, unresolved }`，`snapshotGate` 仅对带非空目录 Map 的运行时闸门输出，旧 / 派生闸门省略，最多 32 行，按 fail → stale → dirty → clean 排序），放行为危险按钮且必须填写原因并二次确认；评审 finding 按严重度分组、可按 new / persisted 筛选、轮次为判定配色时间线、长文本两行截断可展开、宿主提供打开文件服务时 `file:line` 可点；工具卡结束态头部给出判定 + 严重度计数 + 耗时 / tokens（仅使用 block 实际携带的字段），失败卡先给 `classifyToolError` 的分类提示与建议并把原始 stderr 收进折叠区，运行中活动行限高；面板加载 / 空 / 未启用 / 不可用 / 轮询失败统一走 `StatusView`（骨架占位、`data-state`），轮询失败显示倒计时与「立即重试」（`refresh` 只发一次完整请求并清除错误态），hub 数据加法 `error` / `retryAt`。
+- 面板（v1.2.2）：`.agy-orch` 为容器查询上下文（`container-type:inline-size`），480 / 360 / 280px 三档 `@container` 规则与基础 flex 换行回退；长模型 ID / 路径用 `middleEllipsis` 中间省略并在 `title` 给全文。面板（v1.2.1）：吸顶摘要头展示运行态、闸门一句话、成本告警与本任务用量；八节可折叠（`localStorage['dsh-agy-mode:orch-panel-fold:v1']`）并带计数，调用默认最近 8 条 / 步骤最近 12 条（运行中与失败始终可见）；闸门卡片给出下一步提示、`gate.dirs` 按目录展开（快照加法字段：`{ dir, state, rounds, unresolved }`，`snapshotGate` 仅对带非空目录 Map 的运行时闸门输出，旧 / 派生闸门省略，最多 32 行，按 fail → stale → dirty → clean 排序），放行为危险按钮且必须填写原因并二次确认；评审 finding 按严重度分组、可按 new / persisted 筛选、轮次为判定配色时间线、长文本两行截断可展开、宿主提供打开文件服务时 `file:line` 可点；工具卡结束态头部给出判定 + 严重度计数 + 耗时 / tokens（仅使用 block 实际携带的字段），失败卡先给 `classifyToolError` 的分类提示与建议并把原始 stderr 收进折叠区，运行中活动行限高；面板加载 / 空 / 未启用 / 不可用 / 轮询失败统一走 `StatusView`（骨架占位、`data-state`），轮询失败显示倒计时与「立即重试」（`refresh` 只发一次完整请求并清除错误态），hub 数据加法 `error` / `retryAt`。
 - 编排页按会话激活态显隐，不绑定宿主预设：关闭协同且无历史数据时提示未启用并关闭；有历史时保留可读；切换宿主预设不会误判失效。
 - 未开启反重力协同的会话零侵入：不注入提示词、不执行 git/fs 采样、不写基线、不拦收尾与子代理、不抢打断，`agy_*` 工具隐藏（旧宿主无按会话隐藏 API 时由守卫拒绝）。
 
@@ -262,6 +262,12 @@ config-runtime.js（Host 配置行）┘                 │
 `agy_consult` 传 `mode: "review"` 时走 `review` 档（早期版本会掉进 `plan`，等于忽略了单独配置的审核路由），但仍以 `agy_consult` 这个工具名记录。
 
 这些字段是 `volatile` 的，所以保存后修改下一次调用就生效，不必等到下个会话。优先级从高到低：调用自带的 `model`/`effort` 参数、本任务的 `agy_routes` 选择、插件页、内置默认。启动策略文本与快捷配置胶囊读的是同一份解析结果，因此三处永远一致。
+
+## 入口与快捷配置（v1.2.2）
+
+- **胶囊**（`QuickConfigPill`，首页 hero 与会话标题栏共用）：激活态可叠加会话覆盖 / 运行中 / 闸门待处理三种指示点；`title` / `aria-label` 汇总三档模型（含强度与关闭态）、激活来源、闸门一句话与状态摘要；两处都用 `shortModel` 与同一组 `[data-placement]` 截断 CSS。状态通过 `useOrchestrationSnapshot(sessionId, false)` 被动读取共享快照通道，胶囊本身不发起轮询（请求数与改版前一致）；运行中 / 闸门状态来自面板或运行中工具卡已维持的通道缓存。`◈ 编排` 入口（`OrchestrationEntryButton`）读取同一缓存，未解决数 > 0 时显示数字徽标。
+- **快捷配置弹窗**（`QuickConfigDialogHost`）：保存作用域为显式分段选择（本会话 / 全局默认；空白会话仅全局）；本会话 payload 保持 `scope:'session', alsoSaveDefault:false`，全局为 `scope:'global', alsoSaveDefault:true` 且包含 `activation`；`sessionActive` 仅在开关变化时发送。场景卡片只把 `model` / `effort` 写入 draft（不重开已关闭档位），卡片与底部「保存将改动」预览都按 draft 与当前生效值的差异计算；底部吸附栏在 dirty 时显示「未保存的修改」，关闭按钮 / 遮罩 / Esc 改为显示「继续编辑 / 放弃修改」确认（`role="alert"`）；`aria-labelledby="agy-quick-title"` 等钩子为 `UX-05` 预留。
+- **`/agy` 菜单**：开关（`__toggle_active__` 置顶，附重置会话 / 打开编排面板）→ 场景 → 三档模型（分组标题与每行描述带当前 `model · effort · 来源`）→ 子代理 → 诊断与配置；未开启时不可用项保留并显示原因，选中为 no-op。
 
 ## 插件页可编辑的配置
 

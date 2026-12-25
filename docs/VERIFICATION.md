@@ -189,6 +189,39 @@
 - **编辑器状态不进提示词。** `.idea/workspace.xml` 不出现在 diff、改动文件列表或省略列表里；旁边未跟踪的源码文件会出现，提示词只报一个被跳过路径的数量。
 - **补丁形状。** `cordis.patch.yml` 用 loader 的 `js` 标签可解析：两条 insert（`agy-planner-config`、`preset-agy`）、24 个子行、`name` 仍是字面量字符串、4 个 `!!js` 子表达式保留。
 
+### v1.2.2
+
+入口、快捷配置、窄屏适配与视觉基线刷新（`UI-10` ~ `UI-14` 全部完成；仅呈现层改动 + 测试/文档，不改闸门判定、运行时语义与配置字段）。`npm test` **484 项通过**（v1.2.1 为 458 项，本轮新增 26 项：`test/capsule-v122.test.js` 6 项、`test/quick-dialog-v122.test.js` 10 项、`test/agy-menu-narrow-v122.test.js` 8 项，以及 `test/ui-baseline-v122.test.js` 2 项基线文档守卫；`client-bundle.test.js` 的 `/agy` 旧断言按 UI-12 更新）。`npm run test:coverage` 通过（10 个核心模块：行 97.41% / 分支 85.01% / 函数 92.42%，门槛 90 / 80 / 85）；`npm run check:client` 与 `npm run check:patch` 通过。验证环境：macOS arm64、Node `v22.23.1`、DSH `0.4.0-alpha.1`。本轮由两个子代理（继承父模型、max 推理）分别实现 `UI-11` 与 `UI-12` / `UI-13`，主代理实现 `UI-10` / `UI-14` 并整合。
+
+- **UI-10 胶囊与入口状态。** `QuickConfigPill` 以 `useOrchestrationSnapshot(sessionId, false)` 被动复用共享快照通道：胶囊本身不启动任何轮询（测试断言仅挂载胶囊时 `/orchestration` 请求数为 0，与改版前一致），当面板或运行中工具卡让同一通道存活时读取缓存状态。激活态可叠加三种指示点：会话覆盖（`data-kind="override"`）、运行中（`agy-pill-dot-live`，脉冲，reduced-motion 下静止）、闸门待处理（`agy-pill-dot-gate`）；`title` / `aria-label` 汇总三档模型（含强度与关闭态）、激活来源、闸门一句话（无快照时「暂无闸门记录」）与状态摘要。`◈ 编排` 入口读取同一缓存快照，未解决数 > 0 时显示 `.agy-orch-entry-count` 数字徽标并把本地化计数写入标题，带 `data-gate="pending|none"`。首页与标题栏胶囊共用 `shortModel` 与 `[data-placement]` 统一截断 CSS；未开启会话仍是灰态胶囊且不显示状态点。回归：`capsule-v122.test.js` 6 项。
+- **UI-11 快捷配置弹窗重排（子代理 quick-dialog）。** 顶部为作用域分段选择（`.agy-scope-option`，`data-scope="session|global"`、`aria-pressed`；空白会话禁用本会话、仅全局）、「本会话开启反重力协同」开关、激活来源与恢复跟随默认按钮；全局默认策略仅全局作用域可编辑。payload 保持：本会话 `scope:'session', alsoSaveDefault:false`（不含 activation）；全局 `scope:'global', alsoSaveDefault:true` + `activation`；`sessionActive` 仅在开关变化时发送。一键场景改为 `.agy-scene-card` 卡片（`data-preset`、`aria-pressed`），点选只把 `model` / `effort` 写入 draft（`sceneTierPayload`，不动 enabled 标志）；卡片预览与底部 `.agy-quick-save-preview` 都由 draft 对 `state.effective.tiers` 的差异计算，无差异显示「无改动」。底部 `.agy-quick-foot` 吸附（`position:sticky`），dirty 时显示 `.agy-quick-dirty`「未保存的修改」；× / 遮罩 / Esc 在 dirty 时改为显示 `.agy-quick-confirm`（`role="alert"`）与「继续编辑 / 放弃修改」，再次 Esc 取消确认；`role="dialog" aria-modal="true" aria-labelledby="agy-quick-title"` 等 UX-05 结构钩子就位。回归：`quick-dialog-v122.test.js` 10 项。
+- **UI-12 `/agy` 命令菜单分组与当前值（子代理 agy-menu-narrow）。** `options()` 改为五组：开关（`__toggle_active__` 永远第一行，附 `__reset_session__` 与 `__open_panel__`）→ 场景 → 三档模型（每档一个分组，分组标题与每行 detail 都带当前生效值 `model · effort · 来源`；来源按 effectiveTier 语义判断会话覆盖 / 默认 / CLI 默认，含 review→plan 回退与显式空串截断；仅当前模型行 `active: true`）→ 子代理（当前 allow/并发/深度/来源）→ 诊断与配置（自检、完整配置）。未开启时会话开关之外的行仍保留并在 detail 前加「需先开启本会话反重力协同」原因；对这些行的 `onSelect` 为安全 no-op，`__toggle_active__` / `__doctor__` / `__open_dialog__` 仍可用（`__reset_session__` 保持可用以清除覆盖）。新增 13 个 zh/en key 对齐。回归：`agy-menu-narrow-v122.test.js` 8 项（激活结构/当前值、来源计算、未开启原因与 no-op、zh/en 对齐、onSelect payload 不变等）；旧 `client-bundle` 的 `/agy` 断言更新为未开启行仍存在且带原因、选中不写入。
+- **UI-13 窄侧栏与中英文排版（子代理 agy-menu-narrow）。** `.agy-orch` 声明 `container-type:inline-size; container-name:agy-orch`；新增 `@container agy-orch (max-width: 480px / 360px / 280px)` 三档规则，调整摘要行、席位行、调用行、闸门控制 / 原因输入、目录行、小节标题等的换行与间距；基础规则加 `flex-wrap:wrap` / `min-width:0` / `overflow-wrap:anywhere` 作为不支持容器查询时的回退。新增 `middleEllipsis(text, max)`（保留头尾、中间省略，不超 max）并用于席位模型（28）、调用模型 + 强度（32）、闸门目录路径（36），元素 `title` 保留全文。回归：`agy-menu-narrow-v122.test.js` 含 `middleEllipsis` 边界、席位/调用/目录渲染文本缩短且 title 全文、静态 CSS 断言；真实 DSH 插件页窄视口 1100px 截图无溢出。
+- **UI-14 视觉基线与渲染守卫（主代理）。** `docs/VERIFICATION.md` 新增「1.2.x UI 基线」小节（见下）；`review/v1.2.2-qa/` 归档 10 张真实 DSH `0.4.0-alpha.1` + 真实 Chromium 截图（gitignore，不进包）。渲染回归断言分布在 `capsule-v122.test.js`、`quick-dialog-v122.test.js`、`agy-menu-narrow-v122.test.js`、`panel-v121.test.js` 与既有 `client-bundle.test.js`；`test/ui-baseline-v122.test.js` 2 项守卫基线小节、截图清单与 release:check 顺序。zh/en key 对齐与 token 守卫由 `npm test` 内测试守护，并随 `scripts/release.sh` 的 `npm test` + `check:client` 在 `release:check` 中执行（删掉一个英文 key 或写入裸色值都会让 `npm test` 变红）。**未覆盖**：Standard / PTC / Creator / Minimal 会话内界面（编排面板折叠 / 筛选 / 闸门各状态、工具卡 verdict / 报错、会话内快捷弹窗）的真实宿主截图——隔离 DSH_HOME 未登录模型、无法建立会话与 agy 运行；这些状态以渲染断言覆盖，并在基线小节中如实标注。
+
+### 1.2.x UI 基线
+
+**环境。** macOS arm64、DSH `0.4.0-alpha.1`、隔离 `DSH_HOME=/tmp/v122-home2`、`npm pack` 打出的 `dsh-agy-mode-1.2.1.tgz`（发布前版本号仍为 1.2.1，内容为本轮改动）经 `dsh plugin --profile web add` 安装，`dsh --profile web --no-open --port 0 --host 127.0.0.1` 启动；由 Tabbit 浏览器的真实 Chromium 打开并操作，中文界面、暗色主题（浅色为 DOM 级 `color-scheme` 切换）。截图归档于 `.gitignore` 忽略的 `review/v1.2.2-qa/`（不进仓库与 npm 包），作为 `ENG-01` 结构拆分后的回归对照基准。
+
+| # | 状态 / 界面 | 状态 | 截图 / 证据 |
+|---|---|---|---|
+| 1 | 首页胶囊未开启（灰态、无状态点） | ✅ | `01-home-capsule-off.png`；`capsule-v122.test.js` |
+| 2 | `/agy` 命令建议与未开启菜单（五组、原因行、当前值） | ✅ | `02-agy-command-suggest.png`、`03-agy-menu-inactive.png`（真实 DSH 77 行：场景 / 三档模型 / 「需先开启本会话反重力协同 · 当前：…」） |
+| 3 | 首页胶囊已开启（`shortModel` 截断、悬停提示汇总） | ✅ | `04-home-capsule-on.png`；title 实测含三档模型 / 激活来源 / 质量闸门 |
+| 4 | `/agy` 已开启菜单（开关置顶、场景、当前值、子代理、诊断） | ✅ | `05-agy-menu-active.png` |
+| 5 | 快捷配置弹窗：作用域分段、场景卡片预览、吸附保存栏 | ✅ | `06-quick-dialog.png`（空白会话仅全局；选「严格把关」后 `.agy-quick-save-preview` 显示三档改动，实际写入一致） |
+| 6 | 快捷配置弹窗：未保存修改 + Esc 关闭确认 | ✅ | `07-quick-dialog-unsaved-confirm.png`（「未保存的修改」→ Esc → 「有未保存的修改，确定关闭？」+ 继续编辑 / 放弃修改，弹窗保持打开） |
+| 7 | 插件页（五组折叠、模型选择器、用量 / 自检入口）暗色中文 | ✅ | `08-plugin-page.png` |
+| 8 | 插件页浅色方案（组件 token `light-dark()` 解析） | ✅ | `09-plugin-page-light-scheme.png`（DOM 级切换 `color-scheme`；宿主 chrome 未切主题） |
+| 9 | 插件页窄视口 1100px（换行 / 不溢出） | ✅ | `10-plugin-page-narrow.png` |
+| 10 | 运行中 / 闸门待处理 / 会话覆盖指示点叠加、`◈ 编排` 未解决计数 | ✅（渲染断言） | `capsule-v122.test.js`（隔离 DSH_HOME 无模型登录，无法在真实宿主触发 agy 运行与闸门状态） |
+| 11 | 编排面板折叠 / 筛选 / 闸门各状态 / 窄侧栏（280 / 360 / 480） | ✅（渲染 + CSS 断言） | `panel-v121.test.js`、`agy-menu-narrow-v122.test.js` 静态容器查询与回退断言；真实宿主截图受限于无会话登录 |
+| 12 | 工具卡 verdict（pass / notes / fail / partial / stale）与报错分类 | ✅（渲染断言） | `client-bundle.test.js` UI-08 测试 |
+| 13 | 英文界面真实截图 | ⚠ 未做真机截图 | 由 zh/en key 对齐测试与各新测试的 en 字典渲染断言覆盖 |
+| 14 | Standard / PTC / Creator / Minimal 四模式会话内界面重截 | ⚠ 未做真机截图 | 隔离 DSH_HOME 未登录模型、无法建立会话；会话内组件由第 10–12 项渲染断言覆盖 |
+
+**结论。** 可在无模型登录的隔离宿主中到达的界面（插件页、首页胶囊、`/agy` 菜单、空白会话的快捷配置弹窗）已用真实 DSH + 真实 Chromium 重新截图并完成关键交互（启用胶囊、打开菜单、选场景预览、触发未保存确认、放弃修改、暗/浅与窄视口）；需要真实会话 / agy 额度的会话内界面以渲染结构与 CSS 断言作为回归守卫。`ENG-01` 拆分后应先复核本表第 1–9 项截图，再用测试套件回归第 10–12 项。
+
 ### v1.2.1
 
 编排面板与工具卡（`UI-05` ~ `UI-09` 全部完成；仅呈现层改动 + 快照加法只读字段 `gate.dirs`，不改闸门判定、运行时语义与配置字段）。`npm test` **458 项通过**（v1.2.0 为 436 项，本轮新增 22 项：`test/panel-v121.test.js` 9 项、`test/client-bundle.test.js` 末尾追加 8 项、`test/orchestration-store.test.js` / `test/orchestration-snapshot.test.js` 5 项）。`npm run test:coverage` 通过（10 个核心模块：行 97.41% / 分支 85.01% / 函数 92.42%，门槛 90 / 80 / 85）；`npm run check:client` 与 `npm run check:patch` 通过。验证环境：macOS arm64、Node `v22.23.1`。本轮由两个子代理（继承父模型、max 推理）分别实现 `gate.dirs` 快照层与 `UI-08` / `UI-09`，主代理实现 `UI-05` ~ `UI-07` 并整合。

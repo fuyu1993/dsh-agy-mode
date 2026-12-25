@@ -175,7 +175,7 @@ window.__ModuleLoader__.load({
       activationHint: '只决定没有单独开关的会话是否默认开启；任意模式下的会话都可以通过胶囊或 /agy 单独开关。',
       activationGlobal: '全局默认：新会话自动开启',
       activationPresets: '按宿主预设默认开启（每行一个，如 standard、ptc）',
-      activationScopeHint: '会话内保存时需勾选「同时存为全局默认」，或直接在空白会话 / 插件页保存。',
+      activationScopeHint: '全局默认当前只读；把「保存作用域」切到「全局默认」后再编辑。',
       activeSourceSession: '本会话单独设置',
       activeSourceLegacy: '旧版反重力预设会话（兼容开启）',
       activeSourcePreset: '按宿主预设默认开启',
@@ -184,8 +184,8 @@ window.__ModuleLoader__.load({
       quickSubagentsOff: '禁子代理',
       quickDefaultBadge: '默认',
       quickSessionBadge: '本会话',
-      quickScopeSession: '仅本次会话生效',
-      quickScopeGlobal: '保存为全局默认',
+      quickScopeSession: '本会话',
+      quickScopeGlobal: '全局默认',
       quickAlsoDefault: '同时存为全局默认',
       quickResetSession: '恢复全局默认',
       presetFrugal: '快速省钱',
@@ -461,8 +461,35 @@ window.__ModuleLoader__.load({
       toolErrorGenericHint: '这次 agy 调用失败了。',
       toolErrorGenericAdvice: '展开下方原始输出查看详情；确认 CLI 可用且已登录后再重试。',
       // v1.2.2 capsule/entry keys (UI-10)
+      pillGateNone: '暂无闸门记录',
+      pillGatePending: '闸门待处理',
+      pillStateOverride: '会话覆盖',
+      pillStatus: '状态',
+      orchEntryUnresolved: '{count} 项未解决',
       // v1.2.2 quick dialog keys (UI-11)
+      quickScopeTitle: '保存作用域',
+      quickScopeHint: '「本会话」只写当前会话的覆盖；「全局默认」影响所有跟随默认的会话。',
+      quickScopeBlankHint: '空白会话还没有会话级配置，只能保存为全局默认。',
+      quickSaveChanges: '保存将改动',
+      quickNoChanges: '无改动',
+      quickDirty: '未保存的修改',
+      quickDiscardConfirm: '有未保存的修改，确定关闭？',
+      quickDiscard: '放弃修改',
+      quickKeepEditing: '继续编辑',
       // v1.2.2 command/narrow keys (UI-12/13)
+      cmdGroupSwitch: '开关',
+      cmdGroupScenes: '场景',
+      cmdGroupSubagents: '子代理',
+      cmdGroupDiagnostics: '诊断与配置',
+      cmdSceneDetail: '只改三档模型与强度，不动开关',
+      cmdResetSessionDetail: '清除本会话的模型与预算覆盖',
+      cmdGroupTier: '{tier}：{model} · {effort} · {source}',
+      cmdCurrent: '当前：{model} · {effort} · {source}',
+      cmdSourceSession: '会话覆盖',
+      cmdInactiveReason: '需先开启本会话反重力协同',
+      cmdSubagentsAllow: '允许',
+      cmdSubagentsDeny: '禁止',
+      cmdSubagentsDetail: '{state} · 并发 {children} · 深度 {depth} · {source}',
       groupOverview: '状态概览',
       groupOverviewHint: '激活来源、自检摘要与今日用量',
       groupModels: '模型与场景',
@@ -577,7 +604,7 @@ window.__ModuleLoader__.load({
       activationHint: 'Only decides whether sessions without an explicit switch start enabled; any mode can still toggle it per session from the capsule or /agy.',
       activationGlobal: 'Global default: new sessions start enabled',
       activationPresets: 'Default on for host presets (one per line, e.g. standard, ptc)',
-      activationScopeHint: 'Saved inside a session, tick "Also save as global default" (or save from a blank session / the Plugins page).',
+      activationScopeHint: 'Global defaults are read-only right now; switch the save scope to “Global defaults” to edit them.',
       activeSourceSession: 'Session switch',
       activeSourceLegacy: 'Legacy agy preset session',
       activeSourcePreset: 'Preset default',
@@ -586,7 +613,7 @@ window.__ModuleLoader__.load({
       quickSubagentsOff: 'no subagents',
       quickDefaultBadge: 'default',
       quickSessionBadge: 'session',
-      quickScopeSession: 'This session only',
+      quickScopeSession: 'This session',
       quickScopeGlobal: 'Global defaults',
       quickAlsoDefault: 'Also save as global default',
       quickResetSession: 'Reset to defaults',
@@ -863,8 +890,35 @@ window.__ModuleLoader__.load({
       toolErrorGenericHint: 'This agy call failed.',
       toolErrorGenericAdvice: 'Expand the raw output below for details; check that the CLI is available and signed in, then retry.',
       // v1.2.2 capsule/entry keys (UI-10)
+      pillGateNone: 'no gate yet',
+      pillGatePending: 'gate pending',
+      pillStateOverride: 'session override',
+      pillStatus: 'Status',
+      orchEntryUnresolved: '{count} unresolved',
       // v1.2.2 quick dialog keys (UI-11)
+      quickScopeTitle: 'Save scope',
+      quickScopeHint: '“This session” writes only this session’s override; “Global defaults” affects every session that follows the defaults.',
+      quickScopeBlankHint: 'A blank session has no session-level config yet, so it can only save global defaults.',
+      quickSaveChanges: 'Changes on save',
+      quickNoChanges: 'No changes',
+      quickDirty: 'Unsaved changes',
+      quickDiscardConfirm: 'You have unsaved changes. Close anyway?',
+      quickDiscard: 'Discard changes',
+      quickKeepEditing: 'Keep editing',
       // v1.2.2 command/narrow keys (UI-12/13)
+      cmdGroupSwitch: 'Switch',
+      cmdGroupScenes: 'Scenes',
+      cmdGroupSubagents: 'Subagents',
+      cmdGroupDiagnostics: 'Diagnostics & config',
+      cmdSceneDetail: 'Changes the three tier routes only, not switches',
+      cmdResetSessionDetail: 'Clear this session’s model and budget overrides',
+      cmdGroupTier: '{tier}: {model} · {effort} · {source}',
+      cmdCurrent: 'Current: {model} · {effort} · {source}',
+      cmdSourceSession: 'session override',
+      cmdInactiveReason: 'Enable Antigravity collaboration for this session first',
+      cmdSubagentsAllow: 'allowed',
+      cmdSubagentsDeny: 'denied',
+      cmdSubagentsDetail: '{state} · concurrent {children} · depth {depth} · {source}',
       groupOverview: 'Overview',
       groupOverviewHint: 'Activation source, check summary and today’s usage',
       groupModels: 'Models & scenes',
@@ -2941,8 +2995,110 @@ window.__ModuleLoader__.load({
 .agy-skeleton-bar[data-span="2"]{width:82%}
 .agy-skeleton-bar[data-span="3"]{width:56%}
 /* v1.2.2 capsule/entry styles (UI-10) */
+.agy-pill-dots{display:inline-flex;align-items:center;gap:3px;flex:none}
+.agy-pill-dot[data-kind="override"]{background:var(--agy-brand)}
+.agy-pill-dot-live{background:var(--agy-success-fg);animation:agy-pulse 1.4s ease-in-out infinite}
+.agy-pill-dot-gate{background:var(--agy-warning-fg)}
+.agy-pill[data-live="true"]{border-color:color-mix(in srgb,var(--agy-success-fg) 40%,var(--agy-border-1))}
+.agy-pill[data-gate="true"]{border-color:var(--agy-warning-border)}
+.agy-pill[data-placement]{max-width:260px}
+.agy-pill[data-placement] .agy-pill-model{max-width:130px}
+.agy-orch-entry-count{display:inline-flex;align-items:center;justify-content:center;min-width:16px;height:16px;padding:0 4px;border-radius:var(--agy-radius-pill);background:var(--agy-warning-bg);color:var(--agy-warning-fg);font-size:var(--agy-fs-xs);font-weight:600;line-height:1;flex:none}
 /* v1.2.2 quick dialog styles (UI-11) */
+.agy-quick-scope-bar{display:flex;flex-direction:column;gap:var(--agy-space-2)}
+.agy-quick-scope-row{display:flex;align-items:center;gap:var(--agy-space-3);flex-wrap:wrap}
+.agy-quick-scope{display:inline-flex;align-items:center;gap:2px;padding:2px;border:1px solid var(--agy-border-2);border-radius:var(--agy-radius-md);background:var(--agy-bg-2)}
+.agy-scope-option{height:24px;padding:0 var(--agy-space-4);border:1px solid transparent;border-radius:var(--agy-radius-sm);background:transparent;color:var(--agy-text-2);font:inherit;font-size:var(--agy-fs-sm);cursor:pointer;white-space:nowrap}
+.agy-scope-option:hover:not(:disabled){color:var(--agy-text-1);background:var(--agy-bg-3)}
+.agy-scope-option[aria-pressed="true"]{border-color:var(--agy-brand-soft-border);background:var(--agy-brand-soft-bg);color:var(--agy-brand);font-weight:600}
+.agy-scope-option:disabled{opacity:.5;cursor:not-allowed}
+.agy-scope-option:focus-visible{outline:var(--agy-focus-ring);outline-offset:1px}
+.agy-quick-source{color:var(--agy-text-2)}
+.agy-quick-global-defaults{display:flex;flex-direction:column;gap:var(--agy-space-3);margin-top:var(--agy-space-2);padding-top:var(--agy-space-4);border-top:1px dashed var(--agy-border-2)}
+.agy-quick-presets{gap:var(--agy-space-3);padding:var(--agy-space-4)}
+.agy-quick-scene-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:var(--agy-space-3)}
+.agy-scene-card-box{display:flex;flex-direction:column;gap:var(--agy-space-2);min-width:0;padding:var(--agy-space-3) var(--agy-space-4);border:1px solid var(--agy-border-2);border-radius:var(--agy-radius-md);background:var(--agy-bg-1)}
+.agy-scene-card-box[data-active="true"]{border-color:var(--agy-brand-soft-border);background:var(--agy-brand-soft-bg)}
+.agy-scene-card{display:flex;align-items:center;justify-content:space-between;gap:var(--agy-space-2);width:100%;padding:0;border:none;background:transparent;color:var(--agy-text-1);font:inherit;font-size:var(--agy-fs-base);font-weight:600;text-align:left;cursor:pointer}
+.agy-scene-card:hover:not(:disabled){color:var(--agy-brand)}
+.agy-scene-card[aria-pressed="true"]{color:var(--agy-brand)}
+.agy-scene-card[aria-pressed="true"]::after{content:"✓";flex:none;font-size:var(--agy-fs-sm);color:var(--agy-brand)}
+.agy-scene-card:disabled{opacity:.55;cursor:not-allowed}
+.agy-scene-card:focus-visible{outline:var(--agy-focus-ring);outline-offset:2px;border-radius:var(--agy-radius-xs)}
+.agy-scene-preview{display:flex;flex-direction:column;gap:2px;font-size:var(--agy-fs-xs);line-height:15px;color:var(--agy-text-2);overflow-wrap:anywhere}
+.agy-scene-preview-line,.agy-quick-diff-line{font-family:var(--agy-mono);font-size:var(--agy-fs-xs);line-height:15px}
+.agy-scene-preview-none{color:var(--agy-text-3)}
+.agy-quick-save-preview{display:flex;flex-direction:column;gap:2px;padding:var(--agy-space-3) var(--agy-space-4);border:1px solid var(--agy-border-2);border-radius:var(--agy-radius-md);background:var(--agy-bg-2);font-size:var(--agy-fs-sm);line-height:16px}
+.agy-quick-diff-line{color:var(--agy-text-2);overflow-wrap:anywhere}
+.agy-quick-dirty{display:inline-flex;align-items:center;gap:var(--agy-space-1);font-size:var(--agy-fs-sm);font-weight:600;color:var(--agy-warning-fg)}
+.agy-quick-dirty::before{content:"";flex:none;width:6px;height:6px;border-radius:50%;background:var(--agy-warning-fg)}
+.agy-quick-confirm{display:flex;flex-direction:column;gap:var(--agy-space-3);padding:var(--agy-space-4);border:1px solid var(--agy-warning-border);border-radius:var(--agy-radius-md);background:var(--agy-warning-bg);color:var(--agy-warning-fg)}
+.agy-quick-confirm-text{font-size:var(--agy-fs-base);font-weight:600;line-height:18px}
+.agy-quick-confirm .agy-btn{color:var(--agy-text-1)}
+.agy-quick-confirm .agy-btn-danger{color:var(--agy-danger-fg)}
+.agy-quick-modal{padding-bottom:0}
+.agy-quick-foot{position:sticky;bottom:0;z-index:2;margin:0 -20px;padding:10px 20px 18px;border-top:1px solid var(--agy-border-2);background:var(--agy-bg-1)}
+.agy-quick-foot>.agy-quick-confirm{flex:1 1 100%}
+.agy-quick-foot-info{display:flex;align-items:center;gap:var(--agy-space-2);flex-wrap:wrap;min-width:0}
 /* v1.2.2 command menu & narrow sidebar styles (UI-12/13) */
+/* UI-13: the panel scroll container is the inline-size query container. The
+   base rules already wrap without container-query support; the @container
+   blocks only tighten the layout at the 480 / 360 / 280 targets. */
+.agy-orch{container-type:inline-size;container-name:agy-orch}
+.agy-orch-sec-head{flex-wrap:wrap;align-items:flex-start;row-gap:2px}
+.agy-orch-sec-toggle{flex-wrap:wrap;row-gap:2px}
+.agy-orch-sec-title,.agy-orch-sec-hint,.agy-orch-sub,.agy-orch-summary-row,.agy-orch-gate-next-title,.agy-orch-gate-next-advice,.agy-orch-repo-policy-text,.agy-orch-repo-policy-warn{min-width:0;overflow-wrap:anywhere}
+.agy-orch-seat{flex-wrap:wrap;row-gap:2px}
+.agy-orch-seat-label{flex:0 0 auto;min-width:0;max-width:100%}
+.agy-orch-seat-model{flex:1 1 8em;overflow-wrap:anywhere}
+.agy-orch-effort,.agy-orch-src{flex:0 0 auto;max-width:100%;overflow-wrap:anywhere}
+.agy-orch-call-head{row-gap:2px}
+.agy-orch-call-metrics{padding-left:6px;row-gap:2px}
+.agy-orch-call-model{flex:1 1 8em;overflow-wrap:anywhere}
+.agy-orch-gate-dir{flex-wrap:wrap;row-gap:2px}
+.agy-orch-gate-dir-path{flex:1 1 8em;overflow-wrap:anywhere}
+.agy-orch-gate-dir-meta{flex:0 1 auto;min-width:0;overflow-wrap:anywhere}
+.agy-orch-gate-head{gap:4px 8px}
+.agy-orch-controls{gap:4px 6px}
+.agy-orch-reason{flex:1 1 120px;min-width:0;max-width:100%;box-sizing:border-box}
+.agy-orch-summary-row{gap:4px 8px}
+.agy-orch-summary-run,.agy-orch-summary-gate,.agy-orch-summary-usage{min-width:0;max-width:100%;overflow-wrap:anywhere}
+.agy-orch-fact{max-width:100%;overflow-wrap:anywhere}
+@container agy-orch (max-width: 480px) {
+.agy-orch-summary{padding:10px 12px 8px}
+.agy-orch-seat{gap:4px 6px;padding:5px 7px}
+.agy-orch-seat-label{width:auto}
+.agy-orch-seat .agy-orch-effort{margin-left:auto}
+.agy-orch-gate{gap:5px;padding:7px 8px}
+.agy-orch-reason{flex:1 1 100%;height:28px}
+.agy-orch-call-metrics{padding:0 4px 4px 4px}
+.agy-orch-gate-dir{padding:2px 4px}
+.agy-orch-plan-text{padding:6px}
+}
+@container agy-orch (max-width: 360px) {
+.agy-orch-summary{padding:8px 10px 6px}
+.agy-orch-sec-head{gap:4px 6px}
+.agy-orch-seat{align-items:flex-start}
+.agy-orch-seat-label{flex:1 1 auto}
+.agy-orch-seat-model{order:4;flex:1 1 100%}
+.agy-orch-call-model{order:5;flex:1 1 100%}
+.agy-orch-call-state{margin-left:auto}
+.agy-orch-gate-dir-meta{flex:1 1 100%}
+.agy-orch-reason{height:30px}
+.agy-orch-sec-title{letter-spacing:0}
+.agy-orch-summary-cost{max-width:100%;overflow-wrap:anywhere}
+.agy-orch-controls{gap:4px}
+}
+@container agy-orch (max-width: 280px) {
+.agy-orch-summary{padding:7px 8px 6px}
+.agy-orch-summary-run{flex:1 1 100%}
+.agy-orch-seat{padding:4px 6px}
+.agy-orch-gate{padding:6px 7px}
+.agy-orch-reason{height:32px}
+.agy-orch-fact{padding:0 4px}
+.agy-orch-gate-next{padding:5px 6px}
+.agy-orch-call-metrics{padding-left:2px}
+}
 @media (max-width:420px){.agy-metrics{grid-template-columns:minmax(0,1fr)}}
 @media (prefers-reduced-motion:reduce){
 [class^="agy-"],[class*=" agy-"]{animation:none!important;transition:none!important}
@@ -3010,6 +3166,24 @@ window.__ModuleLoader__.load({
     /** Fill `{name}` placeholders in a locale template. */
     function fillTemplate(template, values) {
       return String(template ?? '').replace(/\{(\w+)\}/g, (_match, key) => String(values?.[key] ?? ''))
+    }
+
+    /**
+     * Shorten one long opaque identifier (a model id, a directory path) by
+     * keeping both ends: the tail is what tells two similar routes or paths
+     * apart. Strings that fit are returned untouched; a non-positive or
+     * non-finite `max` disables truncation. The result never exceeds `max`.
+     */
+    function middleEllipsis(text, max) {
+      const value = text === undefined || text === null ? '' : String(text)
+      const limit = Math.trunc(Number(max))
+      if (!Number.isFinite(limit) || limit <= 0 || value.length <= limit) return value
+      if (limit === 1) return '…'
+      if (limit === 2) return `${value[0]}…`
+      const keep = limit - 1
+      const head = Math.ceil(keep / 2)
+      const tail = keep - head
+      return `${value.slice(0, head)}…${value.slice(value.length - tail)}`
     }
 
     /** Display label for a finding severity (data attributes stay English). */
@@ -3702,7 +3876,7 @@ window.__ModuleLoader__.load({
       // live GUI (dialog host choice, review index clamping, keyboard toggle,
       // 404 classification).
       internals: {
-        pickDialogHost, clampReviewIndex, toggleOnKey, isSessionMissing404, formatCount, fillTemplate,
+        pickDialogHost, clampReviewIndex, toggleOnKey, isSessionMissing404, formatCount, fillTemplate, middleEllipsis,
         severityLabel, scopeLabel, formatTokenBits, formatReviewCycleLabel, formatActivity,
         classifyToolError, toolResultMetrics, toolSeverityCounts,
         findingClipboardText, parseReviewText, repoPolicyLine, presetLabel, SCENE_PRESETS, sceneTierPayload, doctorLines,
@@ -3780,6 +3954,11 @@ window.__ModuleLoader__.load({
         function QuickConfigPill({ sessionId, placement }) {
           const state = useConfigState(sessionId)
           const [busy, setBusy] = useState(false)
+          // UI-10: read the shared per-session snapshot channel passively. The
+          // capsule never starts a poll of its own (request count unchanged); it
+          // shows running / gate state whenever a panel or a running tool card is
+          // already keeping that channel alive, and keeps the last known state.
+          const snapshotState = useOrchestrationSnapshot(state?.active === true ? sessionId : undefined, false)
           if (state === undefined) return null
           if (state.active !== true) {
             // ARCH-06: every host mode shows the capsule. Inactive is a quiet
@@ -3801,6 +3980,7 @@ window.__ModuleLoader__.load({
               title: t('pillEnableTitle'),
               'aria-pressed': false,
               'data-active': 'false',
+              'data-placement': placement ?? 'header',
               disabled: busy,
               onClick: enable,
             },
@@ -3822,18 +4002,72 @@ window.__ModuleLoader__.load({
           const subText = del.allow
             ? `${t('quickSubagentsOn')}×${del.maxChildren ?? 2}`
             : t('quickSubagentsOff')
+          // UI-10: running / gate-pending / session-override states can stack.
+          const snapshot = snapshotState.current ? snapshotState.snapshot : undefined
+          const live = snapshot?.live?.status === 'running'
+          const gate = snapshot?.gate
+          const gateState = typeof gate?.state === 'string' ? gate.state : undefined
+          const gatePending = gate !== undefined && gate !== null && (
+            gateState === 'dirty' || gateState === 'fail' || gateState === 'stalled'
+            || gateState === 'stale' || gateState === 'reviewing'
+            || (Array.isArray(gate.unresolved) && gate.unresolved.length > 0)
+          )
+          const dots = []
+          if (hasOverride) {
+            dots.push(h('span', { className: 'agy-pill-dot', 'data-kind': 'override', 'aria-hidden': true, key: 'override' }))
+          }
+          if (live) {
+            dots.push(h('span', { className: 'agy-pill-dot agy-pill-dot-live', 'data-kind': 'live', 'aria-hidden': true, key: 'live' }))
+          }
+          if (gatePending) {
+            dots.push(h('span', { className: 'agy-pill-dot agy-pill-dot-gate', 'data-kind': 'gate', 'aria-hidden': true, key: 'gate' }))
+          }
+          // The hover title summarizes the three tier routes, the activation
+          // source, the gate state and the stacked capsule states.
+          const routeLines = [
+            ['tierPlan', tiers.plan ?? {}],
+            ['tierConsult', tiers.consult ?? {}],
+            ['tierReview', tiers.review ?? {}],
+          ].map(([labelKey, tier]) => {
+            const modelText = typeof tier.model === 'string' && tier.model.length > 0 ? tier.model : t('orchNoModel')
+            const effortText = typeof tier.effort === 'string' && tier.effort.length > 0 ? ` · ${tier.effort}` : ''
+            const offText = tier.enabled === false ? ` (${t('orchSeatDisabled')})` : ''
+            return `${t(labelKey)}: ${modelText}${effortText}${offText}`
+          })
+          const sourceText = typeof state.activeSource === 'string' && state.activeSource.length > 0
+            ? activeSourceLabel(state.activeSource, t)
+            : undefined
+          const gateText = gate !== undefined && gate !== null
+            ? gateSummaryLine(gate, t)
+            : `${t('orchGate')}: ${t('pillGateNone')}`
+          const statusBits = []
+          if (live) statusBits.push(t('orchLive'))
+          if (hasOverride) statusBits.push(t('pillStateOverride'))
+          if (gatePending) statusBits.push(t('pillGatePending'))
+          const tooltip = [
+            t('quickTitle'),
+            ...routeLines,
+            `${t('overviewActivation')}: ${sourceText ?? '—'}`,
+            gateText,
+            ...statusBits.length === 0 ? [] : [`${t('pillStatus')}: ${statusBits.join(' · ')}`],
+          ].join('\n')
           return h('button', {
             type: 'button',
             className: 'agy-pill agy-pill-on',
-            title: t('quickTitle'),
+            title: tooltip,
+            'aria-label': tooltip.replace(/\n/g, ' · '),
             'aria-pressed': true,
             'data-active': 'true',
+            'data-placement': placement ?? 'header',
+            'data-live': live ? 'true' : 'false',
+            'data-gate': gatePending ? 'true' : 'false',
+            'data-override': hasOverride ? 'true' : 'false',
             onClick: () => configStore.openDialog(sessionId, `${placement}:${sessionId ?? ''}`),
           },
-            hasOverride ? h('span', { className: 'agy-pill-dot', 'aria-hidden': true }) : null,
-            h('span', { className: 'agy-pill-tag' }, 'agy'),
-            h('span', { className: 'agy-pill-model' }, allOff ? t('orchSeatDisabled') : shortModel(pillModel)),
-            h('span', { className: 'agy-pill-sub' }, `· ${subText}`),
+            dots.length === 0 ? null : h('span', { className: 'agy-pill-dots', key: 'dots' }, dots),
+            h('span', { className: 'agy-pill-tag', key: 'tag' }, 'agy'),
+            h('span', { className: 'agy-pill-model', key: 'model' }, allOff ? t('orchSeatDisabled') : shortModel(pillModel)),
+            h('span', { className: 'agy-pill-sub', key: 'sub' }, `· ${subText}`),
           )
         }
 
@@ -3857,10 +4091,21 @@ window.__ModuleLoader__.load({
             void configStore.load(dialog.sessionId, false)
           }, [isOwner, dialog.sessionId, state])
 
+          // The write scope is explicit (UI-11): 'session' writes only this
+          // session's override, 'global' writes the global defaults. A blank
+          // session has no session config to override, so it starts on global.
+          const sessionScopeAvailable = state !== undefined && state.isBlank !== true && state.rootId !== undefined
           const [draft, setDraft] = useState(undefined)
-          const [alsoDefault, setAlsoDefault] = useState(false)
+          const [baseline, setBaseline] = useState(undefined)
+          const [scope, setScope] = useState(sessionScopeAvailable ? 'session' : 'global')
+          const [confirmClose, setConfirmClose] = useState(false)
           const [saving, setSaving] = useState(false)
           const [err, setErr] = useState(undefined)
+
+          // Dirty means the draft differs from the values the dialog was
+          // rebased on — every editable field counts, not just the tier rows.
+          const dirty = draft !== undefined && baseline !== undefined
+            && Object.keys(baseline).some(key => draft[key] !== baseline[key])
 
           // The store may refetch while the dialog is open (a preset switch, or
           // another surface writing). Rebasing the draft on that answer is what
@@ -3870,8 +4115,17 @@ window.__ModuleLoader__.load({
             ? ''
             : `${state.active === true}:${state.defaults?.activation?.enabledByDefault === true}:${(Array.isArray(state.defaults?.activation?.defaultPresets) ? state.defaults.activation.defaultPresets : []).join('\n')}`
           useEffect(() => {
-            if (!isOwner || state === undefined) return
-            setDraft({
+            if (!isOwner) {
+              // Closing resets the visit so a reopen never flashes the discarded
+              // draft or a stale confirmation for one frame.
+              setDraft(undefined)
+              setBaseline(undefined)
+              setConfirmClose(false)
+              setErr(undefined)
+              return
+            }
+            if (state === undefined) return
+            const next = {
               active: state.active === true,
               enabledByDefault: state.defaults?.activation?.enabledByDefault === true,
               defaultPresets: (Array.isArray(state.defaults?.activation?.defaultPresets)
@@ -3891,43 +4145,110 @@ window.__ModuleLoader__.load({
               maxDepth: state.effective?.delegation?.maxDepth ?? 1,
               skipStartupQuestions: state.effective?.behavior?.skipStartupQuestions !== false,
               interruptOnUserMessage: state.effective?.behavior?.interruptOnUserMessage !== false,
-            })
-            setAlsoDefault(false)
+            }
+            setDraft(next)
+            setBaseline(next)
+            setScope(sessionScopeAvailable ? 'session' : 'global')
+            setConfirmClose(false)
             setErr(undefined)
           }, [isOwner, state?.rootId, state?.isBlank, effectiveKey, activationKey])
 
-          // Esc closes the dialog, which is what every other modal in the app does.
+          // Esc closes the dialog like every other modal — unless there are
+          // unsaved edits: then it asks inline instead. Esc on a visible
+          // confirmation cancels that confirmation, never the dialog.
           useEffect(() => {
             if (!isOwner) return undefined
             const onKey = (event) => {
-              if (event.key === 'Escape') configStore.closeDialog()
+              if (event.key !== 'Escape') return
+              if (confirmClose && dirty) { setConfirmClose(false); return }
+              if (dirty) { setConfirmClose(true); return }
+              configStore.closeDialog()
             }
             document.addEventListener('keydown', onKey)
             return () => document.removeEventListener('keydown', onKey)
-          }, [isOwner])
+          }, [isOwner, dirty, confirmClose])
+          // A confirmation only makes sense while the draft is still dirty:
+          // undoing the edit dismisses it instead of leaving it armed.
+          useEffect(() => {
+            if (!dirty) setConfirmClose(false)
+          }, [dirty])
 
           if (!isOwner || state === undefined || draft === undefined) return null
           const policyLine = repoPolicyLine(state.session?.repoPolicy, t)
           const isSessionScope = state.isBlank !== true && state.rootId !== undefined
-          const globalEditable = !isSessionScope || alsoDefault
+          const writeScope = isSessionScope && scope === 'session' ? 'session' : 'global'
+          const globalEditable = writeScope === 'global'
           const catalog = Array.isArray(state.catalog) ? state.catalog : []
           const hasOverride = isSessionScope && (state.session?.hasRoutes || state.session?.hasBudget)
           const presets = Array.isArray(state.presets) ? state.presets : []
-          const applyPreset = (preset) => {
+          const activationSource = activeSourceLabel(state.activeSource, t)
+          const requestClose = () => {
+            if (dirty) setConfirmClose(true)
+            else configStore.closeDialog()
+          }
+          const chooseScope = (next) => {
+            if (next === 'session' && !isSessionScope) return
+            if (next === 'session' && writeScope === 'global' && baseline !== undefined) {
+              // Global activation policy is not part of a session save; leaving
+              // global scope drops those edits instead of keeping a disabled
+              // dirty draft around.
+              setDraft(prev => ({
+                ...prev,
+                enabledByDefault: baseline.enabledByDefault,
+                defaultPresets: baseline.defaultPresets,
+              }))
+            }
+            setScope(next)
+          }
+          const applyPresetToDraft = (preset, base) => {
             // Models and efforts only (V1.1.1-FIX-09): a scene must not switch a
             // tier the user turned off back on. The draft keeps its enabled
             // flags, and `onSave` sends them as the user left them.
             const tiers = sceneTierPayload(preset)
-            setDraft(prev => {
-              const next = { ...prev }
-              for (const tier of TIERS) {
-                const route = tiers[tier.id]
-                if (route === undefined) continue
-                if (typeof route.model === 'string') next[`${tier.id}Model`] = route.model
-                if (typeof route.effort === 'string') next[`${tier.id}Effort`] = route.effort
-              }
-              return next
-            })
+            const next = { ...base }
+            for (const tier of TIERS) {
+              const route = tiers[tier.id]
+              if (route === undefined) continue
+              if (typeof route.model === 'string') next[`${tier.id}Model`] = route.model
+              if (typeof route.effort === 'string') next[`${tier.id}Effort`] = route.effort
+            }
+            return next
+          }
+          const applyPreset = (preset) => {
+            setDraft(prev => applyPresetToDraft(preset, prev))
+          }
+
+          // Previews compare tier routes against the effective tiers loaded
+          // with the session, so what a card promises is exactly what Save
+          // writes from the draft it produces (models and efforts only).
+          const routeText = (model, effort) => {
+            const modelText = typeof model === 'string' && model.length > 0 ? model : '—'
+            const effortText = typeof effort === 'string' && effort.length > 0 ? effort : t('effortDefault')
+            return `${modelText} · ${effortText}`
+          }
+          const tierChanges = (values) => {
+            const savedTiers = state.effective?.tiers ?? {}
+            const lines = []
+            for (const tier of TIERS) {
+              const saved = savedTiers[tier.id] ?? {}
+              const beforeModel = typeof saved.model === 'string' ? saved.model : ''
+              const beforeEffort = typeof saved.effort === 'string' ? saved.effort : ''
+              const afterModel = values[`${tier.id}Model`] ?? ''
+              const afterEffort = values[`${tier.id}Effort`] ?? ''
+              if (beforeModel === afterModel && beforeEffort === afterEffort) continue
+              lines.push({
+                id: tier.id,
+                text: `${t(tier.labelKey)}: ${routeText(beforeModel, beforeEffort)} → ${routeText(afterModel, afterEffort)}`,
+              })
+            }
+            return lines
+          }
+          const draftChanges = tierChanges(draft)
+          const presetPreview = (preset) => tierChanges(applyPresetToDraft(preset, draft))
+          const presetActive = (preset) => {
+            const next = applyPresetToDraft(preset, draft)
+            return TIERS.every(tier => next[`${tier.id}Model`] === draft[`${tier.id}Model`]
+              && next[`${tier.id}Effort`] === draft[`${tier.id}Effort`])
           }
 
           const onSave = async () => {
@@ -3936,8 +4257,8 @@ window.__ModuleLoader__.load({
             try {
               const payload = {
                 sessionId: dialog.sessionId,
-                scope: isSessionScope ? 'session' : 'global',
-                alsoSaveDefault: isSessionScope ? alsoDefault : true,
+                scope: writeScope,
+                alsoSaveDefault: writeScope === 'global',
                 tiers: {
                   plan: { model: draft.planModel, effort: draft.planEffort, enabled: draft.planEnabled },
                   consult: { model: draft.consultModel, effort: draft.consultEffort, enabled: draft.consultEnabled },
@@ -3959,9 +4280,9 @@ window.__ModuleLoader__.load({
               if (state.rootId !== undefined && draft.active !== (state.active === true)) {
                 payload.sessionActive = draft.active
               }
-              // Default activation policy is global; it is written with a
-              // global save or when "also save as global default" is ticked.
-              if (payload.scope === 'global' || payload.alsoSaveDefault === true) {
+              // Default activation policy belongs to the global scope only
+              // (it used to ride along with the "also save as global default" checkbox).
+              if (writeScope === 'global') {
                 payload.activation = {
                   enabledByDefault: draft.enabledByDefault === true,
                   defaultPresets: draft.defaultPresets,
@@ -4005,30 +4326,43 @@ window.__ModuleLoader__.load({
               className: 'agy-overlay',
               role: 'dialog',
               'aria-modal': 'true',
-              onClick: (event) => { if (event.target === event.currentTarget) configStore.closeDialog() },
+              'aria-labelledby': 'agy-quick-title',
+              onClick: (event) => { if (event.target === event.currentTarget) requestClose() },
             },
               h('div', { className: 'agy-modal agy-quick-modal' },
                 h('button', {
                   type: 'button',
                   className: 'agy-close',
                   'aria-label': t('close'),
-                  onClick: () => configStore.closeDialog(),
+                  onClick: requestClose,
                 }, '×'),
                 h('div', { className: 'agy-quick-head' },
-                  h('span', { className: 'agy-quick-title' }, t('quickTitle')),
-                  h('span', { className: 'agy-hint' }, isSessionScope ? t('quickScopeSession') : t('quickScopeGlobal')),
+                  h('span', { className: 'agy-quick-title', id: 'agy-quick-title' }, t('quickTitle')),
                 ),
-                doctor.loading === true || doctor.report !== undefined || doctor.error !== undefined
-                  ? h('div', { className: 'agy-quick-sec' },
-                      h('span', { className: 'agy-hint' }, doctor.loading === true ? t('doctorRunning') : t('doctorTitle')),
-                      doctor.report === undefined
-                        ? null
-                        : h(DoctorReport, { report: doctor.report, t }),
-                      doctor.error === undefined
-                        ? null
-                        : h('span', { className: 'agy-note agy-note-err' }, `${t('doctorFailed')}: ${doctor.error}`),
-                    )
-                  : null,
+                h('div', { className: 'agy-quick-scope-bar', key: 'scope' },
+                  h('div', { className: 'agy-quick-scope-row' },
+                    h('span', { className: 'agy-row-label' }, t('quickScopeTitle')),
+                    h('div', { className: 'agy-quick-scope', role: 'group', 'aria-label': t('quickScopeTitle') },
+                      h('button', {
+                        type: 'button',
+                        className: 'agy-scope-option',
+                        'data-scope': 'session',
+                        'aria-pressed': writeScope === 'session',
+                        disabled: saving || !isSessionScope,
+                        onClick: () => chooseScope('session'),
+                      }, t('quickScopeSession')),
+                      h('button', {
+                        type: 'button',
+                        className: 'agy-scope-option',
+                        'data-scope': 'global',
+                        'aria-pressed': writeScope === 'global',
+                        disabled: saving,
+                        onClick: () => chooseScope('global'),
+                      }, t('quickScopeGlobal')),
+                    ),
+                  ),
+                  h('span', { className: 'agy-hint agy-quick-scope-hint' }, isSessionScope ? t('quickScopeHint') : t('quickScopeBlankHint')),
+                ),
                 h('div', { className: 'agy-quick-sec', key: 'activation' },
                   h('span', { className: 'agy-row-label' }, t('activeTitle')),
                   state.rootId !== undefined
@@ -4042,8 +4376,8 @@ window.__ModuleLoader__.load({
                         h('span', null, t('activeSessionOn')),
                       )
                     : null,
-                  state.rootId !== undefined && typeof state.activeSource === 'string' && state.activeSource.length > 0
-                    ? h('span', { className: 'agy-hint' }, activeSourceLabel(state.activeSource, t))
+                  activationSource !== ''
+                    ? h('span', { className: 'agy-hint agy-quick-source' }, `${t('overviewActivation')}: ${activationSource}`)
                     : null,
                   state.rootId !== undefined && state.session?.activeOverride !== null && state.session?.activeOverride !== undefined
                     ? h('button', {
@@ -4064,47 +4398,91 @@ window.__ModuleLoader__.load({
                       }, t('activeClearOverride'))
                     : null,
                   state.rootId !== undefined ? h('span', { className: 'agy-hint' }, t('activeSessionHint')) : null,
-                  h('span', { className: 'agy-row-label' }, t('activationTitle')),
-                  h('span', { className: 'agy-hint' }, t('activationHint')),
-                  h('label', { className: 'agy-check' },
-                    h('input', {
-                      type: 'checkbox',
-                      className: 'agy-activation-global',
-                      checked: draft.enabledByDefault === true,
-                      disabled: !globalEditable,
-                      onChange: (event) => setDraft(prev => ({ ...prev, enabledByDefault: event.target.checked })),
-                    }),
-                    h('span', null, t('activationGlobal')),
+                  h('div', { className: 'agy-quick-global-defaults' },
+                    h('span', { className: 'agy-row-label' }, t('activationTitle')),
+                    h('span', { className: 'agy-hint' }, t('activationHint')),
+                    h('label', { className: 'agy-check' },
+                      h('input', {
+                        type: 'checkbox',
+                        className: 'agy-activation-global',
+                        checked: draft.enabledByDefault === true,
+                        disabled: !globalEditable,
+                        onChange: (event) => setDraft(prev => ({ ...prev, enabledByDefault: event.target.checked })),
+                      }),
+                      h('span', null, t('activationGlobal')),
+                    ),
+                    h('div', { className: 'agy-field' },
+                      h('span', { className: 'agy-hint' }, t('activationPresets')),
+                      h('textarea', {
+                        className: 'agy-textarea',
+                        rows: 2,
+                        disabled: !globalEditable,
+                        placeholder: 'standard\nptc',
+                        value: draft.defaultPresets ?? '',
+                        onChange: (event) => setDraft(prev => ({ ...prev, defaultPresets: event.target.value })),
+                      }),
+                    ),
+                    !globalEditable
+                      ? h('span', { className: 'agy-hint' }, t('activationScopeHint'))
+                      : null,
                   ),
-                  h('div', { className: 'agy-field' },
-                    h('span', { className: 'agy-hint' }, t('activationPresets')),
-                    h('textarea', {
-                      className: 'agy-textarea',
-                      rows: 2,
-                      disabled: !globalEditable,
-                      placeholder: 'standard\nptc',
-                      value: draft.defaultPresets ?? '',
-                      onChange: (event) => setDraft(prev => ({ ...prev, defaultPresets: event.target.value })),
-                    }),
-                  ),
-                  isSessionScope && !alsoDefault
-                    ? h('span', { className: 'agy-hint' }, t('activationScopeHint'))
-                    : null,
                 ),
+                doctor.loading === true || doctor.report !== undefined || doctor.error !== undefined
+                  ? h('div', { className: 'agy-quick-sec', key: 'doctor' },
+                      h('span', { className: 'agy-hint' }, doctor.loading === true ? t('doctorRunning') : t('doctorTitle')),
+                      doctor.report === undefined
+                        ? null
+                        : h(DoctorReport, { report: doctor.report, t }),
+                      doctor.error === undefined
+                        ? null
+                        : h('span', { className: 'agy-note agy-note-err' }, `${t('doctorFailed')}: ${doctor.error}`),
+                    )
+                  : null,
                 presets.length === 0
                   ? null
-                  : h('div', { className: 'agy-quick-presets' },
+                  : h('div', { className: 'agy-quick-presets', key: 'presets' },
                       h('span', { className: 'agy-hint' }, `${t('presetTitle')} · ${t('presetHint')}`),
-                      h('div', { className: 'agy-actions' },
-                        ...presets.map(preset => h('button', {
-                          key: preset.id,
-                          type: 'button',
-                          className: 'agy-btn',
-                          disabled: saving,
-                          onClick: () => applyPreset(preset),
-                        }, presetLabel(preset.id, t))),
+                      h('div', { className: 'agy-quick-scene-grid', role: 'group', 'aria-label': t('presetTitle') },
+                        ...presets.map(preset => {
+                          const active = presetActive(preset)
+                          const changes = presetPreview(preset)
+                          return h('div', {
+                            key: preset.id,
+                            className: 'agy-scene-card-box',
+                            'data-preset': preset.id,
+                            'data-active': active ? 'true' : 'false',
+                          },
+                            h('button', {
+                              type: 'button',
+                              className: 'agy-scene-card',
+                              'data-preset': preset.id,
+                              'aria-pressed': active,
+                              disabled: saving,
+                              onClick: () => applyPreset(preset),
+                            }, h('span', { className: 'agy-scene-card-label' }, presetLabel(preset.id, t))),
+                            h('div', { className: 'agy-scene-preview' },
+                              changes.length === 0
+                                ? h('span', { className: 'agy-scene-preview-none agy-hint' }, t('quickNoChanges'))
+                                : changes.map(change => h('span', {
+                                    key: change.id,
+                                    className: 'agy-scene-preview-line',
+                                    'data-tier': change.id,
+                                  }, change.text)),
+                            ),
+                          )
+                        }),
                       ),
                     ),
+                h('div', { className: 'agy-quick-save-preview', key: 'save-preview' },
+                  h('span', { className: 'agy-hint' }, t('quickSaveChanges')),
+                  draftChanges.length === 0
+                    ? h('span', { className: 'agy-hint agy-scene-preview-none' }, t('quickNoChanges'))
+                    : draftChanges.map(change => h('span', {
+                        key: change.id,
+                        className: 'agy-quick-diff-line',
+                        'data-tier': change.id,
+                      }, change.text)),
+                ),
                 h('div', { className: 'agy-quick-sec' },
                   ...TIERS.map(tier => {
                     const listId = `agy-quick-models-${tier.id}`
@@ -4219,20 +4597,32 @@ window.__ModuleLoader__.load({
                     ]),
                 err ? h('div', { className: 'agy-note agy-note-err' }, err) : null,
                 h('div', { className: 'agy-quick-foot' },
-                  isSessionScope
-                    ? h('label', { className: 'agy-check' },
-                      h('input', {
-                        type: 'checkbox',
-                        checked: alsoDefault,
-                        onChange: (event) => setAlsoDefault(event.target.checked),
-                      }),
-                      h('span', null, t('quickAlsoDefault')),
-                    )
-                    : h('span', { className: 'agy-hint' }, t('quickScopeGlobal')),
-                  h('div', { className: 'agy-actions' },
+                  confirmClose && dirty
+                    ? h('div', { className: 'agy-quick-confirm', role: 'group', key: 'confirm' },
+                        h('span', { className: 'agy-quick-confirm-text', role: 'alert' }, t('quickDiscardConfirm')),
+                        h('div', { className: 'agy-actions' },
+                          h('button', {
+                            type: 'button',
+                            className: 'agy-btn agy-quick-confirm-cancel',
+                            onClick: () => setConfirmClose(false),
+                          }, t('quickKeepEditing')),
+                          h('button', {
+                            type: 'button',
+                            className: 'agy-btn agy-btn-danger agy-quick-confirm-discard',
+                            onClick: () => configStore.closeDialog(),
+                          }, t('quickDiscard')),
+                        ),
+                      )
+                    : null,
+                  h('div', { className: 'agy-quick-foot-info' },
+                    dirty
+                      ? h('span', { className: 'agy-quick-dirty', role: 'status' }, t('quickDirty'))
+                      : null,
                     hasOverride
                       ? h('button', { type: 'button', className: 'agy-btn', disabled: saving, onClick: onReset }, t('quickResetSession'))
                       : null,
+                  ),
+                  h('div', { className: 'agy-actions' },
                     h('button', { type: 'button', className: 'agy-btn agy-btn-primary', disabled: saving, onClick: onSave }, saving ? t('saving') : t('quickSave')),
                   ),
                 ),
@@ -4756,6 +5146,7 @@ window.__ModuleLoader__.load({
           const tier = seat?.tier
           const label = tier === 'plan' ? t('tierPlanBadge') : (tier === 'consult' ? t('tierQuickBadge') : t('tierReviewBadge'))
           const model = typeof seat?.model === 'string' && seat.model.length > 0 ? seat.model : t('orchNoModel')
+          const modelText = middleEllipsis(model, 28)
           const effort = typeof seat?.effort === 'string' ? seat.effort : undefined
           const enabled = seat?.enabled !== false
           const last = seat?.lastUsed
@@ -4773,7 +5164,7 @@ window.__ModuleLoader__.load({
             onClick: onOpen,
           }, [
             h('span', { className: 'agy-orch-seat-label', key: 'label' }, label),
-            h('span', { className: 'agy-orch-seat-model', key: 'model' }, model),
+            h('span', { className: 'agy-orch-seat-model', key: 'model', title: model }, modelText),
             enabled && effort === undefined ? null : h('span', { className: 'agy-orch-effort', key: 'effort' }, enabled ? effort : t('orchSeatDisabled')),
             h('span', {
               className: 'agy-orch-src',
@@ -4843,13 +5234,14 @@ window.__ModuleLoader__.load({
                         const dirUnresolved = typeof entry?.unresolved === 'number' && entry.unresolved > 0
                           ? `${entry.unresolved} ${t('orchGateUnresolved')}`
                           : undefined
+                        const dirPath = String(entry?.dir ?? '')
                         return h('div', {
                           className: 'agy-orch-gate-dir',
                           'data-state': dirState,
                           key: `${entry?.dir ?? 'dir'}-${index}`,
                         }, [
                           h('span', { className: 'agy-orch-gate-dir-state', key: 'state' }, gateStateLabel(dirState)),
-                          h('span', { className: 'agy-orch-gate-dir-path', key: 'path', title: String(entry?.dir ?? '') }, String(entry?.dir ?? '')),
+                          h('span', { className: 'agy-orch-gate-dir-path', key: 'path', title: dirPath }, middleEllipsis(dirPath, 36)),
                           dirRounds === undefined && dirUnresolved === undefined
                             ? null
                             : h('span', { className: 'agy-orch-gate-dir-meta', key: 'meta' }, [dirRounds, dirUnresolved].filter(Boolean).join(' · ')),
@@ -5165,7 +5557,8 @@ window.__ModuleLoader__.load({
         function CallRow({ call }) {
           const [open, setOpen] = useState(false)
           const tier = call?.tier === 'plan' ? t('tierPlanBadge') : (call?.tier === 'consult' ? t('tierQuickBadge') : t('tierReviewBadge'))
-          const model = [call?.model, call?.effort].filter(Boolean).join(' · ')
+          const modelFull = [call?.model, call?.effort].filter(Boolean).join(' · ')
+          const model = middleEllipsis(modelFull, 32)
           const tokens = call?.tokens
           // Metrics live on their own wrapping sub-row: in a narrow sidebar
           // the single head line otherwise clips the token spans entirely.
@@ -5196,7 +5589,7 @@ window.__ModuleLoader__.load({
               call?.downgraded === true
                 ? h('span', { className: 'agy-orch-fact', key: 'downgraded', title: t('reviewAdaptive') }, `↓${call.route ?? 'consult'}`)
                 : null,
-              model.length === 0 ? null : h('span', { className: 'agy-orch-call-model', key: 'model' }, model),
+              model.length === 0 ? null : h('span', { className: 'agy-orch-call-model', key: 'model', title: modelFull }, model),
               typeof call?.ms === 'number' ? h('span', { className: 'agy-orch-call-ms', key: 'ms' }, duration(call.ms)) : null,
               h('span', {
                 className: 'agy-orch-call-state',
@@ -6178,15 +6571,31 @@ window.__ModuleLoader__.load({
         /** The header entry that opens the panel; only in an agy task with a sidebar. */
         function OrchestrationEntryButton({ store, sessionId }) {
           const state = useConfigState(sessionId, store)
+          const active = state?.active === true
+          // UI-10: passive reuse of the shared snapshot channel — no extra poll.
+          const snapshotState = useOrchestrationSnapshot(active ? sessionId : undefined, false)
           if (state?.active !== true || !store.sidebarReady()) return null
+          const snapshot = snapshotState.current ? snapshotState.snapshot : undefined
+          const gate = snapshot?.gate
+          const unresolved = Array.isArray(gate?.unresolved) ? gate.unresolved.length : 0
+          const gatePending = unresolved > 0 || (typeof gate?.state === 'string'
+            && gate.state !== 'clean' && gate.state !== 'accepted')
+          const title = unresolved > 0
+            ? `${t('orchOpenTitle')} · ${fillTemplate(t('orchEntryUnresolved'), { count: unresolved })}`
+            : t('orchOpenTitle')
           return h('button', {
             type: 'button',
             className: 'agy-orch-pill',
-            title: t('orchOpenTitle'),
+            title,
+            'aria-label': title,
+            'data-gate': gatePending ? 'pending' : 'none',
             onClick: () => store.openPanel(sessionId),
           }, [
             h('span', { className: 'agy-orch-glyph', key: 'glyph', 'aria-hidden': true }, '◈'),
             h('span', { key: 'label' }, t('orchOpen')),
+            unresolved > 0
+              ? h('span', { className: 'agy-orch-entry-count', key: 'count', 'data-count': unresolved }, String(unresolved))
+              : null,
           ])
         }
 
@@ -6382,80 +6791,121 @@ window.__ModuleLoader__.load({
                 const sid = session?.sessionId
                 const st = await configStore.load(sid, false)
                 const active = st?.active === true
+                const inactiveReason = t('cmdInactiveReason')
                 const del = st?.effective?.delegation ?? { allow: true, maxChildren: 2, maxDepth: 1 }
-                const planCur = st?.effective?.tiers?.plan?.model
-                const consultCur = st?.effective?.tiers?.consult?.model
-                const reviewCur = st?.effective?.tiers?.review?.model
-                const rows = [{
+                const catalog = Array.isArray(st?.catalog) ? st.catalog : []
+                const sessionRoutes = st?.session?.routes
+                const hasOverride = st?.isBlank !== true && (st?.session?.hasRoutes || st?.session?.hasBudget)
+                const sourceLabel = source => (
+                  source === 'session' ? t('cmdSourceSession')
+                    : source === 'default' ? t('orchSourceDefault') : t('orchSourceCli')
+                )
+                // Mirror effectiveTier(): a non-empty task override (and the
+                // review → plan fallback) wins over the saved default, and a
+                // value no layer supplied is the CLI's own default. A field
+                // named as an explicit empty string means "let the CLI decide".
+                const tierState = (tier) => {
+                  const effective = st?.effective?.tiers?.[tier] ?? {}
+                  const model = typeof effective.model === 'string' ? effective.model : ''
+                  const effort = typeof effective.effort === 'string' ? effective.effort : ''
+                  const specific = sessionRoutes?.[tier]
+                  const fallback = tier === 'review' ? sessionRoutes?.plan : undefined
+                  // An explicit empty string on the tier's own route stops the
+                  // review → plan fallback, exactly like effectiveTier().
+                  const fromSession = field => {
+                    if (typeof specific?.[field] === 'string') return specific[field].length > 0
+                    return typeof fallback?.[field] === 'string' && fallback[field].length > 0
+                  }
+                  let source = 'cli'
+                  if (model.length > 0 || effort.length > 0) {
+                    source = (fromSession('model') || fromSession('effort')) ? 'session' : 'default'
+                  }
+                  return { model, effort, source }
+                }
+                const rows = []
+                const switchGroup = { name: 'switch', label: t('cmdGroupSwitch') }
+                rows.push({
                   id: '__toggle_active__',
                   label: active ? t('cmdToggleActiveOn') : t('cmdToggleActiveOff'),
                   detail: active ? t('cmdToggleActiveDetailOn') : t('cmdToggleActiveDetailOff'),
-                }]
+                  group: switchGroup,
+                })
+                if (hasOverride) {
+                  rows.push({
+                    id: '__reset_session__',
+                    label: t('cmdResetSession'),
+                    detail: t('cmdResetSessionDetail'),
+                    group: switchGroup,
+                  })
+                }
                 // The panel entry only appears when this host actually has a
-                // sidebar to open it in; a command that cannot do anything is
-                // worse than one that is absent.
-                if (active && configStore.sidebarReady()) {
+                // sidebar to open it in. While collaboration is off the row
+                // stays visible with the reason instead of disappearing.
+                if (configStore.sidebarReady()) {
                   rows.push({
                     id: '__open_panel__',
                     label: t('cmdOpenPanel'),
-                    detail: t('cmdOpenPanelDetail'),
+                    detail: active ? t('cmdOpenPanelDetail') : `${inactiveReason} · ${t('cmdOpenPanelDetail')}`,
+                    group: switchGroup,
                   })
                 }
-                if (active) {
-                  for (const preset of Array.isArray(st?.presets) ? st.presets : []) {
+                for (const preset of Array.isArray(st?.presets) ? st.presets : []) {
+                  rows.push({
+                    id: `preset:${preset.id}`,
+                    label: presetLabel(preset.id, t),
+                    detail: active ? t('cmdSceneDetail') : `${inactiveReason} · ${t('cmdSceneDetail')}`,
+                    group: { name: 'scenes', label: t('cmdGroupScenes') },
+                  })
+                }
+                for (const tier of ['plan', 'consult', 'review']) {
+                  const labelKey = tier === 'plan' ? 'tierPlan' : (tier === 'consult' ? 'tierConsult' : 'tierReview')
+                  const current = tierState(tier)
+                  const values = {
+                    model: current.model.length > 0 ? current.model : t('orchNoModel'),
+                    effort: current.effort.length > 0 ? current.effort : t('effortDefault'),
+                    source: sourceLabel(current.source),
+                  }
+                  const currentDetail = fillTemplate(t('cmdCurrent'), values)
+                  const groupLabel = fillTemplate(t('cmdGroupTier'), { tier: t(labelKey), ...values })
+                  for (const id of catalog) {
                     rows.push({
-                      id: `preset:${preset.id}`,
-                      label: presetLabel(preset.id, t),
-                      group: { name: 'presets', label: t('cmdGroupPresets') },
+                      id: `${tier}:${id}`,
+                      label: id,
+                      // Every tier row carries the current effective value,
+                      // and keeps the `active` mark for the current model.
+                      detail: active ? currentDetail : `${inactiveReason} · ${currentDetail}`,
+                      group: { name: tier, label: groupLabel },
+                      ...current.model === id ? { active: true } : {},
                     })
                   }
                 }
+                const subagentsDetail = fillTemplate(t('cmdSubagentsDetail'), {
+                  state: del.allow ? t('cmdSubagentsAllow') : t('cmdSubagentsDeny'),
+                  children: String(del.maxChildren ?? 2),
+                  depth: String(del.maxDepth ?? 1),
+                  source: st?.session?.hasBudget === true ? t('cmdSourceSession') : t('orchSourceDefault'),
+                })
+                rows.push({
+                  id: '__toggle_subagents__',
+                  label: t('cmdToggleSubagents'),
+                  detail: active ? subagentsDetail : `${inactiveReason} · ${subagentsDetail}`,
+                  group: { name: 'subagents', label: t('cmdGroupSubagents') },
+                })
+                const diagnosticsGroup = { name: 'diagnostics', label: t('cmdGroupDiagnostics') }
                 rows.push(
                   {
                     id: '__doctor__',
                     label: t('doctorTitle'),
                     detail: t('doctorHint'),
+                    group: diagnosticsGroup,
                   },
                   {
                     id: '__open_dialog__',
                     label: t('cmdOpenDialog'),
                     detail: t('cmdOpenDialogDetail'),
+                    group: diagnosticsGroup,
                   },
                 )
-                if (active) {
-                  rows.push({
-                    id: '__toggle_subagents__',
-                    label: `${t('cmdToggleSubagents')} (${del.allow ? `${t('quickSubagentsOn')}×${del.maxChildren}` : t('quickSubagentsOff')})`,
-                  })
-                  if (st?.isBlank !== true && (st?.session?.hasRoutes || st?.session?.hasBudget)) {
-                    rows.push({ id: '__reset_session__', label: t('cmdResetSession') })
-                  }
-                  const catalog = Array.isArray(st?.catalog) ? st.catalog : []
-                  for (const id of catalog) {
-                    rows.push({
-                      id: `plan:${id}`,
-                      label: id,
-                      group: { name: 'plan', label: t('cmdGroupPlan') },
-                      ...planCur === id ? { active: true } : {},
-                    })
-                  }
-                  for (const id of catalog) {
-                    rows.push({
-                      id: `consult:${id}`,
-                      label: id,
-                      group: { name: 'consult', label: t('cmdGroupConsult') },
-                      ...consultCur === id ? { active: true } : {},
-                    })
-                  }
-                  for (const id of catalog) {
-                    rows.push({
-                      id: `review:${id}`,
-                      label: id,
-                      group: { name: 'review', label: t('cmdGroupReview') },
-                      ...reviewCur === id ? { active: true } : {},
-                    })
-                  }
-                }
                 return rows
               },
               onSelect: async (option, session) => {
@@ -6463,10 +6913,6 @@ window.__ModuleLoader__.load({
                 if (option.id === '__toggle_active__') {
                   const st = configStore.peek(sid) ?? await configStore.load(sid, false)
                   await configStore.setActive(sid, st?.active !== true)
-                  return
-                }
-                if (option.id === '__open_panel__') {
-                  configStore.openPanel(sid)
                   return
                 }
                 if (option.id === '__doctor__') {
@@ -6483,8 +6929,23 @@ window.__ModuleLoader__.load({
                   configStore.openDialog(sid)
                   return
                 }
-                const st = configStore.peek(sid)
+                const st = configStore.peek(sid) ?? await configStore.load(sid, false)
                 const scopeKind = st?.isBlank === false ? 'session' : 'global'
+                // Rows that only work while collaboration is on stay in the
+                // menu with a reason, but selecting them must not write.
+                if (st?.active !== true) {
+                  const gated = option.id === '__open_panel__'
+                    || option.id === '__toggle_subagents__'
+                    || option.id.startsWith('preset:')
+                    || option.id.startsWith('plan:')
+                    || option.id.startsWith('consult:')
+                    || option.id.startsWith('review:')
+                  if (gated) return
+                }
+                if (option.id === '__open_panel__') {
+                  configStore.openPanel(sid)
+                  return
+                }
                 if (option.id === '__reset_session__') {
                   await configStore.save({ sessionId: sid, scope: 'session', clearSession: true })
                   return

@@ -1,10 +1,12 @@
 # 开发与演进规划 / Development Roadmap（v1.1.0 → v2.0.0）
 
 > 当前已发布版本：`v1.2.1`（2026-12-25 发布到 npm 与 GitHub），`npm test` **458 项通过**  
+> 已实现待发布：`v1.2.2`（UI 优化③：入口、快捷配置、窄屏适配与视觉基线刷新，`UI-10` ~ `UI-14` 全部完成），`npm test` **484 项通过**  
 > 上一版本：`v1.2.0`（UI 优化①：样式基座与插件页信息架构，2026-12-25 已发布），`npm test` **436 项通过**  
 > 上一版本：`v1.1.2`（发布守卫、CI、真机基线与 `agy` 1.6 对齐，2026-12-25 已发布），`npm test` **423 项通过**  
-> 下一个目标版本：`v1.2.2`（UI 优化③：入口、快捷配置、窄屏适配与视觉基线刷新）  
-> 最近更新：2026-12-25（完成并发布 `v1.2.1` 的 `UI-05` ~ `UI-09`：编排面板吸顶摘要头与折叠分组、`gate.dirs` 只读目录摘要与闸门「下一步」/放行二次确认、finding 分组与演进筛选/时间线、工具卡结论摘要与报错分类、统一状态视图与轮询失败重试倒计时；`npm test` 458 项通过，覆盖率 97.41% 行 / 85.01% 分支 / 92.42% 函数）  
+> 下一个目标版本：`v1.3.0`（结构拆分与契约测试）  
+> 最近更新：2026-12-25（完成 `v1.2.2` 的 `UI-10` ~ `UI-14`：胶囊与入口状态、快捷配置弹窗重排、`/agy` 菜单分组与当前值、窄侧栏容器查询与中间省略、`1.2.x UI 基线` 与渲染守卫；`npm test` 484 项通过，覆盖率 97.41% 行 / 85.01% 分支 / 92.42% 函数）  
+> 上一版更新：2026-12-25（完成并发布 `v1.2.1` 的 `UI-05` ~ `UI-09`：编排面板吸顶摘要头与折叠分组、`gate.dirs` 只读目录摘要与闸门「下一步」/放行二次确认、finding 分组与演进筛选/时间线、工具卡结论摘要与报错分类、统一状态视图与轮询失败重试倒计时；`npm test` 458 项通过，覆盖率 97.41% 行 / 85.01% 分支 / 92.42% 函数）  
 > 上一版更新：2026-12-25（完成并发布 `v1.2.0` 的 `UI-01` ~ `UI-04`：`--agy-*` token 基座与组件变体、插件页五组信息架构与内嵌可搜索模型选择、字段级保存反馈/防抖/回滚、用量指标网格与自检分组清单；`npm test` 436 项通过，覆盖率 97.38% 行 / 84.70% 分支 / 92.38% 函数；并在隔离 DSH_HOME 的真实 DSH 0.4.0-alpha.1 + agy 1.6.4 上完成插件页渲染与交互验证（23 个真实模型过滤选择、折叠重载保持、自检 19 项 / 6 组））  
 > 关联文档：[DETAIL.md](./DETAIL.md)（架构与交互说明）· [VERIFICATION.md](./VERIFICATION.md)（测试与真机验证记录）
 
@@ -68,7 +70,7 @@
 | **v1.1.2** | 发布守卫、CI、真机基线与 `agy` 1.6 对齐（✅ 2026-12-25 已发布） | `QA-01` ~ `QA-04`、`UX-01`、`UX-07` |
 | **v1.2.0** | UI 优化①：样式基座与插件页信息架构（✅ 2026-12-25 已发布） | `UI-01` ~ `UI-04` |
 | **v1.2.1** | UI 优化②：编排面板与工具卡（✅ 2026-12-25 已发布） | `UI-05` ~ `UI-09` |
-| **v1.2.2** | UI 优化③：入口、快捷配置、窄屏适配与视觉基线刷新 | `UI-10` ~ `UI-14` |
+| **v1.2.2** | UI 优化③：入口、快捷配置、窄屏适配与视觉基线刷新（✅ 已实现，待发布） | `UI-10` ~ `UI-14` |
 | **v1.3.0** | 结构拆分与契约测试（不改行为） | `ENG-01` ~ `ENG-03`、`QA-05` |
 | **v1.4.0** | 送审安全、官方权限引擎加固、大改动评审与多进程同步 | `SEC-01` ~ `SEC-03`、`REV-01`、`REV-02`、`REV-07`、`REL-01`、`OBS-01` |
 | **v1.5.0** | 评审闭环、计划驱动与交互体验 | `REV-03` ~ `REV-06`、`REV-08`、`UX-02`、`UX-05`、`UX-06` |
@@ -82,7 +84,7 @@ flowchart LR
   A1 --> A2["v1.1.2<br/>CI/真机/1.6对齐<br/>已发布"]
   A2 --> B0["v1.2.0<br/>样式基座·插件页<br/>已发布"]
   B0 --> B1["v1.2.1<br/>编排面板·工具卡<br/>已发布"]
-  B1 --> B2["v1.2.2<br/>入口·弹窗·基线刷新"]
+  B1 --> B2["v1.2.2<br/>入口·弹窗·基线刷新<br/>已实现"]
   B2 --> C["v1.3.0<br/>结构拆分与契约"]
   C --> D["v1.4.0<br/>安全·权限·同步"]
   D --> E["v1.5.0<br/>评审闭环与体验"]
@@ -396,34 +398,39 @@ flowchart LR
   - 验收：各状态都有渲染测试覆盖；「立即重试」只触发一次请求，且不打乱 `snapshotHub` 的 revision 与订阅计数。
   - ✅ v1.2.1：新增 `StatusView({ state, icon, title, description, action, tone, loading })`（图标 + 标题 + 一句说明 + 可选操作；根节点保留 `agy-orch-status` 并加 `agy-status` 与 `data-state="loading|unavailable|empty|inactive|no-session|error"`，loading 时渲染 3 条 `.agy-skeleton-bar` 骨架占位并 `aria-busy`）。`OrchestrationPage` 的未启用 / 无会话 / 首次加载 / 空态 / 不可用（503、旧 Host 非 JSON 404）/ 轮询失败全部改走 `StatusView`，并复用新增的通用状态文案（`stateLoading` / `stateInactive` / `stateSessionMissing` / `stateUnavailable` / `stateEmpty` / `stateError` / `stateErrorHint` / `stateRetryingIn` / `stateRetryNow`）。`createSnapshotHub` 加法：仅在网络 / 非 OK 失败时 `channel.data` 带 `error: true` 与 `retryAt = now + ORCH_POLL_ERROR_MS`，成功 / 503 / 会话不存在时清除；`useOrchestrationSnapshot` 透传 `error` / `retryAt`。轮询失败视图显示「N 秒后重试」倒计时（仅在错误态运行 1s `setInterval`，不增加轮询）与「立即重试」按钮；立即重试经 `refresh(sessionId)` 清 revision、取消已排定计时器并只发一次完整请求，成功后错误态清除，退避常量与订阅计数逻辑不变。插件页 / 快捷弹窗的等价状态本轮未改动（新文案键可复用）。回归：`client-bundle` 新增 3 项（hub 失败标记 / retryAt / 成功清除 / 刷新一次、五种状态统一渲染、倒计时只在错误态运行且立即重试只发一次完整请求）。
 
-#### v1.2.2 — 入口、快捷配置、窄屏适配与视觉基线刷新
+#### v1.2.2 — 入口、快捷配置、窄屏适配与视觉基线刷新（✅ 已实现，待发布）
 
-- [ ] **UI-10：胶囊与 `◈ 编排` 入口状态一致化**
+- [x] **UI-10：胶囊与 `◈ 编排` 入口状态一致化**
   - 现状：[QuickConfigPill](../client.js#L2422) 只区分开 / 关与会话覆盖圆点；agy 正在运行或闸门阻塞时，必须打开面板才知道。
   - 方案：胶囊新增「运行中」（脉冲点）与「闸门待处理」（警告点）两种状态，悬停提示汇总三档模型、激活来源与闸门状态；`◈ 编排` 入口显示未解决项计数；首页与标题栏两处的尺寸与截断规则统一走 `shortModel`。状态只复用已有的配置缓存与同会话快照订阅，不新增轮询通道。
   - 验收：未开启的会话仍只显示灰态胶囊；运行中、阻塞、会话覆盖三种状态可同时正确叠加；网络请求数与改版前一致。
+  - ✅ v1.2.2：`QuickConfigPill` 以被动订阅（`useOrchestrationSnapshot(sessionId, false)`）复用共享快照通道，不自行启动轮询（挂载胶囊不产生 `/orchestration` 请求，请求数与改版前一致）；激活态可叠加三种指示点：会话覆盖（`data-kind="override"`，品牌色）、运行中（`agy-pill-dot-live` 脉冲、`data-live="true"`）、闸门待处理（`agy-pill-dot-gate` 警告色、`data-gate="true"`）；`title` / `aria-label` 汇总三档模型（含强度与关闭态）、激活来源、闸门一句话（`gateSummaryLine`，无快照时「暂无闸门记录」）与状态摘要；`◈ 编排` 入口（`OrchestrationEntryButton`）读取同一缓存快照，未解决数 > 0 时显示 `.agy-orch-entry-count` 数字徽标与本地化标题，并带 `data-gate="pending|none"`；首页与标题栏胶囊共用 `shortModel` 与 `[data-placement]` 统一截断 CSS（max-width 260 / 模型 130）。未开启会话仍只显示灰态 `agy-pill-off`（不显示状态点）。回归：`test/capsule-v122.test.js` 6 项（三态叠加与提示、指示点子集独立、胶囊不新增轮询且读取共享缓存、hero/header 统一截断、未开启灰态、入口未解决计数与干净态）。
 
-- [ ] **UI-11：快捷配置弹窗重排**
+- [x] **UI-11：快捷配置弹窗重排**
   - 现状：[QuickConfigDialogHost](../client.js#L2483) 的写入作用域由「同时存为全局默认」复选框隐式决定；一键场景点下即应用，事先看不到会改哪些档位；有未保存修改时直接关闭不会提示。
   - 方案：顶部为「本会话开启反重力协同」开关与激活来源；场景改为卡片，选中时预览将改动的模型与强度（仍只写 `model` / `effort`，沿用 `V1.1.1-FIX-09` 语义）；作用域改为显式分段选择（本会话 / 全局默认）；底部吸附保存栏并标出未保存修改，此时 Esc 或点击遮罩需要确认；为 `UX-05` 预留 `aria-labelledby` 等结构钩子。
   - 验收：两种作用域写入的 payload 与改版前一致（复用 config-http 用例）；场景预览与实际写入一致；不会重新启用已关闭的档位。
+  - ✅ v1.2.2：`QuickConfigDialogHost` 重排：顶部为保存作用域分段选择（`.agy-scope-option`，`data-scope="session|global"`、`aria-pressed`；空白会话禁用本会话、仅全局）、「本会话开启反重力协同」开关、激活来源与恢复跟随默认按钮；全局默认策略仅在全局作用域可编辑。写入 payload 保持：本会话 `scope:'session', alsoSaveDefault:false`（不含 activation），全局 `scope:'global', alsoSaveDefault:true` + `activation`；`sessionActive` 仅在开关与 `state.active` 不同时发送。一键场景改为 `.agy-scene-card` 卡片（`data-preset`、`aria-pressed`），点选只把 `model` / `effort` 写入 draft（`sceneTierPayload`，不动 enabled 标志），卡片预览与底部 `.agy-quick-save-preview` 都由 draft 对 `state.effective.tiers` 的差异计算，无差异显示 `quickNoChanges`；底部 `.agy-quick-foot` 吸附（`position:sticky`），dirty 时显示 `.agy-quick-dirty`「未保存的修改」；× / 遮罩 / Esc 在 dirty 时改为显示 `.agy-quick-confirm`（`role="alert"`）与「继续编辑 / 放弃修改」，再次 Esc 取消确认；`role="dialog" aria-modal="true" aria-labelledby="agy-quick-title"` 等 UX-05 钩子就位。回归：`test/quick-dialog-v122.test.js` 10 项（aria/结构、两种作用域 payload、空白会话、场景预览与写入一致且不重开档位、无改动文案、dirty + 关闭确认/取消/放弃/恢复、rebase 清除确认、sessionActive/clear/reset/refresh 兼容、zh/en 对齐与 token/sticky CSS、默认 stub 安全）。
 
-- [ ] **UI-12：`/agy` 命令菜单分组与当前值展示**
+- [x] **UI-12：`/agy` 命令菜单分组与当前值展示**
   - 方案：命令项按「开关 / 场景 / 档位模型 / 子代理 / 诊断与配置」分组；每项的描述行显示当前生效值（如 `评审：gemini-4-hydrogen · high · 会话覆盖`）；未开启时不可用的项显示原因而不是直接消失（开关项仍然置顶）。
   - 验收：开启 / 未开启两种状态的菜单结构有测试守护；中英文描述都不截断关键信息。
+  - ✅ v1.2.2：`/agy` 的 `options()` 改为五组：开关（`__toggle_active__` 永远第一行，附 `__reset_session__` 与 `__open_panel__`）→ 场景 → 三档模型（每档一个分组，分组标题与每行 detail 都带当前生效值 `model · effort · 来源`，来源按 effectiveTier 语义判断会话覆盖 / 默认 / CLI 默认，含 review→plan 回退与显式空串截断；仅当前模型行 `active: true`）→ 子代理（当前 allow/并发/深度/来源）→ 诊断与配置（自检、完整配置）。未开启时会话开关之外的行仍保留（场景、三档模型、子代理、面板）并在 detail 前加「需先开启本会话反重力协同」原因；对这些行的 `onSelect` 安全 no-op，`__toggle_active__` / `__doctor__` / `__open_dialog__` 仍可用（`__reset_session__` 保持可用以清除覆盖）。中英文 13 个新 key 对齐。回归：`test/agy-menu-narrow-v122.test.js` 8 项（激活分组结构与当前值、来源计算、未开启原因与 no-op、zh/en 对齐、onSelect payload 不变等）；旧 `client-bundle` 的 `/agy` 测试更新为断言未开启行仍存在且带原因、选中不写入。
 
-- [ ] **UI-13：窄侧栏与中英文排版适配**
+- [x] **UI-13：窄侧栏与中英文排版适配**
   - 现状：右侧栏较窄时席位行、调用行与闸门控制互相挤压；英文文案明显长于中文，部分标签被截断。
   - 方案：以 280 / 360 / 480px 三档侧栏宽度为基准调整换行与截断策略；宿主支持时用容器查询（`@container`），不支持时回落为 flex 换行；长模型 ID 与路径统一中间省略，并在 `title` 中给出全文；中英文各过一遍截断检查。
   - 验收：三档宽度在中英文下均无溢出、关键信息不被截断，截图纳入 `UI-14` 基线。
+  - ✅ v1.2.2：`.agy-orch` 声明 `container-type:inline-size; container-name:agy-orch`；新增 `@container agy-orch (max-width: 480px / 360px / 280px)` 三档规则，调整摘要行、席位行、调用行、闸门控制 / 原因输入、目录行、小节标题等的换行与间距；基础规则已加 `flex-wrap:wrap` / `min-width:0` / `overflow-wrap:anywhere` 作为不支持容器查询时的回退。新增 `middleEllipsis(text, max)`（保留头尾、中间省略，不超 max，非字符串返回空串）并暴露于 internals；用于席位模型（28）、调用模型 + 强度（32）、闸门目录路径（36），元素 `title` 保留全文。回归：`test/agy-menu-narrow-v122.test.js` 含 `middleEllipsis` 边界、席位/调用/目录渲染文本缩短且 title 全文、静态 CSS 断言（容器查询与回退规则）；真实 DSH 插件页窄视口 1100px 截图无溢出（`review/v1.2.2-qa/10-plugin-page-narrow.png`）。
 
-- [ ] **UI-14：UI 视觉基线刷新与渲染回归守卫**
+- [x] **UI-14：UI 视觉基线刷新与渲染回归守卫**
   - 方案：
     1. 按 `QA-01` 清单在 Standard / PTC / Creator / Minimal 下重新截图，并补充本系列新增状态（折叠、筛选、闸门各状态、窄侧栏、明暗主题、中英文），在 `docs/VERIFICATION.md` 新增「1.2.x UI 基线」小节，作为 `ENG-01` 的回归基准；
     2. `client-bundle.test.js` 补充关键组件在各状态样本下的渲染断言（断言结构与关键文案，不做像素比对）；
     3. 中英文 key 对齐与样式 token 守卫随 `QA-03` 的 `release:check` 一并执行。
   - 依赖：`UI-01` ~ `UI-13`。
   - 验收：基线截图清单逐项勾完；故意删掉一个英文 key 或写入裸色值时测试变红。
+  - ✅ v1.2.2：`docs/VERIFICATION.md` 新增「1.2.x UI 基线」小节（环境、截图清单、逐项状态与未覆盖说明），`review/v1.2.2-qa/` 归档 10 张真实 DSH `0.4.0-alpha.1` + 真实 Chromium 截图（首页胶囊 off/on、`/agy` 未开启/已开启菜单、快捷配置弹窗与未保存确认、插件页暗色 / 浅色方案 / 1100px 窄视口；gitignore，不进包）。渲染回归断言分布在 `capsule-v122.test.js`、`quick-dialog-v122.test.js`、`agy-menu-narrow-v122.test.js`、`panel-v121.test.js` 与既有 `client-bundle.test.js`；`test/ui-baseline-v122.test.js` 守卫基线小节与清单存在。zh/en key 对齐与 token 守卫（无裸色值）仍由 `npm test` 内测试守护，并随 `scripts/release.sh` 的 `npm test` + `check:client` 在 `release:check` 中执行。**未覆盖**：Standard / PTC / Creator / Minimal 会话内界面（编排面板折叠 / 筛选 / 闸门各状态、工具卡 verdict / 报错、会话内快捷弹窗）的真实宿主截图——隔离 DSH_HOME 未登录模型、无法建立会话与 agy 运行；这些状态以渲染断言覆盖，并在基线小节中如实标注。
 
 ---
 

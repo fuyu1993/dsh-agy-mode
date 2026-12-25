@@ -2703,7 +2703,17 @@ test('/agy is available in every mode and its first option toggles session activ
     assert.equal(rows[0].id, '__toggle_active__')
     assert.equal(rows[0].label, 'cmdToggleActiveOff')
     assert.equal(rows.some(row => row.id === '__open_panel__'), false, 'inactive mode hides the panel entry')
-    assert.equal(rows.some(row => row.id === '__toggle_subagents__'), false, 'inactive mode hides active-only controls')
+    // UI-12: inactive mode keeps the gated rows visible with a reason instead
+    // of silently dropping them, and selecting one is a no-op.
+    const inactiveSubagents = rows.find(row => row.id === '__toggle_subagents__')
+    assert.ok(inactiveSubagents, 'inactive mode keeps the subagent row with a reason')
+    assert.ok(String(inactiveSubagents.detail ?? '').length > 0, 'the inactive row explains why it is unavailable')
+    const inactivePlan = rows.find(row => row.id === 'plan:m-plan')
+    assert.ok(inactivePlan, 'inactive mode still lists tier rows')
+    assert.ok(String(inactivePlan.detail ?? '').length > 0)
+    await cmd.ui.onSelect(inactiveSubagents, { sessionId: 's-cmd' })
+    await cmd.ui.onSelect(inactivePlan, { sessionId: 's-cmd' })
+    assert.deepEqual(savedBodies, [], 'selecting an unavailable row writes nothing')
     await cmd.ui.onSelect(rows[0], { sessionId: 's-cmd' })
     assert.deepEqual(savedBodies, [{ sessionId: 's-cmd', scope: 'session', active: true }])
 
@@ -2711,6 +2721,7 @@ test('/agy is available in every mode and its first option toggles session activ
     assert.equal(afterRows[0].label, 'cmdToggleActiveOn')
     assert.equal(afterRows.some(row => row.id === '__toggle_subagents__'), true)
     assert.equal(afterRows.some(row => row.id === 'plan:m-plan'), true)
+    assert.ok(afterRows[0].group?.label !== undefined, 'rows are grouped (UI-12)')
   } finally {
     if (prevFetch === undefined) delete globalThis.fetch
     else globalThis.fetch = prevFetch
