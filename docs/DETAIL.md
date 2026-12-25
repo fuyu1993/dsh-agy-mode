@@ -153,11 +153,11 @@ config-runtime.js（Host 配置行）┘                 │
 
 `adaptiveReview`（默认关闭）只对首轮、diff 模式、无显式 model/effort、无截图/产物、diff 未被裁剪、未改敏感文件（配置、锁文件、CI、`.dsh-agy.json`）的**纯文档**改动把审核路由到 consult 档，且文档本身有上限（默认 ≤ 400 行、≤ 20 个文件，`adaptiveDocsMaxLines` 可调）。极小**源码**改动是另一个开关 `adaptiveTinyCode`（默认关闭，`adaptiveMaxLines` 默认 30 行）：几行改动不等于低风险，鉴权、条件判断与 SQL 都可能只有几行，所以默认不因行数少降档。流程本身不变：同一个 `REVIEW_SCHEMA`、同一个 `resolveVerdict`、同一个收尾闸门，只是模型换了；`renderReview` 的 footer、评审记录与面板都会注明 `adaptive: consult (…)`，不会静默降级。
 
-`softCallLimit` / `softTokenLimit` 是软上限：超过后工具结果追加 `⚠ agy budget warning`，快照带 `costGuard` 供面板标黄，但调用不会被拒绝。token 口径是**输入+输出+思考**（1.0.1 起），因为高强度档位下 `thinking` 占比很大。每日用量同时写入持久化文档，插件页展示今日与近 7 天累计（含思考）并带手动刷新。
+`softCallLimit` / `softTokenLimit` 是软上限：超过后工具结果追加 `⚠ agy budget warning`，快照带 `costGuard` 供面板标黄，但调用不会被拒绝。token 口径是**输入+输出+思考**（1.0.1 起），因为高强度档位下 `thinking` 占比很大。每日用量同时写入持久化文档，插件页把今日与近 7 天展示为两列五指标网格（调用、输入、输出、思考、缓存命中率），超过软上限的指标标黄并带手动刷新。
 
 ## 手动自检
 
-`POST /api/agy-mode/doctor` 与写操作同一套鉴权（connection 裁决、loopback、同源）。它跑三个不消耗额度的子进程：`--version`、`--help`（保留旧 `flags` 的 stdin / stream-json / json-schema / `--disable-slash-commands` / `--add-dir`，并输出 1.6.x `capabilities` 矩阵：`sandbox` / `settings` / `server` / `agent` / `streamJsonInput` / `usage` / `conversations`）、`models`（登录与模型数）；CLI 支持 `server` 子命令时再附查一次 `agy server status`（`server: { supported, active, status }`）。报告还带 `safety` 安全与合规水位（`readOnlyMode` / `sandbox` / `turbo` / `permissionDeny` / `sharedServer` / `customReadOnlyAgent`），这些布尔值与 `index.js` 实际拼装的 argv 共用 `config-model.js` 的 `CLI_SAFETY` 定义，自检不会声称调用没有使用的保护。工具数来自最近一次真实调用 `init` 事件上报并持久化的值，所以冷启动时显示“未观测”。没有后台轮询，没有提示词调用。
+`POST /api/agy-mode/doctor` 与写操作同一套鉴权（connection 裁决、loopback、同源）。它跑三个不消耗额度的子进程：`--version`、`--help`（保留旧 `flags` 的 stdin / stream-json / json-schema / `--disable-slash-commands` / `--add-dir`，并输出 1.6.x `capabilities` 矩阵：`sandbox` / `settings` / `server` / `agent` / `streamJsonInput` / `usage` / `conversations`）、`models`（登录与模型数）；CLI 支持 `server` 子命令时再附查一次 `agy server status`（`server: { supported, active, status }`）。报告还带 `safety` 安全与合规水位（`readOnlyMode` / `sandbox` / `turbo` / `permissionDeny` / `sharedServer` / `customReadOnlyAgent`），这些布尔值与 `index.js` 实际拼装的 argv 共用 `config-model.js` 的 `CLI_SAFETY` 定义，自检不会声称调用没有使用的保护。工具数来自最近一次真实调用 `init` 事件上报并持久化的值，所以冷启动时显示“未观测”。插件页与 `/agy` 弹窗把报告渲染为分组清单（版本 / 登录 / 模型目录 / 能力矩阵 / 安全与合规水位 / 运行环境），每项 ✓/⚠/✗ 附处置建议，并可复制原始 JSON 报告；结构化字段缺失的旧报告回落为 `doctorLines` 文本行。没有后台轮询，没有提示词调用。
 
 ## 计划版本与问题演进
 
@@ -267,6 +267,8 @@ config-runtime.js（Host 配置行）┘                 │
 `agy-planner-config` 是 Host 层的配置行（根导出 `dsh-agy-mode`，`config.js`）：`Config` 只声明 volatile 字段，不注册工具与钩子，只在 Host context 上发布 reader（`agyModeDefaults`）与共享运行态（`agyRuntimeState`）。`agy-planner`（`dsh-agy-mode/planner`）是同一包的第二行，位于 Host 层而不是任何预设内部，每次调用通过 `ctx.get('agyModeDefaults')` 取最新配置，通过 `ctx.get('agyRuntimeState')` 读写覆盖、闸门、会话与激活状态。
 
 因为 volatile 字段是 Loader 就地更新的稳定引用，reader 在调用时才解包。若在 `apply` 里把值抓下来，冻结的正是插件页想要改的那个值。
+
+插件页（`client.js` 的 `SettingsCard`）只负责呈现：五个可折叠分组（状态概览 / 模型与场景 / 协同行为 / 评审与安全 / 诊断），后两组默认折叠，折叠状态存 `localStorage['dsh-agy-mode:settings-fold:v1']`；三档模型输入是内嵌可搜索 combobox（数据仍来自 `modelCatalog`，也接受手输 id）；保存反馈按字段显示（保存中 → ✓ 已保存 → 淡出，失败就地报错并回滚为快照中的已生效值），数字与文本输入经 450ms 防抖或失焦/回车提交，越界值只做本地提示；用量为两列五指标网格，自检为 `doctorSections` 分组清单。这些改动不新增路由、不新增后台请求、不改变配置字段名与闸门语义。
 
 reader 上还挂了 `.delegation()`、`.behavior()`、`.preflight()`、`.reviewPolicy()`、`.guardrails()`、`.cli()`、`.repo()`、`.activation()`、`.all()`，这样预算、预检、自适应策略、软上限、CLI 联动、仓库策略与激活默认通过同一个对象到达，而老调用方用的 `agyModeDefaults(tier)` 形状不变。
 

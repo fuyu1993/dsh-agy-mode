@@ -139,8 +139,6 @@ window.__ModuleLoader__.load({
       effortDefault: 'CLI 默认',
       modelHint: '模型 id 以强度结尾（如 -high）时会自带强度，此时强度选项不生效。留空两项即交给 CLI 决定。',
       listModels: '重新读取本机模型',
-      modelsTitle: '本机 agy 可用模型（点一下填入当前聚焦的档位）',
-      fillModelHint: '填入当前聚焦的那一档模型输入框',
       modelsEmpty: '还没读到模型列表，点「重新读取」再试；agy 未安装或未登录时会读不到。',
       catalogAt: '读取于',
       noForm: '配置服务未就绪，此页面暂时无法编辑。',
@@ -199,7 +197,6 @@ window.__ModuleLoader__.load({
       statsTitle: '累计用量',
       statsToday: '今日',
       statsWeek: '近 7 天',
-      statsCalls: '次调用',
       statsCached: '缓存命中',
       statsThinking: '思考',
       statsRefresh: '刷新用量',
@@ -400,6 +397,59 @@ window.__ModuleLoader__.load({
       orchOpenFailedHint: '打不开编排面板：当前没有可用的侧边栏，或本会话尚未开启反重力协同。',
       cmdOpenPanel: '打开编排面板',
       cmdOpenPanelDetail: '查看 agy 席位、质量闸门、调用轨迹与步骤流',
+      groupOverview: '状态概览',
+      groupOverviewHint: '激活来源、自检摘要与今日用量',
+      groupModels: '模型与场景',
+      groupModelsHint: '三档模型、思考强度与一键场景',
+      groupBehavior: '协同行为',
+      groupBehaviorHint: '默认启用、子代理预算、开场与打断',
+      groupReview: '评审与安全',
+      groupReviewHint: '预检命令、仓库策略与评审策略',
+      groupDiagnostics: '诊断',
+      groupDiagnosticsHint: '完整自检与用量明细（仅手动触发）',
+      overviewActivation: '激活来源',
+      overviewDoctor: '自检摘要',
+      overviewUsage: '今日用量',
+      overviewActiveOn: '已启用',
+      overviewActiveOff: '未启用',
+      overviewUnknown: '尚未读取',
+      overviewDoctorNone: '尚未运行自检',
+      overviewDoctorSummary: '{ok} 项正常 · {warn} 项提醒 · {fail} 项异常',
+      overviewUsageSummary: '{calls} 次调用 · {tokens} tokens · 缓存命中 {hit}%',
+      statsCallsLabel: '调用',
+      statsInput: '输入',
+      statsOutput: '输出',
+      statsHint: '按今日 / 近 7 天汇总；超过软上限的指标标黄',
+      modelPickerHint: '输入可筛选；按 ↓ 选择后回车，或直接键入模型 id。',
+      modelPickerListLabel: '本机可用模型',
+      modelsNoMatch: '没有匹配的模型',
+      numberRangeHint: '请输入 {min}–{max} 之间的整数',
+      doctorExecutable: '可执行文件',
+      doctorVersion: '版本',
+      doctorNotDetected: '未检测到',
+      doctorAuth: '登录状态',
+      doctorAuthOk: '已登录',
+      doctorAuthSignedOut: '未登录 Antigravity',
+      doctorModels: '可用模型数',
+      doctorGroupVersion: '版本',
+      doctorGroupAuth: '登录',
+      doctorGroupModels: '模型目录',
+      doctorGroupCapabilities: '能力矩阵',
+      doctorGroupSafety: '安全与合规水位',
+      doctorGroupRuntime: '运行环境',
+      doctorAvailable: '可用',
+      doctorUnavailable: '当前 CLI 不支持',
+      doctorAdviceCapability: '插件会跳过相关参数，基本调用不受影响。',
+      doctorAdviceLogin: '在终端运行一次 agy 并完成 Google 登录。',
+      doctorAdviceInstall: '确认 agy 已安装并在 PATH 中，或在配置里指定 CLI 路径。',
+      doctorAdviceModels: '运行 agy models 检查登录与账户可用模型。',
+      doctorAdviceSafety: '这是插件当前的调用方式；需要更强隔离时请升级 CLI 或插件。',
+      doctorAdviceTurbo: 'Turbo 会放宽权限确认，请只在可信工作区使用。',
+      doctorAdviceServer: 'CLI 不支持或未检测到共享 server，插件会跳过相关参数。',
+      doctorAdviceStateFile: '持久化未启用；状态只保留在本次进程内。',
+      doctorAdviceRepoConfig: '仓库里没有可用的 .dsh-agy.json；需要时在仓库根目录创建。',
+      doctorCopyRaw: '复制原始报告',
+      doctorCopied: '已复制',
     }
 
     const en = {
@@ -417,8 +467,6 @@ window.__ModuleLoader__.load({
       effortDefault: 'CLI default',
       modelHint: 'A model id ending in an effort (such as -high) carries its own, and the effort choice stops applying. Leaving both blank lets the CLI decide.',
       listModels: 'Read the model list again',
-      modelsTitle: 'agy models on this machine (a click fills the tier you last focused)',
-      fillModelHint: 'Fill the model box of the tier you last focused',
       modelsEmpty: 'No model list yet. Press the button again; an uninstalled or signed-out agy cannot be read.',
       catalogAt: 'read at',
       noForm: 'The configuration service is not ready, so this page cannot be edited right now.',
@@ -477,7 +525,6 @@ window.__ModuleLoader__.load({
       statsTitle: 'Cumulative usage',
       statsToday: 'Today',
       statsWeek: 'Last 7 days',
-      statsCalls: 'calls',
       statsCached: 'cache hit',
       statsThinking: 'thinking',
       statsRefresh: 'Refresh usage',
@@ -678,6 +725,59 @@ window.__ModuleLoader__.load({
       orchOpenFailedHint: 'Could not open the orchestration panel: no sidebar is available, or Antigravity collaboration is not enabled for this session.',
       cmdOpenPanel: 'Open orchestration panel',
       cmdOpenPanelDetail: 'See agy seats, quality gate, call trail and step flow',
+      groupOverview: 'Overview',
+      groupOverviewHint: 'Activation source, check summary and today’s usage',
+      groupModels: 'Models & scenes',
+      groupModelsHint: 'Three tiers, reasoning effort and scenes',
+      groupBehavior: 'Collaboration behavior',
+      groupBehaviorHint: 'Default activation, subagent budget, startup and interruption',
+      groupReview: 'Review & safety',
+      groupReviewHint: 'Preflight command, repo policy and review policy',
+      groupDiagnostics: 'Diagnostics',
+      groupDiagnosticsHint: 'Full environment check and usage detail (manual only)',
+      overviewActivation: 'Activation',
+      overviewDoctor: 'Check summary',
+      overviewUsage: 'Today',
+      overviewActiveOn: 'enabled',
+      overviewActiveOff: 'disabled',
+      overviewUnknown: 'not loaded',
+      overviewDoctorNone: 'not run yet',
+      overviewDoctorSummary: '{ok} ok · {warn} warnings · {fail} failed',
+      overviewUsageSummary: '{calls} calls · {tokens} tokens · {hit}% cached',
+      statsCallsLabel: 'Calls',
+      statsInput: 'Input',
+      statsOutput: 'Output',
+      statsHint: 'Totals for today and the last 7 days; metrics over a soft limit turn amber',
+      modelPickerHint: 'Type to filter; press ↓ then Enter to pick, or type a model id directly.',
+      modelPickerListLabel: 'Models available on this machine',
+      modelsNoMatch: 'No matching models',
+      numberRangeHint: 'Enter a whole number from {min} to {max}',
+      doctorExecutable: 'Executable',
+      doctorVersion: 'Version',
+      doctorNotDetected: 'not detected',
+      doctorAuth: 'Login',
+      doctorAuthOk: 'signed in',
+      doctorAuthSignedOut: 'not signed in to Antigravity',
+      doctorModels: 'Models available',
+      doctorGroupVersion: 'Version',
+      doctorGroupAuth: 'Login',
+      doctorGroupModels: 'Model catalog',
+      doctorGroupCapabilities: 'Capability matrix',
+      doctorGroupSafety: 'Safety & compliance posture',
+      doctorGroupRuntime: 'Runtime',
+      doctorAvailable: 'available',
+      doctorUnavailable: 'not supported by this CLI',
+      doctorAdviceCapability: 'The plugin skips the related flag; basic calls still work.',
+      doctorAdviceLogin: 'Run agy once in a terminal and finish the Google sign-in.',
+      doctorAdviceInstall: 'Make sure agy is installed and on PATH, or set the CLI path in the config.',
+      doctorAdviceModels: 'Run agy models to check login and the models your account can use.',
+      doctorAdviceSafety: 'This is how the plugin calls the CLI today; upgrade the CLI or plugin for stronger isolation.',
+      doctorAdviceTurbo: 'Turbo relaxes permission prompts; use it only in trusted workspaces.',
+      doctorAdviceServer: 'The shared server is unsupported or not detected; the plugin skips related flags.',
+      doctorAdviceStateFile: 'Durability is off; state lives only in this process.',
+      doctorAdviceRepoConfig: 'No usable .dsh-agy.json in this repo; add one at the repo root if needed.',
+      doctorCopyRaw: 'Copy raw report',
+      doctorCopied: 'Copied',
     }
 
 
@@ -691,82 +791,415 @@ window.__ModuleLoader__.load({
       return useSyncExternalStore(subscribe, snapshot, snapshot)
     }
 
+    /** Where the settings page remembers which groups are collapsed (client-only, UI-02). */
+    const FOLD_STORAGE_KEY = 'dsh-agy-mode:settings-fold:v1'
+    /** Groups that start open; the low-frequency review/diagnostics groups start folded. */
+    const SETTINGS_GROUP_OPEN = {
+      overview: true,
+      models: true,
+      behavior: true,
+      review: false,
+      diagnostics: false,
+    }
+    /** Quiet period before a typed number/text is written (UI-03). */
+    const SAVE_DEBOUNCE_MS = 450
+    /** How long a successful per-field note stays before fading out. */
+    const SAVE_NOTE_FADE_MS = 4000
+
+    /** Read the remembered fold state, tolerating a missing or broken localStorage. */
+    function readFoldState() {
+      try {
+        if (typeof window === 'undefined' || window === null || window.localStorage === undefined || window.localStorage === null) return {}
+        const raw = window.localStorage.getItem(FOLD_STORAGE_KEY)
+        if (typeof raw !== 'string' || raw.length === 0) return {}
+        const parsed = JSON.parse(raw)
+        return parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {}
+      } catch {
+        return {}
+      }
+    }
+
+    /** Persist the fold state; storage failures must never break the page. */
+    function writeFoldState(state) {
+      try {
+        if (typeof window === 'undefined' || window === null || window.localStorage === undefined || window.localStorage === null) return
+        window.localStorage.setItem(FOLD_STORAGE_KEY, JSON.stringify(state))
+      } catch {}
+    }
+
+    /** Per-field save feedback: saving → ✓ saved → fades; failure stays with its reason. */
+    function FieldStatus({ t, state }) {
+      if (state === undefined || state === null) return null
+      if (state.state === 'saving') {
+        return h('span', { className: 'agy-field-status agy-field-status-saving', role: 'status' }, t('saving'))
+      }
+      if (state.state === 'ok') {
+        return h('span', { className: 'agy-field-status agy-field-status-ok', role: 'status' }, `✓ ${t('saved')}`)
+      }
+      if (state.state === 'err') {
+        const reason = typeof state.message === 'string' && state.message.length > 0 ? `: ${state.message}` : ''
+        return h('span', { className: 'agy-field-status agy-field-status-err', role: 'alert' }, `⚠ ${t('saveFailed')}${reason}`)
+      }
+      return null
+    }
+
+    /** One collapsible settings group with an optional header action and aggregate status. */
+    function SettingsGroup({ id, title, hint, open, onToggle, actions, status, t, children }) {
+      return h('section', {
+        className: 'agy-group',
+        'data-group': id,
+        'data-open': open ? 'true' : 'false',
+      },
+        h('div', { className: 'agy-group-head' },
+          h('button', {
+            type: 'button',
+            className: 'agy-group-toggle',
+            'aria-expanded': open ? 'true' : 'false',
+            'aria-controls': `agy-group-${id}`,
+            onClick: () => onToggle(id),
+          },
+            h('span', { className: 'agy-group-chev', 'aria-hidden': 'true' }, open ? '▾' : '▸'),
+            h('span', { className: 'agy-group-title' }, title),
+            hint === undefined || hint === null || hint === '' ? null : h('span', { className: 'agy-group-hint' }, hint),
+          ),
+          h(FieldStatus, { t, state: status }),
+          actions === undefined || actions === null
+            ? null
+            : h('div', { className: 'agy-group-actions' }, actions),
+        ),
+        open ? h('div', { className: 'agy-group-body', id: `agy-group-${id}` }, children) : null,
+      )
+    }
+
     /**
-     * One tier's two controls.
+     * A small debounce scheduler for one field.
      *
-     * The model box is a free-text input with a `datalist`, not a `select`:
-     * `agy models` answers per account and per CLI version, so a closed list
-     * would reject an id the CLI accepts. The datalist offers the ids this row
-     * actually read from the machine while still accepting a typed one.
-     *
-     * An empty model or the empty effort option means "let the CLI decide";
-     * that is stored as an empty string rather than unset, because unsetting
-     * reverts the field to the row's configured default instead.
+     * `later`/`cancelLater` already prefer `window.setTimeout`, so the same
+     * helper serves the real page and the hook-shim tests.
      */
-    function TierFields({ tier, t, value, catalog, writable, save, onFocusTier }) {
+    function useDebouncedScheduler() {
+      const ref = useRef(undefined)
+      if (ref.current === undefined) ref.current = { timer: undefined }
+      useEffect(() => () => {
+        if (ref.current !== undefined && ref.current.timer !== undefined) {
+          cancelLater(ref.current.timer)
+          ref.current.timer = undefined
+        }
+      }, [])
+      const cancel = () => {
+        if (ref.current === undefined) return
+        if (ref.current.timer !== undefined) {
+          cancelLater(ref.current.timer)
+          ref.current.timer = undefined
+        }
+      }
+      const schedule = (fn, delay) => {
+        if (ref.current === undefined) return
+        if (ref.current.timer !== undefined) cancelLater(ref.current.timer)
+        ref.current.timer = later(() => {
+          if (ref.current !== undefined) ref.current.timer = undefined
+          fn()
+        }, delay)
+      }
+      return { schedule, cancel }
+    }
+
+    /**
+     * A bounded integer field (UI-03).
+     *
+     * The draft is committed on blur, Enter or a short quiet period; a value
+     * outside [min, max] is flagged locally and never sent. A failed write
+     * clears the draft so the box shows the value that is actually in effect.
+     */
+    function NumberInput({ id, field, label, value, min, max, fallback, writable, save, status, t, hint }) {
+      const current = typeof value === 'number' && Number.isFinite(value) ? Math.trunc(value) : fallback
       const [draft, setDraft] = useState(undefined)
+      const debounce = useDebouncedScheduler()
+      const shown = draft ?? String(current)
+      const text = draft === undefined ? '' : String(draft).trim()
+      const parsed = text === '' ? Number.NaN : Number(text)
+      const valid = draft === undefined || (text !== '' && Number.isInteger(parsed) && parsed >= min && parsed <= max)
+      const errorText = valid ? undefined : fillTemplate(t('numberRangeHint'), { min, max })
+
+      const commit = async (raw) => {
+        debounce.cancel()
+        if (raw === undefined) return
+        const trimmed = String(raw).trim()
+        const next = trimmed === '' ? Number.NaN : Number(trimmed)
+        if (!Number.isInteger(next) || next < min || next > max) {
+          // Invalid on blur/Enter: revert to the value in effect, keep no request.
+          setDraft(undefined)
+          return
+        }
+        if (next === current) {
+          setDraft(undefined)
+          return
+        }
+        await save(field, next)
+        // Success: the snapshot now carries `next`. Failure: clearing the draft
+        // rolls the field back to the value that is still in effect.
+        setDraft(undefined)
+      }
+
+      return h('div', { className: 'agy-field' },
+        h('div', { className: 'agy-field-row' },
+          h('label', { className: 'agy-hint', htmlFor: id }, label),
+          h(FieldStatus, { t, state: status }),
+        ),
+        h('input', {
+          id,
+          className: 'agy-input',
+          type: 'number',
+          min,
+          max,
+          disabled: !writable,
+          value: shown,
+          'aria-invalid': valid ? undefined : 'true',
+          'aria-describedby': errorText === undefined ? undefined : `${id}-error`,
+          onChange: (event) => {
+            const next = event.target.value
+            setDraft(next)
+            const n = String(next).trim() === '' ? Number.NaN : Number(next)
+            if (String(next).trim() === '' || !Number.isInteger(n) || n < min || n > max) {
+              debounce.cancel()
+              return
+            }
+            debounce.schedule(() => { void commit(next) }, SAVE_DEBOUNCE_MS)
+          },
+          onBlur: () => { if (draft !== undefined) void commit(draft) },
+          onKeyDown: (event) => {
+            if (event.key !== 'Enter') return
+            event.preventDefault()
+            event.currentTarget.blur()
+          },
+        }),
+        errorText === undefined ? null : h('span', { className: 'agy-field-error', id: `${id}-error`, role: 'alert' }, errorText),
+        hint === undefined ? null : h('span', { className: 'agy-hint' }, hint),
+      )
+    }
+
+    /** A debounced single-line input or textarea (UI-03). */
+    function TextInputField({ id, field, label, value, writable, save, status, t, placeholder, multiline, rows, hint, trim, className }) {
+      const current = typeof value === 'string' ? value : ''
+      const [draft, setDraft] = useState(undefined)
+      const debounce = useDebouncedScheduler()
+      const shown = draft ?? current
+      const commit = async (raw) => {
+        debounce.cancel()
+        if (raw === undefined) return
+        const next = trim === true ? String(raw).trim() : String(raw)
+        if (next === current) {
+          setDraft(undefined)
+          return
+        }
+        await save(field, next)
+        // Success shows the snapshot's new value; failure falls back to the old one.
+        setDraft(undefined)
+      }
+      const shared = {
+        id,
+        className: className ?? (multiline === true ? 'agy-textarea' : 'agy-input'),
+        spellCheck: false,
+        autoComplete: 'off',
+        disabled: !writable,
+        placeholder,
+        value: shown,
+        onChange: (event) => {
+          const next = event.target.value
+          setDraft(next)
+          debounce.schedule(() => { void commit(next) }, SAVE_DEBOUNCE_MS)
+        },
+        onBlur: () => { if (draft !== undefined) void commit(draft) },
+      }
+      if (multiline !== true) {
+        shared.onKeyDown = (event) => {
+          if (event.key !== 'Enter') return
+          event.preventDefault()
+          event.currentTarget.blur()
+        }
+      }
+      return h('div', { className: 'agy-field' },
+        h('div', { className: 'agy-field-row' },
+          h('label', { className: 'agy-hint', htmlFor: id }, label),
+          h(FieldStatus, { t, state: status }),
+        ),
+        multiline === true
+          ? h('textarea', { ...shared, rows: rows ?? 2 })
+          : h('input', { ...shared, type: 'text' }),
+        hint === undefined ? null : h('span', { className: 'agy-hint' }, hint),
+      )
+    }
+
+    /**
+     * One tier: the enable switch, a searchable inline model picker and the
+     * effort select (UI-02).
+     *
+     * The model box stays a free-text combobox: `agy models` answers per
+     * account and CLI version, so a closed list would reject an id the CLI
+     * accepts. Focusing it opens the catalog; typing filters it; ArrowUp /
+     * ArrowDown move the active option, Enter selects it, Escape closes it.
+     * Leaving the box commits a typed id. A selection is one `form.set`.
+     */
+    function TierFields({ tier, t, value, catalog, writable, save, statuses }) {
+      const [draft, setDraft] = useState(undefined)
+      const [open, setOpen] = useState(false)
+      const [active, setActive] = useState(-1)
       const current = value?.[`${tier.id}Model`]
-      const shown = draft ?? (typeof current === 'string' ? current : '')
+      const saved = typeof current === 'string' ? current : ''
+      const shown = draft ?? saved
       const effortValue = value?.[`${tier.id}Effort`]
       const enabled = value?.[`${tier.id}Enabled`] !== false
+      const editable = writable && enabled
+      const field = `${tier.id}Model`
+      const effortField = `${tier.id}Effort`
+      const enabledField = `${tier.id}Enabled`
       const listId = `agy-models-${tier.id}`
+      const optionId = index => `agy-model-${tier.id}-${index}`
+      const typed = draft !== undefined && draft.trim() !== saved
+      const query = typed ? draft.trim().toLowerCase() : ''
+      const options = query.length === 0 ? catalog : catalog.filter(id => id.toLowerCase().includes(query))
 
-      const commitModel = async () => {
-        if (draft === undefined || draft === (current ?? '')) return
+      const close = () => {
+        setOpen(false)
+        setActive(-1)
+      }
+
+      const choose = (id) => {
         setDraft(undefined)
-        // Stored as-is, including the empty string: that is the "CLI default"
-        // choice, and `readTier` drops it before the call.
-        await save(`${tier.id}Model`, draft.trim())
+        close()
+        if (id === saved) return
+        void save(field, id)
+      }
+
+      const commit = async () => {
+        if (draft === undefined) {
+          close()
+          return
+        }
+        const next = draft.trim()
+        setDraft(undefined)
+        close()
+        if (next === saved) return
+        // On success the snapshot carries `next`; on failure the cleared draft
+        // shows the saved value again (UI-03 rollback).
+        await save(field, next)
       }
 
       return h('div', { className: 'agy-tier' },
-        h('label', { className: 'agy-check' },
-          h('input', {
-            type: 'checkbox',
-            checked: enabled,
-            disabled: !writable,
-            onChange: (event) => save(`${tier.id}Enabled`, event.target.checked),
-          }),
-          h('span', null, t('tierEnabledLabel')),
-        ),
-        h('div', { className: 'agy-row' },
+        h('div', { className: 'agy-tier-head' },
+          h('label', { className: 'agy-check' },
+            h('input', {
+              id: `agy-${tier.id}-enabled`,
+              type: 'checkbox',
+              checked: enabled,
+              disabled: !writable,
+              onChange: (event) => { void save(enabledField, event.target.checked) },
+            }),
+            h('span', null, t('tierEnabledLabel')),
+          ),
           h('span', { className: 'agy-row-label' }, t(tier.labelKey)),
           h('span', { className: 'agy-hint' }, t(tier.hintKey)),
+          h(FieldStatus, { t, state: statuses?.[enabledField] }),
         ),
         h('div', { className: 'agy-field' },
-          h('label', { className: 'agy-hint', htmlFor: `agy-${tier.id}-model` }, t('model')),
-          h('input', {
-            id: `agy-${tier.id}-model`,
-            className: 'agy-input',
-            type: 'text',
-            list: catalog.length > 0 ? listId : undefined,
-            spellCheck: false,
-            autoComplete: 'off',
-            disabled: !writable || !enabled,
-            placeholder: t('modelPlaceholder'),
-            value: shown,
-            onChange: (event) => setDraft(event.target.value),
-            onBlur: commitModel,
-            onFocus: () => onFocusTier?.(tier.id),
-            onKeyDown: (event) => {
-              if (event.key === 'Enter') {
-                event.preventDefault()
-                event.currentTarget.blur()
-              }
-            },
-          }),
-          catalog.length > 0
-            ? h('datalist', { id: listId }, ...catalog.map(id => h('option', { key: id, value: id })))
-            : null,
+          h('div', { className: 'agy-field-row' },
+            h('label', { className: 'agy-hint', htmlFor: `agy-${tier.id}-model` }, t('model')),
+            h(FieldStatus, { t, state: statuses?.[field] }),
+          ),
+          h('div', { className: 'agy-model-picker' },
+            h('input', {
+              id: `agy-${tier.id}-model`,
+              className: 'agy-input',
+              type: 'text',
+              role: 'combobox',
+              'aria-expanded': open ? 'true' : 'false',
+              'aria-controls': `${listId}-list`,
+              'aria-autocomplete': 'list',
+              'aria-activedescendant': open && typeof active === 'number' && active >= 0 && options[active] !== undefined
+                ? optionId(active)
+                : undefined,
+              spellCheck: false,
+              autoComplete: 'off',
+              disabled: !editable,
+              placeholder: t('modelPlaceholder'),
+              value: shown,
+              onChange: (event) => {
+                setDraft(event.target.value)
+                setOpen(true)
+                setActive(-1)
+              },
+              onFocus: () => { if (catalog.length > 0) setOpen(true) },
+              onBlur: () => {
+                close()
+                if (draft !== undefined) void commit()
+                else setDraft(undefined)
+              },
+              onKeyDown: (event) => {
+                if (event.key === 'ArrowDown') {
+                  event.preventDefault()
+                  setOpen(true)
+                  if (options.length > 0) {
+                    const at = typeof active === 'number' ? active : -1
+                    setActive(Math.min(at + 1, options.length - 1))
+                  }
+                  return
+                }
+                if (event.key === 'ArrowUp') {
+                  event.preventDefault()
+                  setOpen(true)
+                  if (options.length > 0) {
+                    const at = typeof active === 'number' && active >= 0 ? active : 0
+                    setActive(Math.max(at - 1, 0))
+                  }
+                  return
+                }
+                if (event.key === 'Enter') {
+                  event.preventDefault()
+                  if (open && typeof active === 'number' && active >= 0 && options[active] !== undefined) {
+                    choose(options[active])
+                  } else {
+                    void commit()
+                  }
+                  return
+                }
+                if (event.key === 'Escape' && open) {
+                  event.preventDefault()
+                  close()
+                }
+              },
+            }),
+            open && catalog.length > 0
+              ? h('div', { className: 'agy-model-list', role: 'listbox', id: `${listId}-list`, 'aria-label': t('modelPickerListLabel') },
+                  options.length === 0
+                    ? h('div', { className: 'agy-model-empty' }, t('modelsNoMatch'))
+                    : options.map((id, index) => h('div', {
+                        key: id,
+                        id: optionId(index),
+                        role: 'option',
+                        className: 'agy-model-option',
+                        'aria-selected': id === saved ? 'true' : 'false',
+                        'data-active': index === active ? 'true' : 'false',
+                        // Keep focus in the combobox so a click lands as a selection
+                        // instead of blurring the input first.
+                        onMouseDown: (event) => event.preventDefault(),
+                        onClick: () => choose(id),
+                      }, id)),
+                )
+              : null,
+          ),
+          catalog.length > 0 ? h('span', { className: 'agy-hint' }, t('modelPickerHint')) : null,
         ),
         h('div', { className: 'agy-field' },
-          h('label', { className: 'agy-hint', htmlFor: `agy-${tier.id}-effort` }, t('effort')),
+          h('div', { className: 'agy-field-row' },
+            h('label', { className: 'agy-hint', htmlFor: `agy-${tier.id}-effort` }, t('effort')),
+            h(FieldStatus, { t, state: statuses?.[effortField] }),
+          ),
           h('select', {
             id: `agy-${tier.id}-effort`,
             className: 'agy-select',
-            disabled: !writable || !enabled,
+            disabled: !editable,
             value: typeof effortValue === 'string' ? effortValue : '',
-            onChange: (event) => save(`${tier.id}Effort`, event.target.value),
+            onChange: (event) => { void save(effortField, event.target.value) },
           },
             h('option', { value: '' }, t('effortDefault')),
             ...EFFORTS.map(level => h('option', { key: level, value: level }, level)),
@@ -776,200 +1209,669 @@ window.__ModuleLoader__.load({
       )
     }
 
-    /** The bundle's configuration card on its Plugins page. */
     /**
      * The local gate in front of `agy_review`.
      *
      * The command is a shell line and is stored trimmed; the timeout is bounded
      * to 5–3600 seconds so a typo cannot park a review for a day.
      */
-    function PreflightFields({ t, value, writable, save }) {
-      const [draft, setDraft] = useState(undefined)
-      const [timeoutDraft, setTimeoutDraft] = useState(undefined)
-      const current = typeof value?.preflightCommand === 'string' ? value.preflightCommand : ''
-      const shown = draft ?? current
-      const timeout = typeof value?.preflightTimeoutSeconds === 'number' && Number.isFinite(value.preflightTimeoutSeconds)
-        ? Math.trunc(value.preflightTimeoutSeconds)
-        : 180
-      const shownTimeout = timeoutDraft ?? String(timeout)
-      const commit = () => {
-        if (draft !== undefined && draft !== current) void save('preflightCommand', draft.trim())
-        setDraft(undefined)
-        // Committing on blur/Enter (not on every keystroke) is what lets the
-        // field be cleared and retyped: a save disables it mid-edit otherwise.
-        if (timeoutDraft !== undefined) {
-          const parsed = Number.parseInt(String(timeoutDraft), 10)
-          setTimeoutDraft(undefined)
-          if (Number.isFinite(parsed)) {
-            const next = Math.max(5, Math.min(3600, parsed))
-            if (next !== timeout) void save('preflightTimeoutSeconds', next)
-          }
-        }
-      }
+    function PreflightFields({ t, value, writable, save, statuses }) {
       return h('div', { className: 'agy-tier' },
         h('div', { className: 'agy-row' },
-          h('span', { className: 'agy-row-label' }, t.t('preflightTitle')),
-          h('span', { className: 'agy-hint' }, t.t('preflightHint')),
+          h('span', { className: 'agy-row-label' }, t('preflightTitle')),
+          h('span', { className: 'agy-hint' }, t('preflightHint')),
         ),
         h('div', { className: 'agy-grid-2' },
-          h('div', { className: 'agy-field' },
-            h('label', { className: 'agy-hint', htmlFor: 'agy-preflight-command' }, t.t('preflightCommand')),
-            h('input', {
-              id: 'agy-preflight-command',
-              className: 'agy-input',
-              type: 'text',
-              spellCheck: false,
-              autoComplete: 'off',
-              disabled: !writable,
-              placeholder: t.t('preflightPlaceholder'),
-              value: shown,
-              onChange: event => setDraft(event.target.value),
-              onBlur: commit,
-              onKeyDown: (event) => {
-                if (event.key !== 'Enter') return
-                event.preventDefault()
-                event.currentTarget.blur()
-              },
-            }),
-          ),
-          h('div', { className: 'agy-field' },
-            h('label', { className: 'agy-hint', htmlFor: 'agy-preflight-timeout' }, t.t('preflightTimeout')),
-            h('input', {
-              id: 'agy-preflight-timeout',
-              className: 'agy-input',
-              type: 'number',
-              min: 5,
-              max: 3600,
-              disabled: !writable,
-              value: shownTimeout,
-              onChange: (event) => setTimeoutDraft(event.target.value),
-              onBlur: commit,
-              onKeyDown: (event) => {
-                if (event.key !== 'Enter') return
-                event.preventDefault()
-                event.currentTarget.blur()
-              },
-            }),
-          ),
+          h(TextInputField, {
+            id: 'agy-preflight-command',
+            field: 'preflightCommand',
+            label: t('preflightCommand'),
+            value: typeof value?.preflightCommand === 'string' ? value.preflightCommand : '',
+            placeholder: t('preflightPlaceholder'),
+            writable,
+            save,
+            status: statuses?.preflightCommand,
+            t,
+            trim: true,
+          }),
+          h(NumberInput, {
+            id: 'agy-preflight-timeout',
+            field: 'preflightTimeoutSeconds',
+            label: t('preflightTimeout'),
+            value: value?.preflightTimeoutSeconds,
+            min: 5,
+            max: 3600,
+            fallback: 180,
+            writable,
+            save,
+            status: statuses?.preflightTimeoutSeconds,
+            t,
+          }),
         ),
-        h('span', { className: 'agy-hint' }, t.t('preflightNote')),
+        h('span', { className: 'agy-hint' }, t('preflightNote')),
       )
     }
 
     /** Cross-mode activation defaults on the Plugins page (ARCH-06). */
-    function ActivationFields({ t, value, writable, save }) {
-      const [presetDraft, setPresetDraft] = useState(undefined)
+    function ActivationFields({ t, value, writable, save, statuses }) {
       const enabledByDefault = value?.enabledByDefault === true
       const currentPresets = typeof value?.defaultPresets === 'string' ? value.defaultPresets : ''
-      const shownPresets = presetDraft ?? currentPresets
-      const commitPresets = () => {
-        if (presetDraft === undefined) return
-        const next = presetDraft
-        setPresetDraft(undefined)
-        if (next !== currentPresets) void save('defaultPresets', next)
-      }
       return h('div', { className: 'agy-tier' },
         h('div', { className: 'agy-row' },
-          h('span', { className: 'agy-row-label' }, t.t('activationTitle')),
-          h('span', { className: 'agy-hint' }, t.t('activationHint')),
+          h('span', { className: 'agy-row-label' }, t('activationTitle')),
+          h('span', { className: 'agy-hint' }, t('activationHint')),
         ),
         h('label', { className: 'agy-check' },
           h('input', {
+            id: 'agy-activation-global',
             type: 'checkbox',
             className: 'agy-activation-global',
             checked: enabledByDefault,
             disabled: !writable,
-            onChange: (event) => save('enabledByDefault', event.target.checked),
+            onChange: (event) => { void save('enabledByDefault', event.target.checked) },
           }),
-          h('span', null, t.t('activationGlobal')),
+          h('span', null, t('activationGlobal')),
+          h(FieldStatus, { t, state: statuses?.enabledByDefault }),
         ),
-        h('div', { className: 'agy-field' },
-          h('label', { className: 'agy-hint', htmlFor: 'agy-default-presets' }, t.t('activationPresets')),
-          h('textarea', {
-            id: 'agy-default-presets',
-            className: 'agy-textarea',
-            rows: 2,
-            spellCheck: false,
+        h(TextInputField, {
+          id: 'agy-default-presets',
+          field: 'defaultPresets',
+          label: t('activationPresets'),
+          value: currentPresets,
+          multiline: true,
+          rows: 2,
+          placeholder: 'standard\nptc',
+          writable,
+          save,
+          status: statuses?.defaultPresets,
+          t,
+        }),
+      )
+    }
+
+    /** Default delegation budget on the Plugins page (UI-02 group 3). */
+    function DelegationFields({ t, value, writable, save, statuses }) {
+      const allowSubagents = value?.defaultAllowSubagents !== false
+      return h('div', { className: 'agy-tier' },
+        h('div', { className: 'agy-row' },
+          h('span', { className: 'agy-row-label' }, t('delegationTitle')),
+          h('span', { className: 'agy-hint' }, t('delegationDesc')),
+        ),
+        h('label', { className: 'agy-check' },
+          h('input', {
+            id: 'agy-default-allow-subagents',
+            type: 'checkbox',
+            checked: allowSubagents,
             disabled: !writable,
-            placeholder: 'standard\nptc',
-            value: shownPresets,
-            onChange: (event) => setPresetDraft(event.target.value),
-            onBlur: commitPresets,
+            onChange: (event) => { void save('defaultAllowSubagents', event.target.checked) },
+          }),
+          h('span', null, t('allowSubagents')),
+          h(FieldStatus, { t, state: statuses?.defaultAllowSubagents }),
+        ),
+        h('div', { className: 'agy-grid-2' },
+          h(NumberInput, {
+            id: 'agy-default-children',
+            field: 'defaultMaxChildren',
+            label: t('maxChildren'),
+            value: value?.defaultMaxChildren,
+            min: 0,
+            max: 16,
+            fallback: 2,
+            writable: writable && allowSubagents,
+            save,
+            status: statuses?.defaultMaxChildren,
+            t,
+          }),
+          h(NumberInput, {
+            id: 'agy-default-depth',
+            field: 'defaultMaxDepth',
+            label: t('maxDepth'),
+            value: value?.defaultMaxDepth,
+            min: 0,
+            max: 8,
+            fallback: 1,
+            writable: writable && allowSubagents,
+            save,
+            status: statuses?.defaultMaxDepth,
+            t,
           }),
         ),
       )
     }
 
+    /** Startup & interruption switches on the Plugins page (UI-02 group 3). */
+    function BehaviorFields({ t, value, writable, save, statuses }) {
+      const skipStartup = value?.skipStartupQuestions !== false
+      const interruptOnMsg = value?.interruptOnUserMessage !== false
+      return h('div', { className: 'agy-tier' },
+        h('span', { className: 'agy-row-label' }, t('behaviorTitle')),
+        h('label', { className: 'agy-check' },
+          h('input', {
+            id: 'agy-default-skip-startup',
+            type: 'checkbox',
+            checked: skipStartup,
+            disabled: !writable,
+            onChange: (event) => { void save('skipStartupQuestions', event.target.checked) },
+          }),
+          h('span', null, t('skipStartup')),
+          h(FieldStatus, { t, state: statuses?.skipStartupQuestions }),
+        ),
+        h('span', { className: 'agy-hint' }, t('skipStartupHint')),
+        h('label', { className: 'agy-check' },
+          h('input', {
+            id: 'agy-default-interrupt',
+            type: 'checkbox',
+            checked: interruptOnMsg,
+            disabled: !writable,
+            onChange: (event) => { void save('interruptOnUserMessage', event.target.checked) },
+          }),
+          h('span', null, t('interruptOnMsg')),
+          h(FieldStatus, { t, state: statuses?.interruptOnUserMessage }),
+        ),
+        h('span', { className: 'agy-hint' }, t('interruptOnMsgHint')),
+      )
+    }
+
+    /**
+     * Review and cost policy fields (FEAT-04/05/08/09).
+     *
+     * Kept in one component so the settings card stays readable: these switches
+     * are policy, not model routes, and the Host row's schema is the source of
+     * their defaults.
+     */
+    function PolicyFields({ t, value, writable, save, statuses }) {
+      // Schema defaults matter here: an unset `allowRepoPreflight` is false, not
+      // "anything but false", or the checkbox would claim a trust the schema did
+      // not grant and the first click would turn the policy off.
+      const check = (field, label, defaultChecked) => h('label', { className: 'agy-check', key: field },
+        h('input', {
+          id: `agy-policy-${field}`,
+          type: 'checkbox',
+          checked: typeof value?.[field] === 'boolean' ? value[field] : defaultChecked,
+          disabled: !writable,
+          onChange: (event) => { void save(field, event.target.checked) },
+        }),
+        h('span', null, label),
+        h(FieldStatus, { t, state: statuses?.[field] }),
+      )
+      return h('div', { className: 'agy-tier' },
+        h('span', { className: 'agy-row-label' }, t('strategyTitle')),
+        check('allowRepoConfig', t('repoConfigAllow'), true),
+        check('allowRepoPreflight', t('repoPreflightAllow'), false),
+        check('disableSlashCommands', t('cliDisableSlash'), true),
+        check('passAllowedRootsToCli', t('cliPassRoots'), true),
+        h(TextInputField, {
+          id: 'agy-policy-allowedRoots',
+          field: 'allowedRoots',
+          label: t('cliAllowedRoots'),
+          value: typeof value?.allowedRoots === 'string' ? value.allowedRoots : '',
+          multiline: true,
+          rows: 2,
+          writable,
+          save,
+          status: statuses?.allowedRoots,
+          t,
+        }),
+        check('adaptiveReview', t('adaptiveReview'), false),
+        // Separate from the docs switch: a few changed lines in an auth check
+        // is not a low-risk change (V1-FIX-02).
+        check('adaptiveTinyCode', t('adaptiveTinyCode'), false),
+        h('div', { className: 'agy-grid-2' },
+          h(NumberInput, {
+            id: 'agy-policy-adaptiveMaxLines',
+            field: 'adaptiveMaxLines',
+            label: t('adaptiveMaxLines'),
+            value: value?.adaptiveMaxLines,
+            min: 5,
+            max: 200,
+            fallback: 30,
+            writable,
+            save,
+            status: statuses?.adaptiveMaxLines,
+            t,
+          }),
+          h(NumberInput, {
+            id: 'agy-policy-adaptiveDocsMaxLines',
+            field: 'adaptiveDocsMaxLines',
+            label: t('adaptiveDocsMaxLines'),
+            value: value?.adaptiveDocsMaxLines,
+            min: 10,
+            max: 20000,
+            fallback: 400,
+            writable,
+            save,
+            status: statuses?.adaptiveDocsMaxLines,
+            t,
+          }),
+        ),
+        h('div', { className: 'agy-grid-2' },
+          h(NumberInput, {
+            id: 'agy-policy-softCallLimit',
+            field: 'softCallLimit',
+            label: t('softCallLimit'),
+            value: value?.softCallLimit,
+            min: 0,
+            max: 500,
+            fallback: 0,
+            writable,
+            save,
+            status: statuses?.softCallLimit,
+            t,
+          }),
+          h(NumberInput, {
+            id: 'agy-policy-softTokenLimit',
+            field: 'softTokenLimit',
+            label: t('softTokenLimit'),
+            value: value?.softTokenLimit,
+            min: 0,
+            max: 50_000_000,
+            fallback: 0,
+            writable,
+            save,
+            status: statuses?.softTokenLimit,
+            t,
+          }),
+        ),
+      )
+    }
+
+    /** Whether a usage bucket crosses the configured soft limits (UI-04). */
+    function usageOver(bucket, limits) {
+      const calls = typeof bucket?.calls === 'number' ? bucket.calls : 0
+      const tokens = (typeof bucket?.input === 'number' ? bucket.input : 0)
+        + (typeof bucket?.output === 'number' ? bucket.output : 0)
+        + (typeof bucket?.thinking === 'number' ? bucket.thinking : 0)
+      const callLimit = typeof limits?.softCallLimit === 'number' ? limits.softCallLimit : 0
+      const tokenLimit = typeof limits?.softTokenLimit === 'number' ? limits.softTokenLimit : 0
+      return {
+        calls: callLimit > 0 && calls > callLimit,
+        tokens: tokenLimit > 0 && tokens > tokenLimit,
+      }
+    }
+
+    /**
+     * Usage as two metric columns (today / last 7 days) — UI-04.
+     *
+     * Calls and the token metrics turn yellow when they exceed a configured
+     * soft limit (0 means "no limit", the same rule the cost guard uses). The
+     * cached share is a percentage, not a budget, so it never marks.
+     */
+    function UsageGrid({ stats, limits, t }) {
+      if (stats === undefined || stats === null) {
+        return h('span', { className: 'agy-hint' }, t('statsEmpty'))
+      }
+      let anyOver = false
+      const metric = (key, label, value, over) => h('div', {
+        key,
+        className: 'agy-metric',
+        'data-metric': key,
+        'data-over': over ? 'true' : 'false',
+      },
+        h('span', { className: 'agy-metric-label' }, label),
+        h('span', { className: 'agy-metric-value' }, value),
+      )
+      const columns = [
+        { id: 'today', title: t('statsToday'), bucket: stats.today ?? {} },
+        { id: 'week', title: t('statsWeek'), bucket: stats.week ?? {} },
+      ].map(({ id, title, bucket }) => {
+        const over = usageOver(bucket, limits)
+        anyOver = anyOver || over.calls || over.tokens
+        return h('div', { className: 'agy-metric-col', key: id, 'data-bucket': id },
+          h('span', { className: 'agy-metric-col-title' }, title),
+          h('div', { className: 'agy-metric-grid' },
+            metric('calls', t('statsCallsLabel'), formatCount(bucket.calls ?? 0), over.calls),
+            metric('input', t('statsInput'), formatCount(bucket.input ?? 0), over.tokens),
+            metric('output', t('statsOutput'), formatCount(bucket.output ?? 0), over.tokens),
+            metric('thinking', t('statsThinking'), formatCount(bucket.thinking ?? 0), over.tokens),
+            metric('cache', t('statsCached'), `${typeof bucket.cacheHitPct === 'number' ? bucket.cacheHitPct : 0}%`, false),
+          ),
+        )
+      })
+      return h('div', { className: 'agy-usage' },
+        h('div', { className: 'agy-metrics' }, ...columns),
+        anyOver ? h('span', { className: 'agy-metric-warn', role: 'status' }, `⚠ ${t('costGuardWarn')}`) : null,
+      )
+    }
+
+    /**
+     * Structured doctor groups for the checklist (UI-04).
+     *
+     * A report without any of the structured fields (an older Host) yields an
+     * empty list, and the renderer falls back to `doctorLines` text. Missing
+     * sub-fields are skipped, never thrown on.
+     * @returns Array<{ id, title, items: Array<{ id, status, label, detail, advice? }> }>
+     */
+    function doctorSections(report, dict) {
+      const lookup = key => (typeof dict === 'function' ? dict(key) : key)
+      if (report === undefined || report === null || typeof report !== 'object') return []
+      const groups = []
+      const push = (id, titleKey, items) => {
+        if (items.length > 0) groups.push({ id, title: lookup(titleKey), items })
+      }
+
+      const versionItems = []
+      if (typeof report.error === 'string' && report.error.length > 0) {
+        versionItems.push({ id: 'error', status: 'fail', label: lookup('doctorFailed'), detail: report.error, advice: lookup('doctorAdviceInstall') })
+      }
+      if (typeof report.executable?.resolved === 'string' && report.executable.resolved.length > 0) {
+        versionItems.push({ id: 'executable', status: 'ok', label: lookup('doctorExecutable'), detail: report.executable.resolved })
+      } else if (report.executable !== undefined) {
+        versionItems.push({ id: 'executable', status: 'warn', label: lookup('doctorExecutable'), detail: lookup('doctorNotDetected'), advice: lookup('doctorAdviceInstall') })
+      }
+      if (typeof report.version === 'string' && report.version.length > 0) {
+        versionItems.push({ id: 'version', status: 'ok', label: lookup('doctorVersion'), detail: report.version })
+      } else if (report.version !== undefined || report.executable !== undefined) {
+        versionItems.push({ id: 'version', status: 'warn', label: lookup('doctorVersion'), detail: lookup('doctorNotDetected'), advice: lookup('doctorAdviceInstall') })
+      }
+      push('version', 'doctorGroupVersion', versionItems)
+
+      const authItems = []
+      const auth = report.auth
+      if (auth !== undefined && auth !== null && typeof auth === 'object') {
+        const status = typeof auth.status === 'string' ? auth.status : 'unknown'
+        if (status === 'ok') {
+          authItems.push({ id: 'auth', status: 'ok', label: lookup('doctorAuth'), detail: lookup('doctorAuthOk') })
+        } else if (status === 'signed-out') {
+          authItems.push({
+            id: 'auth',
+            status: 'fail',
+            label: lookup('doctorAuth'),
+            detail: lookup('doctorAuthSignedOut'),
+            advice: typeof auth.hint === 'string' && auth.hint.length > 0 ? auth.hint : lookup('doctorAdviceLogin'),
+          })
+        } else if (status === 'error') {
+          authItems.push({
+            id: 'auth',
+            status: 'fail',
+            label: lookup('doctorAuth'),
+            detail: typeof auth.message === 'string' && auth.message.length > 0 ? auth.message : status,
+            advice: lookup('doctorAdviceLogin'),
+          })
+        } else {
+          authItems.push({ id: 'auth', status: 'warn', label: lookup('doctorAuth'), detail: status, advice: lookup('doctorAdviceLogin') })
+        }
+      }
+      push('auth', 'doctorGroupAuth', authItems)
+
+      const modelItems = []
+      if (typeof auth?.modelCount === 'number') {
+        modelItems.push({
+          id: 'models',
+          status: auth.modelCount > 0 ? 'ok' : 'warn',
+          label: lookup('doctorModels'),
+          detail: String(auth.modelCount),
+          ...auth.modelCount > 0 ? {} : { advice: lookup('doctorAdviceModels') },
+        })
+      }
+      push('models', 'doctorGroupModels', modelItems)
+
+      const capabilityItems = []
+      const capabilities = report.capabilities
+      if (capabilities !== undefined && capabilities !== null && typeof capabilities === 'object') {
+        for (const name of ['sandbox', 'settings', 'server', 'agent', 'streamJsonInput', 'usage', 'conversations']) {
+          if (typeof capabilities[name] !== 'boolean') continue
+          const labelKey = `doctorCap${name.charAt(0).toUpperCase()}${name.slice(1)}`
+          capabilityItems.push({
+            id: `cap-${name}`,
+            status: capabilities[name] ? 'ok' : 'warn',
+            label: lookup(labelKey),
+            detail: capabilities[name] ? lookup('doctorAvailable') : lookup('doctorUnavailable'),
+            ...capabilities[name] ? {} : { advice: lookup('doctorAdviceCapability') },
+          })
+        }
+      }
+      if (report.server !== undefined && report.server !== null && typeof report.server === 'object') {
+        const serverStatus = report.server.status
+        const statusKey = serverStatus === 'active'
+          ? 'serverStatusActive'
+          : serverStatus === 'inactive'
+            ? 'serverStatusInactive'
+            : serverStatus === 'unsupported' ? 'serverStatusUnsupported' : 'serverStatusUnknown'
+        const message = typeof report.server.message === 'string' && report.server.message.length > 0
+          ? report.server.message
+          : (typeof report.server.error === 'string' && report.server.error.length > 0 ? report.server.error : undefined)
+        const known = serverStatus === 'active' || serverStatus === 'inactive'
+        capabilityItems.push({
+          id: 'server',
+          status: known ? 'ok' : 'warn',
+          label: lookup('doctorServer'),
+          detail: [lookup(statusKey), message].filter(Boolean).join(' · '),
+          ...known ? {} : { advice: lookup('doctorAdviceServer') },
+        })
+      }
+      push('capabilities', 'doctorGroupCapabilities', capabilityItems)
+
+      const safetyItems = []
+      const safety = report.safety
+      if (safety !== undefined && safety !== null && typeof safety === 'object') {
+        const state = value => (value === true ? lookup('safetyOn') : lookup('safetyOff'))
+        const add = (field, key, safe, adviceKey) => {
+          if (typeof safety[field] !== 'boolean') return
+          safetyItems.push({
+            id: `safety-${field}`,
+            status: safe ? 'ok' : 'warn',
+            label: lookup(key),
+            detail: state(safety[field]),
+            ...safe ? {} : { advice: lookup(adviceKey) },
+          })
+        }
+        add('readOnlyMode', 'safetyReadOnly', safety.readOnlyMode === true, 'doctorAdviceSafety')
+        add('sandbox', 'safetySandbox', safety.sandbox === true, 'doctorAdviceSafety')
+        add('turbo', 'safetyTurbo', safety.turbo !== true, 'doctorAdviceTurbo')
+        add('permissionDeny', 'safetyPermissionDeny', safety.permissionDeny === true, 'doctorAdviceSafety')
+        add('sharedServer', 'safetySharedServer', safety.sharedServer !== true, 'doctorAdviceServer')
+        add('customReadOnlyAgent', 'safetyCustomAgent', safety.customReadOnlyAgent === true, 'doctorAdviceSafety')
+      }
+      push('safety', 'doctorGroupSafety', safetyItems)
+
+      const runtimeItems = []
+      if (typeof report.exposedTools?.toolsCount === 'number') {
+        runtimeItems.push({ id: 'tools', status: 'ok', label: lookup('doctorTools'), detail: String(report.exposedTools.toolsCount) })
+      }
+      if (report.stateFile !== undefined && report.stateFile !== null) {
+        const persisted = report.stateFile.persisted === true
+        runtimeItems.push({
+          id: 'stateFile',
+          status: persisted ? 'ok' : 'warn',
+          label: lookup('doctorStateFile'),
+          detail: `${report.stateFile.path ?? '—'} (${persisted ? lookup('safetyOn') : lookup('safetyOff')}, ${report.stateFile.roots ?? 0})`,
+          ...persisted ? {} : { advice: lookup('doctorAdviceStateFile') },
+        })
+      }
+      if (report.repoConfig !== undefined && report.repoConfig !== null) {
+        if (report.repoConfig.disabled === true) {
+          runtimeItems.push({ id: 'repoConfig', status: 'ok', label: lookup('doctorRepoConfig'), detail: lookup('repoConfigDisabled') })
+        } else {
+          const present = report.repoConfig.present === true
+          runtimeItems.push({
+            id: 'repoConfig',
+            status: present ? 'ok' : 'warn',
+            label: lookup('doctorRepoConfig'),
+            detail: present ? (Array.isArray(report.repoConfig.fields) ? report.repoConfig.fields.join(', ') : '—') : lookup('doctorNotDetected'),
+            ...present ? {} : { advice: lookup('doctorAdviceRepoConfig') },
+          })
+          if (typeof report.repoConfig.status === 'string') {
+            const trusted = report.repoConfig.status === 'trusted'
+            runtimeItems.push({
+              id: 'repoStatus',
+              status: trusted ? 'ok' : 'warn',
+              label: lookup('doctorRepoStatus'),
+              detail: report.repoConfig.status,
+              ...trusted ? {} : { advice: lookup('doctorAdviceRepoConfig') },
+            })
+          }
+          for (const warning of Array.isArray(report.repoConfig.warnings) ? report.repoConfig.warnings : []) {
+            runtimeItems.push({ id: `repoWarn-${warning}`, status: 'warn', label: lookup('doctorRepoConfig'), detail: warning })
+          }
+        }
+      }
+      push('runtime', 'doctorGroupRuntime', runtimeItems)
+
+      return groups
+    }
+
+    /**
+     * Render a doctor report as grouped ✓ / ⚠ / ✗ items (UI-04).
+     *
+     * A report with no structured fields falls back to the classic text lines.
+     * The copy button always copies the untouched JSON report.
+     */
+    function DoctorReport({ report, t }) {
+      const lookup = typeof t === 'function' ? t : (key => key)
+      const [copied, setCopied] = useState(false)
+      const groups = doctorSections(report, lookup)
+      if (groups.length === 0) {
+        return h('pre', { className: 'agy-tool-pre' }, doctorLines(report, lookup).join('\n'))
+      }
+      const counts = { ok: 0, warn: 0, fail: 0 }
+      for (const group of groups) {
+        for (const item of group.items) {
+          if (counts[item.status] !== undefined) counts[item.status] += 1
+        }
+      }
+      const copy = () => {
+        const clipboard = typeof navigator !== 'undefined' ? navigator?.clipboard : undefined
+        if (clipboard === undefined || typeof clipboard.writeText !== 'function') return
+        let payload
+        try {
+          payload = JSON.stringify(report, null, 2)
+        } catch {
+          return
+        }
+        void Promise.resolve(clipboard.writeText(payload)).then(() => setCopied(true), () => {})
+      }
+      return h('div', { className: 'agy-doctor' },
+        h('div', { className: 'agy-doctor-toolbar' },
+          h('span', { className: 'agy-doctor-summary' }, `✓ ${counts.ok} · ⚠ ${counts.warn} · ✗ ${counts.fail}`),
+          h('button', { type: 'button', className: 'agy-btn agy-btn-sm agy-btn-ghost', onClick: copy },
+            copied === true ? lookup('doctorCopied') : lookup('doctorCopyRaw')),
+        ),
+        ...groups.map(group => h('div', { key: group.id, className: 'agy-doctor-group', 'data-group': group.id },
+          h('span', { className: 'agy-doctor-group-title' }, group.title),
+          ...group.items.map(item => h('div', { key: item.id, className: 'agy-doctor-item', 'data-status': item.status },
+            h('span', { className: 'agy-doctor-glyph' }, item.status === 'ok' ? '✓' : (item.status === 'warn' ? '⚠' : '✗')),
+            h('div', { className: 'agy-doctor-item-body' },
+              h('span', { className: 'agy-doctor-item-label' }, `${item.label}: ${item.detail}`),
+              item.advice === undefined ? null : h('span', { className: 'agy-doctor-advice' }, item.advice),
+            ),
+          )),
+        )),
+      )
+    }
+
+    /**
+     * The bundle's configuration card on its Plugins page.
+     *
+     * UI-02 reorganises it into five collapsible groups (overview, models &
+     * scenes, collaboration behaviour, review & safety, diagnostics). The fold
+     * state is client-only and survives a reload via localStorage. UI-03 moves
+     * save feedback from one page-wide note to each field (and a group summary
+     * in the header), with debounced writes and rollback on failure.
+     */
     function SettingsCard({ t }) {
       const form = t.form
       const snapshot = useForm(form)
-      const [saving, setSaving] = useState(false)
-      const [note, setNote] = useState(undefined)
       const [remote, setRemote] = useState(undefined)
       const [doctor, setDoctor] = useState(undefined)
-      const [statsBusy, setStatsBusy] = useState(false)
-      // The plugin page is not a session surface: the statistics and scene
-      // presets ride on one explicit config read, not on polling. The usage
-      // block can be refreshed on demand instead (V1-UX-01), which is the only
-      // thing that ever changes while this page stays open.
+      const [doctorBusy, setDoctorBusy] = useState(false)
+      const [fieldState, setFieldState] = useState({})
+      const [foldState, setFoldState] = useState(readFoldState)
+      const seqRef = useRef(undefined)
+      if (seqRef.current === undefined) seqRef.current = {}
+      const fadeRef = useRef(undefined)
+      if (fadeRef.current === undefined) fadeRef.current = {}
       useEffect(() => {
         let alive = true
         void fetchConfig().then((data) => { if (alive) setRemote(data) }, () => {})
-        return () => { alive = false }
+        return () => {
+          alive = false
+          for (const handle of Object.values(fadeRef.current ?? {})) cancelLater(handle)
+          if (fadeRef.current !== undefined) fadeRef.current = {}
+        }
       }, [])
 
       if (form === undefined) return h('div', { className: 'agy-card' }, h('span', { className: 'agy-hint' }, t.t('noForm')))
 
       const value = snapshot?.value ?? {}
-      const writable = snapshot?.writable === true && !saving
+      const statuses = fieldState ?? {}
+      const fold = foldState ?? {}
+      const writable = snapshot?.writable === true
       const catalog = typeof value.modelCatalog === 'string' && value.modelCatalog.length > 0
         ? value.modelCatalog.split('\n').filter(id => id.length > 0)
         : []
 
-      const save = async (field, next) => {
-        setSaving(true)
-        setNote(undefined)
-        try {
-          // Always `set`, never `unset`: unsetting reverts the field to the
-          // row's configured default, and the empty string is the explicit
-          // "let the CLI decide" value the schema documents.
-          await form.set(field, next)
-          setNote('ok')
-        } catch {
-          setNote('err')
-        } finally {
-          setSaving(false)
-        }
+      const setField = (field, state) => {
+        setFieldState((previous) => {
+          const base = previous ?? {}
+          if (state === undefined) {
+            const next = { ...base }
+            delete next[field]
+            return next
+          }
+          return { ...base, [field]: state }
+        })
       }
 
       /**
-       * Which tier a click in the model list fills in. State, not a ref:
-       * focusing another tier's model box must re-render so the chip that
-       * matches that tier's saved model lights up again.
-       */
-      const [focusedTier, setFocusedTier] = useState('plan')
-
-      /**
-       * Ask the Host row to re-read `agy models`.
+       * Run one write with per-field status and last-write-wins bookkeeping.
        *
-       * This goes over the config route rather than a volatile nonce field: the
-       * Host used to poll that field every second, which is a timer per profile
-       * to serve one button press.
+       * Each field has its own sequence number: an older save that resolves (or
+       * fails) after a newer one for the same field must not overwrite the
+       * newer status. Different fields never touch each other's status.
        */
-      const refreshModels = async () => {
-        setSaving(true)
-        setNote(undefined)
+      const runAction = async (field, action) => {
+        const seq = (seqRef.current[field] ?? 0) + 1
+        seqRef.current[field] = seq
+        const pendingFade = fadeRef.current[field]
+        if (pendingFade !== undefined) {
+          cancelLater(pendingFade)
+          delete fadeRef.current[field]
+        }
+        setField(field, { state: 'saving' })
         try {
-          // Through configStore, not a bare POST (V1.1.1-FIX-08): the cached
-          // config the capsule and `/agy` read must see the refreshed catalog.
+          await action()
+          if (seqRef.current[field] !== seq) return true
+          setField(field, { state: 'ok' })
+          fadeRef.current[field] = later(() => {
+            delete fadeRef.current[field]
+            if (seqRef.current[field] === seq) setField(field, undefined)
+          }, SAVE_NOTE_FADE_MS)
+          return true
+        } catch (error) {
+          if (seqRef.current[field] !== seq) return true
+          const message = typeof error?.message === 'string' && error.message.length > 0
+            ? error.message.slice(0, 160)
+            : undefined
+          setField(field, { state: 'err', message })
+          return false
+        }
+      }
+
+      /** Save one form field (always `set`, never `unset`; empty string is explicit). */
+      const save = (field, next) => runAction(field, () => form.set(field, next))
+
+      const toggleGroup = (id) => {
+        const open = fold[id] ?? SETTINGS_GROUP_OPEN[id] ?? true
+        const next = { ...fold, [id]: !open }
+        setFoldState(next)
+        writeFoldState(next)
+      }
+
+      const groupStatus = (fields) => {
+        const list = fields.map(field => statuses[field]).filter(state => state !== undefined && state !== null)
+        if (list.length === 0) return undefined
+        const failed = list.find(state => state.state === 'err')
+        if (failed !== undefined) return failed
+        if (list.some(state => state.state === 'saving')) return { state: 'saving' }
+        return { state: 'ok' }
+      }
+
+      /** Ask the Host row to re-read `agy models` (moved to the models group header). */
+      const refreshModels = async () => {
+        await runAction('models', async () => {
           const data = await configStore.save({ refreshModels: true })
           if (data !== undefined) setRemote(data)
-          setNote('ok')
-        } catch {
-          setNote('err')
-        } finally {
-          setSaving(false)
-        }
+        })
       }
 
       /**
@@ -977,253 +1879,244 @@ window.__ModuleLoader__.load({
        *
        * The old handler called `form.set` up to nine times, so one click drove
        * nine DSH profile re-compositions and left a half-applied scene behind if
-       * one of them failed (V1-UX-01). The config route already merges a whole
-       * `tiers` object atomically — the quick dialog and `/agy` use it — so the
-       * page does the same. `enabled` is deliberately not part of the payload: a
-       * scene chooses models, it must not silently re-enable a tier the user
-       * switched off.
+       * one of them failed (V1-UX-01). `enabled` is deliberately not part of
+       * the payload: a scene chooses models, it must not silently re-enable a
+       * tier the user switched off.
        */
       const applyPreset = async (preset) => {
         if (preset === undefined) return
-        setSaving(true)
-        setNote(undefined)
-        try {
-          const tiers = sceneTierPayload(preset)
-          if (Object.keys(tiers).length === 0) return
-          // Through configStore, not a bare POST (V1.1.1-FIX-08): a scene must
-          // also invalidate the per-session cache the capsule and `/agy` read,
-          // or they keep showing the old models until the next reload.
+        const tiers = sceneTierPayload(preset)
+        if (Object.keys(tiers).length === 0) return
+        await runAction('scene', async () => {
           const data = await configStore.save({ scope: 'global', tiers })
           if (data !== undefined) setRemote(data)
-          setNote('ok')
-        } catch {
-          setNote('err')
-        } finally {
-          setSaving(false)
-        }
+        })
       }
 
       /** Re-read the cumulative usage block on demand (V1-UX-01). */
       const refreshStats = async () => {
-        setStatsBusy(true)
-        try {
+        await runAction('stats', async () => {
           setRemote(await fetchConfig())
-        } catch {
-          setNote('err')
-        } finally {
-          setStatsBusy(false)
-        }
+        })
       }
 
       const runDoctor = async () => {
-        setSaving(true)
-        setNote(undefined)
-        try {
+        setDoctorBusy(true)
+        await runAction('doctor', async () => {
           setDoctor(await postDoctor())
-        } catch {
-          setNote('err')
-        } finally {
-          setSaving(false)
+        })
+        setDoctorBusy(false)
+      }
+
+      // Overview summaries (UI-02 group 1): activation source, check summary,
+      // today's usage. All of them are derived from data already fetched on
+      // demand — no extra request is issued for the overview.
+      const overviewActivation = remote === undefined
+        ? t.t('overviewUnknown')
+        : `${remote.active === true ? t.t('overviewActiveOn') : t.t('overviewActiveOff')}${typeof remote.activeSource === 'string' && remote.activeSource.length > 0 ? ` · ${activeSourceLabel(remote.activeSource, t.t)}` : ''}`
+
+      let doctorSummary = t.t('overviewDoctorNone')
+      if (doctor !== undefined) {
+        const groups = doctorSections(doctor, t.t)
+        if (groups.length === 0) {
+          doctorSummary = typeof doctor.error === 'string' && doctor.error.length > 0
+            ? `${t.t('doctorFailed')}: ${doctor.error}`
+            : t.t('doctorTitle')
+        } else {
+          const counts = { ok: 0, warn: 0, fail: 0 }
+          for (const group of groups) {
+            for (const item of group.items) {
+              if (counts[item.status] !== undefined) counts[item.status] += 1
+            }
+          }
+          doctorSummary = fillTemplate(t.t('overviewDoctorSummary'), counts)
         }
       }
 
-      const allowSubagents = value.defaultAllowSubagents !== false
-      const maxChildren = typeof value.defaultMaxChildren === 'number' && Number.isFinite(value.defaultMaxChildren)
-        ? value.defaultMaxChildren
-        : 2
-      const maxDepth = typeof value.defaultMaxDepth === 'number' && Number.isFinite(value.defaultMaxDepth)
-        ? value.defaultMaxDepth
-        : 1
-      const skipStartup = value.skipStartupQuestions !== false
-      const interruptOnMsg = value.interruptOnUserMessage !== false
+      const today = remote?.stats?.today
+      const overviewUsage = today === undefined
+        ? t.t('statsEmpty')
+        : fillTemplate(t.t('overviewUsageSummary'), {
+            calls: formatCount(today.calls ?? 0),
+            tokens: formatCount((today.input ?? 0) + (today.output ?? 0) + (today.thinking ?? 0)),
+            hit: typeof today.cacheHitPct === 'number' ? today.cacheHitPct : 0,
+          })
+
+      const readonlyReason = snapshot?.writable !== true
+        ? (typeof snapshot?.reason === 'string' && snapshot.reason.length > 0
+            ? snapshot.reason
+            : (typeof snapshot?.readonlyReason === 'string' && snapshot.readonlyReason.length > 0 ? snapshot.readonlyReason : undefined))
+        : undefined
+
+      const summaryItem = (key, label, text) => h('div', { className: 'agy-summary-item', key, 'data-summary': key },
+        h('span', { className: 'agy-summary-label' }, label),
+        h('span', { className: 'agy-summary-value' }, text),
+      )
+
+      const scenePresets = Array.isArray(remote?.presets) && remote.presets.length > 0 ? remote.presets : SCENE_PRESETS
+      const tierFields = TIERS.flatMap(tier => [`${tier.id}Model`, `${tier.id}Effort`, `${tier.id}Enabled`])
+      const reviewFields = [
+        'preflightCommand', 'preflightTimeoutSeconds', 'allowRepoConfig', 'allowRepoPreflight',
+        'disableSlashCommands', 'passAllowedRootsToCli', 'allowedRoots', 'adaptiveReview',
+        'adaptiveTinyCode', 'adaptiveMaxLines', 'adaptiveDocsMaxLines', 'softCallLimit', 'softTokenLimit',
+      ]
 
       return h('div', { className: 'agy-card' },
         h('div', { className: 'agy-head' },
           h('span', { className: 'agy-title' }, t.t('title')),
           h('span', { className: 'agy-desc' }, t.t('description')),
         ),
-        ...TIERS.map(tier => h(TierFields, {
-          key: tier.id,
-          tier,
+        snapshot?.writable !== true
+          ? h('div', { className: 'agy-readonly-banner', role: 'status' },
+              `⚠ ${t.t('readonly')}${readonlyReason === undefined ? '' : ` ${readonlyReason}`}`)
+          : null,
+
+        // 1 — overview: activation source, check summary, today's usage.
+        h(SettingsGroup, {
+          id: 'overview',
+          title: t.t('groupOverview'),
+          hint: t.t('groupOverviewHint'),
+          open: fold.overview ?? SETTINGS_GROUP_OPEN.overview,
+          onToggle: toggleGroup,
           t: t.t,
-          value,
-          catalog,
-          writable,
-          save,
-          onFocusTier: (tierId) => { setFocusedTier(tierId) },
-        })),
-        h('div', { className: 'agy-tier' },
-          h('div', { className: 'agy-row' },
-            h('span', { className: 'agy-row-label' }, t.t('presetTitle')),
-            h('span', { className: 'agy-hint' }, t.t('presetHint')),
+          children: [
+          h('div', { className: 'agy-group-summary' },
+            summaryItem('activation', t.t('overviewActivation'), overviewActivation),
+            summaryItem('doctor', t.t('overviewDoctor'), doctorSummary),
+            summaryItem('usage', t.t('overviewUsage'), overviewUsage),
           ),
-          h('div', { className: 'agy-actions' },
-            // The built-in list is the fallback, so a failed first config read
-            // no longer removes the buttons (V1-UX-01).
-            ...(Array.isArray(remote?.presets) && remote.presets.length > 0 ? remote.presets : SCENE_PRESETS)
-              .map(preset => h('button', {
+          ],
+        }),
+
+        // 2 — models & scenes: three tiers, scene presets, catalog refresh.
+        h(SettingsGroup, {
+          id: 'models',
+          title: t.t('groupModels'),
+          hint: catalog.length === 0 ? t.t('modelsEmpty') : t.t('groupModelsHint'),
+          open: fold.models ?? SETTINGS_GROUP_OPEN.models,
+          onToggle: toggleGroup,
+          status: groupStatus([...tierFields, 'scene', 'models']),
+          actions: h('button', {
+            type: 'button',
+            className: 'agy-btn agy-btn-sm',
+            disabled: !writable || statuses.models?.state === 'saving',
+            onClick: () => { void refreshModels() },
+          }, t.t('listModels')),
+          t: t.t,
+          children: [
+          ...TIERS.map(tier => h(TierFields, {
+            key: tier.id,
+            tier,
+            t: t.t,
+            value,
+            catalog,
+            writable,
+            save,
+            statuses,
+          })),
+          h('div', { className: 'agy-tier' },
+            h('div', { className: 'agy-row' },
+              h('span', { className: 'agy-row-label' }, t.t('presetTitle')),
+              h('span', { className: 'agy-hint' }, t.t('presetHint')),
+              h(FieldStatus, { t: t.t, state: statuses.scene }),
+            ),
+            h('div', { className: 'agy-actions' },
+              // The built-in list is the fallback, so a failed first config read
+              // no longer removes the buttons (V1-UX-01).
+              ...scenePresets.map(preset => h('button', {
                 key: preset.id,
                 type: 'button',
-                className: 'agy-btn',
+                className: 'agy-btn agy-btn-sm',
                 disabled: !writable,
                 onClick: () => { void applyPreset(preset) },
               }, presetLabel(preset.id, t.t))),
-          ),
-        ),
-        h('div', { className: 'agy-tier' },
-          h('div', { className: 'agy-row' },
-            h('span', { className: 'agy-row-label' }, t.t('delegationTitle')),
-            h('span', { className: 'agy-hint' }, t.t('delegationDesc')),
-          ),
-          h('label', { className: 'agy-check' },
-            h('input', {
-              type: 'checkbox',
-              checked: allowSubagents,
-              disabled: !writable,
-              onChange: (event) => save('defaultAllowSubagents', event.target.checked),
-            }),
-            h('span', null, t.t('allowSubagents')),
-          ),
-          h('div', { className: 'agy-grid-2' },
-            h('div', { className: 'agy-field' },
-              h('label', { className: 'agy-hint', htmlFor: 'agy-default-children' }, t.t('maxChildren')),
-              h('input', {
-                id: 'agy-default-children',
-                className: 'agy-input',
-                type: 'number',
-                min: 0,
-                max: 16,
-                disabled: !writable || !allowSubagents,
-                value: maxChildren,
-                onChange: (event) => {
-                  const parsed = Number.parseInt(event.target.value, 10)
-                  if (Number.isFinite(parsed)) void save('defaultMaxChildren', Math.max(0, Math.min(16, parsed)))
-                },
-              }),
-            ),
-            h('div', { className: 'agy-field' },
-              h('label', { className: 'agy-hint', htmlFor: 'agy-default-depth' }, t.t('maxDepth')),
-              h('input', {
-                id: 'agy-default-depth',
-                className: 'agy-input',
-                type: 'number',
-                min: 0,
-                max: 8,
-                disabled: !writable || !allowSubagents,
-                value: maxDepth,
-                onChange: (event) => {
-                  const parsed = Number.parseInt(event.target.value, 10)
-                  if (Number.isFinite(parsed)) void save('defaultMaxDepth', Math.max(0, Math.min(8, parsed)))
-                },
-              }),
             ),
           ),
-        ),
-        h('div', { className: 'agy-tier' },
-          h('span', { className: 'agy-row-label' }, t.t('behaviorTitle')),
-          h('label', { className: 'agy-check' },
-            h('input', {
-              type: 'checkbox',
-              checked: skipStartup,
-              disabled: !writable,
-              onChange: (event) => save('skipStartupQuestions', event.target.checked),
-            }),
-            h('span', null, t.t('skipStartup')),
-          ),
-          h('span', { className: 'agy-hint' }, t.t('skipStartupHint')),
-          h('label', { className: 'agy-check' },
-            h('input', {
-              type: 'checkbox',
-              checked: interruptOnMsg,
-              disabled: !writable,
-              onChange: (event) => save('interruptOnUserMessage', event.target.checked),
-            }),
-            h('span', null, t.t('interruptOnMsg')),
-          ),
-          h('span', { className: 'agy-hint' }, t.t('interruptOnMsgHint')),
-        ),
-        h(ActivationFields, {
-          t,
-          value,
-          writable,
-          save,
-        }),
-        h(PreflightFields, {
-          t,
-          value,
-          writable,
-          save,
-        }),
-        h(PolicyFields, {
-          t,
-          value,
-          writable,
-          save,
-        }),
-        h('div', { className: 'agy-actions' },
-          h('button', { type: 'button', className: 'agy-btn', disabled: !writable, onClick: refreshModels }, t.t('listModels')),
-          saving ? h('span', { className: 'agy-note' }, t.t('saving')) : null,
-          !saving && note === 'ok' ? h('span', { className: 'agy-note agy-note-ok' }, t.t('saved')) : null,
-          note === 'err' ? h('span', { className: 'agy-note agy-note-err' }, t.t('saveFailed')) : null,
-          !writable && snapshot?.writable !== true ? h('span', { className: 'agy-hint' }, t.t('readonly')) : null,
-        ),
-        h('div', { className: 'agy-tier' },
-          h('div', { className: 'agy-row' },
-            h('span', { className: 'agy-row-label' }, t.t('statsTitle')),
-            h('span', { className: 'agy-hint' },
-              remote?.stats === undefined
-                ? t.t('statsEmpty')
-                : (() => {
-                    // `cacheHitPct` is cached/(input+cached) — `input` is the
-                    // uncached share (V1-FIX-05) — and thinking is shown because
-                    // it is counted in the spend and the soft limit (V1-FIX-03).
-                    const format = (bucket, label) => {
-                      const thinking = typeof bucket.thinking === 'number' && bucket.thinking > 0
-                        ? ` · ${bucket.thinking} ${t.t('statsThinking')}`
-                        : ''
-                      return `${label}: ${bucket.calls} ${t.t('statsCalls')} · ${bucket.input}/${bucket.output}${thinking} · ${bucket.cacheHitPct}% ${t.t('statsCached')}`
-                    }
-                    return [format(remote.stats.today, t.t('statsToday')), format(remote.stats.week, t.t('statsWeek'))].join('  |  ')
-                  })()),
-            h('button', {
-              type: 'button',
-              className: 'agy-btn',
-              disabled: statsBusy,
-              onClick: () => { void refreshStats() },
-            }, statsBusy ? t.t('saving') : t.t('statsRefresh')),
-          ),
-        ),
-        h('div', { className: 'agy-tier' },
-          h('div', { className: 'agy-row' },
-            h('span', { className: 'agy-row-label' }, t.t('doctorTitle')),
-            h('span', { className: 'agy-hint' }, t.t('doctorHint')),
-          ),
-          h('div', { className: 'agy-actions' },
-            h('button', { type: 'button', className: 'agy-btn', disabled: saving, onClick: () => { void runDoctor() } },
-              saving ? t.t('doctorRunning') : t.t('doctorRun')),
-          ),
-          doctor === undefined
-            ? null
-            : h('pre', { className: 'agy-tool-pre' }, doctorLines(doctor, t.t).join('\n')),
-        ),
-        h('div', { className: 'agy-field' },
-          h('span', { className: 'agy-hint' }, catalog.length === 0 ? t.t('modelsEmpty') : t.t('modelsTitle')),
-          catalog.length === 0
-            ? null
-            : h('div', { className: 'agy-chips' },
-              ...catalog.map(id => h('button', {
-                key: id,
-                type: 'button',
-                className: `agy-chip${value[`${focusedTier}Model`] === id ? ' agy-chip-on' : ''}`,
-                disabled: !writable,
-                title: t.t('fillModelHint'),
-                onClick: () => { void save(`${focusedTier}Model`, id) },
-              }, id)),
-            ),
-          catalog.length > 0 && typeof value.modelCatalogAt === 'string' && value.modelCatalogAt.length > 0
+          typeof value.modelCatalogAt === 'string' && value.modelCatalogAt.length > 0
             ? h('span', { className: 'agy-hint' }, `${t.t('catalogAt')} ${value.modelCatalogAt}`)
             : null,
-        ),
+          ],
+        }),
+
+        // 3 — collaboration behaviour: activation defaults, delegation, startup.
+        h(SettingsGroup, {
+          id: 'behavior',
+          title: t.t('groupBehavior'),
+          hint: t.t('groupBehaviorHint'),
+          open: fold.behavior ?? SETTINGS_GROUP_OPEN.behavior,
+          onToggle: toggleGroup,
+          status: groupStatus(['enabledByDefault', 'defaultPresets', 'defaultAllowSubagents', 'defaultMaxChildren', 'defaultMaxDepth', 'skipStartupQuestions', 'interruptOnUserMessage']),
+          t: t.t,
+          children: [
+          h(ActivationFields, { t: t.t, value, writable, save, statuses }),
+          h(DelegationFields, { t: t.t, value, writable, save, statuses }),
+          h(BehaviorFields, { t: t.t, value, writable, save, statuses }),
+          ],
+        }),
+
+        // 4 — review & safety (folded by default).
+        h(SettingsGroup, {
+          id: 'review',
+          title: t.t('groupReview'),
+          hint: t.t('groupReviewHint'),
+          open: fold.review ?? SETTINGS_GROUP_OPEN.review,
+          onToggle: toggleGroup,
+          status: groupStatus(reviewFields),
+          t: t.t,
+          children: [
+          h(PreflightFields, { t: t.t, value, writable, save, statuses }),
+          h(PolicyFields, { t: t.t, value, writable, save, statuses }),
+          ],
+        }),
+
+        // 5 — diagnostics: full doctor checklist and usage detail (folded by default).
+        h(SettingsGroup, {
+          id: 'diagnostics',
+          title: t.t('groupDiagnostics'),
+          hint: t.t('groupDiagnosticsHint'),
+          open: fold.diagnostics ?? SETTINGS_GROUP_OPEN.diagnostics,
+          onToggle: toggleGroup,
+          status: groupStatus(['doctor', 'stats']),
+          t: t.t,
+          children: [
+          h('div', { className: 'agy-tier' },
+            h('div', { className: 'agy-row' },
+              h('span', { className: 'agy-row-label' }, t.t('doctorTitle')),
+              h('span', { className: 'agy-hint' }, t.t('doctorHint')),
+            ),
+            h('div', { className: 'agy-actions' },
+              h('button', {
+                type: 'button',
+                className: 'agy-btn agy-btn-sm',
+                disabled: doctorBusy,
+                onClick: () => { void runDoctor() },
+              }, doctorBusy ? t.t('doctorRunning') : t.t('doctorRun')),
+              h(FieldStatus, { t: t.t, state: statuses.doctor }),
+            ),
+            doctor === undefined ? null : h(DoctorReport, { report: doctor, t: t.t }),
+          ),
+          h('div', { className: 'agy-tier' },
+            h('div', { className: 'agy-row' },
+              h('span', { className: 'agy-row-label' }, t.t('statsTitle')),
+              h('span', { className: 'agy-hint' }, t.t('statsHint')),
+              h(FieldStatus, { t: t.t, state: statuses.stats }),
+            ),
+            h('div', { className: 'agy-actions' },
+              h('button', {
+                type: 'button',
+                className: 'agy-btn agy-btn-sm',
+                disabled: statuses.stats?.state === 'saving',
+                onClick: () => { void refreshStats() },
+              }, statuses.stats?.state === 'saving' ? t.t('saving') : t.t('statsRefresh')),
+            ),
+            h(UsageGrid, {
+              stats: remote?.stats,
+              limits: { softCallLimit: value.softCallLimit, softTokenLimit: value.softTokenLimit },
+              t: t.t,
+            }),
+          ),
+          ],
+        }),
       )
     }
 
@@ -1432,240 +2325,350 @@ window.__ModuleLoader__.load({
     }
 
     /** Globally injected stylesheet: the settings card, the quick dialog and the inline tool cards. */
-    const GLOBAL_STYLE = `
-.agy-card{display:flex;flex-direction:column;gap:14px;font-size:13px;line-height:20px;color:var(--dsw-alias-label-primary,light-dark(#0f1115,#f9fafb))}
+    const GLOBAL_STYLE = `/* ===== agy design tokens — the only place with raw colour fallbacks ===== */
+:root{
+--agy-bg-1:var(--dsw-alias-bg-layer-1,light-dark(#ffffff,#12151b));
+--agy-bg-2:var(--dsw-alias-bg-layer-2,light-dark(#f7f8fa,#1a1e26));
+--agy-bg-3:var(--dsw-alias-bg-layer-3,light-dark(#eef1f6,#21262f));
+--agy-bg-muted:var(--dsw-alias-bg-layer-1,light-dark(#f1f3f6,#14171d));
+--agy-bg-brand:light-dark(#f2f8fe,#101a24);
+--agy-overlay:light-dark(rgba(15,17,21,.34),rgba(0,0,0,.58));
+--agy-shadow:light-dark(rgba(15,17,21,.18),rgba(0,0,0,.6));
+--agy-text-1:var(--dsw-alias-label-primary,light-dark(#0f1115,#f9fafb));
+--agy-text-2:var(--dsw-alias-label-secondary,light-dark(#5c6270,#a8aebc));
+--agy-text-2-strong:var(--dsw-alias-label-secondary,light-dark(#4b5563,#b6bdc9));
+--agy-text-3:var(--dsw-alias-label-tertiary,light-dark(#676e7d,#8f96a5));
+--agy-border-1:var(--dsw-alias-border-primary,light-dark(#d7dbe3,#353b48));
+--agy-border-2:var(--dsw-alias-border-secondary,light-dark(#e3e6ec,#2c313c));
+--agy-brand:var(--dsw-alias-brand-primary,light-dark(#1d6ab0,#6cb6f0));
+--agy-brand-fill:var(--dsw-alias-button-primary-fill,var(--dsw-alias-brand-primary,light-dark(#1d6ab0,#6cb6f0)));
+--agy-brand-fill-hover:var(--dsw-alias-button-primary-hover,var(--dsw-alias-brand-primary,light-dark(#1962a6,#7cc2f4)));
+--agy-on-brand:var(--dsw-alias-label-primary-foreground,var(--dsw-alias-label-primary-inverted,light-dark(#ffffff,#0f1115)));
+--agy-brand-soft-bg:color-mix(in srgb,var(--agy-brand) 7%,var(--agy-bg-1));
+--agy-brand-soft-border:color-mix(in srgb,var(--agy-brand) 38%,var(--agy-border-1));
+--agy-success-fg:var(--dsw-alias-state-success-primary,light-dark(#167747,#5ac489));
+--agy-success-bg:var(--dsw-alias-state-success-surface,light-dark(#e8f6ee,#12281d));
+--agy-warning-fg:var(--dsw-alias-state-warning-primary,light-dark(#a64c08,#d9a441));
+--agy-warning-bg:light-dark(#fef3c7,#2b2110);
+--agy-warning-border:light-dark(#e2c58d,#6b5a30);
+--agy-danger-fg:var(--dsw-alias-state-danger-primary,var(--dsw-alias-state-error-primary,light-dark(#a3211b,#e0736b)));
+--agy-danger-bg:light-dark(#fdecea,#2c1517);
+--agy-danger-border:light-dark(#e7b4ae,#6b3330);
+--agy-mono:var(--dsw-alias-font-family-mono,ui-monospace,monospace);
+--agy-fs-2xs:9px;
+--agy-fs-xs:10px;
+--agy-fs-sm:11px;
+--agy-fs-base:12px;
+--agy-fs-md:13px;
+--agy-fs-lg:14px;
+--agy-radius-xs:4px;
+--agy-radius-sm:6px;
+--agy-radius-md:8px;
+--agy-radius-lg:10px;
+--agy-radius-xl:14px;
+--agy-radius-pill:999px;
+--agy-space-1:4px;
+--agy-space-2:6px;
+--agy-space-3:8px;
+--agy-space-4:10px;
+--agy-space-5:12px;
+--agy-space-6:14px;
+--agy-space-7:16px;
+--agy-space-8:20px;
+--agy-focus-ring:2px solid var(--agy-brand);
+}
+
+
+.agy-card{display:flex;flex-direction:column;gap:14px;font-size:var(--agy-fs-md);line-height:20px;color:var(--agy-text-1)}
 .agy-head{display:flex;flex-direction:column;gap:2px}
-.agy-title{font-size:13px;font-weight:600}
-.agy-desc{font-size:12px;color:var(--dsw-alias-label-secondary,light-dark(#5c6270,#a8aebc))}
-.agy-tier{display:flex;flex-direction:column;gap:8px;padding:12px;border:1px solid var(--dsw-alias-border-secondary,light-dark(#e3e6ec,#2c313c));border-radius:10px;background:var(--dsw-alias-bg-layer-2,light-dark(#f7f8fa,#1a1e26))}
+.agy-title{font-size:var(--agy-fs-md);font-weight:600}
+.agy-desc{font-size:var(--agy-fs-base);color:var(--agy-text-2)}
+.agy-tier{display:flex;flex-direction:column;gap:8px;padding:12px;border:1px solid var(--agy-border-2);border-radius:var(--agy-radius-lg);background:var(--agy-bg-2)}
 .agy-row{display:flex;align-items:center;gap:8px}
-.agy-row-label{flex:0 0 auto;min-width:64px;font-size:12px;color:var(--dsw-alias-label-secondary,light-dark(#5c6270,#a8aebc))}
+.agy-row-label{flex:0 0 auto;min-width:64px;font-size:var(--agy-fs-base);color:var(--agy-text-2)}
 .agy-field{display:flex;flex-direction:column;gap:4px;flex:1 1 auto;min-width:0}
-.agy-input,.agy-select{box-sizing:border-box;width:100%;height:28px;padding:0 8px;border:1px solid var(--dsw-alias-border-primary,light-dark(#d7dbe3,#353b48));border-radius:6px;background:var(--dsw-alias-bg-layer-1,light-dark(#ffffff,#12151b));color:inherit;font:inherit}
-.agy-textarea{box-sizing:border-box;width:100%;min-height:48px;padding:6px 8px;border:1px solid var(--dsw-alias-border-primary,light-dark(#d7dbe3,#353b48));border-radius:6px;background:var(--dsw-alias-bg-layer-1,light-dark(#ffffff,#12151b));color:inherit;font:inherit;font-size:11px;line-height:16px;resize:vertical}
-.agy-textarea:focus-visible{outline:2px solid var(--dsw-alias-brand-primary,#247bbf);outline-offset:1px}
+.agy-input,.agy-select{box-sizing:border-box;width:100%;height:28px;padding:0 8px;border:1px solid var(--agy-border-1);border-radius:var(--agy-radius-sm);background:var(--agy-bg-1);color:inherit;font:inherit}
+.agy-textarea{box-sizing:border-box;width:100%;min-height:48px;padding:6px 8px;border:1px solid var(--agy-border-1);border-radius:var(--agy-radius-sm);background:var(--agy-bg-1);color:inherit;font:inherit;font-size:var(--agy-fs-sm);line-height:16px;resize:vertical}
+.agy-textarea:focus-visible{outline:var(--agy-focus-ring);outline-offset:1px}
 .agy-textarea:disabled{opacity:.6;cursor:not-allowed}
-.agy-input:focus-visible,.agy-select:focus-visible,.agy-btn:focus-visible{outline:2px solid var(--dsw-alias-brand-primary,#247bbf);outline-offset:1px}
+.agy-input:focus-visible,.agy-select:focus-visible,.agy-btn:focus-visible{outline:var(--agy-focus-ring);outline-offset:1px}
 .agy-input:disabled,.agy-select:disabled{opacity:.6;cursor:not-allowed}
-.agy-hint{font-size:11px;line-height:16px;color:var(--dsw-alias-label-tertiary,light-dark(#7b8291,#8f96a5))}
-.agy-btn{display:inline-flex;align-items:center;height:26px;padding:0 10px;border:1px solid var(--dsw-alias-border-primary,light-dark(#d7dbe3,#353b48));border-radius:6px;background:var(--dsw-alias-bg-layer-1,light-dark(#ffffff,#12151b));color:inherit;font:inherit;font-size:12px;cursor:pointer}
-.agy-btn:hover:not(:disabled){background:var(--dsw-alias-bg-layer-3,light-dark(#eef1f6,#21262f))}
-.agy-btn:disabled{opacity:.55;cursor:not-allowed}
+.agy-hint{font-size:var(--agy-fs-sm);line-height:16px;color:var(--agy-text-3)}
+/* buttons: one base + default/primary/ghost/danger × sm/md */
+.agy-btn,.agy-orch-control,.agy-tool-abort,.agy-orch-copy{display:inline-flex;align-items:center;justify-content:center;gap:var(--agy-space-1);box-sizing:border-box;border:1px solid var(--agy-border-1);border-radius:var(--agy-radius-sm);background:var(--agy-bg-1);color:inherit;font:inherit;cursor:pointer;white-space:nowrap}
+.agy-btn:hover:not(:disabled),.agy-orch-control:hover:not(:disabled),.agy-orch-copy:hover:not(:disabled),.agy-chip:hover:not(:disabled){background:var(--agy-bg-3)}
+.agy-btn:disabled,.agy-orch-control:disabled,.agy-tool-abort:disabled,.agy-orch-copy:disabled,.agy-chip:disabled{opacity:.55;cursor:not-allowed}
+.agy-btn:focus-visible,.agy-orch-control:focus-visible,.agy-tool-abort:focus-visible,.agy-orch-copy:focus-visible,.agy-chip:focus-visible{outline:var(--agy-focus-ring);outline-offset:1px}
+.agy-btn,.agy-btn-md{height:26px;padding:0 var(--agy-space-4);font-size:var(--agy-fs-base)}
+.agy-btn-sm,.agy-orch-control,.agy-tool-abort,.agy-orch-copy{height:24px;padding:0 var(--agy-space-3);font-size:var(--agy-fs-sm)}
+.agy-btn-ghost,.agy-tool-abort,.agy-orch-copy{background:transparent;border-color:transparent;color:var(--agy-text-2)}
+.agy-btn-ghost:hover:not(:disabled),.agy-orch-copy:hover:not(:disabled){background:var(--agy-bg-2)}
+.agy-btn-danger{color:var(--agy-danger-fg);border-color:var(--agy-danger-fg);background:transparent}
+.agy-btn-danger:hover:not(:disabled){background:var(--agy-danger-bg)}
 .agy-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
-.agy-note{font-size:12px}
-.agy-note-ok{color:var(--dsw-alias-state-success-primary,light-dark(#1a7f5a,#4cc38a))}
-.agy-note-err{color:var(--dsw-alias-state-error-primary,light-dark(#c02b45,#ef6b7e))}
-.agy-chips{display:flex;flex-wrap:wrap;gap:6px;padding:8px 10px;max-height:150px;overflow:auto;border:1px solid var(--dsw-alias-border-secondary,light-dark(#e3e6ec,#2c313c));border-radius:8px;background:var(--dsw-alias-bg-layer-1,light-dark(#ffffff,#12151b))}
-.agy-chip{height:22px;padding:0 8px;border:1px solid var(--dsw-alias-border-primary,light-dark(#d7dbe3,#353b48));border-radius:6px;background:var(--dsw-alias-bg-layer-2,light-dark(#f7f8fa,#1a1e26));color:inherit;font:inherit;font-family:var(--dsw-alias-font-family-mono,ui-monospace,monospace);font-size:11px;cursor:pointer}
-.agy-chip:hover:not(:disabled){background:var(--dsw-alias-bg-layer-3,light-dark(#eef1f6,#21262f))}
-.agy-chip:disabled{opacity:.55;cursor:not-allowed}
-.agy-chip-on{border-color:var(--dsw-alias-brand-primary,#247bbf);color:var(--dsw-alias-brand-primary,#247bbf)}
-.agy-check{display:flex;align-items:center;gap:8px;cursor:pointer;font-size:12px}
-.agy-check input{margin:0;accent-color:var(--dsw-alias-brand-primary,#247bbf)}
+.agy-note{font-size:var(--agy-fs-base)}
+.agy-note-ok{color:var(--agy-success-fg)}
+.agy-note-err{color:var(--agy-danger-fg)}
+.agy-chips{display:flex;flex-wrap:wrap;gap:6px;padding:8px 10px;max-height:150px;overflow:auto;border:1px solid var(--agy-border-2);border-radius:var(--agy-radius-md);background:var(--agy-bg-1)}
+.agy-chip{height:22px;padding:0 var(--agy-space-3);border:1px solid var(--agy-border-1);border-radius:var(--agy-radius-sm);background:var(--agy-bg-2);color:inherit;font:inherit;font-family:var(--agy-mono);font-size:var(--agy-fs-sm);cursor:pointer}
+.agy-chip-on{border-color:var(--agy-brand);color:var(--agy-brand);background:var(--agy-brand-soft-bg)}
+.agy-check{display:flex;align-items:center;gap:8px;cursor:pointer;font-size:var(--agy-fs-base)}
+.agy-check input{margin:0;accent-color:var(--agy-brand)}
 .agy-grid-2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
-.agy-overlay{position:fixed;inset:0;z-index:2147483000;display:flex;align-items:center;justify-content:center;padding:24px;background:light-dark(rgba(15,17,21,.34),rgba(0,0,0,.58))}
-.agy-modal{position:relative;width:min(880px,100%);max-height:86vh;overflow:auto;padding:18px 20px;border:1px solid var(--dsw-alias-border-secondary,light-dark(#e3e6ec,#2c313c));border-radius:14px;background:var(--dsw-alias-bg-layer-1,light-dark(#ffffff,#12151b));box-shadow:0 18px 48px light-dark(rgba(15,17,21,.18),rgba(0,0,0,.6))}
-.agy-close{position:absolute;top:10px;inset-inline-end:12px;width:26px;height:26px;border:none;border-radius:6px;background:transparent;color:inherit;font-size:18px;line-height:1;cursor:pointer}
-.agy-close:hover{background:var(--dsw-alias-bg-layer-2,light-dark(#f2f4f7,#1a1e26))}
-.agy-pill{display:inline-flex;align-items:center;gap:6px;height:26px;max-width:260px;padding:0 9px;border:1px solid var(--dsw-alias-border-primary,light-dark(#d7dbe3,#353b48));border-radius:999px;background:var(--dsw-alias-bg-layer-1,light-dark(#ffffff,#12151b));color:var(--dsw-alias-label-primary,light-dark(#0f1115,#f9fafb));font:inherit;font-size:11px;line-height:1;cursor:pointer;white-space:nowrap}
-.agy-pill:hover{background:var(--dsw-alias-bg-layer-2,light-dark(#f2f4f7,#1a1e26))}
-.agy-pill:disabled{opacity:.6;cursor:default}
-.agy-pill-on{border-color:color-mix(in srgb,var(--dsw-alias-brand-primary,#247bbf) 38%,var(--dsw-alias-border-primary,light-dark(#d7dbe3,#353b48)));background:color-mix(in srgb,var(--dsw-alias-brand-primary,#247bbf) 7%,var(--dsw-alias-bg-layer-1,light-dark(#ffffff,#12151b)))}
-.agy-pill-off{border-color:var(--dsw-alias-border-secondary,light-dark(#e3e6ec,#2c313c));background:transparent;color:var(--dsw-alias-label-tertiary,light-dark(#7b8291,#8f96a5))}
-.agy-pill-off:hover{background:var(--dsw-alias-bg-layer-2,light-dark(#f2f4f7,#1a1e26))}
-.agy-pill-off .agy-pill-tag{color:var(--dsw-alias-label-tertiary,light-dark(#7b8291,#8f96a5));font-weight:500}
-.agy-pill-tag{font-family:var(--dsw-alias-font-family-mono,ui-monospace,monospace);font-weight:600;color:var(--dsw-alias-brand-primary,#247bbf)}
+.agy-overlay{position:fixed;inset:0;z-index:2147483000;display:flex;align-items:center;justify-content:center;padding:24px;background:var(--agy-overlay)}
+.agy-modal{position:relative;width:min(880px,100%);max-height:86vh;overflow:auto;padding:18px 20px;border:1px solid var(--agy-border-2);border-radius:var(--agy-radius-xl);background:var(--agy-bg-1);box-shadow:0 18px 48px var(--agy-shadow)}
+.agy-close{position:absolute;top:10px;inset-inline-end:12px;width:26px;height:26px;border:none;border-radius:var(--agy-radius-sm);background:transparent;color:inherit;font-size:18px;line-height:1;cursor:pointer}
+.agy-close:hover{background:var(--agy-bg-2)}
+.agy-pill,.agy-orch-pill{display:inline-flex;align-items:center;gap:var(--agy-space-1);height:26px;padding:0 9px;border:1px solid var(--agy-border-1);border-radius:var(--agy-radius-pill);background:var(--agy-bg-1);color:var(--agy-text-1);font:inherit;font-size:var(--agy-fs-sm);line-height:1;cursor:pointer;white-space:nowrap}
+.agy-pill{max-width:260px}
+.agy-pill:hover,.agy-pill:disabled{opacity:.6;cursor:default}
+.agy-pill-on{border-color:var(--agy-brand-soft-border);background:var(--agy-brand-soft-bg)}
+.agy-pill-off{border-color:var(--agy-border-2);background:transparent;color:var(--agy-text-3)}
+.agy-pill-off:hover{background:var(--agy-bg-2)}
+.agy-pill-off .agy-pill-tag{color:var(--agy-text-3);font-weight:500}
+.agy-pill-tag{font-family:var(--agy-mono);font-weight:600;color:var(--agy-brand)}
 .agy-pill-model{overflow:hidden;text-overflow:ellipsis;max-width:130px}
-.agy-pill-sub{color:var(--dsw-alias-label-tertiary,light-dark(#7b8291,#8f96a5))}
-.agy-pill-dot{width:6px;height:6px;border-radius:50%;flex:none;background:var(--dsw-alias-brand-primary,#247bbf)}
-.agy-quick-modal{width:min(560px,100%);display:flex;flex-direction:column;gap:12px;font-size:12px;color:var(--dsw-alias-label-primary,light-dark(#0f1115,#f9fafb))}
+.agy-pill-sub{color:var(--agy-text-3)}
+.agy-pill-dot{width:6px;height:6px;border-radius:50%;flex:none;background:var(--agy-brand)}
+.agy-quick-modal{width:min(560px,100%);display:flex;flex-direction:column;gap:12px;font-size:var(--agy-fs-base);color:var(--agy-text-1)}
 .agy-quick-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding-inline-end:28px}
-.agy-quick-title{font-size:14px;font-weight:600}
-.agy-quick-sec{display:flex;flex-direction:column;gap:8px;padding:10px 12px;border:1px solid var(--dsw-alias-border-secondary,light-dark(#e3e6ec,#2c313c));border-radius:10px;background:var(--dsw-alias-bg-layer-2,light-dark(#f7f8fa,#1a1e26))}
-.agy-quick-presets{display:flex;flex-direction:column;gap:6px;padding:8px 10px;border:1px dashed var(--dsw-alias-border-secondary,light-dark(#e3e6ec,#2c313c));border-radius:8px}
+.agy-quick-title{font-size:var(--agy-fs-lg);font-weight:600}
+.agy-quick-sec{display:flex;flex-direction:column;gap:8px;padding:10px 12px;border:1px solid var(--agy-border-2);border-radius:var(--agy-radius-lg);background:var(--agy-bg-2)}
+.agy-quick-presets{display:flex;flex-direction:column;gap:6px;padding:8px 10px;border:1px dashed var(--agy-border-2);border-radius:var(--agy-radius-md)}
 .agy-quick-tier{display:grid;grid-template-columns:96px minmax(0,1fr) 104px;align-items:center;gap:8px}
 .agy-quick-tier-label{display:flex;align-items:center;gap:6px;cursor:pointer;min-width:0}
 .agy-quick-tier-label .agy-row-label{min-width:0}
-.agy-tier-toggle{margin:0;accent-color:var(--dsw-alias-brand-primary,#247bbf)}
+.agy-tier-toggle{margin:0;accent-color:var(--agy-brand)}
 .agy-quick-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
-.agy-quick-repo-policy{display:flex;flex-direction:column;gap:2px;padding:8px 10px;border:1px solid var(--dsw-alias-border-secondary,light-dark(#e3e6ec,#2c313c));border-radius:8px;background:var(--dsw-alias-bg-layer-1,light-dark(#f1f3f6,#14171d))}
-.agy-quick-repo-policy-text{color:var(--dsw-alias-label-secondary,light-dark(#4b5563,#b6bdc9))}
-.agy-quick-repo-policy[data-status="trusted"] .agy-quick-repo-policy-text{color:var(--dsw-alias-state-success-primary,light-dark(#1a7f4b,#5ac489))}
-.agy-quick-repo-policy[data-status="degraded"] .agy-quick-repo-policy-text,.agy-quick-repo-policy[data-status="invalid"] .agy-quick-repo-policy-text{color:var(--dsw-alias-state-warning-primary,light-dark(#b45309,#d9a441))}
-.agy-quick-repo-policy-warn{color:var(--dsw-alias-label-secondary,light-dark(#4b5563,#b6bdc9));overflow-wrap:anywhere}
-.agy-btn-primary{background:var(--dsw-alias-button-primary-fill,var(--dsw-alias-brand-primary,#247bbf));border-color:var(--dsw-alias-button-primary-fill,var(--dsw-alias-brand-primary,#247bbf));color:var(--dsw-alias-label-primary-foreground,var(--dsw-alias-label-primary-inverted,#fff))}
-.agy-btn-primary:hover:not(:disabled){opacity:.92;background:var(--dsw-alias-button-primary-hover,var(--dsw-alias-brand-primary,#247bbf))}
-.agy-tool{display:flex;flex-direction:column;gap:6px;margin:2px 0;font-size:12px;line-height:18px;color:var(--dsw-alias-label-primary,light-dark(#0f1115,#f9fafb))}
-.agy-tool-head{display:flex;align-items:center;gap:8px;width:100%;box-sizing:border-box;padding:6px 10px;border:1px solid var(--dsw-alias-border-secondary,light-dark(#e3e6ec,#2c313c));border-radius:8px;background:var(--dsw-alias-bg-layer-2,light-dark(#f7f8fa,#1a1e26));color:inherit;font:inherit;text-align:left;cursor:pointer}
+.agy-quick-repo-policy,.agy-orch-repo-policy{display:flex;flex-direction:column;gap:2px;border:1px solid var(--agy-border-2);border-radius:var(--agy-radius-md);background:var(--agy-bg-muted)}
+.agy-quick-repo-policy{padding:var(--agy-space-3) var(--agy-space-4)}
+.agy-orch-repo-policy{padding:var(--agy-space-1) var(--agy-space-2);border-radius:var(--agy-radius-sm)}
+.agy-quick-repo-policy-text,.agy-orch-repo-policy-text{color:var(--agy-text-2-strong)}
+.agy-orch-repo-policy-text{font-size:var(--agy-fs-sm)}
+.agy-quick-repo-policy[data-status="trusted"] .agy-quick-repo-policy-text,.agy-quick-repo-policy[data-status="degraded"] .agy-quick-repo-policy-text,.agy-quick-repo-policy[data-status="invalid"] .agy-quick-repo-policy-text,.agy-quick-repo-policy-warn,.agy-orch-repo-policy-warn{color:var(--agy-text-2-strong);overflow-wrap:anywhere}
+.agy-orch-repo-policy-warn{font-size:var(--agy-fs-sm)}
+.agy-btn-primary{background:var(--agy-brand-fill);border-color:var(--agy-brand-fill);color:var(--agy-on-brand)}
+.agy-btn-primary:hover:not(:disabled){opacity:.92;background:var(--agy-brand-fill-hover)}
+.agy-tool{display:flex;flex-direction:column;gap:6px;margin:2px 0;font-size:var(--agy-fs-base);line-height:18px;color:var(--agy-text-1)}
+.agy-tool-head{display:flex;align-items:center;gap:8px;width:100%;box-sizing:border-box;padding:6px 10px;border:1px solid var(--agy-border-2);border-radius:var(--agy-radius-md);background:var(--agy-bg-2);color:inherit;font:inherit;text-align:left;cursor:pointer}
 .agy-tool-head-static{cursor:default}
 .agy-tool-head-stack{flex-wrap:wrap}
 .agy-tool-head-stack .agy-tool-meta{flex-basis:auto}
-.agy-tool-head:hover:not(.agy-tool-head-static){background:var(--dsw-alias-bg-layer-3,light-dark(#eef1f6,#21262f))}
-.agy-tool-badge{display:inline-flex;align-items:center;padding:1px 6px;border-radius:4px;font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:.02em;flex:none;background:var(--dsw-alias-bg-layer-1,light-dark(#ffffff,#12151b));border:1px solid var(--dsw-alias-border-primary,light-dark(#d7dbe3,#353b48))}
-.agy-tool-badge-plan{color:var(--dsw-alias-brand-primary,#247bbf)}
-.agy-tool-badge-quick{color:var(--dsw-alias-label-secondary,light-dark(#5c6270,#a8aebc))}
-.agy-tool-badge-review{color:var(--dsw-alias-state-warning-primary,light-dark(#b45309,#d9a441))}
-.agy-tool-verdict{display:inline-flex;align-items:center;padding:1px 7px;border-radius:999px;font-size:10px;font-weight:600;flex:none}
-.agy-tool-verdict-pass{color:var(--dsw-alias-state-success-primary,light-dark(#1a7f4b,#5ac489));background:var(--dsw-alias-state-success-surface,light-dark(#e8f6ee,#12281d))}
-.agy-tool-verdict-notes{color:var(--dsw-alias-state-warning-primary,light-dark(#b45309,#d9a441));background:light-dark(#fef3c7,#2b2110)}
-.agy-tool-verdict-fail{color:var(--dsw-alias-state-danger-primary,light-dark(#b3261e,#e0736b));background:light-dark(#fdecea,#2c1517)}
-.agy-tool-verdict-stale{color:var(--dsw-alias-state-warning-primary,light-dark(#b45309,#d9a441));background:light-dark(#fef3c7,#2b2110)}
-.agy-tool-title{font-family:var(--dsw-alias-font-family-mono,ui-monospace,monospace);font-weight:600;flex:none}
-.agy-tool-meta{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dsw-alias-label-secondary,light-dark(#5c6270,#a8aebc))}
-.agy-tool-timer{flex:none;font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-tertiary,light-dark(#7b8291,#8f96a5))}
-.agy-tool-abort{flex:none;margin-left:auto;padding:1px 8px;font-size:10px;line-height:16px;border-radius:6px;cursor:pointer;color:var(--dsw-alias-label-secondary,light-dark(#5c6270,#a8aebc));background:transparent;border:1px solid var(--dsw-alias-border-secondary,light-dark(#e3e6ec,#2c313c))}
-.agy-tool-abort:hover:enabled{color:var(--dsw-alias-state-error-primary,light-dark(#b4241f,#e5736d));border-color:currentColor}
-.agy-tool-abort:disabled{opacity:.55;cursor:default}
-.agy-tool-live-dot{width:7px;height:7px;border-radius:50%;flex:none;background:var(--dsw-alias-state-success-primary,light-dark(#1a7f4b,#5ac489));animation:agy-pulse 1.4s ease-in-out infinite}
+.agy-tool-head:hover:not(.agy-tool-head-static){background:var(--agy-bg-3)}
+.agy-tool-badge{display:inline-flex;align-items:center;padding:1px 6px;border-radius:var(--agy-radius-xs);font-size:var(--agy-fs-xs);font-weight:600;text-transform:uppercase;letter-spacing:.02em;flex:none;background:var(--agy-bg-1);border:1px solid var(--agy-border-1)}
+.agy-tool-badge-plan{color:var(--agy-brand)}
+.agy-tool-badge-quick{color:var(--agy-text-2)}
+.agy-tool-badge-review{color:var(--agy-warning-fg)}
+.agy-tool-verdict{display:inline-flex;align-items:center;padding:1px 7px;border-radius:var(--agy-radius-pill);font-size:var(--agy-fs-xs);font-weight:600;flex:none}
+.agy-tool-verdict-pass,.agy-orch-verdict[data-verdict="pass"]{color:var(--agy-success-fg);background:var(--agy-success-bg)}
+.agy-tool-verdict-notes,.agy-tool-verdict-stale,.agy-orch-verdict[data-verdict="notes"],.agy-orch-verdict[data-verdict="stale"],.agy-orch-verdict[data-verdict="partial"]{color:var(--agy-warning-fg);background:var(--agy-warning-bg)}
+.agy-tool-verdict-fail,.agy-orch-verdict[data-verdict="fail"]{color:var(--agy-danger-fg);background:var(--agy-danger-bg)}
+.agy-tool-title{font-family:var(--agy-mono);font-weight:600;flex:none}
+.agy-tool-meta{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--agy-text-2)}
+.agy-tool-timer{flex:none;font-variant-numeric:tabular-nums;color:var(--agy-text-3)}
+.agy-tool-abort{flex:none;margin-left:auto}
+.agy-tool-abort:hover:enabled{color:var(--agy-danger-fg);border-color:currentColor;background:transparent}
+.agy-tool-live-dot{width:7px;height:7px;border-radius:50%;flex:none;background:var(--agy-success-fg);animation:agy-pulse 1.4s ease-in-out infinite}
 @keyframes agy-pulse{0%,100%{opacity:1}50%{opacity:.35}}
-.agy-tool-activity{padding:0 10px 2px;font-size:10px;line-height:15px;color:var(--dsw-alias-label-secondary,light-dark(#5c6270,#a8aebc));word-break:break-word}
-.agy-tool-body{display:flex;flex-direction:column;gap:8px;padding:10px 12px;border:1px solid var(--dsw-alias-border-secondary,light-dark(#e3e6ec,#2c313c));border-radius:8px;background:var(--dsw-alias-bg-layer-1,light-dark(#ffffff,#12151b))}
-.agy-tool-sec{font-size:11px;font-weight:600;color:var(--dsw-alias-label-secondary,light-dark(#5c6270,#a8aebc));margin-bottom:3px}
-.agy-tool-pre{margin:0;padding:8px;max-height:260px;overflow:auto;border-radius:6px;background:var(--dsw-alias-bg-layer-2,light-dark(#f7f8fa,#1a1e26));font-family:var(--dsw-alias-font-family-mono,ui-monospace,monospace);font-size:11px;line-height:16px;white-space:pre-wrap;word-break:break-word}
-.agy-tool-finding{display:flex;flex-direction:column;gap:2px;padding:6px 8px;border-radius:6px;background:var(--dsw-alias-bg-layer-2,light-dark(#f7f8fa,#1a1e26));font-size:11px}
+.agy-tool-activity{padding:0 10px 2px;font-size:var(--agy-fs-xs);line-height:15px;color:var(--agy-text-2);word-break:break-word}
+.agy-tool-body{display:flex;flex-direction:column;gap:8px;padding:10px 12px;border:1px solid var(--agy-border-2);border-radius:var(--agy-radius-md);background:var(--agy-bg-1)}
+.agy-tool-sec{font-size:var(--agy-fs-sm);font-weight:600;color:var(--agy-text-2);margin-bottom:3px}
+.agy-tool-pre{margin:0;padding:8px;max-height:260px;overflow:auto;border-radius:var(--agy-radius-sm);background:var(--agy-bg-2);font-family:var(--agy-mono);font-size:var(--agy-fs-sm);line-height:16px;white-space:pre-wrap;word-break:break-word}
+.agy-tool-finding{display:flex;flex-direction:column;gap:2px;padding:6px 8px;border-radius:var(--agy-radius-sm);background:var(--agy-bg-2);font-size:var(--agy-fs-sm)}
 .agy-tool-finding-head{display:flex;align-items:baseline;gap:6px;flex-wrap:wrap}
-.agy-tool-sev{padding:0 5px;border-radius:4px;font-size:10px;font-weight:600;text-transform:uppercase}
-.agy-tool-sev-blocker,.agy-tool-sev-major{color:var(--dsw-alias-state-danger-primary,light-dark(#b3261e,#e0736b));background:light-dark(#fdecea,#2c1517)}
-.agy-tool-sev-minor,.agy-tool-sev-nit{color:var(--dsw-alias-state-warning-primary,light-dark(#b45309,#d9a441));background:light-dark(#fef3c7,#2b2110)}
-.agy-tool-fix{color:var(--dsw-alias-label-secondary,light-dark(#5c6270,#a8aebc));padding-inline-start:6px}
-.agy-tool-chev{flex:none;transition:transform .12s;font-size:11px;color:var(--dsw-alias-label-tertiary,light-dark(#7b8291,#8f96a5))}
+.agy-tool-sev{padding:0 5px;border-radius:var(--agy-radius-xs);font-size:var(--agy-fs-xs);font-weight:600;text-transform:uppercase}
+.agy-tool-sev-blocker,.agy-tool-sev-major,.agy-orch-sev[data-sev="blocker"],.agy-orch-sev[data-sev="major"]{color:var(--agy-danger-fg);background:var(--agy-danger-bg)}
+.agy-tool-sev-minor,.agy-tool-sev-nit,.agy-orch-sev[data-sev="minor"],.agy-orch-sev[data-sev="nit"]{color:var(--agy-warning-fg);background:var(--agy-warning-bg)}
+.agy-tool-fix{color:var(--agy-text-2);padding-inline-start:6px}
+.agy-tool-chev{flex:none;transition:transform .12s;font-size:var(--agy-fs-sm);color:var(--agy-text-3)}
 /* The host pane clips overflow and hands scrolling to each tab: own the
    scroll here, or long content (many steps) is cut off with no way down. */
-.agy-orch{display:flex;flex-direction:column;flex:1 1 auto;min-height:0;height:100%;box-sizing:border-box;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;gap:12px;padding:12px 14px 16px;font-size:12px;line-height:18px;color:var(--dsw-alias-label-primary,light-dark(#0f1115,#f9fafb))}
+.agy-orch{display:flex;flex-direction:column;flex:1 1 auto;min-height:0;height:100%;box-sizing:border-box;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;gap:12px;padding:12px 14px 16px;font-size:var(--agy-fs-base);line-height:18px;color:var(--agy-text-1)}
 .agy-orch>*{flex:none}
-.agy-orch-status{display:flex;flex-direction:column;flex:1 1 auto;min-height:0;height:100%;box-sizing:border-box;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;padding:18px 16px;font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary,light-dark(#5c6270,#a8aebc))}
+.agy-orch-status{display:flex;flex-direction:column;flex:1 1 auto;min-height:0;height:100%;box-sizing:border-box;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;padding:18px 16px;font-size:var(--agy-fs-base);line-height:18px;color:var(--agy-text-2)}
 .agy-orch-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.agy-orch-title{font-size:13px;font-weight:600}
-.agy-orch-mode{padding:0 6px;border-radius:4px;font-size:10px;font-weight:600;font-family:var(--dsw-alias-font-family-mono,ui-monospace,monospace);color:var(--dsw-alias-brand-primary,#247bbf);background:var(--dsw-alias-bg-layer-2,light-dark(#f7f8fa,#1a1e26));border:1px solid var(--dsw-alias-border-secondary,light-dark(#e3e6ec,#2c313c))}
-.agy-orch-inactive-note{margin:2px 0 8px;padding:6px 9px;border:1px solid var(--dsw-alias-border-secondary,light-dark(#e3e6ec,#2c313c));border-radius:6px;background:var(--dsw-alias-bg-layer-2,light-dark(#f7f8fa,#1a1e26));color:var(--dsw-alias-label-tertiary,light-dark(#7b8291,#8f96a5));font-size:11px;line-height:16px}
-.agy-orch-live{width:7px;height:7px;border-radius:50%;flex:none;background:var(--dsw-alias-border-primary,light-dark(#d7dbe3,#353b48))}
-.agy-orch-live[data-live="true"]{background:var(--dsw-alias-state-success-primary,light-dark(#1a7f4b,#5ac489));animation:agy-pulse 1.4s ease-in-out infinite}
-.agy-orch-meta{font-size:11px;color:var(--dsw-alias-label-tertiary,light-dark(#7b8291,#8f96a5))}
-.agy-orch-derived{font-size:10px;color:var(--dsw-alias-label-tertiary,light-dark(#7b8291,#8f96a5));border:1px dashed var(--dsw-alias-border-primary,light-dark(#d7dbe3,#353b48));border-radius:999px;padding:0 6px}
+.agy-orch-title{font-size:var(--agy-fs-md);font-weight:600}
+.agy-orch-mode{padding:0 6px;border-radius:var(--agy-radius-xs);font-size:var(--agy-fs-xs);font-weight:600;font-family:var(--agy-mono);color:var(--agy-brand);background:var(--agy-bg-2);border:1px solid var(--agy-border-2)}
+.agy-orch-inactive-note{margin:2px 0 8px;padding:6px 9px;border:1px solid var(--agy-border-2);border-radius:var(--agy-radius-sm);background:var(--agy-bg-2);color:var(--agy-text-3);font-size:var(--agy-fs-sm);line-height:16px}
+.agy-orch-live{width:7px;height:7px;border-radius:50%;flex:none;background:var(--agy-border-1)}
+.agy-orch-live[data-live="true"]{background:var(--agy-success-fg);animation:agy-pulse 1.4s ease-in-out infinite}
+.agy-orch-meta{font-size:var(--agy-fs-sm);color:var(--agy-text-3)}
+.agy-orch-derived{font-size:var(--agy-fs-xs);color:var(--agy-text-3);border:1px dashed var(--agy-border-1);border-radius:var(--agy-radius-pill);padding:0 6px}
 .agy-orch-sec{display:flex;flex-direction:column;gap:6px}
 .agy-orch-sec-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
-.agy-orch-sec-title{font-size:11px;font-weight:600;letter-spacing:.02em;text-transform:uppercase;color:var(--dsw-alias-label-secondary,light-dark(#5c6270,#a8aebc))}
-.agy-orch-sec-hint{font-size:10px;color:var(--dsw-alias-label-tertiary,light-dark(#7b8291,#8f96a5))}
-.agy-orch-sub{font-size:11px;line-height:16px;color:var(--dsw-alias-label-tertiary,light-dark(#7b8291,#8f96a5))}
+.agy-orch-sec-title{font-size:var(--agy-fs-sm);font-weight:600;letter-spacing:.02em;text-transform:uppercase;color:var(--agy-text-2)}
+.agy-orch-sec-hint{font-size:var(--agy-fs-xs);color:var(--agy-text-3)}
+.agy-orch-sub{font-size:var(--agy-fs-sm);line-height:16px;color:var(--agy-text-3)}
 .agy-orch-seats{display:flex;flex-direction:column;gap:4px}
-.agy-orch-seat{display:flex;align-items:center;gap:8px;width:100%;box-sizing:border-box;padding:5px 8px;border:1px solid var(--dsw-alias-border-secondary,light-dark(#e3e6ec,#2c313c));border-radius:7px;background:var(--dsw-alias-bg-layer-2,light-dark(#f7f8fa,#1a1e26));color:inherit;font:inherit;font-size:11px;text-align:left;cursor:pointer}
+.agy-orch-seat{display:flex;align-items:center;gap:8px;width:100%;box-sizing:border-box;padding:5px 8px;border:1px solid var(--agy-border-2);border-radius:var(--agy-radius-md);background:var(--agy-bg-2);color:inherit;font:inherit;font-size:var(--agy-fs-sm);text-align:left;cursor:pointer}
 .agy-orch-seat[data-enabled="false"]{opacity:.55}
 .agy-orch-seat[data-enabled="false"] .agy-orch-seat-model{text-decoration:line-through}
-.agy-orch-seat:hover{background:var(--dsw-alias-bg-layer-3,light-dark(#eef1f6,#21262f))}
-.agy-orch-seat[data-live="true"]{border-color:var(--dsw-alias-state-success-primary,light-dark(#1a7f4b,#5ac489))}
-.agy-orch-seat-label{flex:none;width:34px;font-weight:600;color:var(--dsw-alias-label-secondary,light-dark(#5c6270,#a8aebc))}
-.agy-orch-seat-model{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--dsw-alias-font-family-mono,ui-monospace,monospace)}
-.agy-orch-effort{flex:none;padding:0 5px;border-radius:4px;font-size:10px;border:1px solid var(--dsw-alias-border-primary,light-dark(#d7dbe3,#353b48));color:var(--dsw-alias-label-secondary,light-dark(#5c6270,#a8aebc))}
-.agy-orch-src{flex:none;font-size:10px;color:var(--dsw-alias-label-tertiary,light-dark(#7b8291,#8f96a5))}
-.agy-orch-src[data-src="session"]{color:var(--dsw-alias-brand-primary,#247bbf)}
-.agy-orch-gate{display:flex;flex-direction:column;gap:6px;padding:8px 10px;border:1px solid var(--dsw-alias-border-secondary,light-dark(#e3e6ec,#2c313c));border-radius:8px;background:var(--dsw-alias-bg-layer-2,light-dark(#f7f8fa,#1a1e26))}
-.agy-orch-gate[data-state="fail"]{border-color:var(--dsw-alias-state-danger-primary,light-dark(#b3261e,#e0736b))}
-.agy-orch-gate[data-state="stale"]{border-color:var(--dsw-alias-state-warning-primary,light-dark(#b45309,#d9a441))}
-.agy-orch-gate[data-state="reviewing"]{border-color:var(--dsw-alias-brand-primary,#247bbf)}
-.agy-orch-gate[data-state="stalled"]{border-color:var(--dsw-alias-state-warning-primary,light-dark(#b45309,#d9a441))}
-.agy-orch-gate[data-state="accepted"]{border-color:var(--dsw-alias-state-success-primary,light-dark(#1a7f4b,#5ac489))}
-.agy-orch-gate[data-state="accepted"] .agy-orch-gate-state{color:var(--dsw-alias-state-success-primary,light-dark(#1a7f4b,#5ac489))}
-.agy-orch-activity{display:flex;align-items:baseline;gap:6px;flex-wrap:wrap;padding:5px 8px;border:1px dashed var(--dsw-alias-brand-primary,#247bbf);border-radius:7px;background:light-dark(#f2f8fe,#101a24);font-size:10px;line-height:15px}
-.agy-orch-activity-dot{flex:none;width:6px;height:6px;border-radius:50%;background:var(--dsw-alias-brand-primary,#247bbf);animation:agy-pulse 1.4s ease-in-out infinite}
-.agy-orch-activity-label{flex:none;color:var(--dsw-alias-label-secondary,light-dark(#5c6270,#a8aebc))}
-.agy-orch-activity-text{flex:1 1 auto;min-width:0;word-break:break-word;color:var(--dsw-alias-label-primary,light-dark(#0f1115,#f9fafb))}
+.agy-orch-seat:hover{background:var(--agy-bg-3)}
+.agy-orch-seat[data-live="true"]{border-color:var(--agy-success-fg)}
+.agy-orch-seat-label{flex:none;width:34px;font-weight:600;color:var(--agy-text-2)}
+.agy-orch-seat-model{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--agy-mono)}
+.agy-orch-effort{flex:none;padding:0 5px;border-radius:var(--agy-radius-xs);font-size:var(--agy-fs-xs);border:1px solid var(--agy-border-1);color:var(--agy-text-2)}
+.agy-orch-src{flex:none;font-size:var(--agy-fs-xs);color:var(--agy-text-3)}
+.agy-orch-src[data-src="session"]{color:var(--agy-brand)}
+.agy-orch-gate{display:flex;flex-direction:column;gap:6px;padding:8px 10px;border:1px solid var(--agy-border-2);border-radius:var(--agy-radius-md);background:var(--agy-bg-2)}
+.agy-orch-gate[data-state="fail"]{border-color:var(--agy-danger-fg)}
+.agy-orch-gate[data-state="stale"]{border-color:var(--agy-warning-fg)}
+.agy-orch-gate[data-state="reviewing"]{border-color:var(--agy-brand)}
+.agy-orch-gate[data-state="stalled"]{border-color:var(--agy-warning-fg)}
+.agy-orch-gate[data-state="accepted"]{border-color:var(--agy-success-fg)}
+.agy-orch-gate[data-state="accepted"] .agy-orch-gate-state{color:var(--agy-success-fg)}
+.agy-orch-activity{display:flex;align-items:baseline;gap:6px;flex-wrap:wrap;padding:5px 8px;border:1px dashed var(--agy-brand);border-radius:var(--agy-radius-md);background:var(--agy-bg-brand);font-size:var(--agy-fs-xs);line-height:15px}
+.agy-orch-activity-dot{flex:none;width:6px;height:6px;border-radius:50%;background:var(--agy-brand);animation:agy-pulse 1.4s ease-in-out infinite}
+.agy-orch-activity-label{flex:none;color:var(--agy-text-2)}
+.agy-orch-activity-text{flex:1 1 auto;min-width:0;word-break:break-word;color:var(--agy-text-1)}
 .agy-orch-controls{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
-.agy-orch-control{height:24px;padding:0 8px;border:1px solid var(--dsw-alias-border-primary,light-dark(#d7dbe3,#353b48));border-radius:6px;background:var(--dsw-alias-bg-layer-1,light-dark(#ffffff,#12151b));color:inherit;font:inherit;font-size:11px;cursor:pointer}
-.agy-orch-control:hover:not(:disabled){background:var(--dsw-alias-bg-layer-3,light-dark(#eef1f6,#21262f))}
-.agy-orch-control:disabled{opacity:.55;cursor:not-allowed}
-.agy-orch-control:focus-visible{outline:2px solid var(--dsw-alias-brand-primary,#247bbf);outline-offset:1px}
-.agy-orch-reason{height:24px;flex:1 1 140px;min-width:100px;padding:0 6px;border:1px solid var(--dsw-alias-border-primary,light-dark(#d7dbe3,#353b48));border-radius:6px;background:var(--dsw-alias-bg-layer-1,light-dark(#ffffff,#12151b));color:inherit;font:inherit;font-size:11px}
-.agy-orch-control-error{font-size:10px;color:var(--dsw-alias-state-danger-primary,light-dark(#b3261e,#e0736b))}
+.agy-orch-reason{height:24px;flex:1 1 140px;min-width:100px;padding:0 6px;border:1px solid var(--agy-border-1);border-radius:var(--agy-radius-sm);background:var(--agy-bg-1);color:inherit;font:inherit;font-size:var(--agy-fs-sm)}
+.agy-orch-control-error{font-size:var(--agy-fs-xs);color:var(--agy-danger-fg)}
 .agy-orch-gate-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.agy-orch-gate-state{font-weight:600;font-size:12px}
-.agy-orch-gate[data-state="clean"] .agy-orch-gate-state{color:var(--dsw-alias-state-success-primary,light-dark(#1a7f4b,#5ac489))}
-.agy-orch-gate[data-state="fail"] .agy-orch-gate-state{color:var(--dsw-alias-state-danger-primary,light-dark(#b3261e,#e0736b))}
-.agy-orch-gate[data-state="stale"] .agy-orch-gate-state{color:var(--dsw-alias-state-warning-primary,light-dark(#b45309,#d9a441))}
-.agy-orch-gate[data-state="dirty"] .agy-orch-gate-state,.agy-orch-gate[data-state="stalled"] .agy-orch-gate-state{color:var(--dsw-alias-state-warning-primary,light-dark(#b45309,#d9a441))}
-.agy-orch-repo-policy{display:flex;flex-direction:column;gap:2px;padding:4px 6px;border-radius:6px;background:var(--dsw-alias-bg-layer-1,light-dark(#f1f3f6,#14171d))}
-.agy-orch-repo-policy-text{font-size:11px;color:var(--dsw-alias-label-secondary,light-dark(#4b5563,#b6bdc9))}
-.agy-orch-repo-policy[data-status="trusted"] .agy-orch-repo-policy-text{color:var(--dsw-alias-state-success-primary,light-dark(#1a7f4b,#5ac489))}
-.agy-orch-repo-policy[data-status="degraded"] .agy-orch-repo-policy-text,.agy-orch-repo-policy[data-status="invalid"] .agy-orch-repo-policy-text{color:var(--dsw-alias-state-warning-primary,light-dark(#b45309,#d9a441))}
-.agy-orch-repo-policy-warn{font-size:11px;color:var(--dsw-alias-label-secondary,light-dark(#4b5563,#b6bdc9));overflow-wrap:anywhere}
-.agy-orch-fact{font-size:10px;padding:0 6px;border-radius:999px;border:1px solid var(--dsw-alias-border-primary,light-dark(#d7dbe3,#353b48));color:var(--dsw-alias-label-secondary,light-dark(#5c6270,#a8aebc))}
-.agy-orch-finding{display:flex;gap:6px;padding:4px 6px;border-radius:6px;background:var(--dsw-alias-bg-layer-1,light-dark(#ffffff,#12151b));font-size:11px;line-height:16px}
-.agy-orch-sev{flex:none;align-self:flex-start;padding:0 4px;border-radius:4px;font-size:9px;font-weight:600;text-transform:uppercase}
-.agy-orch-sev[data-sev="blocker"],.agy-orch-sev[data-sev="major"]{color:var(--dsw-alias-state-danger-primary,light-dark(#b3261e,#e0736b));background:light-dark(#fdecea,#2c1517)}
-.agy-orch-sev[data-sev="minor"],.agy-orch-sev[data-sev="nit"]{color:var(--dsw-alias-state-warning-primary,light-dark(#b45309,#d9a441));background:light-dark(#fef3c7,#2b2110)}
+.agy-orch-gate-state{font-weight:600;font-size:var(--agy-fs-base)}
+.agy-orch-gate[data-state="clean"] .agy-orch-gate-state{color:var(--agy-success-fg)}
+.agy-orch-gate[data-state="fail"] .agy-orch-gate-state{color:var(--agy-danger-fg)}
+.agy-orch-gate[data-state="stale"] .agy-orch-gate-state{color:var(--agy-warning-fg)}
+.agy-orch-gate[data-state="dirty"] .agy-orch-gate-state,.agy-orch-gate[data-state="stalled"] .agy-orch-gate-state{color:var(--agy-warning-fg)}
+.agy-orch-repo-policy[data-status="trusted"] .agy-orch-repo-policy-text{color:var(--agy-success-fg)}
+.agy-orch-repo-policy[data-status="degraded"] .agy-orch-repo-policy-text,.agy-orch-repo-policy[data-status="invalid"] .agy-orch-repo-policy-text{color:var(--agy-warning-fg)}
+.agy-orch-fact{font-size:var(--agy-fs-xs);padding:0 6px;border-radius:var(--agy-radius-pill);border:1px solid var(--agy-border-1);color:var(--agy-text-2)}
+.agy-orch-finding{display:flex;gap:6px;padding:4px 6px;border-radius:var(--agy-radius-sm);background:var(--agy-bg-1);font-size:var(--agy-fs-sm);line-height:16px}
+.agy-orch-sev{flex:none;align-self:flex-start;padding:0 4px;border-radius:var(--agy-radius-xs);font-size:var(--agy-fs-2xs);font-weight:600;text-transform:uppercase}
 .agy-orch-finding-text{flex:1 1 auto;min-width:0;word-break:break-word}
-.agy-orch-copy{flex:none;align-self:flex-start;padding:0 5px;border:1px solid var(--dsw-alias-border-primary,light-dark(#d7dbe3,#353b48));border-radius:5px;background:transparent;color:var(--dsw-alias-label-tertiary,light-dark(#7b8291,#8f96a5));font:inherit;font-size:9px;cursor:pointer}
-.agy-orch-copy:hover{background:var(--dsw-alias-bg-layer-2,light-dark(#f7f8fa,#1a1e26))}
-.agy-orch-finding-loc{font-family:var(--dsw-alias-font-family-mono,ui-monospace,monospace);color:var(--dsw-alias-label-tertiary,light-dark(#7b8291,#8f96a5))}
+.agy-orch-copy{flex:none;align-self:flex-start;color:var(--agy-text-3)}
+.agy-orch-finding-loc{font-family:var(--agy-mono);color:var(--agy-text-3)}
 .agy-orch-review{display:flex;flex-direction:column;gap:6px}
 .agy-orch-review-head{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
-.agy-orch-verdict{padding:0 7px;border-radius:999px;font-size:10px;font-weight:600}
-.agy-orch-verdict[data-verdict="pass"]{color:var(--dsw-alias-state-success-primary,light-dark(#1a7f4b,#5ac489));background:light-dark(#e8f6ee,#12281d)}
-.agy-orch-verdict[data-verdict="notes"]{color:var(--dsw-alias-state-warning-primary,light-dark(#b45309,#d9a441));background:light-dark(#fef3c7,#2b2110)}
-.agy-orch-verdict[data-verdict="fail"]{color:var(--dsw-alias-state-danger-primary,light-dark(#b3261e,#e0736b));background:light-dark(#fdecea,#2c1517)}
-.agy-orch-verdict[data-verdict="stale"],.agy-orch-verdict[data-verdict="partial"]{color:var(--dsw-alias-state-warning-primary,light-dark(#b45309,#d9a441));background:light-dark(#fef3c7,#2b2110)}
-.agy-orch-summary{font-size:11px;line-height:16px;color:var(--dsw-alias-label-secondary,light-dark(#5c6270,#a8aebc))}
+.agy-orch-verdict{padding:0 7px;border-radius:var(--agy-radius-pill);font-size:var(--agy-fs-xs);font-weight:600}
+.agy-orch-summary{font-size:var(--agy-fs-sm);line-height:16px;color:var(--agy-text-2)}
 .agy-orch-trail{display:flex;gap:4px;flex-wrap:wrap}
-.agy-orch-trail-chip{padding:0 6px;border-radius:5px;border:1px solid var(--dsw-alias-border-primary,light-dark(#d7dbe3,#353b48));background:transparent;color:inherit;font:inherit;font-size:10px;cursor:pointer}
-.agy-orch-trail-chip[data-active="true"]{border-color:var(--dsw-alias-brand-primary,#247bbf);color:var(--dsw-alias-brand-primary,#247bbf)}
-.agy-orch-trail-chip[data-verdict="fail"]{border-color:light-dark(#e7b4ae,#6b3330)}
-.agy-orch-trail-chip[data-verdict="stale"],.agy-orch-trail-chip[data-verdict="partial"]{border-color:light-dark(#e2c58d,#6b5a30)}
+.agy-orch-trail-chip{padding:0 6px;border-radius:var(--agy-radius-xs);border:1px solid var(--agy-border-1);background:transparent;color:inherit;font:inherit;font-size:var(--agy-fs-xs);cursor:pointer}
+.agy-orch-trail-chip[data-active="true"]{border-color:var(--agy-brand);color:var(--agy-brand)}
+.agy-orch-trail-chip[data-verdict="fail"]{border-color:var(--agy-danger-border)}
+.agy-orch-trail-chip[data-verdict="stale"],.agy-orch-trail-chip[data-verdict="partial"]{border-color:var(--agy-warning-border)}
 .agy-orch-plan{display:flex;flex-direction:column;gap:6px}
 .agy-orch-plan-trail{display:flex;gap:4px;flex-wrap:wrap}
-.agy-orch-evolution{flex:none;align-self:flex-start;padding:0 4px;border-radius:4px;font-size:9px;border:1px solid var(--dsw-alias-border-primary,light-dark(#d7dbe3,#353b48));color:var(--dsw-alias-label-secondary,light-dark(#5c6270,#a8aebc))}
-.agy-orch-evolution[data-evolution="new"]{color:var(--dsw-alias-brand-primary,#247bbf);border-color:var(--dsw-alias-brand-primary,#247bbf)}
-.agy-orch-plan-meta{font-size:10px;color:var(--dsw-alias-label-tertiary,light-dark(#7b8291,#8f96a5))}
-.agy-orch-plan-text{margin:0;padding:8px;max-height:180px;overflow:auto;border-radius:7px;background:var(--dsw-alias-bg-layer-2,light-dark(#f7f8fa,#1a1e26));border:1px solid var(--dsw-alias-border-secondary,light-dark(#e3e6ec,#2c313c));font-family:var(--dsw-alias-font-family-mono,ui-monospace,monospace);font-size:11px;line-height:16px;white-space:pre-wrap;word-break:break-word}
+.agy-orch-evolution{flex:none;align-self:flex-start;padding:0 4px;border-radius:var(--agy-radius-xs);font-size:var(--agy-fs-2xs);border:1px solid var(--agy-border-1);color:var(--agy-text-2)}
+.agy-orch-evolution[data-evolution="new"]{color:var(--agy-brand);border-color:var(--agy-brand)}
+.agy-orch-plan-meta{font-size:var(--agy-fs-xs);color:var(--agy-text-3)}
+.agy-orch-plan-text{margin:0;padding:8px;max-height:180px;overflow:auto;border-radius:var(--agy-radius-md);background:var(--agy-bg-2);border:1px solid var(--agy-border-2);font-family:var(--agy-mono);font-size:var(--agy-fs-sm);line-height:16px;white-space:pre-wrap;word-break:break-word}
 .agy-orch-plan[data-open="true"] .agy-orch-plan-text{max-height:60vh}
-.agy-orch-link{align-self:flex-start;padding:0;border:none;background:transparent;color:var(--dsw-alias-brand-primary,#247bbf);font:inherit;font-size:11px;cursor:pointer}
+.agy-orch-link{align-self:flex-start;padding:0;border:none;background:transparent;color:var(--agy-brand);font:inherit;font-size:var(--agy-fs-sm);cursor:pointer}
 .agy-orch-calls{display:flex;flex-direction:column;gap:3px}
-.agy-orch-call{display:flex;flex-direction:column;border-radius:6px}
-.agy-orch-call-head{display:flex;align-items:center;flex-wrap:wrap;gap:6px;padding:4px 6px;border-radius:6px;font-size:11px}
-.agy-orch-call-metrics{display:flex;flex-wrap:wrap;gap:6px;padding:0 6px 4px 24px;font-size:10px}
-.agy-orch-cache{padding:0 6px;border-radius:999px;background:var(--dsw-alias-bg-layer-2,light-dark(#f2f4f7,#1a1e26));color:var(--dsw-alias-label-secondary,light-dark(#5c6270,#a8aebc))}
-.agy-orch-cache[data-hit="true"]{background:var(--dsw-alias-state-success-surface,light-dark(#e8f6ee,#12281d));color:var(--dsw-alias-state-success-primary,light-dark(#1a7f4b,#5ac489));font-weight:600}
-.agy-orch-call[data-state="running"] .agy-orch-call-head{background:var(--dsw-alias-bg-layer-2,light-dark(#f7f8fa,#1a1e26))}
+.agy-orch-call{display:flex;flex-direction:column;border-radius:var(--agy-radius-sm)}
+.agy-orch-call-head{display:flex;align-items:center;flex-wrap:wrap;gap:6px;padding:4px 6px;border-radius:var(--agy-radius-sm);font-size:var(--agy-fs-sm)}
+.agy-orch-call-metrics{display:flex;flex-wrap:wrap;gap:6px;padding:0 6px 4px 24px;font-size:var(--agy-fs-xs)}
+.agy-orch-cache{padding:0 6px;border-radius:var(--agy-radius-pill);background:var(--agy-bg-2);color:var(--agy-text-2)}
+.agy-orch-cache[data-hit="true"]{background:var(--agy-success-bg);color:var(--agy-success-fg);font-weight:600}
+.agy-orch-call[data-state="running"] .agy-orch-call-head{background:var(--agy-bg-2)}
 .agy-orch-call[data-state="error"] .agy-orch-call-head{cursor:pointer}
-.agy-orch-call-tier{flex:none;font-weight:600;font-size:10px;color:var(--dsw-alias-label-secondary,light-dark(#5c6270,#a8aebc))}
-.agy-orch-call-tier[data-tier="plan"]{color:var(--dsw-alias-brand-primary,#247bbf)}
-.agy-orch-call-tier[data-tier="review"]{color:var(--dsw-alias-state-warning-primary,light-dark(#b45309,#d9a441))}
-.agy-orch-call-model{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--dsw-alias-font-family-mono,ui-monospace,monospace);font-size:10px;color:var(--dsw-alias-label-tertiary,light-dark(#7b8291,#8f96a5))}
-.agy-orch-call-head:focus-visible{outline:2px solid var(--dsw-alias-brand-primary,#247bbf);outline-offset:1px}
-.agy-orch-step:focus-visible{outline:2px solid var(--dsw-alias-brand-primary,#247bbf);outline-offset:1px}
-.agy-orch-call-ms,.agy-orch-call-tokens{flex:none;font-size:10px;font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-tertiary,light-dark(#7b8291,#8f96a5))}
-.agy-orch-call-state{flex:none;width:12px;text-align:center;font-size:10px}
-.agy-orch-call-state[data-state="error"]{color:var(--dsw-alias-state-danger-primary,light-dark(#b3261e,#e0736b))}
-.agy-orch-call-state[data-state="done"]{color:var(--dsw-alias-state-success-primary,light-dark(#1a7f4b,#5ac489))}
-.agy-orch-call-error{margin:0 0 4px 18px;padding:6px 8px;max-height:180px;overflow:auto;border-radius:6px;background:light-dark(#fdecea,#2c1517);color:var(--dsw-alias-state-danger-primary,light-dark(#b3261e,#e0736b));font-family:var(--dsw-alias-font-family-mono,ui-monospace,monospace);font-size:10px;line-height:15px;white-space:pre-wrap;word-break:break-word}
+.agy-orch-call-tier{flex:none;font-weight:600;font-size:var(--agy-fs-xs);color:var(--agy-text-2)}
+.agy-orch-call-tier[data-tier="plan"]{color:var(--agy-brand)}
+.agy-orch-call-tier[data-tier="review"]{color:var(--agy-warning-fg)}
+.agy-orch-call-model{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--agy-mono);font-size:var(--agy-fs-xs);color:var(--agy-text-3)}
+.agy-orch-call-head:focus-visible{outline:var(--agy-focus-ring);outline-offset:1px}
+.agy-orch-step:focus-visible{outline:var(--agy-focus-ring);outline-offset:1px}
+.agy-orch-call-ms,.agy-orch-call-tokens{flex:none;font-size:var(--agy-fs-xs);font-variant-numeric:tabular-nums;color:var(--agy-text-3)}
+.agy-orch-call-state{flex:none;width:12px;text-align:center;font-size:var(--agy-fs-xs)}
+.agy-orch-call-state[data-state="error"]{color:var(--agy-danger-fg)}
+.agy-orch-call-state[data-state="done"]{color:var(--agy-success-fg)}
+.agy-orch-call-error{margin:0 0 4px 18px;padding:6px 8px;max-height:180px;overflow:auto;border-radius:var(--agy-radius-sm);background:var(--agy-danger-bg);color:var(--agy-danger-fg);font-family:var(--agy-mono);font-size:var(--agy-fs-xs);line-height:15px;white-space:pre-wrap;word-break:break-word}
 .agy-orch-budget{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .agy-orch-todos{display:flex;flex-direction:column;gap:2px}
-.agy-orch-todo{display:flex;align-items:flex-start;gap:6px;padding:2px 4px;border-radius:5px;font-size:11px;line-height:16px}
-.agy-orch-todo-glyph{flex:none;width:12px;text-align:center;font-size:10px;color:var(--dsw-alias-label-tertiary,light-dark(#7b8291,#8f96a5))}
-.agy-orch-todo[data-state="in_progress"] .agy-orch-todo-glyph{color:var(--dsw-alias-brand-primary,#247bbf)}
-.agy-orch-todo[data-state="completed"] .agy-orch-todo-glyph{color:var(--dsw-alias-state-success-primary,light-dark(#1a7f4b,#5ac489))}
-.agy-orch-todo[data-state="completed"] .agy-orch-todo-text{color:var(--dsw-alias-label-tertiary,light-dark(#7b8291,#8f96a5));text-decoration:line-through}
+.agy-orch-todo{display:flex;align-items:flex-start;gap:6px;padding:2px 4px;border-radius:var(--agy-radius-xs);font-size:var(--agy-fs-sm);line-height:16px}
+.agy-orch-todo-glyph{flex:none;width:12px;text-align:center;font-size:var(--agy-fs-xs);color:var(--agy-text-3)}
+.agy-orch-todo[data-state="in_progress"] .agy-orch-todo-glyph{color:var(--agy-brand)}
+.agy-orch-todo[data-state="completed"] .agy-orch-todo-glyph{color:var(--agy-success-fg)}
+.agy-orch-todo[data-state="completed"] .agy-orch-todo-text{color:var(--agy-text-3);text-decoration:line-through}
 .agy-orch-todo-text{flex:1 1 auto;min-width:0;word-break:break-word}
 .agy-orch-steps{display:flex;flex-direction:column;gap:2px}
-.agy-orch-step{display:flex;align-items:center;flex-wrap:wrap;gap:6px;padding:3px 6px;border-radius:6px;font-size:11px}
-.agy-orch-step:hover{background:var(--dsw-alias-bg-layer-2,light-dark(#f7f8fa,#1a1e26))}
-.agy-orch-step[data-seat="planner"]{background:light-dark(#f2f8fe,#101a24)}
-.agy-orch-step-dot{flex:none;width:12px;text-align:center;font-size:10px}
-.agy-orch-step[data-state="DONE"] .agy-orch-step-dot{color:var(--dsw-alias-state-success-primary,light-dark(#1a7f4b,#5ac489))}
-.agy-orch-step[data-state="ACTIVE"] .agy-orch-step-dot{color:var(--dsw-alias-brand-primary,#247bbf);animation:agy-pulse 1.4s ease-in-out infinite}
-.agy-orch-step[data-state="ERROR"] .agy-orch-step-dot{color:var(--dsw-alias-state-danger-primary,light-dark(#b3261e,#e0736b))}
-.agy-orch-step[data-state="CANCELED"] .agy-orch-step-dot{color:var(--dsw-alias-label-tertiary,light-dark(#7b8291,#8f96a5))}
-.agy-orch-step-tool{flex:none;max-width:96px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--dsw-alias-font-family-mono,ui-monospace,monospace);font-weight:600;font-size:10px}
-.agy-orch-step-brief{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dsw-alias-label-secondary,light-dark(#5c6270,#a8aebc));font-size:10px}
-.agy-orch-step-ms{flex:none;font-size:10px;font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-tertiary,light-dark(#7b8291,#8f96a5))}
-.agy-orch-step-detail{flex-basis:100%;padding:4px 6px 4px 18px;font-size:10px;line-height:15px;color:var(--dsw-alias-state-danger-primary,light-dark(#b3261e,#e0736b));word-break:break-word}
-.agy-orch-empty{display:flex;flex-direction:column;gap:2px;padding:10px 12px;border:1px dashed var(--dsw-alias-border-secondary,light-dark(#e3e6ec,#2c313c));border-radius:8px;font-size:11px;color:var(--dsw-alias-label-secondary,light-dark(#5c6270,#a8aebc))}
-.agy-orch-foot{display:flex;flex-direction:column;gap:2px;padding-top:10px;border-top:1px solid var(--dsw-alias-border-secondary,light-dark(#e3e6ec,#2c313c));font-size:10px;color:var(--dsw-alias-label-tertiary,light-dark(#7b8291,#8f96a5))}
-.agy-orch-foot-meta{font-family:var(--dsw-alias-font-family-mono,ui-monospace,monospace)}
-.agy-orch-pill{display:inline-flex;align-items:center;gap:5px;height:26px;padding:0 9px;border:1px solid var(--dsw-alias-border-primary,light-dark(#d7dbe3,#353b48));border-radius:999px;background:var(--dsw-alias-bg-layer-1,light-dark(#ffffff,#12151b));color:inherit;font:inherit;font-size:11px;line-height:1;cursor:pointer;white-space:nowrap}
-.agy-orch-pill:hover{background:var(--dsw-alias-bg-layer-2,light-dark(#f2f4f7,#1a1e26))}
-.agy-orch-glyph{font-size:11px;color:var(--dsw-alias-brand-primary,#247bbf)}
-.agy-orch-tab-chip{display:inline-flex;align-items:center;gap:4px;font-size:11px}
-.agy-orch-settings{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:12px;padding:12px;border:1px solid var(--dsw-alias-border-secondary,light-dark(#e3e6ec,#2c313c));border-radius:10px;background:var(--dsw-alias-bg-layer-2,light-dark(#f7f8fa,#1a1e26))}
+.agy-orch-step{display:flex;align-items:center;flex-wrap:wrap;gap:6px;padding:3px 6px;border-radius:var(--agy-radius-sm);font-size:var(--agy-fs-sm)}
+.agy-orch-step:hover{background:var(--agy-bg-2)}
+.agy-orch-step[data-seat="planner"]{background:var(--agy-bg-brand)}
+.agy-orch-step-dot{flex:none;width:12px;text-align:center;font-size:var(--agy-fs-xs)}
+.agy-orch-step[data-state="DONE"] .agy-orch-step-dot{color:var(--agy-success-fg)}
+.agy-orch-step[data-state="ACTIVE"] .agy-orch-step-dot{color:var(--agy-brand);animation:agy-pulse 1.4s ease-in-out infinite}
+.agy-orch-step[data-state="ERROR"] .agy-orch-step-dot{color:var(--agy-danger-fg)}
+.agy-orch-step[data-state="CANCELED"] .agy-orch-step-dot{color:var(--agy-text-3)}
+.agy-orch-step-tool{flex:none;max-width:96px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--agy-mono);font-weight:600;font-size:var(--agy-fs-xs)}
+.agy-orch-step-brief{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--agy-text-2);font-size:var(--agy-fs-xs)}
+.agy-orch-step-ms{flex:none;font-size:var(--agy-fs-xs);font-variant-numeric:tabular-nums;color:var(--agy-text-3)}
+.agy-orch-step-detail{flex-basis:100%;padding:4px 6px 4px 18px;font-size:var(--agy-fs-xs);line-height:15px;color:var(--agy-danger-fg);word-break:break-word}
+.agy-orch-empty{display:flex;flex-direction:column;gap:2px;padding:10px 12px;border:1px dashed var(--agy-border-2);border-radius:var(--agy-radius-md);font-size:var(--agy-fs-sm);color:var(--agy-text-2)}
+.agy-orch-foot{display:flex;flex-direction:column;gap:2px;padding-top:10px;border-top:1px solid var(--agy-border-2);font-size:var(--agy-fs-xs);color:var(--agy-text-3)}
+.agy-orch-foot-meta{font-family:var(--agy-mono)}
+.agy-orch-pill:hover{background:var(--agy-bg-2)}
+.agy-orch-glyph{font-size:var(--agy-fs-sm);color:var(--agy-brand)}
+.agy-orch-tab-chip{display:inline-flex;align-items:center;gap:4px;font-size:var(--agy-fs-sm)}
+.agy-orch-settings{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:12px;padding:12px;border:1px solid var(--agy-border-2);border-radius:var(--agy-radius-lg);background:var(--agy-bg-2)}
 .agy-orch-settings-text{display:flex;flex-direction:column;gap:2px;min-width:0}
+
+/* ===== settings page: groups, model picker, field feedback, usage, doctor ===== */
+.agy-readonly-banner{display:flex;align-items:flex-start;gap:var(--agy-space-2);padding:var(--agy-space-3) var(--agy-space-4);border:1px solid var(--agy-warning-border);border-radius:var(--agy-radius-md);background:var(--agy-warning-bg);color:var(--agy-warning-fg);font-size:var(--agy-fs-base);line-height:18px}
+.agy-group{display:flex;flex-direction:column;border:1px solid var(--agy-border-2);border-radius:var(--agy-radius-lg);background:var(--agy-bg-1)}
+.agy-group-head{display:flex;align-items:center;gap:var(--agy-space-2);padding:var(--agy-space-2) var(--agy-space-4);border-bottom:1px solid var(--agy-border-2)}
+.agy-group[data-open="false"] .agy-group-head{border-bottom:none}
+.agy-group-toggle{display:flex;align-items:center;gap:var(--agy-space-2);flex:1 1 auto;min-width:0;padding:var(--agy-space-1) 0;border:none;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.agy-group-toggle:focus-visible{outline:var(--agy-focus-ring);outline-offset:2px;border-radius:var(--agy-radius-xs)}
+.agy-group-chev{flex:none;width:12px;font-size:var(--agy-fs-sm);color:var(--agy-text-3)}
+.agy-group-title{flex:none;font-size:var(--agy-fs-md);font-weight:600}
+.agy-group-hint{flex:1 1 auto;min-width:0;font-size:var(--agy-fs-sm);line-height:16px;color:var(--agy-text-3)}
+.agy-group-actions{display:flex;align-items:center;gap:var(--agy-space-2);flex:none;flex-wrap:wrap}
+.agy-group-body{display:flex;flex-direction:column;gap:var(--agy-space-3);padding:var(--agy-space-4)}
+.agy-group-summary{display:flex;flex-wrap:wrap;gap:var(--agy-space-2) var(--agy-space-5);align-items:baseline}
+.agy-summary-item{display:flex;align-items:baseline;gap:var(--agy-space-2);min-width:0}
+.agy-summary-label{flex:none;font-size:var(--agy-fs-sm);color:var(--agy-text-3)}
+.agy-summary-value{font-size:var(--agy-fs-base);color:var(--agy-text-1)}
+.agy-tier-head{display:flex;align-items:center;gap:var(--agy-space-2);flex-wrap:wrap}
+.agy-field-status{font-size:var(--agy-fs-sm);line-height:16px;overflow-wrap:anywhere}
+.agy-field-status-ok{color:var(--agy-success-fg)}
+.agy-field-status-err{color:var(--agy-danger-fg)}
+.agy-field-status-saving{color:var(--agy-text-3)}
+.agy-field-error{font-size:var(--agy-fs-sm);line-height:16px;color:var(--agy-danger-fg)}
+.agy-field-row{display:flex;align-items:center;gap:var(--agy-space-2);flex-wrap:wrap}
+.agy-model-picker{position:relative;display:flex;flex-direction:column;gap:var(--agy-space-1)}
+.agy-model-list{display:flex;flex-direction:column;max-height:168px;overflow:auto;padding:var(--agy-space-1);border:1px solid var(--agy-border-1);border-radius:var(--agy-radius-sm);background:var(--agy-bg-1)}
+.agy-model-option{display:block;width:100%;box-sizing:border-box;padding:var(--agy-space-1) var(--agy-space-3);border:none;border-radius:var(--agy-radius-xs);background:transparent;color:inherit;font-family:var(--agy-mono);font-size:var(--agy-fs-sm);line-height:18px;text-align:left;cursor:pointer}
+.agy-model-option:hover,.agy-model-option[data-active="true"]{background:var(--agy-bg-3)}
+.agy-model-option[aria-selected="true"]{color:var(--agy-brand);font-weight:600}
+.agy-model-option[aria-selected="true"]::before{content:"✓ "}
+.agy-model-empty{padding:var(--agy-space-2) var(--agy-space-3);font-size:var(--agy-fs-sm);color:var(--agy-text-3)}
+.agy-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--agy-space-3)}
+.agy-metric-col{display:flex;flex-direction:column;gap:var(--agy-space-2);padding:var(--agy-space-3);border:1px solid var(--agy-border-2);border-radius:var(--agy-radius-md);background:var(--agy-bg-1);min-width:0}
+.agy-metric-col-title{font-size:var(--agy-fs-sm);font-weight:600;color:var(--agy-text-2)}
+.agy-metric-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(84px,1fr));gap:var(--agy-space-2)}
+.agy-metric{display:flex;flex-direction:column;gap:1px;padding:var(--agy-space-2) var(--agy-space-3);border:1px solid var(--agy-border-2);border-radius:var(--agy-radius-sm);background:var(--agy-bg-2);min-width:0}
+.agy-metric[data-over="true"]{border-color:var(--agy-warning-border);background:var(--agy-warning-bg)}
+.agy-metric[data-over="true"] .agy-metric-value{color:var(--agy-warning-fg)}
+.agy-metric-label{font-size:var(--agy-fs-xs);color:var(--agy-text-3)}
+.agy-metric-value{font-size:var(--agy-fs-md);font-weight:600;font-variant-numeric:tabular-nums;color:var(--agy-text-1)}
+.agy-metric-warn{font-size:var(--agy-fs-sm);color:var(--agy-warning-fg)}
+.agy-doctor{display:flex;flex-direction:column;gap:var(--agy-space-3)}
+.agy-doctor-toolbar{display:flex;align-items:center;gap:var(--agy-space-2);flex-wrap:wrap}
+.agy-doctor-group{display:flex;flex-direction:column;gap:var(--agy-space-1);padding:var(--agy-space-3);border:1px solid var(--agy-border-2);border-radius:var(--agy-radius-md);background:var(--agy-bg-1)}
+.agy-doctor-group-title{font-size:var(--agy-fs-sm);font-weight:600;color:var(--agy-text-2);margin-bottom:var(--agy-space-1)}
+.agy-doctor-item{display:flex;align-items:flex-start;gap:var(--agy-space-2);font-size:var(--agy-fs-base);line-height:18px}
+.agy-doctor-glyph{flex:none;width:14px;text-align:center;font-weight:600}
+.agy-doctor-item[data-status="ok"] .agy-doctor-glyph{color:var(--agy-success-fg)}
+.agy-doctor-item[data-status="warn"] .agy-doctor-glyph{color:var(--agy-warning-fg)}
+.agy-doctor-item[data-status="fail"] .agy-doctor-glyph{color:var(--agy-danger-fg)}
+.agy-doctor-item-body{display:flex;flex-direction:column;gap:1px;flex:1 1 auto;min-width:0}
+.agy-doctor-item-label{color:var(--agy-text-1);overflow-wrap:anywhere}
+.agy-doctor-item-detail{font-size:var(--agy-fs-sm);line-height:16px;color:var(--agy-text-3);overflow-wrap:anywhere}
+.agy-doctor-advice{font-size:var(--agy-fs-sm);line-height:16px;color:var(--agy-warning-fg);overflow-wrap:anywhere}
+.agy-doctor-summary{display:flex;align-items:center;gap:var(--agy-space-2);flex-wrap:wrap;font-size:var(--agy-fs-sm);color:var(--agy-text-2)}
+@media (max-width:420px){.agy-metrics{grid-template-columns:minmax(0,1fr)}}
+@media (prefers-reduced-motion:reduce){
+[class^="agy-"],[class*=" agy-"]{animation:none!important;transition:none!important}
+}
+@media (forced-colors:active){
+.agy-chip-on,.agy-pill-on,.agy-orch-seat[data-live="true"],.agy-orch-gate{outline:2px solid Highlight;outline-offset:-1px}
+.agy-tool-live-dot,.agy-orch-live[data-live="true"],.agy-orch-activity-dot{background:Highlight;forced-color-adjust:none}
+.agy-tool-verdict,.agy-tool-sev,.agy-orch-sev,.agy-orch-verdict{border:1px solid CanvasText}
+.agy-btn,.agy-orch-control,.agy-tool-abort,.agy-orch-copy,.agy-input,.agy-select,.agy-textarea,.agy-model-list{border-color:CanvasText}
+.agy-doctor-glyph{forced-color-adjust:none}
+}
 `
 
     /** Parse text content out of a finished DSH tool-result block. */
@@ -2017,123 +3020,6 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * Review and cost policy fields (FEAT-04/05/08/09).
-     *
-     * Kept in one component so the settings card stays readable: these switches
-     * are policy, not model routes, and the Host row's schema is the source of
-     * their defaults.
-     */
-    function PolicyFields({ t, value, writable, save }) {
-      const [rootsDraft, setRootsDraft] = useState(undefined)
-      const [numericDrafts, setNumericDrafts] = useState({})
-      const roots = typeof value?.allowedRoots === 'string' ? value.allowedRoots : ''
-      const number = (field, fallback) => (typeof value?.[field] === 'number' && Number.isFinite(value[field])
-        ? Math.trunc(value[field])
-        : fallback)
-      // Schema defaults matter here: an unset `allowRepoPreflight` is false, not
-      // "anything but false", or the checkbox would claim a trust the schema did
-      // not grant and the first click would turn the policy off.
-      const check = (field, label, defaultChecked, hint) => h('label', { className: 'agy-check', key: field },
-        h('input', {
-          id: `agy-policy-${field}`,
-          type: 'checkbox',
-          checked: typeof value?.[field] === 'boolean' ? value[field] : defaultChecked,
-          disabled: !writable,
-          onChange: (event) => save(field, event.target.checked),
-        }),
-        h('span', null, label),
-        hint === undefined ? null : h('span', { className: 'agy-hint' }, hint),
-      )
-      const numeric = (field, label, min, max, fallback = 0) => {
-        const drafts = numericDrafts ?? {}
-        const shown = drafts[field] ?? String(number(field, fallback))
-        const commit = (draft) => {
-          if (draft === undefined) return
-          setNumericDrafts((previous) => {
-            const next = { ...previous }
-            delete next[field]
-            return next
-          })
-          const parsed = Number.parseInt(String(draft), 10)
-          if (!Number.isFinite(parsed)) return
-          const clamped = Math.max(min, Math.min(max, parsed))
-          if (clamped !== number(field, fallback)) void save(field, clamped)
-        }
-        return h('div', { className: 'agy-field', key: field },
-          h('span', { className: 'agy-hint', id: `agy-policy-${field}-label` }, label),
-          h('input', {
-            id: `agy-policy-${field}`,
-            className: 'agy-input',
-            type: 'number',
-            min,
-            max,
-            disabled: !writable,
-            value: shown,
-            onChange: (event) => setNumericDrafts((previous) => ({ ...previous, [field]: event.target.value })),
-            onBlur: (event) => commit(drafts[field] ?? event.target.value),
-            onKeyDown: (event) => {
-              if (event.key !== 'Enter') return
-              event.preventDefault()
-              event.currentTarget.blur()
-            },
-          }),
-        )
-      }
-      const commitRoots = () => {
-        if (rootsDraft === undefined) return
-        setRootsDraft(undefined)
-        if (rootsDraft !== roots) void save('allowedRoots', rootsDraft)
-      }
-      return h('div', { className: 'agy-tier' },
-        h('span', { className: 'agy-row-label' }, t.t('strategyTitle')),
-        check('allowRepoConfig', t.t('repoConfigAllow'), true),
-        check('allowRepoPreflight', t.t('repoPreflightAllow'), false),
-        check('disableSlashCommands', t.t('cliDisableSlash'), true),
-        check('passAllowedRootsToCli', t.t('cliPassRoots'), true),
-        h('div', { className: 'agy-field' },
-          h('span', { className: 'agy-hint' }, t.t('cliAllowedRoots')),
-          h('textarea', {
-            className: 'agy-input',
-            rows: 2,
-            spellCheck: false,
-            disabled: !writable,
-            value: rootsDraft ?? roots,
-            onChange: (event) => setRootsDraft(event.target.value),
-            onBlur: commitRoots,
-          }),
-        ),
-        h('label', { className: 'agy-check' },
-          h('input', {
-            type: 'checkbox',
-            checked: value?.adaptiveReview === true,
-            disabled: !writable,
-            onChange: (event) => save('adaptiveReview', event.target.checked),
-          }),
-          h('span', null, t.t('adaptiveReview')),
-        ),
-        // Separate from the docs switch: a few changed lines in an auth check
-        // is not a low-risk change (V1-FIX-02).
-        h('label', { className: 'agy-check' },
-          h('input', {
-            type: 'checkbox',
-            checked: value?.adaptiveTinyCode === true,
-            disabled: !writable,
-            onChange: (event) => save('adaptiveTinyCode', event.target.checked),
-          }),
-          h('span', null, t.t('adaptiveTinyCode')),
-        ),
-        h('div', { className: 'agy-grid-2' },
-          numeric('adaptiveMaxLines', t.t('adaptiveMaxLines'), 5, 200, 30),
-          numeric('adaptiveDocsMaxLines', t.t('adaptiveDocsMaxLines'), 10, 20000, 400),
-        ),
-        h('div', { className: 'agy-grid-2' },
-          numeric('softCallLimit', t.t('softCallLimit'), 0, 500, 0),
-          numeric('softTokenLimit', t.t('softTokenLimit'), 0, 50_000_000, 0),
-        ),
-      )
-    }
-
-    /**
      * Which mounted quick-config host should render the dialog for a session.
      *
      * The dialog used to be handed to a host id picked from the command's own
@@ -2429,6 +3315,7 @@ window.__ModuleLoader__.load({
         pickDialogHost, clampReviewIndex, toggleOnKey, isSessionMissing404, formatCount, fillTemplate,
         severityLabel, scopeLabel, formatTokenBits, formatReviewCycleLabel, formatActivity,
         findingClipboardText, parseReviewText, repoPolicyLine, presetLabel, SCENE_PRESETS, sceneTierPayload, doctorLines,
+        doctorSections, usageOver, FOLD_STORAGE_KEY, SETTINGS_GROUP_OPEN, SAVE_DEBOUNCE_MS, SAVE_NOTE_FADE_MS,
         hostPresetLabel, hostModeLabel, snapshotHasHistory, activeSourceLabel,
         createConfigStore,
         // A getter, not a snapshot: the hub is created later in `apply`'s setup
@@ -2745,7 +3632,7 @@ window.__ModuleLoader__.load({
                       h('span', { className: 'agy-hint' }, doctor.loading === true ? t('doctorRunning') : t('doctorTitle')),
                       doctor.report === undefined
                         ? null
-                        : h('pre', { className: 'agy-tool-pre' }, doctorLines(doctor.report, t).join('\n')),
+                        : h(DoctorReport, { report: doctor.report, t }),
                       doctor.error === undefined
                         ? null
                         : h('span', { className: 'agy-note agy-note-err' }, `${t('doctorFailed')}: ${doctor.error}`),

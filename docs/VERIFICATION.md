@@ -4,7 +4,7 @@
 
 ## 自动化测试
 
-运行 `npm test`（或 `node --test`）会执行 `test/` 下的十五个文件，覆盖：
+运行 `npm test`（或 `node --test`）会执行 `test/` 下的二十一个文件，覆盖：
 
 - 纯函数：`reconcileEffort`、`resolveVerdict`（含 `fail` 但无问题也锁闸门）、`parsePorcelainStatus`、`prioritizeAndClipDiff`（源码优先于锁文件）、`renderReview`、`authHint`、`transientHint`、`summarise`、`boundedSet`、`promptUnits`、`clipToUnits`（按字节预算且不切断字符）、`isUntrackedNoise`。
 - 子任务守卫的全部分支，以及 `agy_routes` 在子会话与档位之间的继承。
@@ -188,6 +188,24 @@
 - **提示词预算。** 给一份两倍提示词上限的中文改动，实际发送的 argv 仍不超过 `PROMPT_LIMIT_BYTES`，并且仍带 `Must satisfy:`、`How they verified it:` 与 pass/fail 评分规则——也就是旧的尾部截断最先丢掉的尾巴。diff 本身被裁剪并注明。
 - **编辑器状态不进提示词。** `.idea/workspace.xml` 不出现在 diff、改动文件列表或省略列表里；旁边未跟踪的源码文件会出现，提示词只报一个被跳过路径的数量。
 - **补丁形状。** `cordis.patch.yml` 用 loader 的 `js` 标签可解析：两条 insert（`agy-planner-config`、`preset-agy`）、24 个子行、`name` 仍是字面量字符串、4 个 `!!js` 子表达式保留。
+
+### v1.2.0
+
+样式基座与插件页信息架构（`UI-01` ~ `UI-04` 全部完成，仅改呈现，不改闸门 / 运行时 / 配置语义）。`npm test` **434 项通过**（v1.1.2 为 423 项，本轮 +11：UI-01 3 项、UI-02 4 项、UI-03 3 项、UI-04 2 项，均为 `test/client-bundle.test.js` 新增；旧的两项插件页断言随折叠组与指标网格更新）。`npm run test:coverage` 通过（10 个核心模块：行 97.38% / 分支 84.70% / 函数 92.38%，门槛 90 / 80 / 85）；`npm run check:client` 与 `npm run check:patch` 通过。验证环境：macOS arm64、Node `v22.23.1`、DSH `0.4.0-alpha.1`、`agy 1.6.4`。
+
+- **UI-01 样式基座。** `GLOBAL_STYLE` 开头是唯一含原始颜色兜底的 `--agy-*` token 块（`:root`，40+ 个 token：文字三级 + strong、背景 1/2/3/muted/brand、边框、品牌与主按钮前景/填充、success / warning / danger 前景与底色、圆角、间距、字号、等宽字体与焦点环），宿主 `--dsw-alias-*` 只在此映射。其余全部规则只引用 `--agy-*`；静态守卫断言 token 块之外没有任何十六进制色值、`rgb()/rgba()` 或 `--dsw-alias-*`，且每个被引用的 token 都有定义。按钮统一到 `.agy-btn` 基座 + `primary` / `ghost` / `danger` × `sm` / `md` 变体（`.agy-orch-control`、`.agy-tool-abort`、`.agy-orch-copy` 折叠进共享基座与变体）；`.agy-pill` 与 `.agy-orch-pill`、两套 repo-policy、tool card 与编排面板的 severity / verdict 配色各合并为一条分组规则。兜底色的明暗对比度按 WCAG AA 校准并由测试逐对计算：text-1/2/3 对 bg-1/bg-2/muted、success/warning/danger 前景对各自底色与 bg-2、brand 对 bg-1/bg-2 共 15 组 × 明暗，全部 ≥ 4.5:1；主按钮前景对填充在明暗两套兜底上也 ≥ 4.5:1。`prefers-reduced-motion: reduce` 对 `agy-*` 元素关闭 `animation` / `transition`（脉冲改为静态标记）；`forced-colors: active` 用系统 Highlight 描边 / 背景与 CanvasText 边框，状态仍由现有 ✓/⚠/✗、PASS/FAIL 等文字与图标区分。回归：token 边界与变体守卫、AA 对比度、动效与强制配色块 3 项。
+- **UI-02 插件页信息架构。** `SettingsCard` 改为五个可折叠 `SettingsGroup`：状态概览（激活来源 / 自检摘要 / 今日用量）→ 模型与场景（三档模型与强度、一键场景、标题行的「重新读取本机模型」）→ 协同行为（默认启用、子代理预算、开场与打断）→ 评审与安全（预检、仓库策略、评审策略）→ 诊断（完整自检、用量明细）；后两组默认折叠，折叠状态存于 `localStorage['dsh-agy-mode:settings-fold:v1']`，刷新后恢复，读写在无存储或损坏时静默兜底。每档模型输入改为内嵌可搜索 combobox（`role="combobox"` + `aria-expanded/controls/activedescendant` + `listbox/option`）：聚焦展开 `modelCatalog`、输入过滤、↑↓ 激活、Enter 选中、Esc 关闭、点击选择（`mousedown` 阻止失焦），仍接受任意手输 id；底部全局 chip 区与 `focusedTier` 已删除。只读（`writable !== true`）原因改为页面顶部 `.agy-readonly-banner`，全部输入禁用。测试逐项驱动 29 个字段（三档 × 模型/强度/启用、激活默认、子代理预算、行为、预检、仓库/评审策略），断言 `form.set` 的字段名集合与旧接口完全一致（`preflightCommand` 仍按 trim 存储）；另有模型选择器键盘/鼠标/过滤/自由文本、五组折叠与重载恢复、只读横幅与禁用态 4 项回归。
+- **UI-03 字段级保存反馈与防抖。** 页面级 `saving`/`note` 移除，改为每字段 `FieldStatus`（保存中 → ✓ 已保存 → 4 秒后淡出；失败就地显示 `保存失败: 原因`）与分组标题的聚合状态；`runAction` 为每个字段维护递增序号，只有最新一次写入能更新状态（旧写入随后失败被忽略，不把新成功改成错误，也不回滚新值）。`NumberInput` / `TextInputField` 在失焦、回车或 450ms 静默后提交；连续键入 `1` → `12` 只触发一次 `form.set`；越界整数即时显示范围提示与 `aria-invalid`、不发请求、失焦回滚为已生效值；写入失败清空草稿回到快照中的已生效值。模型框只在失焦/回车/点选时提交，避免把未输完的 id 写入 profile。回归：防抖与越界本地拦截、失败字段回滚且另一字段保持成功、同字段重叠写入 last-write-wins 3 项。
+- **UI-04 用量与自检可视化。** 用量改为今日 / 近 7 天两列 × 五指标（调用、输入、输出、思考、缓存命中率）的小指标网格；调用数超过 `softCallLimit`、输入+输出+思考超过 `softTokenLimit`（0=关闭，与成本护栏同口径）的指标 `data-over="true"` 标黄并显示软预算告警；概览组显示今日用量摘要。自检改为 `doctorSections` + `DoctorReport` 分组清单：版本（可执行文件/版本）、登录、模型目录、能力矩阵（7 项 + 共享 server 状态）、安全与合规水位（6 项）与可选运行环境（暴露工具、状态文件、仓库配置），每项 ✓/⚠/✗ + 详情 + 处置建议，直接消费 `report.capabilities` / `report.safety` / `report.server`（`server.error` 也作为 detail 渲染），插件页与 `/agy` 弹窗共用；结构化字段全缺的旧报告回落为 `doctorLines` 的 `<pre>` 文本，不抛错；「复制原始报告」复制未修改的 JSON。渲染页面不触发 doctor 请求，只有点击「运行自检」才请求（测试断言点击前 0 次、两次点击共 2 次）。回归：`doctorSections` 对 `agy 1.5`（7 项能力全不支持并附建议）、`agy 1.6.4`（全支持、server active）、未登录、缺失字段的纯函数断言，以及页面渲染（两列十项指标与标黄、分组清单与建议、复制原始 JSON、旧报告回落文本、请求次数）2 项。
+
+**真机渲染与交互（2026-12-25，隔离 `DSH_HOME=/tmp/v120-home`）。** 用 `npm pack` 打出 `dsh-agy-mode-1.1.2.tgz`（版本号仍为已发布的 `1.1.2`，内容为本轮改动）并以 `dsh plugin --profile web add` 装入隔离 `DSH_HOME` 的真实 DSH `0.4.0-alpha.1`，启动 `dsh --profile web --no-open --port 0 --host 127.0.0.1`，由 Tabbit 浏览器的真实 Chromium（Playwright）打开并操作插件页，5 张截图归档于 `.gitignore` 忽略的 `review/v1.2.0-qa/`（`01-plugin-page-top.png`、`02-doctor-checklist.png`、`03-usage-grid.png`、`04-review-safety.png`、`05-model-picker.png`，不进仓库与 npm 包）：
+- 首屏：五个分组按序渲染，`overview` / `models` / `behavior` 展开，`review` / `diagnostics` 折叠；概览三项摘要（激活来源「未启用 · 全局默认」、自检摘要「尚未运行自检」、今日用量「0 次调用 · 0 tokens · 缓存命中 0%」）正确；「重新读取本机模型」位于模型组标题行；三档模型值来自真实配置（`gemini-4-hydrogen` / `gemini-3.8-flash` / `gemini-4-hydrogen`）。
+- 模型选择器：点击规划档模型框展开真实 `agy 1.6.4` 目录的 **23** 个模型（`gemini-4-neon-high` …）；键入 `carbon` 过滤为 3 个（`gemini-4-carbon-medium/high/low`）；键盘 `ArrowDown` + `Enter` 选中 `gemini-4-carbon-medium`，输入框值更新、`aria-expanded` 回到 `false`、字段与分组标题同时出现「✓ 已保存」；随后用自由文本改回 `gemini-4-hydrogen` 并回车保存成功。
+- 折叠持久化：点开「评审与安全」「诊断」后 `localStorage['dsh-agy-mode:settings-fold:v1']` 为 `{"review":true,"diagnostics":true}`；`page.reload()` 后重新进入插件设置页，两组仍为展开，模型值仍为已保存的 `gemini-4-hydrogen`。
+- 字段级保存与防抖：预检命令框连续键入 `echo hi` 期间无状态文本；停顿约 450ms 后字段与分组标题出现「✓ 已保存」；把超时改为 `9999` 时立即出现「请输入 5–3600 之间的整数」、`aria-invalid="true"`、不发保存，失焦后回滚为 `180`；把预检命令清空并失焦后保存回空串。
+- 自检与用量：点击「运行自检」后渲染 19 个检查项、6 个分组（版本 / 登录 / 模型目录 / 能力矩阵 / 安全与合规水位 / 运行环境），汇总「✓ 15 · ⚠ 4 · ✗ 0」；真实报告为 `agy 1.6.4` 已登录、23 个模型、7 项能力全支持、server 未运行（`Status: inactive` 显示在 server 项 detail），4 个 ⚠ 为安全水位的 sandbox / turbo / permissionDeny / customReadOnlyAgent 并各带处置建议；用量区为今日 / 近 7 天两列共 10 个指标卡片。未在真机上模拟保存失败与 1.5 报告（由单测覆盖）。
+
+**未做 / 留待后续：** 未做与 `QA-01` 28 张基线的逐屏像素对照，也未在真机上切换浅色主题（`UI-14` 会在 `v1.2.2` 刷新并冻结视觉基线；`UI-01` 的对比度由 15 组明暗兜底色的计算测试守护）。`v1.2.1`（`UI-05` ~ `UI-09`）与 `v1.2.2`（`UI-10` ~ `UI-14`）尚未开始。`package.json` 版本保持已发布的 `1.1.2`，待确认发布时再升到 `1.2.0`。
 
 ### v1.1.2
 

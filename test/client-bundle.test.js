@@ -18,7 +18,7 @@ import { parseReviewText as parseReviewTextOnServer } from '../orchestration-sna
  * relative path throws there while working fine under Node's own resolver — the
  * bug this test exists to catch.
  */
-function loadBundle({ strict = true } = {}) {
+function loadBundle({ strict = true, window: extraWindow } = {}) {
   const source = readFileSync(new URL('../client.js', import.meta.url), 'utf8').replace(/\r\n?/g, '\n')
   let definition
   const required = []
@@ -44,7 +44,7 @@ function loadBundle({ strict = true } = {}) {
     return {}
   }
   const sandbox = {
-    window: { __ModuleLoader__: { load: (value) => { definition = value } } },
+    window: { __ModuleLoader__: { load: (value) => { definition = value } }, ...(extraWindow ?? {}) },
     // `document` is passed by reference and the bundle reads properties off it at
     // call time, so a test can replace `head`/`createElement` after loading.
     document: { createElement: () => ({ setAttribute() {}, appendChild() {}, remove() {}, style: {}, textContent: '' }), head: { appendChild() {}, removeChild() {} } },
@@ -630,104 +630,289 @@ test('the panel shows cached share and thinking tokens when the snapshot carries
   assert.match(joined, /2\.5k orchTokThinking/, 'per-call thinking tokens must render')
 })
 
-test('the settings card model chips follow the focused tier (FIX-18)', () => {
-  // Real focus transition, driven through a minimal stateful hooks shim:
-  // focusing another tier's model box must move the `.agy-chip-on` highlight
-  // to that tier's saved model. The default loader stub (`useState` always
-  // returns undefined) cannot express this, hence the shim: hook slots are
-  // indexed in render order and reset at each top-level render, which is
-  // enough for this card's deterministic tree.
-  const { definition } = loadBundle()
-  const slots = []
-  const effectDeps = []
-  let cursor = 0
-  const hooks = {
-    useState(init) {
-      const i = cursor++
-      if (!(i in slots)) slots[i] = typeof init === 'function' ? init() : init
-      const set = (v) => { slots[i] = typeof v === 'function' ? v(slots[i]) : v }
-      return [slots[i], set]
-    },
-    useRef(init) {
-      const i = cursor++
-      if (!(i in slots)) slots[i] = { current: init }
-      return slots[i]
-    },
-    useEffect(fn, deps) {
-      const i = cursor++
-      const prev = effectDeps[i]
-      const changed = prev === undefined || deps === undefined || deps.length !== prev.length || deps.some((d, j) => d !== prev[j])
-      if (changed) { effectDeps[i] = deps === undefined ? undefined : [...deps]; fn() }
-    },
-    useCallback(fn) { cursor++; return fn },
-    useSyncExternalStore(_subscribe, get) { cursor++; return get() },
+test('UI-02: each tier has an inline searchable model picker that works from the keyboard and the mouse', async () => {
+  const writes = []
+  const state = {
+    planModel: '',
+    consultModel: 'm-consult',
+    reviewModel: 'm-review',
+    modelCatalog: 'm-plan\nm-consult\nm-extra',
+    modelCatalogAt: '',
   }
-  const react = {
-    createElement: (type, props, ...children) => ({ type, props, children }),
-    Fragment: Symbol('Fragment'),
-    ...hooks,
+  const form = {
+    getSnapshot: () => ({ value: state, writable: true }),
+    subscribe: () => () => {},
+    set: async (field, value) => { writes.push([field, value]); state[field] = value },
   }
-  const customRequire = (specifier) => {
-    if (specifier === 'react') return react
-    if (specifier === 'react-dom') return { createPortal: () => null }
-    throw new Error(`client-modules: require("${specifier}") missed the module table`)
-  }
+  await withFetchStub(jsonFetch({}), async () => {
+    const { shim, render } = mountSettings({ form })
+    try {
+      let view = collectTree(render())
+      const modelInputs = () => view.inputs.filter(n => String(n.props?.id ?? '').endsWith('-model'))
+      assert.equal(modelInputs().length, 3, 'one combobox per tier')
+      assert.equal(view.options.length, 0, 'the catalog list starts closed')
+      const planInput = () => view.inputs.find(n => n.props?.id === 'agy-plan-model')
 
-  const registered = []
-  const ctx = {
-    effect(fn) { fn(); return () => {} },
-    locale: { register: () => {}, bind: () => (key => key) },
-    configForms: {
-      get: () => ({
-        getSnapshot: () => ({
-          value: {
-            planModel: 'm-plan', consultModel: 'm-consult', reviewModel: 'm-review',
-            modelCatalog: 'm-plan\nm-consult\nm-review', modelCatalogAt: '',
-          },
-          writable: true,
-        }),
-        subscribe: () => () => {},
-      }),
-    },
-    slots: { inject: (_n, fn) => fn(), register: (config, component) => { registered.push({ ...config, component }); return () => {} } },
-  }
-  const bundle = definition.factory(customRequire, ctx)
-  bundle.apply(ctx)
-  const card = registered.find(entry => entry.name === 'plugins.bundle.config')
+      // Focus opens the whole catalog; typing narrows it.
+      planInput().props.onFocus()
+      view = collectTree(render())
+      assert.equal(view.options.length, 3, 'focusing the box opens every model in the catalog')
+      assert.equal(view.options[0].props.role, 'option')
+      assert.equal(planInput().props.role, 'combobox')
+      assert.equal(planInput().props['aria-expanded'], 'true')
 
-  function collect() {
-    cursor = 0
-    const out = { chips: [], inputs: [] }
-    const walk = (node) => {
-      if (node === null || node === undefined || typeof node !== 'object') return
-      if (Array.isArray(node)) { node.forEach(walk); return }
-      if (typeof node.type === 'function') { walk(node.type({ ...node.props })); return }
-      if (typeof node.props?.className === 'string' && node.props.className.includes('agy-chip')) {
-        out.chips.push({ className: node.props.className, label: node.children?.[0] })
-      }
-      if (typeof node.props?.id === 'string' && node.props.id.startsWith('agy-') && node.props.id.endsWith('-model')) {
-        out.inputs.push(node)
-      }
-      walk(node.children)
+      // ArrowDown activates the first option, Enter selects it with one write.
+      planInput().props.onKeyDown({ key: 'ArrowDown', preventDefault() {} })
+      view = collectTree(render())
+      assert.equal(view.options[0].props['data-active'], 'true')
+      planInput().props.onKeyDown({ key: 'Enter', preventDefault() {} })
+      await flush()
+      assert.deepEqual(writes, [['planModel', 'm-plan']])
+      view = collectTree(render())
+      assert.equal(view.options.length, 0, 'a selection closes the list')
+
+      // Choosing the already saved model again is a no-op.
+      planInput().props.onFocus()
+      view = collectTree(render())
+      planInput().props.onKeyDown({ key: 'ArrowDown', preventDefault() {} })
+      view = collectTree(render())
+      planInput().props.onKeyDown({ key: 'Enter', preventDefault() {} })
+      await flush()
+      assert.deepEqual(writes, [['planModel', 'm-plan']])
+
+      // Typing filters; Enter on the active option picks the filtered model.
+      planInput().props.onChange({ target: { value: 'extra' } })
+      view = collectTree(render())
+      assert.deepEqual(view.options.map(textOf), ['m-extra'])
+      planInput().props.onKeyDown({ key: 'ArrowDown', preventDefault() {} })
+      view = collectTree(render())
+      planInput().props.onKeyDown({ key: 'Enter', preventDefault() {} })
+      await flush()
+      assert.deepEqual(writes.at(-1), ['planModel', 'm-extra'])
+
+      // A click selects too; mousedown is cancelled so the box keeps focus.
+      planInput().props.onFocus()
+      view = collectTree(render())
+      const consultOption = view.options.find(o => textOf(o) === 'm-consult')
+      assert.ok(consultOption, 'every catalog model is offered')
+      let prevented = false
+      consultOption.props.onMouseDown({ preventDefault() { prevented = true } })
+      assert.equal(prevented, true)
+      consultOption.props.onClick()
+      await flush()
+      assert.deepEqual(writes.at(-1), ['planModel', 'm-consult'])
+
+      // A typed id is still accepted as free text on Enter.
+      view = collectTree(render())
+      planInput().props.onChange({ target: { value: '  custom-model  ' } })
+      view = collectTree(render())
+      planInput().props.onKeyDown({ key: 'Enter', preventDefault() {} })
+      await flush()
+      assert.deepEqual(writes.at(-1), ['planModel', 'custom-model'])
+
+      // Escape closes the list without writing.
+      view = collectTree(render())
+      const before = writes.length
+      planInput().props.onFocus()
+      view = collectTree(render())
+      planInput().props.onKeyDown({ key: 'Escape', preventDefault() {} })
+      view = collectTree(render())
+      assert.equal(view.options.length, 0)
+      assert.equal(writes.length, before)
+      // Each tier keeps its own saved model; no focus-driven global highlight.
+      assert.equal(view.inputs.find(n => n.props?.id === 'agy-consult-model').props.value, 'm-consult')
+      assert.equal(view.inputs.find(n => n.props?.id === 'agy-review-model').props.value, 'm-review')
+    } finally {
+      shim.unmountAll()
     }
-    walk(card.component({}))
-    return out
+  })
+})
+
+test('UI-02: the settings page is five collapsible groups and remembers its fold state', async () => {
+  const storage = makeMemoryStorage()
+  const form = {
+    getSnapshot: () => ({ value: { planModel: 'p', defaultAllowSubagents: true }, writable: true }),
+    subscribe: () => () => {},
+    set: async () => {},
   }
+  await withFetchStub(jsonFetch({}), async () => {
+    const first = mountSettings({ form, storage })
+    try {
+      let view = collectTree(first.render())
+      const group = id => view.groups.find(g => g.props['data-group'] === id)
+      assert.deepEqual(view.groups.map(g => g.props['data-group']), ['overview', 'models', 'behavior', 'review', 'diagnostics'])
+      for (const title of ['groupOverview', 'groupModels', 'groupBehavior', 'groupReview', 'groupDiagnostics']) {
+        assert.ok(view.texts.includes(title), `${title} must render as a group title`)
+      }
+      assert.equal(group('overview').props['data-open'], 'true')
+      assert.equal(group('models').props['data-open'], 'true')
+      assert.equal(group('behavior').props['data-open'], 'true')
+      assert.equal(group('review').props['data-open'], 'false', 'review & safety starts folded')
+      assert.equal(group('diagnostics').props['data-open'], 'false', 'diagnostics starts folded')
+      // Folded bodies are not rendered at all.
+      assert.equal(view.texts.includes('preflightTitle'), false)
+      assert.equal(view.texts.includes('statsTitle'), false)
+      // The overview carries activation source, check summary and today's usage.
+      assert.ok(view.texts.includes('overviewActivation'))
+      assert.ok(view.texts.includes('overviewDoctor'))
+      assert.ok(view.texts.includes('overviewUsage'))
 
-  const chipOn = (out, label) => out.chips.find(c => c.label === label)?.className.includes('agy-chip-on') === true
+      // Toggling review open reveals its body and persists the choice.
+      const toggle = id => view.buttons.find(b => b.props.className === 'agy-group-toggle' && textOf(b).includes(id))
+      assert.equal(toggle('groupReview').props['aria-expanded'], 'false')
+      toggle('groupReview').props.onClick()
+      view = collectTree(first.render())
+      assert.equal(group('review').props['data-open'], 'true')
+      assert.ok(view.texts.includes('preflightTitle'))
+      assert.deepEqual(JSON.parse(storage.getItem('dsh-agy-mode:settings-fold:v1')), { review: true })
 
-  const first = collect()
-  assert.equal(first.inputs.length, 3, 'one model box per tier')
-  assert.equal(chipOn(first, 'm-plan'), true, 'the default focused tier (plan) lights its chip')
-  assert.equal(chipOn(first, 'm-consult'), false)
+      // Toggling diagnostics open adds the full check and usage detail.
+      toggle('groupDiagnostics').props.onClick()
+      view = collectTree(first.render())
+      assert.equal(group('diagnostics').props['data-open'], 'true')
+      assert.ok(view.texts.includes('doctorTitle'))
+      assert.ok(view.texts.includes('statsTitle'))
+    } finally {
+      first.shim.unmountAll()
+    }
 
-  const consultInput = first.inputs.find(input => input.props.id === 'agy-consult-model')
-  assert.ok(consultInput, 'the consult model box must render')
-  consultInput.props.onFocus()
+    // A fresh mount (a page reload) restores both open groups from localStorage.
+    const second = mountSettings({ form, storage })
+    try {
+      const view = collectTree(second.render())
+      const open = id => view.groups.find(g => g.props['data-group'] === id).props['data-open']
+      assert.equal(open('review'), 'true')
+      assert.equal(open('diagnostics'), 'true')
+      assert.equal(open('models'), 'true')
+    } finally {
+      second.shim.unmountAll()
+    }
+  })
+})
 
-  const second = collect()
-  assert.equal(chipOn(second, 'm-consult'), true, 'focusing the consult box moves the highlight')
-  assert.equal(chipOn(second, 'm-plan'), false, 'the plan chip must stop being highlighted')
+test('UI-02: every existing config field is reachable in the new groups and keeps its form.set name', async () => {
+  const writes = []
+  const state = { planModel: '', consultModel: '', reviewModel: '', modelCatalog: 'm-a\nm-b', modelCatalogAt: '' }
+  const form = {
+    getSnapshot: () => ({ value: state, writable: true }),
+    subscribe: () => () => {},
+    set: async (field, value) => { writes.push(field); state[field] = value },
+  }
+  await withFetchStub(jsonFetch({}), async () => {
+    const { shim, render } = mountSettings({ form, storage: allGroupsOpen() })
+    try {
+      let view = collectTree(render())
+      const byId = id => view.inputs.find(n => n.props?.id === id)
+      const requiredIds = [
+        'agy-plan-model', 'agy-consult-model', 'agy-review-model',
+        'agy-plan-effort', 'agy-consult-effort', 'agy-review-effort',
+        'agy-plan-enabled', 'agy-consult-enabled', 'agy-review-enabled',
+        'agy-default-presets', 'agy-default-allow-subagents', 'agy-default-children', 'agy-default-depth',
+        'agy-default-skip-startup', 'agy-default-interrupt',
+        'agy-preflight-command', 'agy-preflight-timeout',
+        'agy-policy-allowRepoConfig', 'agy-policy-allowRepoPreflight', 'agy-policy-disableSlashCommands',
+        'agy-policy-passAllowedRootsToCli', 'agy-policy-allowedRoots', 'agy-policy-adaptiveReview',
+        'agy-policy-adaptiveTinyCode', 'agy-policy-adaptiveMaxLines', 'agy-policy-adaptiveDocsMaxLines',
+        'agy-policy-softCallLimit', 'agy-policy-softTokenLimit', 'agy-activation-global',
+      ]
+      for (const id of requiredIds) assert.ok(byId(id), `${id} must still be reachable`)
+      for (const label of ['presetFrugal', 'presetBalanced', 'presetStrict', 'listModels', 'doctorRun', 'statsRefresh']) {
+        assert.ok(view.texts.includes(label), `${label} action must still render`)
+      }
+
+      // Drive every field once through the UI and pin the exact form.set names.
+      const rerender = () => { view = collectTree(render()); return view }
+      const checkboxIds = [
+        'agy-plan-enabled', 'agy-consult-enabled', 'agy-review-enabled',
+        'agy-default-allow-subagents', 'agy-default-skip-startup', 'agy-default-interrupt',
+        'agy-activation-global', 'agy-policy-allowRepoConfig', 'agy-policy-allowRepoPreflight',
+        'agy-policy-disableSlashCommands', 'agy-policy-passAllowedRootsToCli',
+        'agy-policy-adaptiveReview', 'agy-policy-adaptiveTinyCode',
+      ]
+      for (const id of checkboxIds) {
+        const input = byId(id)
+        assert.ok(input, `${id} checkbox must render`)
+        assert.equal(input.props.type, 'checkbox', `${id} must be a checkbox`)
+        input.props.onChange({ target: { checked: !input.props.checked } })
+        await flush(2)
+        rerender()
+      }
+      for (const id of ['agy-plan-effort', 'agy-consult-effort', 'agy-review-effort']) {
+        byId(id).props.onChange({ target: { value: 'high' } })
+        await flush(2)
+        rerender()
+      }
+      for (const id of ['agy-plan-model', 'agy-consult-model', 'agy-review-model']) {
+        byId(id).props.onChange({ target: { value: `custom-${id}` } })
+        rerender()
+        byId(id).props.onKeyDown({ key: 'Enter', preventDefault() {} })
+        await flush(2)
+        rerender()
+      }
+      for (const [id, value] of [['agy-default-presets', 'standard\nptc'], ['agy-preflight-command', ' npm test '], ['agy-policy-allowedRoots', '/tmp/extra']]) {
+        byId(id).props.onChange({ target: { value } })
+        rerender()
+        byId(id).props.onBlur()
+        await flush(2)
+        rerender()
+      }
+      for (const [id, value] of [
+        ['agy-default-children', '3'], ['agy-default-depth', '2'], ['agy-preflight-timeout', '181'],
+        ['agy-policy-adaptiveMaxLines', '31'], ['agy-policy-adaptiveDocsMaxLines', '401'],
+        ['agy-policy-softCallLimit', '1'], ['agy-policy-softTokenLimit', '1'],
+      ]) {
+        byId(id).props.onChange({ target: { value } })
+        rerender()
+        byId(id).props.onBlur()
+        await flush(2)
+        rerender()
+      }
+
+      const expected = [
+        'planModel', 'consultModel', 'reviewModel',
+        'planEffort', 'consultEffort', 'reviewEffort',
+        'planEnabled', 'consultEnabled', 'reviewEnabled',
+        'enabledByDefault', 'defaultPresets', 'defaultAllowSubagents', 'defaultMaxChildren', 'defaultMaxDepth',
+        'skipStartupQuestions', 'interruptOnUserMessage',
+        'preflightCommand', 'preflightTimeoutSeconds',
+        'allowRepoConfig', 'allowRepoPreflight', 'disableSlashCommands', 'passAllowedRootsToCli',
+        'allowedRoots', 'adaptiveReview', 'adaptiveTinyCode', 'adaptiveMaxLines', 'adaptiveDocsMaxLines',
+        'softCallLimit', 'softTokenLimit',
+      ].sort()
+      assert.deepEqual([...new Set(writes)].sort(), expected, 'the settings page writes exactly the documented fields')
+      assert.ok(writes.includes('preflightCommand'))
+      assert.equal(state.preflightCommand, 'npm test', 'the preflight command is still stored trimmed')
+    } finally {
+      shim.unmountAll()
+    }
+  })
+})
+
+test('UI-02: a non-writable config is explained by a banner at the top and every field is disabled', async () => {
+  const form = {
+    getSnapshot: () => ({ value: { planModel: 'p' }, writable: false, reason: 'profile is read-only' }),
+    subscribe: () => () => {},
+    set: async () => { throw new Error('must not write a read-only config') },
+  }
+  await withFetchStub(jsonFetch({}), async () => {
+    const { shim, render } = mountSettings({ form, storage: allGroupsOpen() })
+    try {
+      const view = collectTree(render())
+      const banner = view.classes.find(c => c.includes('agy-readonly-banner'))
+      assert.ok(banner !== undefined, 'the read-only reason renders as a top banner')
+      assert.match(view.texts.join(' '), /readonly/)
+      assert.match(view.texts.join(' '), /profile is read-only/)
+      // The banner comes before the first group in document order.
+      const bannerAt = view.order.indexOf('agy-readonly-banner')
+      const firstGroupAt = view.order.indexOf('agy-group')
+      assert.ok(bannerAt >= 0 && firstGroupAt > bannerAt, 'banner sits above the groups')
+      for (const input of view.inputs) {
+        assert.equal(input.props.disabled, true, `${input.props.id ?? input.props.className} must be disabled`)
+      }
+    } finally {
+      shim.unmountAll()
+    }
+  })
 })
 
 /** Stateful hooks shim: slots in render order, reset per top-level render. */
@@ -792,6 +977,134 @@ function loadBundleWithHooks(extraSandbox = {}) {
     throw new Error(`client-modules: require("${specifier}") missed the module table`)
   }
   return { definition, customRequire, shim, react }
+}
+
+/** localStorage stand-in for the fold-state tests (UI-02). */
+function makeMemoryStorage(initial = {}) {
+  const map = new Map(Object.entries(initial))
+  return {
+    getItem: key => (map.has(key) ? map.get(key) : null),
+    setItem: (key, value) => { map.set(key, String(value)) },
+    removeItem: key => { map.delete(key) },
+    snapshot: () => Object.fromEntries(map),
+  }
+}
+
+/** Flush a few microtask/macrotask turns so promise handlers settle. */
+async function flush(turns = 6) {
+  for (let i = 0; i < turns; i += 1) await new Promise(resolve => setImmediate(resolve))
+}
+
+/** Run a test body with a stubbed global fetch, restoring the previous one. */
+async function withFetchStub(impl, body) {
+  const previous = globalThis.fetch
+  globalThis.fetch = impl
+  try {
+    return await body()
+  } finally {
+    if (previous === undefined) delete globalThis.fetch
+    else globalThis.fetch = previous
+  }
+}
+
+/** A fetch stub that answers every request with one JSON payload. */
+function jsonFetch(payload, onRequest) {
+  return async (url, options = {}) => {
+    if (onRequest !== undefined) onRequest(String(url), options)
+    return {
+      ok: true,
+      status: 200,
+      headers: { get: () => 'application/json' },
+      json: async () => payload,
+    }
+  }
+}
+
+/**
+ * Render a stubbed element tree, expanding function components and collecting
+ * the pieces the UI-01..UI-04 tests assert on.
+ */
+function collectTree(node) {
+  const out = {
+    texts: [],
+    classes: [],
+    order: [],
+    inputs: [],
+    buttons: [],
+    options: [],
+    groups: [],
+    metrics: [],
+    doctorItems: [],
+    statuses: [],
+  }
+  const walk = (n, bucket) => {
+    if (n === null || n === undefined || n === false || n === true) return
+    if (Array.isArray(n)) { n.forEach(child => walk(child, bucket)); return }
+    if (typeof n === 'string' || typeof n === 'number') { out.texts.push(String(n)); return }
+    if (typeof n !== 'object') return
+    if (typeof n.type === 'function') { walk(n.type({ ...n.props }), bucket); return }
+    const cls = typeof n.props?.className === 'string' ? n.props.className : ''
+    if (cls) {
+      out.classes.push(cls)
+      out.order.push(cls.split(' ')[0])
+      if (cls.split(' ').includes('agy-field-status')) out.statuses.push(n)
+    }
+    if (n.type === 'input' || n.type === 'textarea' || n.type === 'select') out.inputs.push(n)
+    if (n.type === 'button') out.buttons.push(n)
+    if (n.props?.role === 'option') out.options.push(n)
+    if (n.props?.['data-group'] !== undefined && cls.split(' ').includes('agy-group')) out.groups.push(n)
+    if (n.props?.['data-metric'] !== undefined) out.metrics.push({ node: n, metric: n.props['data-metric'], bucket: bucket ?? n.props['data-bucket'] })
+    if (cls.split(' ').includes('agy-doctor-item')) out.doctorItems.push(n)
+    walk(n.children, n.props?.['data-bucket'] ?? bucket)
+  }
+  walk(node, undefined)
+  return out
+}
+
+/** All text under one stubbed node. */
+function textOf(node) {
+  const texts = []
+  const walk = (n) => {
+    if (n === null || n === undefined || n === false || n === true) return
+    if (Array.isArray(n)) { n.forEach(walk); return }
+    if (typeof n === 'string' || typeof n === 'number') { texts.push(String(n)); return }
+    if (typeof n !== 'object') return
+    if (typeof n.type === 'function') { walk(n.type({ ...n.props })); return }
+    walk(n.children)
+  }
+  walk(node)
+  return texts.join(' ')
+}
+
+/** Mount the Plugins-page settings card with the stateful hooks shim. */
+function mountSettings({ form, storage, windowExtras } = {}) {
+  const extraWindow = { ...(windowExtras ?? {}) }
+  if (storage !== undefined) extraWindow.localStorage = storage
+  const { definition, customRequire, shim } = loadBundleWithHooks({ window: extraWindow })
+  const registered = []
+  const ctx = {
+    effect(fn) { fn(); return () => {} },
+    inject: (services, fn) => { if (services.includes('commandUi')) fn({ get: () => undefined, effect: f => f() }) },
+    get: () => undefined,
+    locale: { register: () => {}, bind: () => (key => key) },
+    configForms: { get: () => form },
+    slots: { inject: (_n, fn) => fn(), register: (config, component) => { registered.push({ ...config, component }); return () => {} } },
+  }
+  const bundle = definition.factory(customRequire, ctx)
+  bundle.apply(ctx)
+  const entry = registered.find(item => item.name === 'plugins.bundle.config')
+  const render = () => {
+    shim.begin()
+    return entry.component({})
+  }
+  return { bundle, registered, entry, render, shim }
+}
+
+/** Fold state that opens every group, for tests that inspect the folded ones. */
+function allGroupsOpen() {
+  return makeMemoryStorage({
+    'dsh-agy-mode:settings-fold:v1': JSON.stringify({ overview: true, models: true, behavior: true, review: true, diagnostics: true }),
+  })
 }
 
 test('orchestration polling pauses, aborts and resumes with window visibility (FIX-20)', async () => {
@@ -1416,31 +1729,25 @@ test('the panel renders the live activity line and manual controls when actions 
   assert.ok(!preview.classes.includes('agy-orch-controls'))
 })
 
-test('the plugin page exposes the preflight command and its timeout', () => {
-  const { definition, seedRequire } = loadBundle()
-  const registered = []
+test('the plugin page exposes the preflight command and its timeout', async () => {
   const form = {
     getSnapshot: () => ({ value: { planModel: 'gemini-4-hydrogen', defaultAllowSubagents: true }, writable: true }),
     subscribe: () => () => {},
     set: async () => {},
   }
-  const ctx = {
-    effect(fn) { fn(); return () => {} },
-    inject: (services, fn) => { if (services.includes('commandUi')) fn({ get: () => undefined, effect: f => f() }) },
-    get: () => undefined,
-    locale: { register: () => {}, bind: () => (key => key) },
-    configForms: { get: () => form },
-    slots: { inject: (_n, fn) => fn(), register: (config, component) => { registered.push({ ...config, component }); return () => {} } },
-  }
-  const bundle = definition.factory(seedRequire, ctx)
-  bundle.apply(ctx)
-  const entry = registered.find(item => item.name === 'plugins.bundle.config')
-  assert.ok(entry, 'the settings card must be registered')
-  const out = { classes: [], texts: [] }
-  renderTree(entry.component({}), out)
-  for (const label of ['preflightTitle', 'preflightCommand', 'preflightTimeout', 'preflightNote']) {
-    assert.ok(out.texts.includes(label), `${label} must appear on the plugin page`)
-  }
+  await withFetchStub(jsonFetch({}), async () => {
+    const { shim, render } = mountSettings({ form, storage: allGroupsOpen() })
+    try {
+      const view = collectTree(render())
+      for (const label of ['preflightTitle', 'preflightCommand', 'preflightTimeout', 'preflightNote']) {
+        assert.ok(view.texts.includes(label), `${label} must appear on the plugin page`)
+      }
+      assert.ok(view.inputs.find(n => n.props?.id === 'agy-preflight-command'))
+      assert.ok(view.inputs.find(n => n.props?.id === 'agy-preflight-timeout'))
+    } finally {
+      shim.unmountAll()
+    }
+  })
 })
 
 test('an accepted gate renders the reason the user recorded', () => {
@@ -1575,52 +1882,36 @@ test('orchestration polling sends the revision and keeps the panel on a 304', as
   }
 })
 
-test('preset labels are localized, and the settings card exposes the policy fields', () => {
-  const { definition, seedRequire } = loadBundle()
-  const registered = []
+test('preset labels are localized, and the settings card exposes the policy fields', async () => {
   const form = {
     getSnapshot: () => ({ value: { planModel: 'p', defaultAllowSubagents: true }, writable: true }),
     subscribe: () => () => {},
     set: async () => {},
   }
-  const ctx = {
-    effect(fn) { fn(); return () => {} },
-    inject: (services, fn) => { if (services.includes('commandUi')) fn({ get: () => undefined, effect: f => f() }) },
-    get: () => undefined,
-    locale: { register: () => {}, bind: () => (key => key) },
-    configForms: { get: () => form },
-    slots: { inject: (_n, fn) => fn(), register: (config, component) => { registered.push({ ...config, component }); return () => {} } },
-  }
-  const bundle = definition.factory(seedRequire, ctx)
-  bundle.apply(ctx)
-  const { presetLabel } = bundle.internals
-  assert.equal(presetLabel('frugal', key => key), 'presetFrugal')
-  assert.equal(presetLabel('strict', key => key), 'presetStrict')
-  assert.equal(presetLabel('unknown', key => key), 'unknown')
+  await withFetchStub(jsonFetch({}), async () => {
+    const { bundle, shim, render } = mountSettings({ form, storage: allGroupsOpen() })
+    try {
+      const { presetLabel } = bundle.internals
+      assert.equal(presetLabel('frugal', key => key), 'presetFrugal')
+      assert.equal(presetLabel('strict', key => key), 'presetStrict')
+      assert.equal(presetLabel('unknown', key => key), 'unknown')
 
-  const entry = registered.find(item => item.name === 'plugins.bundle.config')
-  const out = { classes: [], texts: [] }
-  renderTree(entry.component({}), out)
-  for (const label of ['strategyTitle', 'repoConfigAllow', 'cliDisableSlash', 'adaptiveReview', 'softCallLimit', 'softTokenLimit']) {
-    assert.ok(out.texts.includes(label), `${label} must appear in the settings card`)
-  }
+      const view = collectTree(render())
+      for (const label of ['strategyTitle', 'repoConfigAllow', 'cliDisableSlash', 'adaptiveReview', 'softCallLimit', 'softTokenLimit']) {
+        assert.ok(view.texts.includes(label), `${label} must appear in the settings card`)
+      }
 
-  // Schema defaults decide the initial control state: an unset boolean must not
-  // render as "checked" when its default is false, and a numeric default of 30
-  // must not display as 0.
-  const inputs = []
-  const walk = (node) => {
-    if (node === null || node === undefined || typeof node !== 'object') return
-    if (Array.isArray(node)) { node.forEach(walk); return }
-    if (typeof node.type === 'function') { walk(node.type({ ...node.props })); return }
-    if (typeof node.type === 'string' && node.type === 'input') inputs.push(node)
-    walk(node.children)
-  }
-  walk(entry.component({}))
-  const byId = id => inputs.find(input => input.props?.id === id)
-  assert.equal(byId('agy-policy-allowRepoPreflight').props.checked, false)
-  assert.equal(byId('agy-policy-allowRepoConfig').props.checked, true)
-  assert.equal(byId('agy-policy-adaptiveMaxLines').props.value, '30')
+      // Schema defaults decide the initial control state: an unset boolean must not
+      // render as "checked" when its default is false, and a numeric default of 30
+      // must not display as 0.
+      const byId = id => view.inputs.find(n => n.props?.id === id)
+      assert.equal(byId('agy-policy-allowRepoPreflight').props.checked, false)
+      assert.equal(byId('agy-policy-allowRepoConfig').props.checked, true)
+      assert.equal(byId('agy-policy-adaptiveMaxLines').props.value, '30')
+    } finally {
+      shim.unmountAll()
+    }
+  })
 })
 
 test('the panel renders plan versions, finding evolution and a soft budget warning', () => {
@@ -1675,8 +1966,6 @@ test('the plugin page applies a scene in one atomic config write (V1-UX-01)', as
   // One click must reach POST /config once with the whole `tiers` object — the
   // same payload the quick dialog uses — instead of up to nine `form.set`
   // calls, each of which re-composed the profile.
-  const { definition, customRequire, shim } = loadBundleWithHooks()
-  const registered = []
   const posts = []
   const formWrites = []
   const configPayload = {
@@ -1689,116 +1978,85 @@ test('the plugin page applies a scene in one atomic config write (V1-UX-01)', as
     // No `presets`: the page must fall back to its own copy.
     stats: { today: { calls: 2, input: 1500, output: 60, cached: 500, thinking: 300, cacheHitPct: 25 }, week: { calls: 2, input: 1500, output: 60, cached: 500, thinking: 300, cacheHitPct: 25 } },
   }
-  const prevFetch = globalThis.fetch
-  globalThis.fetch = async (url, options = {}) => {
-    posts.push({ url: String(url), body: options.body === undefined ? undefined : JSON.parse(options.body) })
-    return { status: 200, ok: true, headers: { get: () => 'application/json' }, json: async () => configPayload }
-  }
   const form = {
     getSnapshot: () => ({ value: { planModel: 'gemini-4-hydrogen', adaptiveReview: false }, writable: true }),
     subscribe: () => () => {},
     set: async (field, next) => { formWrites.push({ field, next }) },
   }
-  try {
-    const ctx = {
-      effect(fn) { fn(); return () => {} },
-      inject: (services, fn) => { if (services.includes('commandUi')) fn({ get: () => undefined, effect: f => f() }) },
-      get: () => undefined,
-      locale: { register: () => {}, bind: () => (key => key) },
-      configForms: { get: () => form },
-      slots: { inject: (_n, fn) => fn(), register: (config, component) => { registered.push({ ...config, component }); return () => {} } },
-    }
-    const bundle = definition.factory(customRequire, ctx)
-    bundle.apply(ctx)
-    const entry = registered.find(item => item.name === 'plugins.bundle.config')
-    assert.ok(entry)
-
-    // Find the "strict" scene button and click it.
-    shim.begin()
-    let tree = entry.component({})
-    // Let the initial config read settle so `remote` carries the stats.
-    for (let i = 0; i < 4; i += 1) await new Promise(resolve => setImmediate(resolve))
-    const findButton = (root, label) => {
-      let found
-      const walk = (node) => {
-        if (found !== undefined || node === null || node === undefined || typeof node !== 'object') return
-        if (Array.isArray(node)) { node.forEach(walk); return }
-        if (typeof node.type === 'function') { walk(node.type({ ...node.props })); return }
-        if (node.props?.type === 'button' && Array.isArray(node.children) && node.children.includes(label)) found = node
-        walk(node.children)
+  await withFetchStub(async (url, options = {}) => {
+    posts.push({ url: String(url), body: options.body === undefined ? undefined : JSON.parse(options.body) })
+    return { status: 200, ok: true, headers: { get: () => 'application/json' }, json: async () => configPayload }
+  }, async () => {
+    const { shim, render } = mountSettings({ form, storage: allGroupsOpen() })
+    try {
+      const findButton = (root, label) => {
+        let found
+        const walk = (node) => {
+          if (found !== undefined || node === null || node === undefined || typeof node !== 'object') return
+          if (Array.isArray(node)) { node.forEach(walk); return }
+          if (typeof node.type === 'function') { walk(node.type({ ...node.props })); return }
+          if (node.props?.type === 'button' && Array.isArray(node.children) && node.children.includes(label)) found = node
+          walk(node.children)
+        }
+        walk(root)
+        return found
       }
-      walk(root)
-      return found
-    }
-    const strict = findButton(tree, 'presetStrict')
-    assert.ok(strict, 'the built-in scene list must render without a serverside presets field')
-    strict.props.onClick()
-    for (let i = 0; i < 6; i += 1) await new Promise(resolve => setImmediate(resolve))
 
-    const configPosts = posts.filter(call => call.url.includes('/api/agy-mode/config') && call.body !== undefined)
-    assert.equal(configPosts.length, 1, `a scene must write once, got ${configPosts.length}`)
-    assert.equal(configPosts[0].body.scope, 'global')
-    assert.deepEqual(configPosts[0].body.tiers, {
-      plan: { model: 'gemini-4-hydrogen', effort: 'xhigh' },
-      consult: { model: 'gemini-4-hydrogen', effort: 'medium' },
-      review: { model: 'gemini-4-hydrogen', effort: 'xhigh' },
-    })
-    // A scene chooses models only; re-enabling a tier the user switched off
-    // would be the old behaviour this fix removed.
-    assert.equal('enabled' in configPosts[0].body.tiers.plan, false)
-    assert.deepEqual(formWrites, [], 'the scene must not write nine form fields')
+      // Find the "strict" scene button and click it.
+      let tree = render()
+      await flush(4)
+      const strict = findButton(tree, 'presetStrict')
+      assert.ok(strict, 'the built-in scene list must render without a serverside presets field')
+      strict.props.onClick()
+      await flush(6)
 
-    // The usage block renders thinking and can be refreshed on demand.
-    shim.begin()
-    tree = entry.component({})
-    const texts = []
-    const collect = (node) => {
-      if (node === null || node === undefined || typeof node !== 'object') return
-      if (Array.isArray(node)) { node.forEach(collect); return }
-      if (typeof node.type === 'function') { collect(node.type({ ...node.props })); return }
-      for (const child of node.children ?? []) {
-        if (typeof child === 'string' || typeof child === 'number') texts.push(String(child))
-        else collect(child)
+      const configPosts = posts.filter(call => call.url.includes('/api/agy-mode/config') && call.body !== undefined)
+      assert.equal(configPosts.length, 1, `a scene must write once, got ${configPosts.length}`)
+      assert.equal(configPosts[0].body.scope, 'global')
+      assert.deepEqual(configPosts[0].body.tiers, {
+        plan: { model: 'gemini-4-hydrogen', effort: 'xhigh' },
+        consult: { model: 'gemini-4-hydrogen', effort: 'medium' },
+        review: { model: 'gemini-4-hydrogen', effort: 'xhigh' },
+      })
+      // A scene chooses models only; re-enabling a tier the user switched off
+      // would be the old behaviour this fix removed.
+      assert.equal('enabled' in configPosts[0].body.tiers.plan, false)
+      assert.deepEqual(formWrites, [], 'the scene must not write nine form fields')
+
+      // The usage block renders the metric grid (UI-04) and refreshes on demand.
+      tree = render()
+      let view = collectTree(tree)
+      const metric = (name, bucket) => view.metrics.find(m => m.metric === name && m.bucket === bucket)
+      assert.ok(metric('thinking', 'today'), 'today has a thinking metric')
+      assert.ok(metric('thinking', 'week'), 'the week column has a thinking metric')
+      assert.match(textOf(metric('thinking', 'today').node), /statsThinking/)
+      assert.match(textOf(metric('thinking', 'today').node), /300/)
+      assert.match(textOf(metric('calls', 'today').node), /statsCallsLabel/)
+      assert.match(textOf(metric('calls', 'today').node), /2/)
+      assert.match(textOf(metric('cache', 'today').node), /25%/)
+
+      const refresh = findButton(tree, 'statsRefresh')
+      assert.ok(refresh, 'the usage block needs a manual refresh')
+      // Count only the GETs, and change what the route will answer: the assertion
+      // is that the click issues a NEW read and the block re-renders the new
+      // numbers, not merely that some request ever happened.
+      const gets = () => posts.filter(call => call.url.includes('/api/agy-mode/config') && call.body === undefined)
+      const before = gets().length
+      configPayload.stats = {
+        today: { calls: 9, input: 9000, output: 90, cached: 1000, thinking: 700, cacheHitPct: 10 },
+        week: { calls: 9, input: 9000, output: 90, cached: 1000, thinking: 700, cacheHitPct: 10 },
       }
+      refresh.props.onClick()
+      await flush(8)
+      assert.ok(gets().length > before, 'clicking refresh must issue a new config read')
+      tree = render()
+      view = collectTree(tree)
+      assert.match(textOf(view.metrics.find(m => m.metric === 'calls' && m.bucket === 'today').node), /9/)
+      assert.match(textOf(view.metrics.find(m => m.metric === 'thinking' && m.bucket === 'today').node), /700/)
+    } finally {
+      shim.unmountAll()
     }
-    collect(tree)
-    const joined = texts.join(' ')
-    assert.match(joined, /300 statsThinking/, 'thinking tokens must be shown in the usage block')
-    const refresh = findButton(tree, 'statsRefresh')
-    assert.ok(refresh, 'the usage block needs a manual refresh')
-    // Count only the GETs, and change what the route will answer: the assertion
-    // is that the click issues a NEW read and the block re-renders the new
-    // numbers, not merely that some request ever happened.
-    const gets = () => posts.filter(call => call.url.includes('/api/agy-mode/config') && call.body === undefined)
-    const before = gets().length
-    configPayload.stats = {
-      today: { calls: 9, input: 9000, output: 90, cached: 1000, thinking: 700, cacheHitPct: 10 },
-      week: { calls: 9, input: 9000, output: 90, cached: 1000, thinking: 700, cacheHitPct: 10 },
-    }
-    shim.begin()
-    refresh.props.onClick()
-    for (let i = 0; i < 8; i += 1) await new Promise(resolve => setImmediate(resolve))
-    assert.ok(gets().length > before, 'clicking refresh must issue a new config read')
-    shim.begin()
-    tree = entry.component({})
-    const refreshed = []
-    const collect2 = (node) => {
-      if (node === null || node === undefined || typeof node !== 'object') return
-      if (Array.isArray(node)) { node.forEach(collect2); return }
-      if (typeof node.type === 'function') { collect2(node.type({ ...node.props })); return }
-      for (const child of node.children ?? []) {
-        if (typeof child === 'string' || typeof child === 'number') refreshed.push(String(child))
-        else collect2(child)
-      }
-    }
-    collect2(tree)
-    assert.match(refreshed.join(' '), /9 statsCalls/, 'the refreshed usage block must show the new call count')
-    assert.match(refreshed.join(' '), /700 statsThinking/, 'the refreshed usage block must show the new thinking tokens')
-  } finally {
-    shim.unmountAll()
-    if (prevFetch === undefined) delete globalThis.fetch
-    else globalThis.fetch = prevFetch
-  }
+  })
 })
 
 test('the built-in scene presets match the server copy exactly', () => {
@@ -3484,9 +3742,15 @@ test('V1.1.1-FIX-05: the client parser marks a PARTIAL REVIEW text as partial, n
 })
 
 test('QA-01 fixes: primary button uses DSH foreground token and orchestration footer strips session- prefix', () => {
-  const source = readFileSync(new URL('../client.js', import.meta.url), 'utf8')
+  const source = readFileSync(new URL('../client.js', import.meta.url), 'utf8').replace(/\r\n?/g, '\n')
+  // UI-01 moved the host mapping into the --agy-* token block; the button rule
+  // itself now only references the semantic tokens.
+  const tokenBlock = source.match(/:root\{([\s\S]*?)\n\}/)?.[1] ?? ''
+  assert.match(tokenBlock, /--agy-on-brand:var\(--dsw-alias-label-primary-foreground,var\(--dsw-alias-label-primary-inverted,/, 'primary foreground maps the DSH token with a fallback')
+  assert.match(tokenBlock, /--agy-brand-fill:var\(--dsw-alias-button-primary-fill,var\(--dsw-alias-brand-primary,/, 'primary fill maps the DSH button token')
   const btnRule = source.match(/\.agy-btn-primary\{[^}]+\}/)?.[0] ?? ''
-  assert.ok(btnRule.includes('--dsw-alias-label-primary-foreground'), 'primary button must not hardcode white-on-white text in dark mode')
+  assert.match(btnRule, /color:var\(--agy-on-brand\)/, 'primary button must not hardcode white-on-white text in dark mode')
+  assert.match(btnRule, /background:var\(--agy-brand-fill\)/)
   assert.ok(!/color:\s*#fff\s*[;}]/.test(btnRule))
 
   const { definition, seedRequire } = loadBundle()
@@ -3518,4 +3782,436 @@ test('QA-01 fixes: primary button uses DSH foreground token and orchestration fo
   })
   const texts = collectTexts(tree)
   assert.ok(texts.includes('orchSession 62cb3c37'), `expected stripped short id in footer, got: ${JSON.stringify(texts)}`)
+})
+
+// --- UI-01: tokenised stylesheet guards -----------------------------------
+
+/** Extract GLOBAL_STYLE from client.js source (LF-normalised). */
+function readGlobalStyle() {
+  const source = readFileSync(new URL('../client.js', import.meta.url), 'utf8').replace(/\r\n?/g, '\n')
+  const start = source.indexOf('const GLOBAL_STYLE = `')
+  const bodyStart = start + 'const GLOBAL_STYLE = `'.length
+  const end = source.indexOf('`\n', bodyStart)
+  assert.ok(start >= 0 && end > bodyStart, 'GLOBAL_STYLE must be present')
+  return source.slice(bodyStart, end)
+}
+
+function hexLuminance(hex) {
+  const raw = hex.replace('#', '')
+  const full = raw.length === 3 ? raw.split('').map(c => c + c).join('') : raw
+  const [r, g, b] = [0, 2, 4].map(i => {
+    const v = parseInt(full.slice(i, i + 2), 16) / 255
+    return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4
+  })
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b
+}
+
+function contrastRatio(a, b) {
+  const [hi, lo] = [hexLuminance(a), hexLuminance(b)].sort((x, y) => y - x)
+  return (hi + 0.05) / (lo + 0.05)
+}
+
+test('UI-01: raw colours live only in the --agy-* token block and every rule consumes the tokens', () => {
+  const css = readGlobalStyle()
+  const tokenMatch = css.match(/^\/\* ===== agy design tokens[\s\S]*?\n:root\{([\s\S]*?)\n\}/)
+  assert.ok(tokenMatch, 'the stylesheet opens with the token block')
+  const tokenBlock = tokenMatch[1]
+  const rest = css.slice(tokenMatch[0].length)
+  assert.deepEqual([...new Set(rest.match(/#[0-9a-fA-F]{3,8}\b/g) ?? [])], [], 'no raw hex colours outside the token block')
+  assert.equal(/rgba?\(/.test(rest), false, 'no raw rgb()/rgba() outside the token block')
+  assert.deepEqual([...new Set(rest.match(/--dsw-alias-[a-z0-9-]+/g) ?? [])], [], 'host tokens are mapped only inside the token block')
+
+  const defined = new Set([...tokenBlock.matchAll(/(--agy-[a-z0-9-]+)\s*:/g)].map(m => m[1]))
+  for (const name of [
+    '--agy-text-1', '--agy-text-2', '--agy-text-2-strong', '--agy-text-3',
+    '--agy-bg-1', '--agy-bg-2', '--agy-bg-3', '--agy-bg-muted', '--agy-border-1', '--agy-border-2',
+    '--agy-brand', '--agy-brand-fill', '--agy-on-brand',
+    '--agy-success-fg', '--agy-success-bg', '--agy-warning-fg', '--agy-warning-bg',
+    '--agy-danger-fg', '--agy-danger-bg', '--agy-radius-sm', '--agy-space-2', '--agy-fs-base', '--agy-focus-ring',
+  ]) {
+    assert.ok(defined.has(name), `${name} must be defined in the token block`)
+  }
+  const used = new Set([...rest.matchAll(/var\((--agy-[a-z0-9-]+)/g)].map(m => m[1]))
+  assert.deepEqual([...used].filter(name => !defined.has(name)), [], 'every referenced --agy-* token is defined')
+
+  // Component variants converge on one base plus size/colour modifiers.
+  for (const selector of ['.agy-btn,', '.agy-btn-sm,', '.agy-btn-ghost,', '.agy-btn-danger{', '.agy-btn-primary{']) {
+    assert.ok(css.includes(selector), `${selector} variant must exist`)
+  }
+  // Severity and verdict colour pairs are each declared once, shared by the
+  // tool card and the orchestration panel.
+  const severityRule = rest.match(/^\.agy-tool-sev-blocker[^\n]*\{[^\n]*\}/m)?.[0] ?? ''
+  assert.match(severityRule, /\.agy-orch-sev\[data-sev="blocker"\]/)
+  assert.match(severityRule, /--agy-danger-fg/)
+  const verdictRule = rest.match(/^\.agy-tool-verdict-pass[^\n]*\{[^\n]*\}/m)?.[0] ?? ''
+  assert.match(verdictRule, /\.agy-orch-verdict\[data-verdict="pass"\]/)
+  assert.match(verdictRule, /--agy-success-fg/)
+  // The dialog and the panel share one repo-policy rule and one pill rule.
+  assert.match(rest, /\.agy-quick-repo-policy,\.agy-orch-repo-policy\{/)
+  assert.match(rest, /\.agy-pill,\.agy-orch-pill\{/)
+  // The old per-component duplicates are gone.
+  assert.equal(/^\.agy-orch-control\{/m.test(rest), false, '.agy-orch-control folds into the shared button base')
+  assert.equal(/^\.agy-orch-copy\{[^}]*background/m.test(rest), false, '.agy-orch-copy takes its surface from the shared ghost variant')
+})
+
+test('UI-01: light and dark fallback pairs meet WCAG AA contrast', () => {
+  const css = readGlobalStyle()
+  const tokenBlock = css.match(/^\/\* ===== agy design tokens[\s\S]*?\n:root\{([\s\S]*?)\n\}/)?.[1] ?? ''
+  const valueOf = (name) => {
+    const m = tokenBlock.match(new RegExp(`${name}:([^;]+);`))
+    assert.ok(m, `${name} must exist in the token block`)
+    return m[1]
+  }
+  const pairOf = (name) => {
+    const matches = [...valueOf(name).matchAll(/light-dark\(([^,()]+),([^()]+)\)/g)]
+    assert.ok(matches.length > 0, `${name} needs a light-dark fallback pair`)
+    const last = matches.at(-1)
+    return [last[1].trim(), last[2].trim()]
+  }
+  const pairs = [
+    ['--agy-text-1', '--agy-bg-1'], ['--agy-text-1', '--agy-bg-2'],
+    ['--agy-text-2', '--agy-bg-1'], ['--agy-text-2', '--agy-bg-2'],
+    ['--agy-text-3', '--agy-bg-1'], ['--agy-text-3', '--agy-bg-2'], ['--agy-text-3', '--agy-bg-muted'],
+    ['--agy-success-fg', '--agy-success-bg'], ['--agy-warning-fg', '--agy-warning-bg'], ['--agy-danger-fg', '--agy-danger-bg'],
+    ['--agy-success-fg', '--agy-bg-2'], ['--agy-warning-fg', '--agy-bg-2'], ['--agy-danger-fg', '--agy-bg-2'],
+    ['--agy-brand', '--agy-bg-1'], ['--agy-brand', '--agy-bg-2'],
+  ]
+  for (const [fg, bg] of pairs) {
+    const [fgLight, fgDark] = pairOf(fg)
+    const [bgLight, bgDark] = pairOf(bg)
+    const light = contrastRatio(fgLight, bgLight)
+    const dark = contrastRatio(fgDark, bgDark)
+    assert.ok(light >= 4.5, `${fg} on ${bg} in light is ${light.toFixed(2)}:1`)
+    assert.ok(dark >= 4.5, `${fg} on ${bg} in dark is ${dark.toFixed(2)}:1`)
+  }
+  // Primary button: foreground against its fill, in both themes.
+  const fillPair = [...valueOf('--agy-brand-fill').matchAll(/light-dark\(([^,()]+),([^()]+)\)/g)].at(-1)
+  const onPair = [...valueOf('--agy-on-brand').matchAll(/light-dark\(([^,()]+),([^()]+)\)/g)].at(-1)
+  assert.ok(fillPair !== undefined && onPair !== undefined)
+  assert.ok(contrastRatio(onPair[1].trim(), fillPair[1].trim()) >= 4.5, 'primary button light contrast')
+  assert.ok(contrastRatio(onPair[2].trim(), fillPair[2].trim()) >= 4.5, 'primary button dark contrast')
+})
+
+test('UI-01: reduced motion stops pulses and forced colours keep state readable without colour alone', () => {
+  const css = readGlobalStyle()
+  const reduce = css.match(/@media \(prefers-reduced-motion:reduce\)\{([\s\S]*?)\n\}/)?.[1] ?? ''
+  assert.ok(reduce.length > 0, 'a prefers-reduced-motion block exists')
+  assert.match(reduce, /animation:none!important/)
+  assert.match(reduce, /transition:none!important/)
+  assert.ok(reduce.includes('[class^="agy-"]'), 'the motion reset is scoped to agy elements')
+  const forced = css.match(/@media \(forced-colors:active\)\{([\s\S]*?)\n\}/)?.[1] ?? ''
+  assert.ok(forced.length > 0, 'a forced-colors block exists')
+  assert.ok(forced.includes('Highlight'), 'selected/live states use a system highlight')
+  assert.ok(forced.includes('CanvasText'), 'borders keep a system colour')
+  assert.match(forced, /\.agy-chip-on/)
+  assert.match(forced, /\.agy-tool-verdict/)
+  // The pulse animation is still defined, only for live indicators; the
+  // reduced-motion block above turns it off.
+  assert.match(css, /@keyframes agy-pulse/)
+})
+
+// --- UI-03: field-level save feedback, debounce, validation, rollback -------
+
+test('UI-03: typing is debounced into one write, and out-of-range values are flagged locally without a request', async () => {
+  const timers = []
+  let nextId = 1
+  const fakeWindow = {
+    setTimeout: (fn, ms) => {
+      const id = nextId++
+      timers.push({ id, fn, ms, cleared: false })
+      return id
+    },
+    clearTimeout: (id) => {
+      const timer = timers.find(t => t.id === id)
+      if (timer !== undefined) timer.cleared = true
+    },
+  }
+  const runTimers = () => {
+    for (const timer of timers.splice(0)) {
+      if (!timer.cleared) timer.fn()
+    }
+  }
+  const writes = []
+  const state = { defaultMaxChildren: 2 }
+  const form = {
+    getSnapshot: () => ({ value: state, writable: true }),
+    subscribe: () => () => {},
+    set: async (field, value) => { writes.push([field, value]); state[field] = value },
+  }
+  await withFetchStub(jsonFetch({}), async () => {
+    const { shim, render } = mountSettings({ form, windowExtras: fakeWindow })
+    try {
+      await flush()
+      let view = collectTree(render())
+      const children = () => view.inputs.find(n => n.props?.id === 'agy-default-children')
+
+      // Typing 1 then 12 arms one debounce and writes only the final value.
+      children().props.onChange({ target: { value: '1' } })
+      view = collectTree(render())
+      children().props.onChange({ target: { value: '12' } })
+      view = collectTree(render())
+      assert.deepEqual(writes, [], 'no write while typing')
+      assert.ok(timers.some(t => t.ms === 450 && !t.cleared), 'a debounce timer is armed')
+      runTimers()
+      await flush()
+      assert.deepEqual(writes, [['defaultMaxChildren', 12]], 'one write for the final value')
+      view = collectTree(render())
+      assert.equal(children().props.value, '12')
+
+      // Out of range is flagged locally and never sent.
+      children().props.onChange({ target: { value: '99' } })
+      view = collectTree(render())
+      assert.equal(children().props['aria-invalid'], 'true')
+      assert.ok(view.texts.some(t => t.includes('numberRangeHint')), 'the local range hint renders')
+      runTimers()
+      await flush()
+      assert.deepEqual(writes, [['defaultMaxChildren', 12]], 'no request for an out-of-range value')
+
+      // Blur reverts the invalid draft to the value in effect.
+      children().props.onBlur()
+      view = collectTree(render())
+      assert.equal(children().props.value, '12')
+      assert.equal(children().props['aria-invalid'], undefined)
+      assert.deepEqual(writes, [['defaultMaxChildren', 12]])
+    } finally {
+      shim.unmountAll()
+    }
+  })
+})
+
+test('UI-03: a failed write rolls the field back in place while another field keeps its own status', async () => {
+  const state = { defaultMaxChildren: 2, defaultMaxDepth: 1 }
+  const writes = []
+  const form = {
+    getSnapshot: () => ({ value: state, writable: true }),
+    subscribe: () => () => {},
+    set: async (field, value) => {
+      writes.push([field, value])
+      if (field === 'defaultMaxChildren') throw new Error('disk full')
+      state[field] = value
+    },
+  }
+  await withFetchStub(jsonFetch({}), async () => {
+    const { shim, render } = mountSettings({ form })
+    try {
+      let view = collectTree(render())
+      const input = id => view.inputs.find(n => n.props?.id === id)
+      input('agy-default-children').props.onChange({ target: { value: '5' } })
+      view = collectTree(render())
+      input('agy-default-children').props.onBlur()
+      input('agy-default-depth').props.onChange({ target: { value: '3' } })
+      view = collectTree(render())
+      input('agy-default-depth').props.onBlur()
+      await flush()
+      view = collectTree(render())
+      assert.deepEqual(writes, [['defaultMaxChildren', 5], ['defaultMaxDepth', 3]])
+      assert.equal(input('agy-default-children').props.value, '2', 'the failed field rolls back to the value in effect')
+      assert.equal(input('agy-default-depth').props.value, '3')
+      const statusTexts = view.statuses.map(textOf)
+      // The failure is shown with its reason; the group header aggregates the
+      // same state. The untouched field keeps its own success note.
+      assert.ok(statusTexts.some(t => t.includes('saveFailed') && t.includes('disk full')), 'the failure is shown with its reason')
+      assert.equal(statusTexts.filter(t => t.includes('saved') && !t.includes('saveFailed')).length, 1, 'the other field shows its own success')
+    } finally {
+      shim.unmountAll()
+    }
+  })
+})
+
+test('UI-03: overlapping writes to one field keep the newest status (last write wins)', async () => {
+  let rejectFirst
+  const state = { softCallLimit: 0 }
+  const form = {
+    getSnapshot: () => ({ value: state, writable: true }),
+    subscribe: () => () => {},
+    set: (field, value) => {
+      if (value === 1) return new Promise((_resolve, reject) => { rejectFirst = reject })
+      state[field] = value
+      return Promise.resolve()
+    },
+  }
+  await withFetchStub(jsonFetch({}), async () => {
+    const { shim, render } = mountSettings({ form, storage: allGroupsOpen() })
+    try {
+      let view = collectTree(render())
+      const field = () => view.inputs.find(n => n.props?.id === 'agy-policy-softCallLimit')
+      field().props.onChange({ target: { value: '1' } })
+      view = collectTree(render())
+      field().props.onBlur()
+      view = collectTree(render())
+      assert.ok(view.statuses.some(t => textOf(t) === 'saving'), 'the first write shows saving')
+
+      field().props.onChange({ target: { value: '2' } })
+      view = collectTree(render())
+      field().props.onBlur()
+      await flush()
+      view = collectTree(render())
+      assert.equal(field().props.value, '2')
+      assert.ok(view.statuses.some(t => textOf(t).includes('saved')))
+      assert.equal(view.statuses.some(t => textOf(t).includes('saveFailed')), false)
+
+      // The older write fails afterwards: it must not overwrite the newer status.
+      rejectFirst(new Error('stale failure'))
+      await flush()
+      view = collectTree(render())
+      assert.equal(view.statuses.some(t => textOf(t).includes('saveFailed') || textOf(t).includes('stale failure')), false, 'a stale failure is ignored')
+      assert.equal(field().props.value, '2')
+      assert.ok(view.statuses.some(t => textOf(t).includes('saved')), 'the newest success remains')
+    } finally {
+      shim.unmountAll()
+    }
+  })
+})
+
+// --- UI-04: usage grid and doctor checklist ---------------------------------
+
+const DOCTOR_CAPABILITIES_16 = {
+  sandbox: true, settings: true, server: true, agent: true, streamJsonInput: true, usage: true, conversations: true,
+}
+const DOCTOR_CAPABILITIES_15 = {
+  sandbox: false, settings: false, server: false, agent: false, streamJsonInput: false, usage: false, conversations: false,
+}
+const DOCTOR_SAFETY = {
+  readOnlyMode: true, sandbox: false, turbo: true, permissionDeny: false, sharedServer: false, customReadOnlyAgent: false,
+}
+function doctorReport15() {
+  return {
+    ok: true,
+    executable: { configured: 'agy', resolved: '/usr/local/bin/agy', ok: true },
+    version: '1.5.0',
+    flags: { streamJson: true },
+    auth: { status: 'ok', modelCount: 4 },
+    capabilities: { ...DOCTOR_CAPABILITIES_15 },
+    server: { supported: false, active: false, status: 'unsupported' },
+    safety: { ...DOCTOR_SAFETY },
+  }
+}
+function doctorReport16() {
+  return {
+    ...doctorReport15(),
+    version: '1.6.4',
+    auth: { status: 'ok', modelCount: 23 },
+    capabilities: { ...DOCTOR_CAPABILITIES_16 },
+    server: { supported: true, active: true, status: 'active', message: 'Status: active' },
+  }
+}
+
+test('UI-04: doctorSections renders agy 1.5 and 1.6.4 reports as grouped checklists with advice', () => {
+  const { definition, seedRequire } = loadBundle()
+  const bundle = definition.factory(seedRequire, { get: () => undefined })
+  const { doctorSections, doctorLines } = bundle.internals
+
+  const g15 = doctorSections(doctorReport15(), key => key)
+  assert.deepEqual(g15.map(g => g.id), ['version', 'auth', 'models', 'capabilities', 'safety'])
+  const cap15 = g15.find(g => g.id === 'capabilities')
+  const caps15 = cap15.items.filter(i => i.id.startsWith('cap-'))
+  assert.equal(caps15.length, 7)
+  assert.ok(caps15.every(i => i.status === 'warn' && i.advice === 'doctorAdviceCapability'), 'agy 1.5 capabilities are flagged with advice')
+  assert.equal(cap15.items.find(i => i.id === 'server').status, 'warn')
+  assert.equal(cap15.items.find(i => i.id === 'server').advice, 'doctorAdviceServer')
+  const safety15 = g15.find(g => g.id === 'safety')
+  assert.equal(safety15.items.find(i => i.id === 'safety-readOnlyMode').status, 'ok')
+  assert.equal(safety15.items.find(i => i.id === 'safety-turbo').status, 'warn')
+  assert.equal(safety15.items.find(i => i.id === 'safety-turbo').advice, 'doctorAdviceTurbo')
+  assert.equal(g15.find(g => g.id === 'models').items[0].status, 'ok')
+
+  const g16 = doctorSections(doctorReport16(), key => key)
+  const cap16 = g16.find(g => g.id === 'capabilities')
+  const caps16 = cap16.items.filter(i => i.id.startsWith('cap-'))
+  assert.ok(caps16.every(i => i.status === 'ok' && i.advice === undefined), 'agy 1.6.4 capabilities are ok without advice')
+  assert.equal(cap16.items.find(i => i.id === 'server').status, 'ok')
+  assert.match(cap16.items.find(i => i.id === 'server').detail, /Status: active/)
+  assert.equal(g16.find(g => g.id === 'models').items[0].detail, '23')
+
+  // Signed-out auth is a failure with the login advice; the model catalog warns.
+  const signedOut = doctorSections({ ...doctorReport16(), auth: { status: 'signed-out', hint: 'Run agy once in a terminal and finish the Google sign-in.' } }, key => key)
+  const authItem = signedOut.find(g => g.id === 'auth').items[0]
+  assert.equal(authItem.status, 'fail')
+  assert.match(authItem.advice, /Run agy once/)
+  // An older report without any structured field yields no groups, so the
+  // renderer falls back to the text lines; it never throws on missing fields.
+  assert.deepEqual(doctorSections({ ok: true, flags: { streamJson: true } }, key => key), [])
+  assert.deepEqual(doctorSections({}, key => key), [])
+  assert.deepEqual(doctorSections(undefined, key => key), [])
+  assert.ok(doctorLines({ ok: true, version: '1.5.0' }, key => key).length > 0)
+})
+
+test('UI-04: the plugin page renders the doctor checklist, copies the raw report, and falls back to text for old reports', async () => {
+  let report = doctorReport15()
+  const posts = []
+  const copied = []
+  const form = {
+    getSnapshot: () => ({ value: { planModel: 'p', softCallLimit: 2, softTokenLimit: 150 }, writable: true }),
+    subscribe: () => () => {},
+    set: async () => {},
+  }
+  const stats = {
+    today: { calls: 5, input: 100, output: 50, thinking: 50, cached: 20, cacheHitPct: 40 },
+    week: { calls: 6, input: 300, output: 80, thinking: 90, cached: 60, cacheHitPct: 30 },
+  }
+  const originalNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { clipboard: { writeText: async (text) => { copied.push(text) } } } })
+  try {
+    await withFetchStub(async (url, options = {}) => {
+      posts.push({ url: String(url), method: options.method ?? 'GET' })
+      const payload = String(url).includes('/doctor') ? report : { ok: true, stats }
+      return { ok: true, status: 200, headers: { get: () => 'application/json' }, json: async () => payload }
+    }, async () => {
+      const { shim, render } = mountSettings({ form, storage: allGroupsOpen() })
+      try {
+        let view = collectTree(render())
+        await flush()
+        view = collectTree(render())
+        // Rendering the page never runs the doctor; only the click does.
+        assert.equal(posts.filter(p => p.url.includes('/doctor')).length, 0, 'the check never runs in the background')
+
+        // Usage grid: two columns and the over-limit metrics turn amber.
+        assert.equal(view.metrics.length, 10, 'two buckets × five metrics')
+        const metric = (name, bucket) => view.metrics.find(m => m.metric === name && m.bucket === bucket)
+        assert.equal(metric('calls', 'today').node.props['data-over'], 'true', 'calls over the soft call limit')
+        assert.equal(metric('input', 'today').node.props['data-over'], 'true', 'tokens over the soft token limit')
+        assert.equal(metric('output', 'today').node.props['data-over'], 'true')
+        assert.equal(metric('thinking', 'today').node.props['data-over'], 'true')
+        assert.equal(metric('cache', 'today').node.props['data-over'], 'false', 'the cache hit rate is not a budget')
+        assert.equal(metric('cache', 'today').node.props['data-over'], 'false')
+        assert.match(textOf(metric('cache', 'week').node), /30%/)
+        assert.ok(view.texts.some(t => t.includes('costGuardWarn')), 'the soft budget warning shows')
+
+        // Manual run: the checklist renders with per-item statuses and advice.
+        const findButton = label => view.buttons.find(b => b.props.type === 'button' && Array.isArray(b.children) && b.children.includes(label))
+        findButton('doctorRun').props.onClick()
+        await flush()
+        view = collectTree(render())
+        assert.equal(posts.filter(p => p.url.includes('/doctor')).length, 1)
+        assert.ok(view.doctorItems.length >= 10, 'the grouped checklist renders its items')
+        assert.ok(view.doctorItems.some(item => item.props['data-status'] === 'warn'), 'agy 1.5 shows warnings')
+        assert.ok(view.doctorItems.some(item => item.props['data-status'] === 'ok'))
+        assert.ok(view.texts.some(t => t.includes('doctorAdviceCapability')), 'a warning carries its advice')
+        assert.ok(view.texts.some(t => t.includes('doctorGroupVersion')))
+        assert.ok(view.texts.some(t => t.includes('doctorGroupSafety')))
+
+        // Copy raw report copies the untouched JSON.
+        findButton('doctorCopyRaw').props.onClick()
+        await flush(2)
+        assert.equal(copied.length, 1)
+        assert.deepEqual(JSON.parse(copied[0]), report)
+
+        // An old report with no structured fields falls back to the text lines.
+        report = { ok: true, flags: { streamJson: true } }
+        view = collectTree(render())
+        findButton('doctorRun').props.onClick()
+        await flush()
+        view = collectTree(render())
+        assert.equal(view.doctorItems.length, 0)
+        assert.ok(view.classes.some(c => c.includes('agy-tool-pre')), 'falls back to the text <pre>')
+        assert.ok(view.texts.some(t => t.includes('auth: unknown')), 'the fallback shows the doctorLines text')
+        assert.equal(posts.filter(p => p.url.includes('/doctor')).length, 2, 'only the two manual clicks called the doctor')
+      } finally {
+        shim.unmountAll()
+      }
+    })
+  } finally {
+    if (originalNavigator === undefined) delete globalThis.navigator
+    else Object.defineProperty(globalThis, 'navigator', originalNavigator)
+  }
 })
