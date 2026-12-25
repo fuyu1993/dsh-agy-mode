@@ -101,18 +101,6 @@ function makeCtxWithSidebar({ registered, tabs, services = {}, dicts = undefined
   }
 }
 
-/** Mount the orchestration tab preview with a stateful hooks shim. */
-function mountPanel({ snapshot, options = {}, services = {}, storage, dicts, locale = 'zh' }) {
-  const registered = []
-  const tabs = []
-  const extraWindow = {}
-  if (storage !== undefined) extraWindow.localStorage = storage
-  const { definition, shim } = loadBundleWithHooks(extraWindow)
-  const ctx = makeCtxWithSidebar({ registered, tabs, services, dicts, locale })
-  const bundle = definition.factory(shim.react ? (s => s === 'react' ? shim.react : (s === 'react-dom' ? { createPortal: c => c } : {})) : undefined, ctx)
-  return { bundle, ctx, registered, tabs, shim }
-}
-
 function panelHarness({ snapshot, options = {}, services = {}, storage, dicts, locale = 'zh' }) {
   const registered = []
   const tabs = []
@@ -130,9 +118,11 @@ function panelHarness({ snapshot, options = {}, services = {}, storage, dicts, l
   bundle.apply(ctx)
   const body = registered.find(entry => entry.name === 'sidebar.right.pane.tab')
   assert.ok(body, 'the orchestration tab must register')
-  const render = () => {
+  let currentSnapshot = snapshot
+  const render = (nextSnapshot) => {
+    if (nextSnapshot !== undefined) currentSnapshot = nextSnapshot
     loaded.shim.begin()
-    return body.component.preview(snapshot, options)
+    return body.component.preview(currentSnapshot, options)
   }
   return { bundle, ctx, registered, tabs, shim: loaded.shim, body, render }
 }
@@ -269,6 +259,16 @@ test('UI-05: long call and step lists show the recent entries plus always-visibl
     view = collect(render())
     assert.equal(nodesWithClass(view, 'agy-orch-step').length, 200)
     assert.ok(buttonWithText(collect(view.nodes.find(n => n.props['data-sec'] === 'steps')), 'orchShowLess'), 'expanded lists offer a collapse control')
+
+    // A new turn replaces the step list: no no-op "show less" control remains
+    // and the expanded switches reset (review round 1).
+    view = collect(render({ ...snapshot, turn: 2, steps: steps.slice(0, 3) }))
+    view = collect(render())
+    const nextSteps = view.nodes.find(n => n.props['data-sec'] === 'steps')
+    assert.equal(nodesWithClass(view, 'agy-orch-step').length, 3)
+    assert.equal(buttonWithText(collect(nextSteps), 'orchShowAll'), undefined)
+    assert.equal(buttonWithText(collect(nextSteps), 'orchShowLess'), undefined)
+    assert.equal(nodesWithClass(view, 'agy-orch-call').length, 10, 'the call list collapses back to its recent window on a new turn')
   } finally {
     shim.unmountAll()
   }
@@ -446,6 +446,32 @@ test('UI-06: accepting a stalled gate uses the danger variant, needs a reason an
   } finally {
     shim.unmountAll()
   }
+  // Switching to another stalled session must not carry the old reason or an
+  // armed confirmation into the new task (review round 1 minor).
+  const switched = []
+  const carried = panelHarness({
+    snapshot,
+    options: { onAction: (action, extra) => switched.push([action, extra]) },
+  })
+  try {
+    let view = collect(carried.render())
+    const reason = () => view.inputs.find(n => hasClass(n, 'agy-orch-reason'))
+    const accept = () => view.buttons.find(b => hasClass(b, 'agy-orch-control-danger'))
+    reason().props.onChange({ target: { value: 'ship it' } })
+    view = collect(carried.render())
+    accept().props.onClick()
+    view = collect(carried.render())
+    assert.match(textOf(accept()), /orchAcceptConfirm/)
+    // Same shape, a different session id.
+    view = collect(carried.render({ ...snapshot, sessionId: 'session-other' }))
+    view = collect(carried.render())
+    assert.equal(reason().props.value, '', 'the reason does not carry into another session')
+    assert.equal(accept().props.disabled, true, 'the new session starts without an armed confirmation')
+    assert.match(textOf(accept()), /orchAcceptStalled/)
+    assert.equal(switched.length, 0)
+  } finally {
+    carried.shim.unmountAll()
+  }
   // Busy and failure feedback stays next to the controls.
   const busy = panelHarness({ snapshot, options: { onAction: () => {}, actionBusy: true, actionError: 'network down' } })
   try {
@@ -481,12 +507,15 @@ function reviewSnapshot() {
 
 test('UI-07: findings are grouped by severity with counts, and the evolution filter is local only', () => {
   const snapshot = reviewSnapshot()
-  const { shim, render } = panelHarness({ snapshot, options: { reviewIndex: 1 } })
+  const { shim, render } = panelHarness({ snapshot })
   let fetches = 0
   const prevFetch = globalThis.fetch
   globalThis.fetch = async () => { fetches += 1; throw new Error('no request expected') }
   try {
     let view = collect(render())
+    // Select the 24-finding round (round 2) via its timeline chip.
+    view.buttons.find(b => hasClass(b, 'agy-orch-timeline-chip') && String(b.props.title ?? '').includes('still broken')).props.onClick()
+    view = collect(render())
     const reviewView = () => collect(render()).nodes.find(n => hasClass(n, 'agy-orch-review'))
     // Active findings only: the resolved block below the groups also uses FindingRow.
     const reviewFindings = () => nodesWithClass(collect(reviewView()), 'agy-orch-finding-group')
@@ -523,6 +552,23 @@ test('UI-07: findings are grouped by severity with counts, and the evolution fil
     assert.equal(fetches, 0, 'filtering never issues a request')
     // Switching rounds keeps the same local rendering path (no requests are made).
     assert.match(textOf(view.nodes.find(n => hasClass(n, 'agy-orch-review'))), /orchResolved \(1\)/)
+
+    // Review round 1: filter round 2 by "new", then jump to round 1 which has no
+    // evolution tags. The filter must not hide round 1's findings behind a
+    // filter bar that is not rendered (review round 1 major).
+    chip('new').props.onClick()
+    view = collect(render())
+    assert.equal(reviewFindings(), 11)
+    const roundOneChip = () => collect(render()).buttons.find(b => hasClass(b, 'agy-orch-timeline-chip') && b.props['data-verdict'] === 'fail')
+    roundOneChip().props.onClick()
+    view = collect(render())
+    view = collect(render())
+    const roundOne = view.nodes.find(n => hasClass(n, 'agy-orch-review'))
+    const roundOneText = textOf(roundOne)
+    assert.match(roundOneText, /old one/, 'round 1 findings stay visible after switching from a filtered round 2')
+    assert.equal(roundOneText.includes('orchNoMatchingFindings'), false, 'no empty-filter trap')
+    assert.equal(collect(roundOne).buttons.some(b => hasClass(b, 'agy-orch-filter-chip')), false, 'round 1 has no evolution filter bar')
+    assert.equal(fetches, 0, 'switching rounds issues no request')
   } finally {
     if (prevFetch === undefined) delete globalThis.fetch
     else globalThis.fetch = prevFetch
@@ -601,6 +647,7 @@ test('UI-07: review rounds render as a verdict-coloured timeline and switching r
     assert.deepEqual(chips().map(c => c.props['data-verdict']), ['fail', 'fail', 'notes'])
     assert.deepEqual(chips().map(c => c.props['data-active']), ['false', 'false', 'true'], 'the newest round is selected by default')
     assert.ok(chips().every(c => collect(c).nodes.some(n => hasClass(n, 'agy-orch-timeline-dot'))))
+    assert.deepEqual(chips().map(c => c.props['aria-pressed']), ['false', 'false', 'true'], 'the selected round is exposed to assistive tech')
     assert.match(textOf(chips()[2]), /orchReviewNotes/)
     // Click the first round: the displayed summary changes, no fetch is issued.
     let fetches = 0

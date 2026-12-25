@@ -4878,11 +4878,18 @@ window.__ModuleLoader__.load({
          * must never be able to make them on the user's behalf. Every button here
          * posts one action; the Host route calls the planner runtime directly.
          */
-        function GateControls({ gate, live, conversation, onAction, busy, error }) {
+        function GateControls({ gate, live, conversation, onAction, busy, error, sessionId }) {
           const [reason, setReason] = useState('')
           const [confirming, setConfirming] = useState(false)
           // Leaving the stalled state must never leave a stale confirmation armed.
           useEffect(() => { if (gate?.state !== 'stalled') setConfirming(false) }, [gate?.state])
+          // A reason and an armed confirmation belong to the task and the gate
+          // epoch they were typed for; never carry them into another session or
+          // a later change that reopened the gate (review round 1).
+          useEffect(() => {
+            setReason('')
+            setConfirming(false)
+          }, [sessionId, gate?.epoch])
           if (typeof onAction !== 'function') return null
           const running = live?.status === 'running'
           const stalled = gate?.state === 'stalled'
@@ -4969,10 +4976,14 @@ window.__ModuleLoader__.load({
          * filter and a verdict-coloured timeline of earlier rounds (UI-07).
          * Filtering and switching rounds are local state only — no requests.
          */
-        function ReviewSection({ history, selected, onSelect }) {
+        function ReviewSection({ history, selected, onSelect, sessionId }) {
           const [filter, setFilter] = useState('all')
           const list = Array.isArray(history) ? history : []
           const index = typeof selected === 'number' ? selected : list.length - 1
+          // A filter belongs to the round it was chosen in: switching rounds or
+          // sessions resets it, so an earlier round without evolution tags can
+          // never be hidden behind a filter bar that is not rendered (review round 1).
+          useEffect(() => { setFilter('all') }, [index, sessionId])
           const active = list[index]
           if (active === undefined || active === null) return null
           const findings = Array.isArray(active.findings) ? active.findings : []
@@ -4988,7 +4999,9 @@ window.__ModuleLoader__.load({
           const newCount = findings.filter(finding => finding?.evolution === 'new').length
           const persistedCount = findings.filter(finding => finding?.evolution === 'persisted').length
           const hasEvolution = newCount + persistedCount > 0
-          const activeFilter = filter === 'new' || filter === 'persisted' ? filter : 'all'
+          // Without evolution tags there is no filter bar to clear a stale
+          // selection, so the guard falls back to "all" as well.
+          const activeFilter = hasEvolution && (filter === 'new' || filter === 'persisted') ? filter : 'all'
           const visible = activeFilter === 'all' ? findings : findings.filter(finding => finding?.evolution === activeFilter)
           const groups = groupFindingsBySeverity(visible)
           const filters = [
@@ -5066,6 +5079,7 @@ window.__ModuleLoader__.load({
                       className: 'agy-orch-timeline-chip',
                       'data-active': trailIndex === index ? 'true' : 'false',
                       'data-verdict': verdict,
+                      'aria-pressed': trailIndex === index ? 'true' : 'false',
                       title: [formatReviewCycleLabel(entry, key => t(key)), entry?.summary].filter(Boolean).join(' '),
                       onClick: () => onSelect(trailIndex),
                     }, [
@@ -5291,6 +5305,12 @@ window.__ModuleLoader__.load({
             setShowAllCalls(false)
             setShowAllSteps(false)
           }, [snapshot?.sessionId])
+          // A new turn replaces the step list: drop an expanded view from the
+          // previous turn so no no-op "show less" control remains (review round 1).
+          useEffect(() => {
+            setShowAllCalls(false)
+            setShowAllSteps(false)
+          }, [snapshot?.turn])
           const index = clampReviewIndex(
             typeof reviewIndex === 'number' ? reviewIndex : selectedRound,
             history.length,
@@ -5330,6 +5350,7 @@ window.__ModuleLoader__.load({
           }))
           const visibleCalls = showAllCalls === true ? callItems : callItems.filter(item => item.recent || item.always)
           const hiddenCalls = calls.length - visibleCalls.length
+          const collapsibleCalls = callItems.some(item => !item.recent && !item.always)
           const stepItems = steps.map((step, stepIndex) => ({
             step,
             index: stepIndex,
@@ -5338,6 +5359,7 @@ window.__ModuleLoader__.load({
           }))
           const visibleSteps = showAllSteps === true ? stepItems : stepItems.filter(item => item.recent || item.always)
           const hiddenSteps = steps.length - visibleSteps.length
+          const collapsibleSteps = stepItems.some(item => !item.recent && !item.always)
           const costGuardLine = snapshot?.costGuard?.exceeded === true
             ? `${t('costGuardWarn')}: ${[
                 snapshot.costGuard.calls === undefined ? undefined : `${snapshot.costGuard.calls.used}/${snapshot.costGuard.calls.limit} calls`,
@@ -5413,6 +5435,7 @@ window.__ModuleLoader__.load({
                       onAction,
                       busy: actionBusy,
                       error: actionError,
+                      sessionId: snapshot.sessionId,
                     }),
                   ],
                 }),
@@ -5431,6 +5454,7 @@ window.__ModuleLoader__.load({
                       history,
                       selected: index,
                       onSelect: setSelectedRound,
+                      sessionId: snapshot.sessionId,
                     }),
                   ],
                 }),
@@ -5485,7 +5509,7 @@ window.__ModuleLoader__.load({
                           key: item.call?.id ?? `call${item.index}`,
                           call: item.call,
                         }))),
-                    hiddenCalls > 0 || showAllCalls === true
+                    collapsibleCalls
                       ? h('button', {
                           type: 'button',
                           className: 'agy-orch-showall',
@@ -5513,7 +5537,7 @@ window.__ModuleLoader__.load({
                           step: item.step,
                           now,
                         }))),
-                    hiddenSteps > 0 || showAllSteps === true
+                    collapsibleSteps
                       ? h('button', {
                           type: 'button',
                           className: 'agy-orch-showall',
