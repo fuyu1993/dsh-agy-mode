@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 
 import {
   MAX_CALLS,
+  MAX_GATE_DIRS,
   MAX_REVIEWS,
   createOrchestrationStore,
   normalizeFindings,
@@ -576,4 +577,140 @@ test('V1.1.1-FIX-06: snapshotGate reports stale, and recordReview keeps the stal
   assert.equal(store.getRecord('root-stale').reviews[0].verdict, 'stale')
   assert.equal(store.getRecord('root-stale').reviews[0].stale, true)
   assert.equal(store.getRecord('root-stale').reviews[1].verdict, 'fail')
+})
+
+test('UI-06: snapshotGate lists per-directory state, sorted worst-first', () => {
+  const gate = {
+    dirtyCwds: new Map([
+      ['/repo/b', { epoch: 3, reason: 'edit' }],
+      // `/repo/c` is also dirty, so its unresolved findings exercise fail > dirty.
+      ['/repo/c', { epoch: 4, reason: 'edit' }],
+      ['/repo/e', { epoch: 5, reason: 'shell' }],
+    ]),
+    dirs: new Map([
+      ['/repo/a', { epoch: 1, unresolved: undefined, rounds: 0, cycle: 1, stale: false }],
+      ['/repo/b', { epoch: 3, unresolved: [], rounds: 3, cycle: 2, stale: false }],
+      ['/repo/c', {
+        epoch: 4,
+        rounds: 2,
+        cycle: 1,
+        stale: false,
+        unresolved: [
+          { severity: 'blocker', problem: 'secret finding text' },
+          { severity: 'major', problem: 'another secret' },
+        ],
+      }],
+      ['/repo/d', {
+        epoch: 2,
+        rounds: 1,
+        cycle: 1,
+        stale: true,
+        unresolved: [{ severity: 'major', problem: 'stale secret' }],
+      }],
+    ]),
+    epoch: 5,
+    rounds: 3,
+    stalled: false,
+    reviews: 0,
+  }
+  const summary = snapshotGate(gate, { maxRounds: 3 })
+  assert.deepEqual(summary.dirs, [
+    { dir: '/repo/c', state: 'fail', rounds: 2, unresolved: 2 },
+    { dir: '/repo/d', state: 'stale', rounds: 1, unresolved: 1 },
+    { dir: '/repo/b', state: 'dirty', rounds: 3, unresolved: 0 },
+    { dir: '/repo/e', state: 'dirty', rounds: 0, unresolved: 0 },
+    { dir: '/repo/a', state: 'clean', rounds: 0, unresolved: 0 },
+  ])
+  // Findings text stays out of the directory rows; only counts travel.
+  const serialized = JSON.stringify(summary.dirs)
+  assert.equal(serialized.includes('secret finding text'), false)
+  assert.equal(serialized.includes('another secret'), false)
+  assert.equal(serialized.includes('stale secret'), false)
+  // JSON round-trip: plain objects and arrays only, no Map/Set.
+  const roundTrip = JSON.parse(serialized)
+  assert.deepEqual(roundTrip, summary.dirs)
+  assert.deepEqual(Object.keys(roundTrip[0]).sort(), ['dir', 'rounds', 'state', 'unresolved'])
+
+  // A legacy/hand-built gate without a dirs Map, or with an empty one, gains no field.
+  const legacy = snapshotGate({
+    dirtyCwds: new Map([['/repo', { epoch: 1 }]]),
+    epoch: 1,
+    rounds: 0,
+    stalled: false,
+    reviews: 0,
+  })
+  assert.equal('dirs' in legacy, false)
+  assert.equal('dirs' in snapshotGate({ ...gate, dirs: new Map() }), false)
+})
+
+test('UI-06: snapshotGate caps directory rows after sorting them worst-first', () => {
+  const dirs = new Map()
+  for (let index = 0; index < 34; index += 1) {
+    dirs.set(`/clean/${String(index).padStart(2, '0')}`, { rounds: 0, stale: false })
+  }
+  dirs.set('/fail/z', { rounds: 2, unresolved: [{ severity: 'major', problem: 'x' }] })
+  dirs.set('/fail/a', { rounds: 1, unresolved: [{ severity: 'blocker', problem: 'x' }] })
+  dirs.set('/stale/a', { rounds: 1, stale: true, unresolved: [{ severity: 'major', problem: 'x' }] })
+  dirs.set('/dirty/a', { rounds: 1, stale: false })
+  const dirtyCwds = new Map([
+    ['/dirty/a', { epoch: 1 }],
+    ['/dirty/only', { epoch: 2 }],
+  ])
+  const summary = snapshotGate({ dirs, dirtyCwds, epoch: 2, rounds: 2, stalled: false, reviews: 0 })
+  assert.equal(MAX_GATE_DIRS, 32)
+  assert.equal(summary.dirs.length, MAX_GATE_DIRS)
+  assert.deepEqual(summary.dirs.slice(0, 6), [
+    { dir: '/fail/a', state: 'fail', rounds: 1, unresolved: 1 },
+    { dir: '/fail/z', state: 'fail', rounds: 2, unresolved: 1 },
+    { dir: '/stale/a', state: 'stale', rounds: 1, unresolved: 1 },
+    { dir: '/dirty/a', state: 'dirty', rounds: 1, unresolved: 0 },
+    { dir: '/dirty/only', state: 'dirty', rounds: 0, unresolved: 0 },
+    { dir: '/clean/00', state: 'clean', rounds: 0, unresolved: 0 },
+  ])
+  // 39 rows sorted worst-first; the 32-row cap keeps the prefix and drops /clean/27+.
+  assert.equal(summary.dirs.at(-1).dir, '/clean/26')
+  assert.equal(summary.dirs.some(row => row.dir === '/clean/27'), false)
+})
+
+test('UI-06: snapshotGate sanitizes directory rounds and tolerates sparse state', () => {
+  const summary = snapshotGate({
+    dirtyCwds: new Map(),
+    dirs: new Map([
+      ['/a', { rounds: 2.9 }],
+      ['/b', { rounds: -3 }],
+      ['/c', { rounds: Number.NaN }],
+      ['/d', { rounds: '4' }],
+      ['/e', null],
+      ['', { rounds: 9 }],
+    ]),
+    epoch: 1,
+    rounds: 0,
+    stalled: false,
+    reviews: 0,
+  })
+  assert.deepEqual(summary.dirs, [
+    { dir: '/a', state: 'clean', rounds: 2, unresolved: 0 },
+    { dir: '/b', state: 'clean', rounds: 0, unresolved: 0 },
+    { dir: '/c', state: 'clean', rounds: 0, unresolved: 0 },
+    { dir: '/d', state: 'clean', rounds: 0, unresolved: 0 },
+    { dir: '/e', state: 'clean', rounds: 0, unresolved: 0 },
+  ])
+})
+
+test('UI-06: a migrated legacy gate keeps its aggregate state without a synthetic directory row', () => {
+  // A pre-directory document has only task-level state; reviveGate folds it into
+  // an internal "(task)" bucket so the gate survives a restart. That bucket is
+  // not a checkout and must not appear in the panel's directory list.
+  const revived = reviveGate({
+    unresolved: [{ severity: 'major', problem: 'legacy blocker' }],
+    rounds: 2,
+    dirtyCwds: [],
+    epoch: 3,
+  })
+  assert.ok(revived.dirs instanceof Map && revived.dirs.size > 0)
+  const summary = snapshotGate(revived, { maxRounds: 3, requireReview: true })
+  assert.equal(summary.state, 'fail')
+  assert.equal(summary.rounds, 2)
+  assert.equal(summary.unresolved.length, 1)
+  assert.equal('dirs' in summary, false, 'the synthetic legacy bucket is not exposed as a directory row')
 })

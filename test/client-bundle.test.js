@@ -4352,3 +4352,659 @@ test('UI-04: the plugin page renders the doctor checklist, copies the raw report
     else Object.defineProperty(globalThis, 'navigator', originalNavigator)
   }
 })
+
+// --- UI-08 / UI-09: tool card compactness, classified errors and unified states ---
+
+/** Bundle with stateful hooks plus real zh/en dictionaries for the UI-08/09 tests. */
+function loadV121Client(locale = 'en', windowExtras = {}) {
+  const { definition, customRequire, shim, react } = loadBundleWithHooks({ window: windowExtras })
+  const dictionaries = {}
+  const registered = []
+  const ctx = {
+    effect(fn) { fn(); return () => {} },
+    inject: (services, fn) => { if (services.includes('commandUi')) fn({ get: () => undefined, effect: f => f() }) },
+    get(name) {
+      if (name === 'sidebarRightTabs') return { register: () => () => {} }
+      if (name === 'sidebarRight') return { openTab() {}, openTabIn() {} }
+      return undefined
+    },
+    locale: {
+      register: (_ns, value) => { Object.assign(dictionaries, value) },
+      bind: () => (key => dictionaries[locale]?.[key] ?? key),
+    },
+    configForms: { get: () => ({ getSnapshot: () => ({}), subscribe: () => () => {} }) },
+    slots: { inject: (_n, fn) => fn(), register: (config, component) => { registered.push({ ...config, component }); return () => {} } },
+  }
+  const bundle = definition.factory(customRequire, ctx)
+  bundle.apply(ctx)
+  return { bundle, dictionaries, registered, shim, react }
+}
+
+/** Render one registered tool view (slot wrapper, then AgyToolView with a stateful hooks cursor). */
+function renderToolViewV121(harness, key, props) {
+  const entry = harness.registered.find(item => item.name === 'tool.call.toolview' && item.key === key)
+  assert.ok(entry, `the ${key} tool view must be registered`)
+  const element = entry.component(props)
+  harness.shim.begin()
+  return element.type({ ...element.props })
+}
+
+/** Render the orchestration tab body; the hooks cursor resets before OrchestrationPage runs. */
+function renderPanelV121(harness, props) {
+  const Body = harness.registered.find(item => item.name === 'sidebar.right.pane.tab')?.component
+  assert.ok(Body, 'the panel body must be registered')
+  const element = Body({ visible: true, tab: {}, ...props })
+  harness.shim.begin()
+  return element.type({ ...element.props })
+}
+
+/** Walk a hook-free element tree (StatusView and host nodes only) and visit host nodes. */
+function walkV121HostNodes(node, visit) {
+  if (node === null || node === undefined || typeof node !== 'object') return
+  if (Array.isArray(node)) { node.forEach(child => walkV121HostNodes(child, visit)); return }
+  if (typeof node.type === 'function') { walkV121HostNodes(node.type({ ...node.props }), visit); return }
+  if (typeof node.type === 'symbol') { walkV121HostNodes(node.children, visit); return }
+  if (typeof node.type === 'string') visit(node)
+  walkV121HostNodes(node.children, visit)
+}
+
+/** The single agy-orch-status root of a rendered status tree. */
+function statusRootV121(tree) {
+  let found
+  walkV121HostNodes(tree, (node) => {
+    if (found === undefined && String(node.props?.className ?? '').split(' ').includes('agy-orch-status')) found = node
+  })
+  return found
+}
+
+function buttonsV121(tree) {
+  const buttons = []
+  walkV121HostNodes(tree, (node) => { if (node.type === 'button') buttons.push(node) })
+  return buttons
+}
+
+test('UI-08: classifyToolError mirrors the server advice order and localizes every category', () => {
+  const { definition, seedRequire } = loadBundle()
+  const bundle = definition.factory(seedRequire, { get: () => undefined })
+  const { classifyToolError } = bundle.internals
+  assert.equal(typeof classifyToolError, 'function')
+
+  const samples = [
+    ['workspace', 'Gemini Enterprise policy: this model is disabled by your administrator.'],
+    ['workspace', 'Your Google Workspace AI credits are exhausted for this project.'],
+    ['account', 'Your account has been suspended for a Terms of Service violation.'],
+    ['account', 'This account is under review.'],
+    ['auth', 'Error: not logged into Antigravity. Run agy to sign in.'],
+    ['auth', 'Request failed: unauthenticated'],
+    ['rate-limit', 'HTTP 429 Too Many Requests'],
+    ['rate-limit', 'Status: RESOURCE_EXHAUSTED'],
+    ['entitlement', 'No entitlement for this account; permission denied.'],
+    ['entitlement', 'HTTP 403 Forbidden: model not available for your plan'],
+    ['generic', 'agy exited with code 1'],
+  ]
+  const byCategory = new Map()
+  for (const [category, text] of samples) {
+    const result = classifyToolError(text)
+    assert.equal(result.category, category, `${text} should classify as ${category}`)
+    assert.match(result.labelKey, /^toolError/)
+    assert.match(result.hintKey, /^toolError/)
+    assert.match(result.adviceKey, /^toolError/)
+    if (!byCategory.has(category)) byCategory.set(category, { text, keys: result })
+  }
+  // Workspace policy comes before the entitlement / 403 / limit wording it often
+  // carries; a Workspace mention does not hide an explicit ToS restriction.
+  assert.equal(classifyToolError('Google Workspace: 403 permission denied, AI credits limit reached').category, 'workspace')
+  assert.equal(classifyToolError('Google Workspace account suspended for violating the Terms of Service').category, 'account')
+  assert.equal(classifyToolError('rate limit exceeded: 429').category, 'rate-limit')
+  assert.equal(classifyToolError('').category, 'generic')
+
+  const { dictionaries } = loadV121Client('zh')
+  assert.ok(dictionaries.zh && dictionaries.en, 'both dictionaries must register')
+  assert.deepEqual(Object.keys(dictionaries.zh).sort(), Object.keys(dictionaries.en).sort(), 'zh and en dictionaries must stay aligned')
+  for (const [category, sample] of byCategory) {
+    for (const locale of ['zh', 'en']) {
+      const result = classifyToolError(sample.text, key => dictionaries[locale][key] ?? key)
+      assert.equal(result.category, category)
+      for (const field of ['label', 'hint', 'advice']) {
+        assert.ok(typeof result[field] === 'string' && result[field].length > 0, `${category}.${field} must be localized`)
+        assert.equal(result[field], dictionaries[locale][sample.keys[`${field}Key`]], `${category}.${field} uses its ${locale} key`)
+      }
+    }
+  }
+  assert.notEqual(
+    classifyToolError(samples[0][1], key => dictionaries.zh[key] ?? key).hint,
+    classifyToolError(samples[0][1], key => dictionaries.en[key] ?? key).hint,
+    'zh and en hints actually differ',
+  )
+})
+
+test('UI-08: toolResultMetrics only reports duration and tokens the settled block carries', () => {
+  const { definition, seedRequire } = loadBundle()
+  const bundle = definition.factory(seedRequire, { get: () => undefined })
+  const { toolResultMetrics } = bundle.internals
+  assert.equal(typeof toolResultMetrics, 'function')
+
+  // The real DSH ToolResultNode shape: result time minus call time.
+  assert.deepEqual(toolResultMetrics({ kind: 'tool-result', time: 39_000, callTime: 1_000 }), { durationMs: 38_000, tokens: undefined })
+  assert.deepEqual(toolResultMetrics({ kind: 'tool-result' }), { durationMs: undefined, tokens: undefined }, 'no timestamps means no duration')
+  assert.deepEqual(toolResultMetrics({ durationMs: 38_000, tokens: { input: 11_000, output: 1_000, cached: 5_000, thinking: 0 } }), { durationMs: 38_000, tokens: 12_000 }, 'cached reads are not added to the total')
+  assert.deepEqual(toolResultMetrics({ meta: { ms: 1_500, tokens: 400 } }), { durationMs: 1_500, tokens: 400 })
+  assert.deepEqual(toolResultMetrics({ result: { durationMs: 2_000, tokens: { input_tokens: 300, output_tokens: 200, thinking_tokens: 50 } } }), { durationMs: 2_000, tokens: 550 })
+  assert.deepEqual(toolResultMetrics({ tokens: 0 }), { durationMs: undefined, tokens: undefined })
+  assert.deepEqual(toolResultMetrics({ time: 5, callTime: 10 }), { durationMs: undefined, tokens: undefined }, 'a backwards interval is not invented')
+  assert.deepEqual(toolResultMetrics(null), { durationMs: undefined, tokens: undefined })
+
+  const { toolSeverityCounts } = bundle.internals
+  assert.deepEqual(toolSeverityCounts([
+    { severity: 'minor' }, { severity: 'blocker' }, { severity: 'major' }, { severity: 'blocker' }, { severity: 'nit' },
+  ]), [
+    { severity: 'blocker', count: 2 },
+    { severity: 'major', count: 1 },
+    { severity: 'minor', count: 1 },
+    { severity: 'nit', count: 1 },
+  ], 'severity counts are ordered and complete')
+  assert.deepEqual(toolSeverityCounts([]), [])
+})
+
+test('UI-08: a finished review header summarizes verdict, severity counts, duration and tokens', () => {
+  const harness = loadV121Client('en')
+  const reviewText = [
+    'agy review: FAIL — 4 findings remaining (round 1)',
+    'Still failing on edge cases.',
+    '- [blocker] Crash on boot (src/a.js:1)',
+    '- [blocker] Data loss (src/b.js:2)',
+    '- [major] Null dereference (src/c.js:3)',
+    '- [minor] Copy typo',
+    '',
+    'scope: diff · agy so far: 1 call(s)',
+  ].join('\n')
+  const render = (block, expanded = false) => renderToolViewV121(harness, 'agy_review', {
+    block,
+    useDisclosure: () => ({ expanded, toggle: () => {} }),
+  })
+
+  const timed = {
+    kind: 'tool-result',
+    isError: false,
+    callTime: 1_000,
+    time: 39_000,
+    call: { name: 'agy_review', argsRaw: JSON.stringify({ requirements: 'Check layout' }) },
+    content: [{ type: 'text', text: reviewText }],
+  }
+  const out = { classes: [], texts: [] }
+  renderTree(render(timed), out)
+  const headerText = out.texts.join(' ')
+  assert.ok(headerText.includes('FAIL'), 'the existing verdict chip wording stays')
+  assert.ok(headerText.includes('2 blocker') && headerText.includes('1 major') && headerText.includes('1 minor'), `severity counts render, got: ${headerText}`)
+  assert.equal(headerText.includes('0 nit'), false, 'zero severities are omitted')
+  assert.ok(headerText.includes('38s'), 'duration comes from time - callTime')
+  assert.equal(headerText.includes('tok'), false, 'no token total is invented when the block has none')
+  assert.ok(out.classes.some(name => name.split(' ').includes('agy-tool-verdict-fail')))
+  assert.ok(out.classes.some(name => name.split(' ').includes('agy-tool-summary')))
+
+  // Tokens are shown only when the settled block actually exposes them.
+  const withTokens = { ...timed, meta: { tokens: { input: 11_000, output: 1_000, cached: 4_000 } } }
+  const tokenOut = { classes: [], texts: [] }
+  renderTree(render(withTokens), tokenOut)
+  assert.ok(tokenOut.texts.join(' ').includes('12k tok'), `tokens render compactly, got: ${tokenOut.texts.join(' ')}`)
+
+  // pass / pass-with-notes / partial / stale keep their own chip classes and labels.
+  const verdictCases = [
+    ['agy review: PASS\nEverything is fine.', 'agy-tool-verdict-pass', 'PASS'],
+    ['agy review: PASS with notes\nMinor remark only.', 'agy-tool-verdict-notes', 'PASS · notes'],
+    ['agy review: PASS\nPARTIAL REVIEW — not signed off: omitted 1 file(s): src/app.js', 'agy-tool-verdict-stale', 'PARTIAL'],
+    ['agy review: STALE\nThe diff moved on.', 'agy-tool-verdict-stale', 'STALE'],
+  ]
+  for (const [text, expectedClass, expectedLabel] of verdictCases) {
+    const block = { kind: 'tool-result', isError: false, content: [{ type: 'text', text }] }
+    const caseOut = { classes: [], texts: [] }
+    renderTree(render(block), caseOut)
+    assert.ok(caseOut.classes.some(name => name.split(' ').includes(expectedClass)), `${expectedLabel} chip class`)
+    assert.ok(caseOut.texts.join(' ').includes(expectedLabel), `${expectedLabel} label`)
+  }
+
+  // A fact-less pass still shows its summary; a consult keeps model + prompt + facts.
+  const passOut = { classes: [], texts: [] }
+  renderTree(render({ kind: 'tool-result', isError: false, content: [{ type: 'text', text: 'agy review: PASS\nEverything is fine.' }] }), passOut)
+  assert.ok(passOut.texts.join(' ').includes('Everything is fine.'), 'a review with no counts or metrics falls back to its summary')
+  const consultOut = { classes: [], texts: [] }
+  renderTree(renderToolViewV121(harness, 'agy_consult', {
+    block: {
+      kind: 'tool-result',
+      isError: false,
+      durationMs: 2_000,
+      tokens: 500,
+      call: { name: 'agy_consult', argsRaw: JSON.stringify({ model: 'gemini-4-hydrogen', prompt: 'Where is main?' }) },
+      content: [{ type: 'text', text: 'It is in src/main.js.' }],
+    },
+    useDisclosure: () => ({ expanded: false, toggle: () => {} }),
+  }), consultOut)
+  const consultText = consultOut.texts.join(' ')
+  assert.ok(consultText.includes('Where is main?') && consultText.includes('2s') && consultText.includes('500 tok'), `consult summary stays concise, got: ${consultText}`)
+
+  // Chinese severity labels come from the same dictionaries.
+  const zh = loadV121Client('zh')
+  const zhOut = { classes: [], texts: [] }
+  renderTree(renderToolViewV121(zh, 'agy_review', { block: timed, useDisclosure: () => ({ expanded: false, toggle: () => {} }) }), zhOut)
+  const zhText = zhOut.texts.join(' ')
+  for (const expected of ['未通过', '2 阻塞', '1 严重', '1 次要', '38s']) {
+    assert.ok(zhText.includes(expected), `zh review summary includes ${expected}, got: ${zhText}`)
+  }
+  const zhTokens = { classes: [], texts: [] }
+  renderTree(renderToolViewV121(zh, 'agy_review', { block: withTokens, useDisclosure: () => ({ expanded: false, toggle: () => {} }) }), zhTokens)
+  assert.ok(zhTokens.texts.join(' ').includes('12k tok'))
+  assert.equal(zhText.includes('blocker'), false, 'zh header never leaks English severity names')
+})
+
+test('UI-08: a failed tool card leads with the classified hint and folds raw stderr behind a details toggle', () => {
+  const harness = loadV121Client('en')
+  const raw = 'Error: Antigravity CLI is not logged into Antigravity. Run agy --login.\nstack line 2'
+  const block = {
+    kind: 'tool-result',
+    isError: true,
+    call: { name: 'agy_review', argsRaw: JSON.stringify({ requirements: 'Review the fix' }) },
+    content: [{ type: 'text', text: raw }],
+  }
+  const make = (expanded) => renderToolViewV121(harness, 'agy_review', {
+    block,
+    useDisclosure: () => ({ expanded, toggle: () => {} }),
+  })
+
+  const collapsed = { classes: [], texts: [] }
+  renderTree(make(false), collapsed)
+  const headerText = collapsed.texts.join(' ')
+  assert.ok(headerText.includes('Not signed in'), `the header shows the short failure class, got: ${headerText}`)
+  assert.ok(headerText.includes('failed'), 'the verdict chip still says failed')
+  assert.equal(headerText.includes('stack line 2'), false, 'a collapsed error card shows no raw stderr')
+
+  const elements = []
+  const textsInOrder = []
+  const walk = (node) => {
+    if (node === null || node === undefined || node === false || node === true) return
+    if (Array.isArray(node)) { node.forEach(walk); return }
+    if (typeof node === 'string' || typeof node === 'number') { textsInOrder.push(String(node)); return }
+    if (typeof node !== 'object') return
+    if (typeof node.type === 'function') { walk(node.type({ ...node.props })); return }
+    if (typeof node.type === 'symbol') { walk(node.children); return }
+    elements.push(node)
+    walk(node.children)
+  }
+  walk(make(true))
+
+  const errorBox = elements.find(node => node.props?.className === 'agy-tool-error')
+  assert.ok(errorBox, 'the classified error block renders in the expanded body')
+  assert.equal(errorBox.props['data-category'], 'auth')
+  assert.ok(textOf(errorBox).includes(harness.dictionaries.en.toolErrorAuthHint))
+  assert.ok(textOf(errorBox).includes(harness.dictionaries.en.toolErrorAuthAdvice))
+  const hintAt = textsInOrder.indexOf(harness.dictionaries.en.toolErrorAuthHint)
+  const adviceAt = textsInOrder.indexOf(harness.dictionaries.en.toolErrorAuthAdvice)
+  const rawAt = textsInOrder.findIndex(text => text.includes('stack line 2'))
+  assert.ok(hintAt >= 0 && adviceAt > hintAt, 'hint and actionable advice come first')
+  assert.ok(rawAt > adviceAt, 'the raw output comes after the classified advice')
+
+  const details = elements.find(node => node.type === 'details')
+  assert.ok(details, 'raw stderr is folded inside a native details element')
+  assert.equal(details.props.className, 'agy-tool-raw')
+  assert.equal(details.props.open, undefined, 'the raw output is collapsed by default')
+  const summary = elements.find(node => node.type === 'summary')
+  assert.ok(summary && textOf(summary).includes(harness.dictionaries.en.toolRawOutput), 'the toggle is labelled by the dictionary')
+  assert.ok(textOf(details).includes('stack line 2'), 'the raw output stays available for copy and inspection')
+
+  // Unknown failures still get a class label, never a first-line stderr dump.
+  const generic = { ...block, content: [{ type: 'text', text: 'agy exited with code 1' }] }
+  const genericOut = { classes: [], texts: [] }
+  renderTree(renderToolViewV121(harness, 'agy_review', {
+    block: generic,
+    useDisclosure: () => ({ expanded: false, toggle: () => {} }),
+  }), genericOut)
+  assert.ok(genericOut.texts.join(' ').includes('Call failed'), 'the generic class label lands in the header')
+})
+
+test('UI-08: the running card clamps its activity line while keeping the live header', async () => {
+  const snapshot = {
+    sessionId: 's-running',
+    active: true,
+    revision: 'r1',
+    live: { status: 'running', activity: { index: 4, type: 'tool', state: 'RUNNING', text: 'inspecting the long file '.repeat(20) } },
+    seats: [],
+    steps: [],
+    calls: [],
+    reviewHistory: [],
+    derived: { calls: false, reviews: false, plan: false, gate: false },
+    updatedAt: 1,
+  }
+  const harness = loadV121Client('en')
+  try {
+    await withFetchStub(async (url) => ({
+      status: 200,
+      ok: true,
+      headers: { get: () => 'application/json' },
+      json: async () => (String(url).includes('/orchestration') ? snapshot : { active: true }),
+    }), async () => {
+      const props = {
+        sessionId: 's-running',
+        block: { args: { text: key => (key === 'mode' ? 'plan' : (key === 'prompt' ? 'plan it' : undefined)) } },
+        useDisclosure: () => ({ expanded: false, toggle: () => {} }),
+      }
+      renderToolViewV121(harness, 'agy_consult', props)
+      await flush()
+      const tree = renderToolViewV121(harness, 'agy_consult', props)
+      const out = { classes: [], texts: [] }
+      renderTree(tree, out)
+      assert.ok(out.classes.some(name => name.includes('agy-tool-head-stack')), 'the running head keeps the wrapping class')
+      assert.ok(out.classes.some(name => name.split(' ').includes('agy-tool-live-dot')), 'the live dot stays')
+      assert.ok(out.classes.some(name => name.split(' ').includes('agy-tool-timer')), 'the timer stays')
+      assert.ok(out.classes.some(name => name.split(' ').includes('agy-tool-abort')), 'the abort button stays')
+      const activityClass = out.classes.find(name => name.split(' ').includes('agy-tool-activity'))
+      assert.ok(activityClass !== undefined, 'the latest activity renders')
+      assert.ok(activityClass.split(' ').includes('agy-tool-activity-cap'), 'the activity line carries the clamp class')
+      assert.ok(out.texts.join(' ').includes('inspecting the long file'), 'the activity text still renders')
+    })
+  } finally {
+    harness.shim.unmountAll()
+  }
+  const css = readGlobalStyle()
+  const rule = css.match(/^\.agy-tool-activity-cap\{([^}]*)\}/m)?.[1] ?? ''
+  assert.match(rule, /max-height:/)
+  assert.match(rule, /overflow:hidden/)
+  assert.match(rule, /-webkit-line-clamp:2/)
+})
+
+test('UI-09: the snapshot hub marks poll failures with retryAt, clears them on success, and refreshes once', async () => {
+  const tick = () => new Promise(resolve => setImmediate(resolve))
+  const { definition, seedRequire, sandbox } = loadBundle()
+  const ctx = {
+    effect(fn) { fn(); return () => {} },
+    locale: { register: () => {}, bind: () => (key => key) },
+    configForms: { get: () => ({ getSnapshot: () => ({}), subscribe: () => () => {} }) },
+    slots: { inject: (_n, fn) => fn(), register: () => () => {} },
+  }
+  const bundle = definition.factory(seedRequire, ctx)
+  bundle.apply(ctx)
+  const hub = bundle.internals.snapshotHub
+  assert.ok(hub)
+
+  let nextId = 1
+  const timers = new Map()
+  sandbox.window.setTimeout = (fn, delay) => { const id = nextId++; timers.set(id, { fn, delay }); return id }
+  sandbox.window.clearTimeout = (id) => { timers.delete(id) }
+
+  const urls = []
+  let calls = 0
+  const prevFetch = globalThis.fetch
+  globalThis.fetch = async (url) => {
+    urls.push(String(url))
+    calls += 1
+    if (calls === 2) return { ok: false, status: 500, headers: { get: () => 'application/json' }, json: async () => ({}) }
+    return {
+      ok: true,
+      status: 200,
+      headers: { get: () => 'application/json' },
+      json: async () => ({
+        sessionId: 's-retry', active: true, revision: `r${calls}`, live: { status: 'idle' },
+        seats: [], steps: [], calls: [], reviewHistory: [], derived: { calls: false, reviews: false, plan: false, gate: false }, updatedAt: calls,
+      }),
+    }
+  }
+  try {
+    const seen = []
+    const detach = hub.attach('s-retry', true, (data) => seen.push(data))
+    for (let i = 0; i < 6; i += 1) await tick()
+    assert.equal(calls, 1)
+    assert.equal(urls[0].includes('sinceRev'), false)
+    assert.equal(seen.at(-1)?.error === true, false, 'a healthy poll is not an error')
+    const idle = [...timers.values()].find(timer => timer.delay === 6000)
+    assert.ok(idle, 'a healthy poll schedules the idle cadence')
+
+    idle.fn()
+    timers.clear()
+    for (let i = 0; i < 6; i += 1) await tick()
+    assert.equal(calls, 2)
+    assert.equal(urls[1].includes('sinceRev=r1'), true, 'the second poll uses the cached revision')
+    const failed = seen.at(-1)
+    assert.equal(failed.unavailable, true, 'existing readers still see unavailable')
+    assert.equal(failed.error, true, 'the failure is marked as a polling error')
+    assert.equal(typeof failed.retryAt, 'number')
+    assert.ok(failed.retryAt > Date.now(), 'retryAt points in the future')
+    assert.ok(failed.retryAt <= Date.now() + 15_000, 'retryAt stays within the 15s error cadence')
+    assert.equal(failed.snapshot, null)
+    const errorTimers = [...timers.entries()].filter(([, timer]) => timer.delay === 15_000)
+    assert.equal(errorTimers.length, 1, 'exactly one 15s retry is scheduled')
+    const errorTimerId = errorTimers[0][0]
+
+    hub.refresh('s-retry')
+    assert.equal(calls, 3, 'refresh issues exactly one full request')
+    assert.equal(timers.has(errorTimerId), false, 'the scheduled retry is cancelled, not duplicated')
+    assert.equal(urls[2].includes('sinceRev'), false, 'the failed poll dropped the revision; retry asks for the full payload')
+    for (let i = 0; i < 6; i += 1) await tick()
+    assert.equal(calls, 3, 'the response does not trigger another request')
+    const recovered = seen.at(-1)
+    assert.equal(recovered.error === true, false, 'a successful poll clears the error flag')
+    assert.equal(recovered.retryAt, undefined, 'a successful poll clears retryAt')
+    assert.equal(recovered.unavailable, false)
+    assert.equal(recovered.snapshot.revision, 'r3')
+    detach()
+  } finally {
+    if (prevFetch === undefined) delete globalThis.fetch
+    else globalThis.fetch = prevFetch
+  }
+})
+
+test('UI-09: the panel renders loading, no-session, empty, inactive and unavailable through one status view', async () => {
+  const prevFetch = globalThis.fetch
+  const json = (payload, status = 200) => ({
+    ok: status >= 200 && status < 300,
+    status,
+    headers: { get: () => 'application/json' },
+    json: async () => payload,
+  })
+  const idleSnapshot = (sessionId, active) => ({
+    sessionId, active, revision: 'r1', live: { status: 'idle' }, seats: [], steps: [], calls: [], reviewHistory: [],
+    derived: { calls: false, reviews: false, plan: false, gate: false }, updatedAt: 1,
+  })
+  try {
+    // loading (first poll still in flight) and no-session
+    {
+      const harness = loadV121Client('en')
+      globalThis.fetch = (url) => {
+        if (String(url).includes('/orchestration')) return new Promise(() => {})
+        return Promise.resolve(json({ active: true }))
+      }
+      try {
+        const loading = renderPanelV121(harness, { sessionId: 's-loading' })
+        const status = statusRootV121(loading)
+        assert.ok(status, 'the loading root keeps the agy-orch-status class')
+        assert.equal(status.props['data-state'], 'loading')
+        assert.equal(status.props['aria-busy'], 'true')
+        assert.equal(status.props.role, 'status')
+        const loadingText = collectTexts(loading).join(' ')
+        assert.ok(loadingText.includes('Loading orchestration state'), `loading copy comes from the dictionary, got: ${loadingText}`)
+        let skeletonBars = 0
+        walkV121HostNodes(loading, (node) => { if (String(node.props?.className ?? '').split(' ').includes('agy-skeleton-bar')) skeletonBars += 1 })
+        assert.ok(skeletonBars >= 2, 'first load renders skeleton bars instead of bare text')
+
+        const noSession = renderPanelV121(harness, { sessionId: '' })
+        const noSessionStatus = statusRootV121(noSession)
+        assert.equal(noSessionStatus.props['data-state'], 'no-session')
+        const noSessionText = collectTexts(noSession).join(' ')
+        assert.ok(noSessionText.includes('No task selected'))
+        assert.ok(noSessionText.includes('No session yet: open a task first.'))
+      } finally {
+        harness.shim.unmountAll()
+      }
+    }
+
+    // empty: a JSON "session not found" 404
+    {
+      const harness = loadV121Client('en')
+      globalThis.fetch = async (url) => (String(url).includes('/orchestration') ? json({ error: 'session not found' }, 404) : json({ active: true }))
+      try {
+        renderPanelV121(harness, { sessionId: 's-empty' })
+        await flush()
+        const tree = renderPanelV121(harness, { sessionId: 's-empty' })
+        const status = statusRootV121(tree)
+        assert.equal(status.props['data-state'], 'empty')
+        const text = collectTexts(tree).join(' ')
+        assert.ok(text.includes('No orchestration yet'))
+        assert.ok(text.includes('Once an agy_consult or agy_review runs'), `the empty hint renders, got: ${text}`)
+      } finally {
+        harness.shim.unmountAll()
+      }
+    }
+
+    // inactive: collaboration off with no history (the shared close behaviour stays)
+    {
+      const harness = loadV121Client('en')
+      globalThis.fetch = async (url) => (String(url).includes('/orchestration') ? json(idleSnapshot('s-off', false)) : json({ active: false }))
+      try {
+        let closed = 0
+        const tab = { visible: true, actions: { close: () => { closed += 1 } } }
+        renderPanelV121(harness, { sessionId: 's-off', tab })
+        await flush()
+        const tree = renderPanelV121(harness, { sessionId: 's-off', tab })
+        const status = statusRootV121(tree)
+        assert.equal(status.props['data-state'], 'inactive')
+        const text = collectTexts(tree).join(' ')
+        assert.ok(text.includes('Antigravity collaboration is off'))
+        assert.ok(text.includes('Antigravity collaboration is not enabled for this session yet'))
+        assert.equal(closed, 1, 'the existing auto-close still happens for an inactive session')
+      } finally {
+        harness.shim.unmountAll()
+      }
+    }
+
+    // unavailable: 503 from the orchestration bridge is a distinct state with a retry action
+    {
+      const harness = loadV121Client('en')
+      globalThis.fetch = async (url) => (String(url).includes('/orchestration') ? json({}, 503) : json({ active: true }))
+      try {
+        renderPanelV121(harness, { sessionId: 's-503' })
+        await flush()
+        const tree = renderPanelV121(harness, { sessionId: 's-503' })
+        const status = statusRootV121(tree)
+        assert.equal(status.props['data-state'], 'unavailable')
+        assert.equal(status.props['data-tone'], 'warn')
+        const text = collectTexts(tree).join(' ')
+        assert.ok(text.includes('Orchestration is unavailable'))
+        assert.ok(text.includes('restart DSH and retry'))
+        const retry = buttonsV121(tree).find(button => textOf(button).trim() === 'Retry')
+        assert.ok(retry, 'unavailable keeps its manual retry action')
+        assert.equal(retry.props.type, 'button')
+      } finally {
+        harness.shim.unmountAll()
+      }
+    }
+
+    // unavailable: a legacy host with no orchestration route answers a non-JSON 404.
+    // It must keep the restart hint state, never become a transient polling error.
+    {
+      const harness = loadV121Client('en')
+      globalThis.fetch = async (url) => (String(url).includes('/orchestration')
+        ? { ok: false, status: 404, headers: { get: () => 'text/html' }, json: async () => { throw new Error('not JSON') } }
+        : json({ active: true }))
+      try {
+        renderPanelV121(harness, { sessionId: 's-no-route' })
+        await flush()
+        const tree = renderPanelV121(harness, { sessionId: 's-no-route' })
+        const status = statusRootV121(tree)
+        assert.equal(status.props['data-state'], 'unavailable', 'a legacy-host 404 stays the unavailable state')
+        const text = collectTexts(tree).join(' ')
+        assert.ok(text.includes('Orchestration is unavailable'))
+        assert.ok(text.includes('restart DSH and retry'))
+        const cached = harness.bundle.internals.snapshotHub.peek('s-no-route')
+        assert.equal(cached?.unavailable, true)
+        assert.equal(cached?.error === true, false, 'a legacy-host 404 is not a transient polling error')
+      } finally {
+        harness.shim.unmountAll()
+      }
+    }
+  } finally {
+    if (prevFetch === undefined) delete globalThis.fetch
+    else globalThis.fetch = prevFetch
+  }
+})
+
+test('UI-09: a failed poll shows a 1s countdown only in error state, and Retry now issues one full request', async () => {
+  const realNow = Date.now
+  const realSetInterval = globalThis.setInterval
+  const realClearInterval = globalThis.clearInterval
+  const prevFetch = globalThis.fetch
+  let clock = 1_700_000_000_000
+  Date.now = () => clock
+  const ticks = []
+  globalThis.setInterval = (fn, ms) => { const entry = { fn, ms, cleared: false }; ticks.push(entry); return entry }
+  globalThis.clearInterval = (entry) => {
+    if (entry !== null && typeof entry === 'object' && 'cleared' in entry) entry.cleared = true
+    else realClearInterval(entry)
+  }
+  // Fake window timers so the hub's 15s retry cadence is observable, never waited on.
+  let nextTimer = 1
+  const timers = new Map()
+  const harness = loadV121Client('en', {
+    setTimeout(fn, delay) { const id = nextTimer++; timers.set(id, { fn, delay }); return id },
+    clearTimeout(id) { const timer = timers.get(id); if (timer !== undefined) timer.cleared = true; timers.delete(id) },
+  })
+  const pollUrls = []
+  const snapshot = {
+    sessionId: 's-retry', active: true, revision: 'r2', live: { status: 'idle' }, seats: [], steps: [], calls: [], reviewHistory: [],
+    derived: { calls: false, reviews: false, plan: false, gate: false }, updatedAt: 2,
+  }
+  globalThis.fetch = async (url) => {
+    if (String(url).includes('/orchestration')) {
+      pollUrls.push(String(url))
+      if (pollUrls.length === 1) return { ok: false, status: 500, headers: { get: () => 'application/json' }, json: async () => ({}) }
+      return { ok: true, status: 200, headers: { get: () => 'application/json' }, json: async () => snapshot }
+    }
+    return { ok: true, status: 200, headers: { get: () => 'application/json' }, json: async () => ({ active: true }) }
+  }
+  try {
+    renderPanelV121(harness, { sessionId: 's-retry' })
+    await flush()
+    assert.equal(pollUrls.length, 1, 'the first poll failed once')
+    assert.equal(ticks.length, 0, 'no countdown interval is armed before the error state')
+
+    const errorTree = renderPanelV121(harness, { sessionId: 's-retry' })
+    const errorStatus = statusRootV121(errorTree)
+    assert.equal(errorStatus.props['data-state'], 'error')
+    assert.equal(errorStatus.props['data-tone'], 'danger')
+    const errorText = collectTexts(errorTree).join(' ')
+    assert.ok(errorText.includes('Could not read orchestration state'))
+    assert.match(errorText, /Retrying in 15s/)
+    assert.ok(errorText.includes('Retry now'))
+    assert.equal(ticks.length, 1, 'one countdown interval runs in the error state')
+    assert.equal(ticks[0].ms, 1000)
+    assert.equal(pollUrls.length, 1, 'rendering or the countdown never polls')
+
+    clock += 3000
+    ticks[0].fn()
+    const tickedText = collectTexts(renderPanelV121(harness, { sessionId: 's-retry' })).join(' ')
+    assert.match(tickedText, /Retrying in 12s/)
+    assert.equal(pollUrls.length, 1, 'ticking the countdown issues no request')
+
+    const retryButton = buttonsV121(errorTree).find(button => textOf(button).trim() === 'Retry now')
+    assert.ok(retryButton, 'Retry now is a real button')
+    assert.equal(retryButton.props.type, 'button')
+    retryButton.props.onClick()
+    assert.equal(pollUrls.length, 2, 'Retry now issues exactly one request')
+    assert.equal(pollUrls[1].includes('sinceRev'), false, 'a failed poll dropped the revision, so retry asks for the full payload')
+    assert.equal(timers.size, 0, 'the scheduled retry was cancelled and not duplicated')
+    await flush()
+    assert.equal(pollUrls.length, 2, 'the response does not trigger another request')
+
+    const recovered = renderPanelV121(harness, { sessionId: 's-retry' })
+    assert.equal(ticks[0].cleared, true, 'leaving the error state stops the countdown interval')
+    assert.equal(recovered.type, harness.react.Fragment, 'the panel renders again once the poll recovers')
+    assert.equal(recovered.children[0]?.props?.snapshot?.revision, 'r2')
+    const cached = harness.bundle.internals.snapshotHub.peek('s-retry')
+    assert.equal(cached?.error, undefined, 'a successful poll clears the error flag')
+    assert.equal(cached?.retryAt, undefined, 'a successful poll clears retryAt')
+    assert.equal(cached?.unavailable, false)
+  } finally {
+    harness.shim.unmountAll()
+    Date.now = realNow
+    globalThis.setInterval = realSetInterval
+    globalThis.clearInterval = realClearInterval
+    if (prevFetch === undefined) delete globalThis.fetch
+    else globalThis.fetch = prevFetch
+  }
+})

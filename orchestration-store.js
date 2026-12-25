@@ -34,6 +34,8 @@ export const MAX_CALLS = 40
 export const MAX_REVIEWS = 24
 /** How many unreviewed directories a gate summary names. */
 export const MAX_DIRTY_CWDS = 8
+/** How many per-directory gate rows a snapshot summary names (UI-06). */
+export const MAX_GATE_DIRS = 32
 /** How many findings one snapshot keeps. */
 export const MAX_FINDINGS = 12
 /** How much plan text a record keeps. */
@@ -244,6 +246,64 @@ export function aggregateGateDirs(dirs) {
   }
 }
 
+/** Display order of one directory gate row's state, worst first (UI-06). */
+const GATE_DIR_STATE_ORDER = { fail: 0, stale: 1, dirty: 2, clean: 3 }
+
+/**
+ * Reduce the live per-directory gate state to the panel's read-only rows (UI-06).
+ *
+ * A directory is stale when any of its state says so, failing when it still has
+ * unresolved findings, dirty when it holds an unreviewed change, and clean
+ * otherwise. `stale` takes precedence over `fail`, which takes precedence over
+ * `dirty`, mirroring the task-level state. A directory named in `dirtyCwds` but
+ * not yet in `dirs` is still listed as dirty so an unreviewed change never
+ * disappears from the list.
+ *
+ * Rows are displayed in the fixed order `fail`, `stale`, `dirty`, `clean`, then
+ * by directory key, and capped at MAX_GATE_DIRS so a task spanning many
+ * checkouts stays a bounded poll payload. Only the directory key and counts
+ * travel; finding text stays in the task-level `unresolved` list.
+ *
+ * @param dirs - the runtime gate's per-directory states, keyed by normalized path.
+ * @param dirtyCwds - the runtime gate's dirty directory map.
+ * @returns the sorted, capped rows.
+ */
+function gateDirRows(dirs, dirtyCwds) {
+  const rows = []
+  const seen = new Set()
+  const dirty = dirtyCwds instanceof Map ? dirtyCwds : undefined
+  for (const [dir, state] of dirs) {
+    if (typeof dir !== 'string' || dir.length === 0) continue
+    // The synthetic bucket a migrated legacy gate stores its task-level state
+    // in is not a real checkout: keep it out of the panel's directory list.
+    if (dir === LEGACY_GATE_DIR) continue
+    seen.add(dir)
+    const raw = state !== null && typeof state === 'object' ? state : {}
+    const unresolved = Array.isArray(raw.unresolved) ? raw.unresolved.length : 0
+    const rounds = typeof raw.rounds === 'number' && Number.isFinite(raw.rounds) && raw.rounds > 0
+      ? Math.trunc(raw.rounds)
+      : 0
+    const rowState = raw.stale === true
+      ? 'stale'
+      : unresolved > 0
+        ? 'fail'
+        : dirty !== undefined && dirty.has(dir)
+          ? 'dirty'
+          : 'clean'
+    rows.push({ dir, state: rowState, rounds, unresolved })
+  }
+  if (dirty !== undefined) {
+    for (const dir of dirty.keys()) {
+      if (typeof dir !== 'string' || dir.length === 0 || dir === LEGACY_GATE_DIR || seen.has(dir)) continue
+      seen.add(dir)
+      rows.push({ dir, state: 'dirty', rounds: 0, unresolved: 0 })
+    }
+  }
+  rows.sort((left, right) => GATE_DIR_STATE_ORDER[left.state] - GATE_DIR_STATE_ORDER[right.state]
+    || (left.dir < right.dir ? -1 : left.dir > right.dir ? 1 : 0))
+  return rows.slice(0, MAX_GATE_DIRS)
+}
+
 export function reviveGate(raw) {
   if (raw === null || typeof raw !== 'object') return undefined
   const dirtyCwds = new Map()
@@ -400,6 +460,12 @@ export function snapshotGate(gate, options = {}) {
   // panel never reads a half-updated aggregate (V1.1.1-FIX-06). A legacy or
   // hand-built gate without `dirs` keeps its task-level fields.
   const live = gate.dirs instanceof Map ? aggregateGateDirs(gate.dirs) : undefined
+  // UI-06: the additive per-directory summary only exists while the runtime
+  // gate actually carries directory states. A legacy or hand-built gate, or an
+  // event-derived summary, keeps its exact previous shape.
+  const dirs = gate.dirs instanceof Map && gate.dirs.size > 0
+    ? gateDirRows(gate.dirs, gate.dirtyCwds)
+    : []
   const unresolved = normalizeFindings(live === undefined ? gate.unresolved : live.unresolved)
   const reviewing = typeof gate.reviews === 'number' && gate.reviews > 0
   const rounds = live === undefined ? (typeof gate.rounds === 'number' ? gate.rounds : 0) : live.rounds
@@ -432,6 +498,7 @@ export function snapshotGate(gate, options = {}) {
     state,
     dirty: dirtyCwds.length,
     cwds: dirtyCwds.slice(0, MAX_DIRTY_CWDS),
+    ...dirs.length === 0 ? {} : { dirs },
     epoch: typeof gate.epoch === 'number' ? gate.epoch : 0,
     rounds,
     stalled,

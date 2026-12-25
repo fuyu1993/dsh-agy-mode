@@ -12,6 +12,7 @@ import {
   callsFromEvents,
   gateFromEvents,
   latestTurnWindow,
+  normalizeGate,
   parseReviewText,
   planFromEvents,
   readSessionEvents,
@@ -583,6 +584,60 @@ test('a persisted gate is served when the live record carries none (V1-REL-01)',
   // event log, so the panel must not badge it as derived.
   assert.equal(snapshot.derived.gate, false)
   assert.equal(snapshot.gate.requireReview, true)
+})
+
+test('UI-06: normalizeGate and the assembled snapshot carry per-directory gate rows', () => {
+  const live = {
+    dirtyCwds: new Map([['/repo/b', { epoch: 2, reason: 'edit' }]]),
+    dirs: new Map([
+      ['/repo/a', { rounds: 0, stale: false }],
+      ['/repo/b', { rounds: 2, stale: false }],
+      ['/repo/c', { rounds: 1, stale: false, unresolved: [{ severity: 'major', problem: 'bad' }] }],
+    ]),
+    epoch: 2,
+    rounds: 2,
+    stalled: false,
+    reviews: 0,
+  }
+  const normalized = normalizeGate(live, { maxRounds: 3, requireReview: true })
+  const rows = [
+    { dir: '/repo/c', state: 'fail', rounds: 1, unresolved: 1 },
+    { dir: '/repo/b', state: 'dirty', rounds: 2, unresolved: 0 },
+    { dir: '/repo/a', state: 'clean', rounds: 0, unresolved: 0 },
+  ]
+  assert.deepEqual(normalized.dirs, rows)
+  // An already-published summary keeps its rows (deep-equal passed through), and
+  // one without them gains no `dirs` key.
+  assert.deepEqual(normalizeGate({ state: 'fail', rounds: 1, dirs: rows }).dirs, rows)
+  assert.equal('dirs' in normalizeGate({ state: 'dirty', dirty: 1, cwds: ['/repo/b'], rounds: 2 }), false)
+
+  const defaults = { tiers: {}, delegation: { allow: true, maxChildren: 2, maxDepth: 1 } }
+  // A live runtime gate handed straight to the assembler (before any published
+  // summary exists) gets the same directory rows.
+  const liveSnap = buildOrchestrationSnapshot({
+    sessionId: 's', preset: 'agy', events: [], record: { gate: live }, defaults,
+  })
+  assert.deepEqual(liveSnap.gate.dirs, rows)
+  // A record carrying an already-published summary passes its rows through.
+  const summarySnap = buildOrchestrationSnapshot({
+    sessionId: 's',
+    preset: 'agy',
+    events: [],
+    record: { gate: { state: 'fail', dirty: 0, cwds: [], rounds: 1, unresolved: [], dirs: rows } },
+    defaults,
+  })
+  assert.deepEqual(summarySnap.gate.dirs, rows)
+  // Legacy summaries and event-derived gates stay aggregate-only.
+  const legacySnap = buildOrchestrationSnapshot({
+    sessionId: 's',
+    preset: 'agy',
+    events: [],
+    record: { gate: { state: 'dirty', dirty: 1, cwds: ['/repo/b'], rounds: 2 } },
+    defaults,
+  })
+  assert.equal('dirs' in legacySnap.gate, false)
+  assert.equal('dirs' in gateFromEvents(EVENTS), false)
+  assert.equal('dirs' in normalizeGate(gateFromEvents(EVENTS)), false)
 })
 
 test('the panel snapshot forwards a bounded repository-policy summary (V1-UX-03)', () => {

@@ -398,7 +398,68 @@ window.__ModuleLoader__.load({
       cmdOpenPanel: '打开编排面板',
       cmdOpenPanelDetail: '查看 agy 席位、质量闸门、调用轨迹与步骤流',
       // v1.2.1 panel keys (UI-05..UI-07)
+      orchIdle: '空闲',
+      orchShowAll: '展开全部',
+      orchShowLess: '收起',
+      orchGateDirs: '按目录查看',
+      orchGateNextTitle: '下一步',
+      orchGateNextDirtyTitle: '等待送审',
+      orchGateNextDirtyAdvice: '改动尚未评审；运行 agy_review 送审当前工作区。',
+      orchGateNextFailTitle: '需修复 {count} 项未解决项',
+      orchGateNextFailAdvice: '修复 blocker / major 后重新送审，闸门保持关闭。',
+      orchGateNextStalledTitle: '需要你决定（放行 / 重置轮次）',
+      orchGateNextStalledAdvice: '在下方填写原因后确认放行，或重置轮次继续修复。',
+      orchGateNextStaleTitle: '改动晚于评审，需要重审',
+      orchGateNextStaleAdvice: '工作区在评审期间或之后发生变化，请重新运行 agy_review。',
+      orchGateNextPartialTitle: '评审不完整',
+      orchGateNextPartialAdvice: '本次评审只覆盖了部分改动；请用 scope: repo 重审，或排除无关文件。',
+      orchGateNextPartialAdviceFiles: '评审不完整，省略了 {count} 个文件：{files}。请用 scope: repo 重审，或排除无关文件。',
+      orchGateNextReviewingTitle: '审核进行中',
+      orchGateNextReviewingAdvice: '等待当前评审结束；期间的新改动不会计入这次通过。',
+      orchGateNextAcceptedTitle: '已人工放行',
+      orchGateNextAcceptedAdvice: '继续工作即可；任何新改动都会重新打开闸门。',
+      orchGateNextCleanTitle: '已通过，无需操作',
+      orchGateNextCleanAdvice: '评审覆盖了当前改动，继续工作即可。',
+      orchAcceptReasonRequired: '放行需要填写原因',
+      orchAcceptConfirm: '再次点击确认放行',
+      orchAcceptConfirmHint: '确认后闸门按「已人工放行」处理；任何新改动都会重新打开闸门。',
+      orchCancel: '取消',
+      orchFilterAll: '全部',
+      orchNoMatchingFindings: '没有符合筛选的问题',
+      orchExpand: '展开',
+      orchCollapse: '收起',
+      orchOpenFile: '在编辑器中打开',
+      orchTimelineLabel: '评审轮次',
       // v1.2.1 toolcard/status keys (UI-08..UI-09)
+      stateLoading: '正在加载编排状态…',
+      stateRetryingIn: '{seconds} 秒后重试',
+      stateRetryNow: '立即重试',
+      stateSessionMissing: '尚未选择任务',
+      stateUnavailable: '编排服务暂不可用',
+      stateEmpty: '暂无编排记录',
+      stateInactive: '反重力协同未开启',
+      stateError: '读取编排状态失败',
+      stateErrorHint: '轮询没有成功：稍后会自动重试，也可以立即重试。',
+      toolTokensShort: '{tokens} tok',
+      toolRawOutput: '原始输出（点击展开）',
+      toolErrorWorkspaceLabel: 'Workspace 策略',
+      toolErrorWorkspaceHint: '反重力按 Google Workspace / Gemini Enterprise 的策略或额度拒绝了这次调用（AI Credits、支出上限，或管理员禁用了该模型）。',
+      toolErrorWorkspaceAdvice: '重试不会解决：请管理员在 gemini.admin.google.com 调整额度或启用该模型。',
+      toolErrorAccountLabel: '账号受限',
+      toolErrorAccountHint: '反重力报告该账号因服务条款问题被限制或标记。',
+      toolErrorAccountAdvice: '重试不会解决：请先查看官方 Antigravity 服务条款与账号申诉指引，再决定是否再次调用。',
+      toolErrorAuthLabel: '未登录',
+      toolErrorAuthHint: 'Antigravity CLI 未登录，或登录状态已失效。',
+      toolErrorAuthAdvice: '请先在终端运行 agy 并完成 Google 登录，然后重试。',
+      toolErrorEntitlementLabel: '权限 / 套餐',
+      toolErrorEntitlementHint: '当前账号或所选模型没有这次调用的权限（entitlement）。',
+      toolErrorEntitlementAdvice: '重试同样的调用不会有用：请在 Antigravity 中检查套餐，或换一个模型再试。',
+      toolErrorRateLimitLabel: '限流 / 配额',
+      toolErrorRateLimitHint: '反重力对这次调用限流，或配额 / 额度已用尽。',
+      toolErrorRateLimitAdvice: '请等额度重置后再重试；插件不会自动重试被限流的调用。',
+      toolErrorGenericLabel: '调用失败',
+      toolErrorGenericHint: '这次 agy 调用失败了。',
+      toolErrorGenericAdvice: '展开下方原始输出查看详情；确认 CLI 可用且已登录后再重试。',
       groupOverview: '状态概览',
       groupOverviewHint: '激活来源、自检摘要与今日用量',
       groupModels: '模型与场景',
@@ -736,7 +797,68 @@ window.__ModuleLoader__.load({
       cmdOpenPanel: 'Open orchestration panel',
       cmdOpenPanelDetail: 'See agy seats, quality gate, call trail and step flow',
       // v1.2.1 panel keys (UI-05..UI-07)
+      orchIdle: 'idle',
+      orchShowAll: 'Show all',
+      orchShowLess: 'Show less',
+      orchGateDirs: 'By directory',
+      orchGateNextTitle: 'Next step',
+      orchGateNextDirtyTitle: 'Waiting for review',
+      orchGateNextDirtyAdvice: 'The change has not been reviewed yet; run agy_review to submit the current workspace.',
+      orchGateNextFailTitle: 'Fix {count} unresolved finding(s)',
+      orchGateNextFailAdvice: 'Fix the blocker / major findings and review again; the gate stays closed.',
+      orchGateNextStalledTitle: 'Needs your decision (accept / reset rounds)',
+      orchGateNextStalledAdvice: 'Enter a reason below and confirm to accept, or reset the rounds to continue fixing.',
+      orchGateNextStaleTitle: 'Changed after review; review again',
+      orchGateNextStaleAdvice: 'The workspace changed during or after the review; run agy_review again.',
+      orchGateNextPartialTitle: 'Incomplete review',
+      orchGateNextPartialAdvice: 'This review covered only part of the change; review again with scope: repo or exclude unrelated files.',
+      orchGateNextPartialAdviceFiles: 'Incomplete review: {count} file(s) omitted: {files}. Review again with scope: repo or exclude unrelated files.',
+      orchGateNextReviewingTitle: 'Review in progress',
+      orchGateNextReviewingAdvice: 'Wait for the current review to finish; changes made meanwhile are not covered by a pass.',
+      orchGateNextAcceptedTitle: 'Accepted by you',
+      orchGateNextAcceptedAdvice: 'Carry on; any new change reopens the gate.',
+      orchGateNextCleanTitle: 'Passed; nothing to do',
+      orchGateNextCleanAdvice: 'The review covers the current change; carry on.',
+      orchAcceptReasonRequired: 'A reason is required to accept',
+      orchAcceptConfirm: 'Click again to confirm',
+      orchAcceptConfirmHint: 'Confirming accepts the current state; any new change reopens the gate.',
+      orchCancel: 'Cancel',
+      orchFilterAll: 'All',
+      orchNoMatchingFindings: 'No findings match the filter',
+      orchExpand: 'Expand',
+      orchCollapse: 'Collapse',
+      orchOpenFile: 'Open in editor',
+      orchTimelineLabel: 'Review rounds',
       // v1.2.1 toolcard/status keys (UI-08..UI-09)
+      stateLoading: 'Loading orchestration state…',
+      stateRetryingIn: 'Retrying in {seconds}s',
+      stateRetryNow: 'Retry now',
+      stateSessionMissing: 'No task selected',
+      stateUnavailable: 'Orchestration is unavailable',
+      stateEmpty: 'No orchestration yet',
+      stateInactive: 'Antigravity collaboration is off',
+      stateError: 'Could not read orchestration state',
+      stateErrorHint: 'The poll did not succeed; it retries automatically on the existing backoff, or you can retry now.',
+      toolTokensShort: '{tokens} tok',
+      toolRawOutput: 'Raw output (click to expand)',
+      toolErrorWorkspaceLabel: 'Workspace policy',
+      toolErrorWorkspaceHint: 'Antigravity refused this call under a Google Workspace / Gemini Enterprise policy or credit limit (AI Credits, spending limit, or a model disabled by your administrator).',
+      toolErrorWorkspaceAdvice: 'Retrying will not help: ask your administrator to adjust the limit or enable the model at gemini.admin.google.com.',
+      toolErrorAccountLabel: 'Account restricted',
+      toolErrorAccountHint: 'Antigravity reports that this account is restricted or flagged for a Terms of Service issue.',
+      toolErrorAccountAdvice: 'Retrying will not help: review the official Antigravity Terms of Service and account appeal guidance before calling again.',
+      toolErrorAuthLabel: 'Not signed in',
+      toolErrorAuthHint: 'The Antigravity CLI is not signed in, or its session has expired.',
+      toolErrorAuthAdvice: 'Sign in once in a terminal (run agy, then finish the Google sign-in), then retry.',
+      toolErrorEntitlementLabel: 'Permission / plan',
+      toolErrorEntitlementHint: 'This account or model does not have an entitlement for the call.',
+      toolErrorEntitlementAdvice: 'Retrying the same call will not help: check the plan in Antigravity, or run this call on another model.',
+      toolErrorRateLimitLabel: 'Rate limit / quota',
+      toolErrorRateLimitHint: 'Antigravity rate-limited this call, or its quota is exhausted.',
+      toolErrorRateLimitAdvice: 'Wait for the limit to reset before retrying; the plugin does not retry a throttle immediately.',
+      toolErrorGenericLabel: 'Call failed',
+      toolErrorGenericHint: 'This agy call failed.',
+      toolErrorGenericAdvice: 'Expand the raw output below for details; check that the CLI is available and signed in, then retry.',
       groupOverview: 'Overview',
       groupOverviewHint: 'Activation source, check summary and today’s usage',
       groupModels: 'Models & scenes',
@@ -2728,7 +2850,90 @@ window.__ModuleLoader__.load({
 .agy-doctor-advice{font-size:var(--agy-fs-sm);line-height:16px;color:var(--agy-warning-fg);overflow-wrap:anywhere}
 .agy-doctor-summary{display:flex;align-items:center;gap:var(--agy-space-2);flex-wrap:wrap;font-size:var(--agy-fs-sm);color:var(--agy-text-2)}
 /* v1.2.1 panel styles (UI-05..UI-07) */
+.agy-orch-summary{position:sticky;top:0;z-index:3;display:flex;flex-direction:column;gap:6px;margin:-12px -14px 0;padding:12px 14px 8px;border-bottom:1px solid var(--agy-border-2);background:var(--agy-bg-1)}
+.agy-orch-summary-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:var(--agy-fs-sm);color:var(--agy-text-2)}
+.agy-orch-summary-run{display:inline-flex;align-items:center;gap:4px;font-weight:600;color:var(--agy-text-2)}
+.agy-orch-summary-run[data-live="true"]{color:var(--agy-success-fg)}
+.agy-orch-summary-gate[data-state="fail"]{color:var(--agy-danger-fg)}
+.agy-orch-summary-gate[data-state="dirty"],.agy-orch-summary-gate[data-state="stalled"],.agy-orch-summary-gate[data-state="stale"]{color:var(--agy-warning-fg)}
+.agy-orch-summary-gate[data-state="clean"],.agy-orch-summary-gate[data-state="accepted"]{color:var(--agy-success-fg)}
+.agy-orch-summary-usage{color:var(--agy-text-3);font-variant-numeric:tabular-nums}
+.agy-orch-summary-cost{margin:0;font-size:var(--agy-fs-sm)}
+.agy-orch-sec-toggle{display:flex;align-items:center;gap:6px;flex:1 1 auto;min-width:0;padding:2px 0;border:none;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.agy-orch-sec-toggle:focus-visible{outline:var(--agy-focus-ring);outline-offset:2px;border-radius:var(--agy-radius-xs)}
+.agy-orch-sec-chev{flex:none;width:10px;font-size:var(--agy-fs-xs);color:var(--agy-text-3)}
+.agy-orch-sec-count{flex:none;padding:0 6px;border-radius:var(--agy-radius-pill);background:var(--agy-bg-2);color:var(--agy-text-2);font-size:var(--agy-fs-xs);font-weight:600;line-height:16px}
+.agy-orch-sec-body{display:flex;flex-direction:column;gap:6px}
+.agy-orch-showall{align-self:flex-start;padding:2px 8px;border:1px solid var(--agy-border-1);border-radius:var(--agy-radius-sm);background:transparent;color:var(--agy-text-2);font:inherit;font-size:var(--agy-fs-sm);cursor:pointer}
+.agy-orch-showall:hover{background:var(--agy-bg-2)}
+.agy-orch-showall:focus-visible{outline:var(--agy-focus-ring);outline-offset:1px}
+.agy-orch-gate-next{display:flex;flex-direction:column;gap:2px;padding:6px 8px;border-radius:var(--agy-radius-sm);background:var(--agy-bg-1);border:1px solid var(--agy-border-2)}
+.agy-orch-gate-next-title{font-size:var(--agy-fs-base);font-weight:600;color:var(--agy-text-1)}
+.agy-orch-gate-next-advice{font-size:var(--agy-fs-sm);line-height:16px;color:var(--agy-text-2)}
+.agy-orch-gate[data-state="fail"] .agy-orch-gate-next-title{color:var(--agy-danger-fg)}
+.agy-orch-gate[data-state="stalled"] .agy-orch-gate-next-title,.agy-orch-gate[data-state="dirty"] .agy-orch-gate-next-title,.agy-orch-gate[data-state="stale"] .agy-orch-gate-next-title{color:var(--agy-warning-fg)}
+.agy-orch-gate[data-state="clean"] .agy-orch-gate-next-title,.agy-orch-gate[data-state="accepted"] .agy-orch-gate-next-title{color:var(--agy-success-fg)}
+.agy-orch-gate-dirs-toggle{align-self:flex-start}
+.agy-orch-gate-dir-list{display:flex;flex-direction:column;gap:2px;margin-top:4px}
+.agy-orch-gate-dir{display:flex;align-items:center;gap:6px;padding:2px 6px;border-radius:var(--agy-radius-xs);background:var(--agy-bg-1);font-size:var(--agy-fs-sm)}
+.agy-orch-gate-dir-state{flex:none;font-weight:600;color:var(--agy-text-2)}
+.agy-orch-gate-dir[data-state="fail"] .agy-orch-gate-dir-state{color:var(--agy-danger-fg)}
+.agy-orch-gate-dir[data-state="dirty"] .agy-orch-gate-dir-state,.agy-orch-gate-dir[data-state="stale"] .agy-orch-gate-dir-state{color:var(--agy-warning-fg)}
+.agy-orch-gate-dir[data-state="clean"] .agy-orch-gate-dir-state{color:var(--agy-success-fg)}
+.agy-orch-gate-dir-path{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--agy-mono);font-size:var(--agy-fs-xs);color:var(--agy-text-3)}
+.agy-orch-gate-dir-meta{flex:none;font-size:var(--agy-fs-xs);color:var(--agy-text-3)}
+.agy-orch-control-danger{color:var(--agy-danger-fg);border-color:var(--agy-danger-fg);background:transparent}
+.agy-orch-control-danger:hover:not(:disabled){background:var(--agy-danger-bg)}
+.agy-orch-accept-confirm{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap}
+.agy-orch-filters{display:flex;gap:4px;flex-wrap:wrap}
+.agy-orch-filter-chip{display:inline-flex;align-items:center;gap:4px;padding:0 7px;border:1px solid var(--agy-border-1);border-radius:var(--agy-radius-pill);background:transparent;color:var(--agy-text-2);font:inherit;font-size:var(--agy-fs-xs);line-height:18px;cursor:pointer}
+.agy-orch-filter-chip:hover{background:var(--agy-bg-2)}
+.agy-orch-filter-chip[aria-pressed="true"]{border-color:var(--agy-brand);color:var(--agy-brand);background:var(--agy-brand-soft-bg)}
+.agy-orch-filter-chip:focus-visible{outline:var(--agy-focus-ring);outline-offset:1px}
+.agy-orch-finding-group{display:flex;flex-direction:column;gap:3px}
+.agy-orch-finding-group-title{font-size:var(--agy-fs-xs);font-weight:600;letter-spacing:.02em;text-transform:uppercase;color:var(--agy-text-3)}
+.agy-orch-finding-main{display:flex;flex-direction:column;gap:2px;flex:1 1 auto;min-width:0}
+.agy-orch-finding-text{flex:1 1 auto;min-width:0;word-break:break-word}
+.agy-orch-finding-text-clamped{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.agy-orch-finding-toggle{align-self:flex-start;font-size:var(--agy-fs-xs)}
+.agy-orch-finding-loc-link{padding:0;border:none;background:transparent;font:inherit;cursor:pointer;text-decoration:underline;text-decoration-style:dotted}
+.agy-orch-finding-loc-link:focus-visible{outline:var(--agy-focus-ring);outline-offset:1px}
+.agy-orch-timeline{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
+.agy-orch-timeline-chip{display:inline-flex;align-items:center;gap:4px;padding:1px 6px;border:1px solid var(--agy-border-1);border-radius:var(--agy-radius-sm);background:transparent;color:var(--agy-text-2);font:inherit;font-size:var(--agy-fs-xs);line-height:16px;cursor:pointer}
+.agy-orch-timeline-chip:hover{background:var(--agy-bg-2)}
+.agy-orch-timeline-chip[data-active="true"]{border-color:var(--agy-brand);color:var(--agy-brand)}
+.agy-orch-timeline-chip:focus-visible{outline:var(--agy-focus-ring);outline-offset:1px}
+.agy-orch-timeline-dot{width:6px;height:6px;border-radius:50%;flex:none;background:var(--agy-text-3)}
+.agy-orch-timeline-chip[data-verdict="pass"] .agy-orch-timeline-dot{background:var(--agy-success-fg)}
+.agy-orch-timeline-chip[data-verdict="notes"] .agy-orch-timeline-dot,.agy-orch-timeline-chip[data-verdict="stale"] .agy-orch-timeline-dot,.agy-orch-timeline-chip[data-verdict="partial"] .agy-orch-timeline-dot{background:var(--agy-warning-fg)}
+.agy-orch-timeline-chip[data-verdict="fail"] .agy-orch-timeline-dot{background:var(--agy-danger-fg)}
+.agy-orch-timeline-verdict{font-weight:600}
+.agy-orch-timeline-chip[data-verdict="pass"] .agy-orch-timeline-verdict{color:var(--agy-success-fg)}
+.agy-orch-timeline-chip[data-verdict="fail"] .agy-orch-timeline-verdict{color:var(--agy-danger-fg)}
+.agy-orch-timeline-chip[data-verdict="notes"] .agy-orch-timeline-verdict,.agy-orch-timeline-chip[data-verdict="stale"] .agy-orch-timeline-verdict,.agy-orch-timeline-chip[data-verdict="partial"] .agy-orch-timeline-verdict{color:var(--agy-warning-fg)}
 /* v1.2.1 toolcard/status styles (UI-08..UI-09) */
+.agy-tool-summary{font-variant-numeric:tabular-nums}
+.agy-tool-activity-cap{display:-webkit-box;overflow:hidden;max-height:30px;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow-wrap:anywhere}
+.agy-tool-error{display:flex;flex-direction:column;gap:4px;padding:8px 10px;border-radius:var(--agy-radius-sm);background:var(--agy-danger-bg);color:var(--agy-danger-fg);font-size:var(--agy-fs-sm);line-height:17px}
+.agy-tool-error-hint{font-weight:600}
+.agy-tool-raw-toggle{cursor:pointer;font-size:var(--agy-fs-sm);font-weight:600;color:var(--agy-text-2);padding:2px 0;overflow-wrap:anywhere}
+.agy-tool-raw-toggle:focus-visible{outline:var(--agy-focus-ring);outline-offset:2px;border-radius:var(--agy-radius-xs)}
+.agy-tool-raw[open] .agy-tool-raw-toggle{margin-bottom:4px}
+.agy-status{justify-content:flex-start}
+.agy-status-view{display:flex;align-items:flex-start;gap:var(--agy-space-3);box-sizing:border-box;padding:14px;border:1px solid var(--agy-border-2);border-radius:var(--agy-radius-md);background:var(--agy-bg-1)}
+.agy-status-icon{flex:none;display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:var(--agy-radius-pill);background:var(--agy-bg-2);color:var(--agy-text-2);font-size:var(--agy-fs-base);font-weight:600;line-height:1}
+.agy-status[data-tone="danger"] .agy-status-icon{background:var(--agy-danger-bg);color:var(--agy-danger-fg)}
+.agy-status[data-tone="warn"] .agy-status-icon{background:var(--agy-warning-bg);color:var(--agy-warning-fg)}
+.agy-status[data-tone="brand"] .agy-status-icon{color:var(--agy-brand)}
+.agy-status-copy{display:flex;flex-direction:column;gap:4px;flex:1 1 auto;min-width:0}
+.agy-status-title{font-size:var(--agy-fs-base);font-weight:600;line-height:18px;color:var(--agy-text-1);overflow-wrap:anywhere}
+.agy-status-desc{font-size:var(--agy-fs-sm);line-height:17px;color:var(--agy-text-2);overflow-wrap:anywhere}
+.agy-status-actions{display:flex;align-items:center;gap:var(--agy-space-2);flex-wrap:wrap;margin-top:6px}
+.agy-status-count{font-size:var(--agy-fs-sm);color:var(--agy-text-2);font-variant-numeric:tabular-nums}
+.agy-skeleton{display:flex;flex-direction:column;gap:8px;margin-top:8px}
+.agy-skeleton-bar{display:block;height:10px;border-radius:var(--agy-radius-sm);background:var(--agy-bg-3);animation:agy-pulse 1.4s ease-in-out infinite}
+.agy-skeleton-bar[data-span="2"]{width:82%}
+.agy-skeleton-bar[data-span="3"]{width:56%}
 @media (max-width:420px){.agy-metrics{grid-template-columns:minmax(0,1fr)}}
 @media (prefers-reduced-motion:reduce){
 [class^="agy-"],[class*=" agy-"]{animation:none!important;transition:none!important}
@@ -2899,6 +3104,111 @@ window.__ModuleLoader__.load({
       const problem = typeof finding.problem === 'string' ? finding.problem : ''
       const fix = typeof finding.fix === 'string' && finding.fix.length > 0 ? `\nfix: ${finding.fix}` : ''
       return `[${severity}] ${location}${problem}${fix}`
+    }
+
+    /**
+     * Classify a failed tool call for the chat card (UI-08), mirroring the
+     * server's UX-01 advice order: Workspace policy -> account restriction
+     * -> sign-in -> entitlement -> rate limit -> generic. The bundle cannot
+     * import the server helpers, so the patterns live here and the strings
+     * in the dictionaries.
+     * @param text - the failure text (stderr / result content).
+     * @param lookup - optional locale lookup; without it the fields are keys.
+     */
+    function classifyToolError(text, lookup) {
+      const raw = String(text ?? '')
+      const workspace = (/ai\s+credits?/i.test(raw)
+        && /(?:exhaust|exceed|reach|insufficient|used\s*up|out\s+of|depleted|empty|limit)/i.test(raw))
+        || /spending\s+(?:limit|cap)|credit\s+(?:limit|balance)|workspace\s+(?:limit|quota|budget)/i.test(raw)
+        || (/gemini\s+enterprise/i.test(raw)
+          && /(?:disabled?|blocked|not\s+(?:enabled|available|allowed|permitted)|restricted|denied|disallowed|policy|limit|quota|budget)/i.test(raw))
+        || (/(?:admins?(?:istrator)?|google\s+workspace|workspace|organi[sz]ation|enterprise)/i.test(raw)
+          && /(?:disabled?|blocked|not\s+(?:enabled|available|allowed|permitted)|restricted|denied|disallowed|policy)/i.test(raw)
+          && /(?:model|feature|access|ai\s+credits?|usage|request|service|account|tool)/i.test(raw))
+      const explicitTerms = /terms?\s+of\s+(?:service|use)|terms?\s+violation|\btos\b/i.test(raw)
+      const workspaceContext = /google\s+workspace|workspace|organi[sz]ation|enterprise|administrator|\badmin\b/i.test(raw)
+      const accountPolicy = /(?:account|user|subscription)[^\n]{0,60}(?:violat(?:e|ed|es|ion|ing)[^\n]{0,30}(?:terms|polic(?:y|ies))|policy\s+violation)/i.test(raw)
+      const restricted = /(?:account|user|subscription)\s+(?:has\s+been|have\s+been|is|was|were|got)\s+(?:permanently\s+|temporarily\s+)?(?:suspend(?:ed)?|restrict(?:ed)?|disabl(?:ed)?|block(?:ed)?|bann?(?:ed)?|flagged|under\s+review)/i.test(raw)
+        || /(?:suspend|restrict|disable|block|ban)[a-z]*\s+(?:the\s+|this\s+|your\s+)?(?:google\s+|workspace\s+)?account/i.test(raw)
+        || /(?:account|user)\s+(?:is\s+|has\s+been\s+)?(?:under|pending)\s+(?:a\s+)?review/i.test(raw)
+        || /(?:account|user)\s+(?:is\s+)?not\s+in\s+good\s+standing/i.test(raw)
+        || /\baccount\b[^\n]{0,30}\b(?:suspended|restricted|disabled|blocked|banned|flagged)\b/i.test(raw)
+      const account = explicitTerms || (!workspaceContext && (accountPolicy || restricted))
+      const auth = /not\s+logged\s+in(?:to)?|logged\s+out|not\s+(?:authenticated|signed\s+in)|unauthenticated|authentication\s+(?:required|failed)|login\s+required|sign\s+in\s+(?:required|to\s+continue)|invalid\s+(?:credentials|token)|auth(?:orization)?\s+(?:required|failed|expired)|please\s+(?:sign|log)\s+in/i.test(raw)
+      const entitlement = /\bentitlement\b|not\s+entitled|no\s+entitlement|permission\s+denied|access\s+denied|not\s+authori[sz]ed|forbidden|\b403\b|(?:model|feature)[^\n]{0,40}(?:not\s+(?:available|enabled|found)|disabled|unavailable|not\s+included)|not\s+(?:available|included)\s+(?:on|in)\s+(?:your|this)\s+(?:plan|account|subscription)|upgrade\s+(?:your\s+)?(?:plan|subscription)/i.test(raw)
+      const rateLimit = /rate[-\s]?limit|too\s+many\s+requests|\b429\b|resource[_\s-]?exhausted|quota\s+(?:exceeded|exhausted)/i.test(raw)
+      const category = workspace ? 'workspace' : account ? 'account' : auth ? 'auth' : entitlement ? 'entitlement' : rateLimit ? 'rate-limit' : 'generic'
+      const keys = {
+        workspace: ['toolErrorWorkspaceLabel', 'toolErrorWorkspaceHint', 'toolErrorWorkspaceAdvice'],
+        account: ['toolErrorAccountLabel', 'toolErrorAccountHint', 'toolErrorAccountAdvice'],
+        auth: ['toolErrorAuthLabel', 'toolErrorAuthHint', 'toolErrorAuthAdvice'],
+        entitlement: ['toolErrorEntitlementLabel', 'toolErrorEntitlementHint', 'toolErrorEntitlementAdvice'],
+        'rate-limit': ['toolErrorRateLimitLabel', 'toolErrorRateLimitHint', 'toolErrorRateLimitAdvice'],
+        generic: ['toolErrorGenericLabel', 'toolErrorGenericHint', 'toolErrorGenericAdvice'],
+      }[category]
+      const localize = typeof lookup === 'function' ? lookup : key => key
+      return {
+        category,
+        labelKey: keys[0],
+        hintKey: keys[1],
+        adviceKey: keys[2],
+        label: localize(keys[0]),
+        hint: localize(keys[1]),
+        advice: localize(keys[2]),
+      }
+    }
+
+    /**
+     * Duration and token totals that the settled tool block actually carries
+     * (UI-08). DSH's block is `{ kind:'tool-result', time, callTime, meta?,
+     * content, ... }`; tests and older hosts may also put `durationMs` /
+     * `tokens` on it or under `meta` / `result`. Nothing is estimated: a
+     * field that is absent stays undefined.
+     */
+    function toolResultMetrics(block) {
+      const nonNegative = value => (typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : undefined)
+      const record = value => (value !== null && typeof value === 'object' ? value : undefined)
+      const meta = record(block?.meta)
+      const result = record(block?.result)
+      let durationMs = nonNegative(block?.durationMs) ?? nonNegative(block?.ms)
+        ?? nonNegative(meta?.durationMs) ?? nonNegative(meta?.ms)
+        ?? nonNegative(result?.durationMs) ?? nonNegative(result?.ms)
+      if (durationMs === undefined) {
+        const finishedAt = nonNegative(block?.time) ?? nonNegative(result?.time)
+        const startedAt = nonNegative(block?.callTime) ?? nonNegative(result?.callTime)
+        if (finishedAt !== undefined && startedAt !== undefined && finishedAt >= startedAt) durationMs = finishedAt - startedAt
+      }
+      const tokensRaw = block?.tokens ?? meta?.tokens ?? result?.tokens ?? result?.usage
+      let tokens
+      if (typeof tokensRaw === 'number') {
+        if (Number.isFinite(tokensRaw) && tokensRaw > 0) tokens = tokensRaw
+      } else if (record(tokensRaw) !== undefined) {
+        const sum = value => (typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 0)
+        const input = sum(tokensRaw.input ?? tokensRaw.input_tokens)
+        const output = sum(tokensRaw.output ?? tokensRaw.output_tokens)
+        const thinking = sum(tokensRaw.thinking ?? tokensRaw.thinking_tokens)
+        const total = input + output + thinking
+        const direct = sum(tokensRaw.total ?? tokensRaw.total_tokens ?? tokensRaw.totalTokens)
+        tokens = total > 0 ? total : (direct > 0 ? direct : undefined)
+      }
+      if (durationMs !== undefined && durationMs <= 0) durationMs = undefined
+      return { durationMs, tokens }
+    }
+
+    /** Non-zero finding counts in display order, for the card header (UI-08). */
+    function toolSeverityCounts(findings) {
+      const order = ['blocker', 'major', 'minor', 'nit']
+      const counts = new Map()
+      for (const item of Array.isArray(findings) ? findings : []) {
+        const severity = typeof item?.severity === 'string' && item.severity.length > 0 ? item.severity : 'major'
+        counts.set(severity, (counts.get(severity) ?? 0) + 1)
+      }
+      const rows = order.filter(name => (counts.get(name) ?? 0) > 0)
+        .map(name => ({ severity: name, count: counts.get(name) }))
+      for (const [severity, count] of counts) {
+        if (!order.includes(severity) && count > 0) rows.push({ severity, count })
+      }
+      return rows
     }
 
     /* @shared-generated:start */
@@ -3385,6 +3695,7 @@ window.__ModuleLoader__.load({
       internals: {
         pickDialogHost, clampReviewIndex, toggleOnKey, isSessionMissing404, formatCount, fillTemplate,
         severityLabel, scopeLabel, formatTokenBits, formatReviewCycleLabel, formatActivity,
+        classifyToolError, toolResultMetrics, toolSeverityCounts,
         findingClipboardText, parseReviewText, repoPolicyLine, presetLabel, SCENE_PRESETS, sceneTierPayload, doctorLines,
         doctorSections, usageOver, FOLD_STORAGE_KEY, SETTINGS_GROUP_OPEN, SAVE_DEBOUNCE_MS, SAVE_NOTE_FADE_MS,
         hostPresetLabel, hostModeLabel, snapshotHasHistory, activeSourceLabel,
@@ -4012,7 +4323,12 @@ window.__ModuleLoader__.load({
               ),
               activityText.length === 0
                 ? null
-                : h('div', { className: 'agy-tool-activity' }, `${t('orchActivity')}: ${activityText}`),
+                // UI-08: clamp the live activity to two lines so the card keeps
+                // a stable height while the activity text changes.
+                : h('div', {
+                    className: 'agy-tool-activity agy-tool-activity-cap',
+                    title: `${t('orchActivity')}: ${activityText}`,
+                  }, `${t('orchActivity')}: ${activityText}`),
             )
           }
 
@@ -4020,6 +4336,8 @@ window.__ModuleLoader__.load({
           const isError = block?.isError === true || block?.kind === 'error'
           const isReview = toolName === 'agy_review' && !isError
           const parsedReview = isReview ? parseReviewText(rawOut) : undefined
+          const metrics = toolResultMetrics(block)
+          const errorInfo = isError ? classifyToolError(rawOut, key => t(key)) : undefined
 
           let verdictBadge = null
           if (isError) {
@@ -4039,15 +4357,29 @@ window.__ModuleLoader__.load({
             }
           }
 
+          // Common header facts: severity counts for a review, plus duration
+          // and tokens only when the settled block actually carries them.
+          const facts = []
+          if (parsedReview !== undefined) {
+            for (const row of toolSeverityCounts(parsedReview.findings)) {
+              facts.push(`${row.count} ${severityLabel(row.severity, key => t(key))}`)
+            }
+          }
+          if (metrics.durationMs !== undefined) facts.push(duration(metrics.durationMs))
+          if (metrics.tokens !== undefined) {
+            facts.push(fillTemplate(t('toolTokensShort'), { tokens: formatCount(metrics.tokens).replace(/\.0([kM])$/, '$1') }))
+          }
           const metaSummary = (() => {
-            if (isError) return rawOut.split(/\r?\n/)[0] ?? ''
+            if (isError) return errorInfo?.label ?? t('toolError')
             if (parsedReview !== undefined) {
-              const count = parsedReview.findings.length
-              const countStr = count > 0 ? `${count} ${t('toolFindings')}` : ''
-              return [countStr, parsedReview.summary || parsedReview.head].filter(Boolean).join(' · ')
+              const factsText = facts.join(' · ')
+              if (factsText.length > 0) return factsText
+              return [parsedReview.summary || parsedReview.head].filter(Boolean).join(' · ')
             }
             const firstPrompt = String(parsedArgs.prompt ?? '').replace(/\s+/g, ' ').trim()
-            return [parsedArgs.model, firstPrompt].filter(Boolean).join(' · ')
+            // Put the compact metrics before the prompt so the single-line
+            // ellipsis clips the prompt, never the duration / token facts.
+            return [parsedArgs.model, ...facts, firstPrompt].filter(Boolean).join(' · ')
           })()
 
           return h('div', { className: 'agy-tool' },
@@ -4060,7 +4392,7 @@ window.__ModuleLoader__.load({
               h('span', { className: `agy-tool-badge agy-tool-badge-${tier}` }, tierLabel),
               h('span', { className: 'agy-tool-title' }, toolName),
               verdictBadge,
-              h('span', { className: 'agy-tool-meta' }, metaSummary),
+              h('span', { className: 'agy-tool-meta agy-tool-summary', title: metaSummary }, metaSummary),
               h('span', {
                 className: 'agy-tool-chev',
                 style: { transform: disclosure.expanded ? 'rotate(90deg)' : 'none' },
@@ -4068,6 +4400,15 @@ window.__ModuleLoader__.load({
             ),
             disclosure.expanded
               ? h('div', { className: 'agy-tool-body' },
+                isError
+                  ? h('div', {
+                    className: 'agy-tool-error',
+                    'data-category': errorInfo?.category ?? 'generic',
+                  },
+                    h('div', { className: 'agy-tool-error-hint' }, errorInfo?.hint ?? ''),
+                    errorInfo?.advice ? h('div', { className: 'agy-tool-error-advice' }, errorInfo.advice) : null,
+                  )
+                  : null,
                 parsedReview !== undefined && parsedReview.findings.length > 0
                   ? h('div', null,
                     h('div', { className: 'agy-tool-sec' }, `${t('toolFindingsLabel')} (${parsedReview.findings.length})`),
@@ -4086,12 +4427,21 @@ window.__ModuleLoader__.load({
                     h('pre', { className: 'agy-tool-pre' }, String(parsedArgs.prompt)),
                   )
                   : null,
-                rawOut
-                  ? h('div', null,
-                    h('div', { className: 'agy-tool-sec' }, t('toolOutputLabel')),
-                    h('pre', { className: 'agy-tool-pre' }, rawOut),
-                  )
-                  : null,
+                isError
+                  // UI-08: raw stderr/output stays available for copy and
+                  // inspection, folded behind a native details toggle.
+                  ? (rawOut
+                    ? h('details', { className: 'agy-tool-raw' },
+                      h('summary', { className: 'agy-tool-raw-toggle' }, t('toolRawOutput')),
+                      h('pre', { className: 'agy-tool-pre' }, rawOut),
+                    )
+                    : null)
+                  : (rawOut
+                    ? h('div', null,
+                      h('div', { className: 'agy-tool-sec' }, t('toolOutputLabel')),
+                      h('pre', { className: 'agy-tool-pre' }, rawOut),
+                    )
+                    : null),
               )
               : null,
           )
@@ -4100,6 +4450,172 @@ window.__ModuleLoader__.load({
         // -------------------------------------------------------------------------
         // Right-sidebar orchestration panel: seats, gate, plan, reviews, calls, steps
         // -------------------------------------------------------------------------
+
+        /** Where the panel remembers folded sections (client-only, UI-05). */
+        const ORCH_FOLD_STORAGE_KEY = 'dsh-agy-mode:orch-panel-fold:v1'
+        /** Calls / steps shown before "show all"; running and failed entries stay visible. */
+        const ORCH_RECENT_CALLS = 8
+        const ORCH_RECENT_STEPS = 12
+
+        /** Read the panel's fold state, tolerating a missing or broken localStorage. */
+        function readOrchFold() {
+          try {
+            if (typeof window === 'undefined' || window === null || window.localStorage === undefined || window.localStorage === null) return {}
+            const raw = window.localStorage.getItem(ORCH_FOLD_STORAGE_KEY)
+            if (typeof raw !== 'string' || raw.length === 0) return {}
+            const parsed = JSON.parse(raw)
+            return parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {}
+          } catch {
+            return {}
+          }
+        }
+
+        /** Persist the panel's fold state; storage failures must never break the panel. */
+        function writeOrchFold(state) {
+          try {
+            if (typeof window === 'undefined' || window === null || window.localStorage === undefined || window.localStorage === null) return
+            window.localStorage.setItem(ORCH_FOLD_STORAGE_KEY, JSON.stringify(state))
+          } catch {}
+        }
+
+        /**
+         * One collapsible panel section with an optional count in its title (UI-05).
+         *
+         * `children` arrives as a prop (not a third argument) so the stubbed test
+         * renderer — which only forwards props to function components — sees it too.
+         */
+        function PanelSection({ id, title, count, hint, open, onToggle, children }) {
+          return h('section', {
+            className: 'agy-orch-sec agy-orch-panel-sec',
+            'data-sec': id,
+            'data-open': open === true ? 'true' : 'false',
+          },
+            h('div', { className: 'agy-orch-sec-head', key: 'head' },
+              h('button', {
+                type: 'button',
+                className: 'agy-orch-sec-toggle',
+                'aria-expanded': open === true ? 'true' : 'false',
+                'aria-controls': `agy-orch-sec-${id}`,
+                onClick: () => onToggle?.(id),
+              },
+                h('span', { className: 'agy-orch-sec-chev', 'aria-hidden': 'true' }, open === true ? '▾' : '▸'),
+                h('span', { className: 'agy-orch-sec-title', key: 'title' }, title),
+                count === undefined || count === null || count === '' ? null : h('span', { className: 'agy-orch-sec-count', key: 'count' }, String(count)),
+                hint === undefined || hint === null || hint === '' ? null : h('span', { className: 'agy-orch-sec-hint', key: 'hint' }, hint),
+              ),
+            ),
+            open === true ? h('div', { className: 'agy-orch-sec-body', id: `agy-orch-sec-${id}` }, children) : null,
+          )
+        }
+
+        /**
+         * The host's "open this file" capability, when one is exposed (UI-07).
+         *
+         * DSH does not expose a file-opening service in every version, so this is
+         * feature detection over the client services a host may provide. When no
+         * opener exists the location stays a plain span and the copy action still
+         * works — the pre-UI-07 behaviour.
+         */
+        function findFileOpener() {
+          const services = ['fileViewer', 'fileOpener', 'documentPreview', 'workspaceFiles', 'editor', 'workspaceController']
+          for (const name of services) {
+            const service = serviceOf(ctx, name)
+            if (service === undefined || service === null) continue
+            for (const method of ['openFile', 'openDocument', 'open']) {
+              if (typeof service[method] === 'function') {
+                return (file, line) => service[method](file, line)
+              }
+            }
+          }
+          return undefined
+        }
+
+        /** Whether this host can open a finding's file:line. */
+        function canOpenFindingFile(finding) {
+          return typeof finding?.file === 'string' && finding.file.length > 0 && findFileOpener() !== undefined
+        }
+
+        /** Ask the host to open a finding's location; a failing opener never throws into the UI. */
+        function openFindingFile(finding) {
+          const opener = findFileOpener()
+          if (opener === undefined) return false
+          try {
+            const result = opener(finding.file, typeof finding?.line === 'number' ? finding.line : undefined)
+            if (result !== undefined && typeof result.catch === 'function') result.catch(() => {})
+            return true
+          } catch {
+            return false
+          }
+        }
+
+        /**
+         * The one-sentence "what to do next" for a gate state (UI-06).
+         *
+         * A partial review is a fail gate whose newest review carries
+         * `partial: true`; it gets its own hint listing the omitted files.
+         * @returns `{ state, title, advice, omitted? }` with localized strings.
+         */
+        function gateNextStep(gate, latestReview, dict) {
+          const lookup = key => (typeof dict === 'function' ? dict(key) : key)
+          if (gate === undefined || gate === null) return undefined
+          const state = typeof gate.state === 'string' ? gate.state : 'dirty'
+          const unresolved = Array.isArray(gate.unresolved) ? gate.unresolved : []
+          if (state === 'fail' && latestReview?.partial === true) {
+            const omitted = Array.isArray(latestReview.omittedFiles)
+              ? latestReview.omittedFiles.filter(file => typeof file === 'string' && file.length > 0)
+              : []
+            return {
+              state: 'partial',
+              title: lookup('orchGateNextPartialTitle'),
+              advice: omitted.length > 0
+                ? fillTemplate(lookup('orchGateNextPartialAdviceFiles'), {
+                    count: omitted.length,
+                    files: omitted.slice(0, 5).join(', ') + (omitted.length > 5 ? '…' : ''),
+                  })
+                : lookup('orchGateNextPartialAdvice'),
+              omitted,
+            }
+          }
+          if (state === 'fail') {
+            return {
+              state,
+              title: fillTemplate(lookup('orchGateNextFailTitle'), { count: unresolved.length }),
+              advice: lookup('orchGateNextFailAdvice'),
+            }
+          }
+          if (state === 'dirty') return { state, title: lookup('orchGateNextDirtyTitle'), advice: lookup('orchGateNextDirtyAdvice') }
+          if (state === 'stalled') return { state, title: lookup('orchGateNextStalledTitle'), advice: lookup('orchGateNextStalledAdvice') }
+          if (state === 'stale') return { state, title: lookup('orchGateNextStaleTitle'), advice: lookup('orchGateNextStaleAdvice') }
+          if (state === 'reviewing') return { state, title: lookup('orchGateNextReviewingTitle'), advice: lookup('orchGateNextReviewingAdvice') }
+          if (state === 'accepted') return { state, title: lookup('orchGateNextAcceptedTitle'), advice: lookup('orchGateNextAcceptedAdvice') }
+          if (state === 'clean') return { state, title: lookup('orchGateNextCleanTitle'), advice: lookup('orchGateNextCleanAdvice') }
+          return { state, title: gateStateLabel(state), advice: undefined }
+        }
+
+        /** One-line gate summary for the sticky panel header (UI-05). */
+        function gateSummaryLine(gate, dict) {
+          const lookup = key => (typeof dict === 'function' ? dict(key) : key)
+          if (gate === undefined || gate === null) return undefined
+          const state = typeof gate.state === 'string' ? gate.state : 'dirty'
+          const parts = [`${lookup('orchGate')}: ${gateStateLabel(state)}`]
+          const unresolved = Array.isArray(gate.unresolved) ? gate.unresolved.length : 0
+          if (unresolved > 0) parts.push(`${unresolved} ${lookup('orchGateUnresolved')}`)
+          else if (typeof gate.dirty === 'number' && gate.dirty > 0) parts.push(`${gate.dirty} ${lookup('orchGateDirtyDirs')}`)
+          return parts.join(' · ')
+        }
+
+        /** Group findings by severity, strongest first; unknown severities follow in stable order. */
+        function groupFindingsBySeverity(findings) {
+          const order = ['blocker', 'major', 'minor', 'nit']
+          const map = new Map()
+          for (const finding of Array.isArray(findings) ? findings : []) {
+            const severity = typeof finding?.severity === 'string' && finding.severity.length > 0 ? finding.severity : 'major'
+            if (!map.has(severity)) map.set(severity, [])
+            map.get(severity).push(finding)
+          }
+          const extras = [...map.keys()].filter(key => !order.includes(key)).sort()
+          return [...order, ...extras].filter(key => map.has(key)).map(severity => ({ severity, items: map.get(severity) }))
+        }
 
         /** Human label for where a seat's route came from. */
         function seatSourceLabel(source) {
@@ -4139,14 +4655,22 @@ window.__ModuleLoader__.load({
           return h('span', { className: 'agy-orch-verdict', 'data-verdict': 'pass' }, t('orchReviewPass'))
         }
 
-        /** One finding row: severity, optional location, problem text, and a copy action. */
+        /**
+         * One finding row: severity, optional location, problem text, and a copy action.
+         *
+         * UI-07: long problem text is clamped to two lines with an expand/collapse
+         * toggle; a file:line becomes a button only when the host exposes an
+         * opener, otherwise it stays plain text and the copy action is unchanged.
+         */
         function FindingRow({ finding }) {
           const [copied, setCopied] = useState(false)
+          const [expanded, setExpanded] = useState(false)
           // The same row index can be reused for a different finding (another
-          // review round), and a stale "copied" there would claim the new text
-          // was copied when it never was.
+          // review round), and a stale "copied"/"expanded" there would claim the
+          // new text was copied or opened when it never was.
           useEffect(() => {
             setCopied(false)
+            setExpanded(false)
           }, [finding?.problem, finding?.file, finding?.line])
           const severity = typeof finding?.severity === 'string' && finding.severity.length > 0
             ? finding.severity
@@ -4154,6 +4678,9 @@ window.__ModuleLoader__.load({
           const location = typeof finding?.file === 'string' && finding.file.length > 0
             ? `${finding.file}${typeof finding.line === 'number' ? `:${finding.line}` : ''}`
             : undefined
+          const problem = typeof finding?.problem === 'string' ? finding.problem : ''
+          const long = problem.length > 140 || problem.includes('\n')
+          const openable = location !== undefined && canOpenFindingFile(finding)
           const copy = () => {
             // A host without the async clipboard API (an old webview, a test
             // double) must not throw on a click that cannot work.
@@ -4166,7 +4693,7 @@ window.__ModuleLoader__.load({
               () => {},
             )
           }
-          return h('div', { className: 'agy-orch-finding' }, [
+          return h('div', { className: 'agy-orch-finding', 'data-sev': severity }, [
             h('span', { className: 'agy-orch-sev', key: 'sev', 'data-sev': severity }, severityLabel(severity, key => t(key))),
             finding?.evolution === 'new' || finding?.evolution === 'persisted'
               ? h('span', {
@@ -4175,9 +4702,30 @@ window.__ModuleLoader__.load({
                   'data-evolution': finding.evolution,
                 }, finding.evolution === 'new' ? t('orchFindingNew') : t('orchFindingPersisted'))
               : null,
-            h('span', { className: 'agy-orch-finding-text', key: 'text' }, [
-              location === undefined ? null : h('span', { className: 'agy-orch-finding-loc', key: 'loc' }, `${location} `),
-              h('span', { key: 'p' }, typeof finding?.problem === 'string' ? finding.problem : ''),
+            h('div', { className: 'agy-orch-finding-main', key: 'text' }, [
+              h('div', { className: `agy-orch-finding-text${long && expanded !== true ? ' agy-orch-finding-text-clamped' : ''}`, key: 'body' }, [
+                location === undefined
+                  ? null
+                  : openable
+                    ? h('button', {
+                        type: 'button',
+                        className: 'agy-orch-finding-loc agy-orch-finding-loc-link',
+                        key: 'loc',
+                        title: t('orchOpenFile'),
+                        onClick: () => openFindingFile(finding),
+                      }, `${location} `)
+                    : h('span', { className: 'agy-orch-finding-loc', key: 'loc' }, `${location} `),
+                h('span', { key: 'p' }, problem),
+              ]),
+              long
+                ? h('button', {
+                    type: 'button',
+                    className: 'agy-orch-link agy-orch-finding-toggle',
+                    key: 'toggle',
+                    'aria-expanded': expanded === true ? 'true' : 'false',
+                    onClick: () => setExpanded(value => value !== true),
+                  }, expanded === true ? t('orchCollapse') : t('orchExpand'))
+                : null,
             ]),
             h('button', {
               type: 'button',
@@ -4226,8 +4774,15 @@ window.__ModuleLoader__.load({
           ])
         }
 
-        /** The quality gate: current state, its facts, and what is still unresolved. */
-        function GateSection({ gate, repoPolicy }) {
+        /**
+         * The quality gate: current state, the next step (UI-06), per-directory
+         * summary (additive `gate.dirs`, absent on old snapshots), facts and the
+         * unresolved findings.
+         */
+        function GateSection({ gate, repoPolicy, latestReview }) {
+          const [dirsOpen, setDirsOpen] = useState(false)
+          // A different gate state or epoch starts with the directory list folded.
+          useEffect(() => { setDirsOpen(false) }, [gate?.epoch, gate?.state])
           if (gate === undefined || gate === null) return null
           const policyLine = repoPolicyLine(repoPolicy, t)
           const state = typeof gate.state === 'string' ? gate.state : 'dirty'
@@ -4244,12 +4799,55 @@ window.__ModuleLoader__.load({
           if (typeof gate.dirty === 'number' && gate.dirty > 0) facts.push(`${gate.dirty} ${t('orchGateDirtyDirs')}`)
           if (gate.requireReview === true) facts.push(t('orchGateRequire'))
           if (gate.requireReview === false) facts.push(t('orchGateNoRequire'))
+          const next = gateNextStep(gate, latestReview, key => t(key))
+          const dirs = Array.isArray(gate.dirs) ? gate.dirs : []
           return h('div', { className: 'agy-orch-gate', 'data-state': state }, [
             h('div', { className: 'agy-orch-gate-head', key: 'head' }, [
               h('span', { className: 'agy-orch-gate-state', key: 'state' }, gateStateLabel(state)),
               ...facts.map((fact, index) => h('span', { className: 'agy-orch-fact', key: `f${index}` }, fact)),
               gate.derived === true ? h('span', { className: 'agy-orch-derived', key: 'derived' }, t('orchDerived')) : null,
             ]),
+            next === undefined
+              ? null
+              : h('div', { className: 'agy-orch-gate-next', key: 'next' }, [
+                  h('span', { className: 'agy-orch-gate-next-title', key: 'title' }, `${t('orchGateNextTitle')}: ${next.title}`),
+                  next.advice === undefined
+                    ? null
+                    : h('span', { className: 'agy-orch-gate-next-advice', key: 'advice' }, next.advice),
+                ]),
+            dirs.length === 0
+              ? null
+              : h('div', { className: 'agy-orch-gate-dirs', key: 'dirs' }, [
+                  h('button', {
+                    type: 'button',
+                    className: 'agy-orch-link agy-orch-gate-dirs-toggle',
+                    key: 'toggle',
+                    'aria-expanded': dirsOpen === true ? 'true' : 'false',
+                    onClick: () => setDirsOpen(value => value !== true),
+                  }, `${t('orchGateDirs')} (${dirs.length}) ${dirsOpen === true ? '▾' : '▸'}`),
+                  dirsOpen === true
+                    ? h('div', { className: 'agy-orch-gate-dir-list', key: 'list' }, dirs.map((entry, index) => {
+                        const dirState = typeof entry?.state === 'string' ? entry.state : 'clean'
+                        const dirRounds = typeof entry?.rounds === 'number' && entry.rounds > 0
+                          ? `${entry.rounds} ${t('orchGateRounds')}`
+                          : undefined
+                        const dirUnresolved = typeof entry?.unresolved === 'number' && entry.unresolved > 0
+                          ? `${entry.unresolved} ${t('orchGateUnresolved')}`
+                          : undefined
+                        return h('div', {
+                          className: 'agy-orch-gate-dir',
+                          'data-state': dirState,
+                          key: `${entry?.dir ?? 'dir'}-${index}`,
+                        }, [
+                          h('span', { className: 'agy-orch-gate-dir-state', key: 'state' }, gateStateLabel(dirState)),
+                          h('span', { className: 'agy-orch-gate-dir-path', key: 'path', title: String(entry?.dir ?? '') }, String(entry?.dir ?? '')),
+                          dirRounds === undefined && dirUnresolved === undefined
+                            ? null
+                            : h('span', { className: 'agy-orch-gate-dir-meta', key: 'meta' }, [dirRounds, dirUnresolved].filter(Boolean).join(' · ')),
+                        ])
+                      }))
+                    : null,
+                ]),
             // Where the gate's rules came from. A downgraded policy is a gate
             // fact: the review ran without the project's own red lines.
             policyLine === undefined
@@ -4282,6 +4880,9 @@ window.__ModuleLoader__.load({
          */
         function GateControls({ gate, live, conversation, onAction, busy, error }) {
           const [reason, setReason] = useState('')
+          const [confirming, setConfirming] = useState(false)
+          // Leaving the stalled state must never leave a stale confirmation armed.
+          useEffect(() => { if (gate?.state !== 'stalled') setConfirming(false) }, [gate?.state])
           if (typeof onAction !== 'function') return null
           const running = live?.status === 'running'
           const stalled = gate?.state === 'stalled'
@@ -4290,6 +4891,8 @@ window.__ModuleLoader__.load({
           const hasConversation = turns !== undefined
           if (!running && !stalled && !hasConversation) return null
           const disabled = busy === true
+          const reasonText = typeof reason === 'string' ? reason.trim() : ''
+          const canAccept = !disabled && reasonText.length > 0
           const control = (key, label, action, extra) => h('button', {
             type: 'button',
             className: 'agy-orch-control',
@@ -4311,20 +4914,63 @@ window.__ModuleLoader__.load({
                   value: typeof reason === 'string' ? reason : '',
                   maxLength: 300,
                   placeholder: t('orchAcceptReason'),
-                  onChange: (event) => setReason(String(event?.target?.value ?? '')),
+                  'aria-label': t('orchAcceptReason'),
+                  onChange: (event) => {
+                    setReason(String(event?.target?.value ?? ''))
+                    setConfirming(false)
+                  },
                 })
               : null,
-            stalled ? control('accept', t('orchAcceptStalled'), 'accept-stalled', { reason: typeof reason === 'string' ? reason : '' }) : null,
+            stalled && reasonText.length === 0
+              ? h('span', { className: 'agy-orch-sub', key: 'reason-hint' }, t('orchAcceptReasonRequired'))
+              : null,
+            stalled
+              ? h('button', {
+                  type: 'button',
+                  // UI-06: accepting is the dangerous control — danger variant,
+                  // a required reason and a second confirmation click.
+                  className: 'agy-orch-control agy-orch-control-danger',
+                  key: 'accept',
+                  disabled: !canAccept,
+                  title: reasonText.length === 0 ? t('orchAcceptReasonRequired') : undefined,
+                  onClick: () => {
+                    if (!canAccept) return
+                    if (confirming !== true) {
+                      setConfirming(true)
+                      return
+                    }
+                    setConfirming(false)
+                    onAction('accept-stalled', { reason: reasonText })
+                  },
+                }, confirming === true ? t('orchAcceptConfirm') : t('orchAcceptStalled'))
+              : null,
+            stalled && confirming === true
+              ? h('button', {
+                  type: 'button',
+                  className: 'agy-orch-control',
+                  key: 'cancel-accept',
+                  disabled,
+                  onClick: () => setConfirming(false),
+                }, t('orchCancel'))
+              : null,
+            stalled && confirming === true
+              ? h('span', { className: 'agy-orch-sub', key: 'confirm-hint' }, t('orchAcceptConfirmHint'))
+              : null,
             stalled ? control('reset-rounds', t('orchResetRounds'), 'reset-rounds') : null,
-            busy === true ? h('span', { className: 'agy-orch-sub', key: 'busy' }, t('orchBusy')) : null,
+            busy === true ? h('span', { className: 'agy-orch-sub', key: 'busy', role: 'status' }, t('orchBusy')) : null,
             typeof error === 'string' && error.length > 0
-              ? h('span', { className: 'agy-orch-control-error', key: 'error' }, `${t('orchControlFailed')}: ${error}`)
+              ? h('span', { className: 'agy-orch-control-error', key: 'error', role: 'alert' }, `${t('orchControlFailed')}: ${error}`)
               : null,
           ])
         }
 
-        /** The newest review, with a clickable trail of earlier rounds. */
+        /**
+         * The newest review, with findings grouped by severity, an evolution
+         * filter and a verdict-coloured timeline of earlier rounds (UI-07).
+         * Filtering and switching rounds are local state only — no requests.
+         */
         function ReviewSection({ history, selected, onSelect }) {
+          const [filter, setFilter] = useState('all')
           const list = Array.isArray(history) ? history : []
           const index = typeof selected === 'number' ? selected : list.length - 1
           const active = list[index]
@@ -4339,6 +4985,17 @@ window.__ModuleLoader__.load({
             typeof active.ms === 'number' ? duration(active.ms) : undefined,
             typeof active.scope === 'string' ? scopeLabel(active.scope, key => t(key)) : undefined,
           ].filter(Boolean)
+          const newCount = findings.filter(finding => finding?.evolution === 'new').length
+          const persistedCount = findings.filter(finding => finding?.evolution === 'persisted').length
+          const hasEvolution = newCount + persistedCount > 0
+          const activeFilter = filter === 'new' || filter === 'persisted' ? filter : 'all'
+          const visible = activeFilter === 'all' ? findings : findings.filter(finding => finding?.evolution === activeFilter)
+          const groups = groupFindingsBySeverity(visible)
+          const filters = [
+            { id: 'all', label: t('orchFilterAll'), count: findings.length },
+            { id: 'new', label: t('orchFindingNew'), count: newCount },
+            { id: 'persisted', label: t('orchFindingPersisted'), count: persistedCount },
+          ]
           return h('div', { className: 'agy-orch-review' }, [
             h('div', { className: 'agy-orch-review-head', key: 'head' }, [
               verdictChip(active),
@@ -4350,10 +5007,32 @@ window.__ModuleLoader__.load({
               : null,
             findings.length === 0
               ? null
-              : h('div', { key: 'findings' }, findings.map((finding, findingIndex) => h(FindingRow, {
-                  key: `f${findingIndex}`,
-                  finding,
-                }))),
+              : h('div', { key: 'findings' }, [
+                  hasEvolution
+                    ? h('div', { className: 'agy-orch-filters', key: 'filters' }, filters.map(chip => h('button', {
+                        key: chip.id,
+                        type: 'button',
+                        className: 'agy-orch-filter-chip',
+                        'data-filter': chip.id,
+                        'aria-pressed': activeFilter === chip.id ? 'true' : 'false',
+                        onClick: () => setFilter(chip.id),
+                      }, `${chip.label} ${chip.count}`)))
+                    : null,
+                  visible.length === 0
+                    ? h('div', { className: 'agy-orch-sub', key: 'no-match' }, t('orchNoMatchingFindings'))
+                    : h('div', { className: 'agy-orch-findings', key: 'groups' }, groups.map(group => h('div', {
+                        key: group.severity,
+                        className: 'agy-orch-finding-group',
+                        'data-sev': group.severity,
+                      }, [
+                        h('div', { className: 'agy-orch-finding-group-title', key: 'title' },
+                          `${severityLabel(group.severity, key => t(key))} ${group.items.length}`),
+                        ...group.items.map((finding, findingIndex) => h(FindingRow, {
+                          key: `f-${group.severity}-${findingIndex}`,
+                          finding,
+                        })),
+                      ]))),
+                ]),
             Array.isArray(active.resolvedFindings) && active.resolvedFindings.length > 0
               ? h('div', { key: 'resolved' }, [
                   h('div', { className: 'agy-orch-sub', key: 'title' },
@@ -4365,16 +5044,36 @@ window.__ModuleLoader__.load({
                 ])
               : null,
             list.length > 1
-              ? h('div', { className: 'agy-orch-trail', key: 'trail' }, list.map((entry, trailIndex) => h('button', {
-                  key: `t${trailIndex}`,
-                  type: 'button',
-                  className: 'agy-orch-trail-chip',
-                  'data-active': trailIndex === index,
-                  'data-verdict': entry?.verdict === 'stale' ? 'stale' : entry?.verdict === 'fail' ? 'fail' : entry?.partial === true ? 'partial' : (entry?.notes === true ? 'notes' : 'pass'),
-                  title: [formatReviewCycleLabel(entry, key => t(key)), entry?.summary]
-                    .filter(Boolean).join(' '),
-                  onClick: () => onSelect(trailIndex),
-                }, formatReviewCycleLabel(entry, key => t(key), true))))
+              ? h('div', { className: 'agy-orch-trail agy-orch-timeline', key: 'trail', role: 'group', 'aria-label': t('orchTimelineLabel') },
+                  list.map((entry, trailIndex) => {
+                    const verdict = entry?.verdict === 'stale'
+                      ? 'stale'
+                      : entry?.verdict === 'fail'
+                        ? 'fail'
+                        : entry?.partial === true
+                          ? 'partial'
+                          : (entry?.notes === true ? 'notes' : 'pass')
+                    const verdictText = verdict === 'fail'
+                      ? t('orchReviewFail')
+                      : verdict === 'stale'
+                        ? t('orchReviewStale')
+                        : verdict === 'partial'
+                          ? t('orchReviewPartial')
+                          : (verdict === 'notes' ? t('orchReviewNotes') : t('orchReviewPass'))
+                    return h('button', {
+                      key: `t${trailIndex}`,
+                      type: 'button',
+                      className: 'agy-orch-timeline-chip',
+                      'data-active': trailIndex === index ? 'true' : 'false',
+                      'data-verdict': verdict,
+                      title: [formatReviewCycleLabel(entry, key => t(key)), entry?.summary].filter(Boolean).join(' '),
+                      onClick: () => onSelect(trailIndex),
+                    }, [
+                      h('span', { className: 'agy-orch-timeline-dot', key: 'dot', 'aria-hidden': true }),
+                      h('span', { className: 'agy-orch-timeline-label', key: 'label' }, formatReviewCycleLabel(entry, key => t(key), true)),
+                      h('span', { className: 'agy-orch-timeline-verdict', key: 'verdict' }, verdictText),
+                    ])
+                  }))
               : null,
           ])
         }
@@ -4579,14 +5278,30 @@ window.__ModuleLoader__.load({
             ? snapshot.reviewHistory
             : (snapshot?.review === undefined || snapshot?.review === null ? [] : [snapshot.review])
           const [selectedRound, setSelectedRound] = useState(undefined)
+          // UI-05: folded sections and the "show all" switches are local state;
+          // the fold state persists client-side across panel re-opens.
+          const [foldState, setFoldState] = useState(readOrchFold)
+          const [showAllCalls, setShowAllCalls] = useState(false)
+          const [showAllSteps, setShowAllSteps] = useState(false)
           // A reused panel must not keep the previous task's round selection:
           // switching from a three-round task to a one-round task used to point
           // `history[index]` past the end, hiding the review section entirely.
-          useEffect(() => { setSelectedRound(undefined) }, [snapshot?.sessionId])
+          useEffect(() => {
+            setSelectedRound(undefined)
+            setShowAllCalls(false)
+            setShowAllSteps(false)
+          }, [snapshot?.sessionId])
           const index = clampReviewIndex(
             typeof reviewIndex === 'number' ? reviewIndex : selectedRound,
             history.length,
           )
+          const fold = foldState ?? {}
+          const isOpen = id => fold[id] ?? true
+          const toggleSection = (id) => {
+            const next = { ...fold, [id]: !isOpen(id) }
+            setFoldState(next)
+            writeOrchFold(next)
+          }
           const usage = snapshot?.usage
           const live = snapshot?.live?.status === 'running'
           const activityText = live ? formatActivity(snapshot?.live?.activity, key => t(key)) : ''
@@ -4603,15 +5318,65 @@ window.__ModuleLoader__.load({
                 ...formatTokenBits(usage, key => t(key)).map(bit => bit.text),
               ]
           const inactiveHistory = snapshot?.active === false && snapshotHasHistory(snapshot)
+          const latestReview = history.length > 0 ? history[history.length - 1] : undefined
+          const gateUnresolved = Array.isArray(snapshot?.gate?.unresolved) ? snapshot.gate.unresolved.length : 0
+          // UI-05: long call / step lists show only the newest N by default;
+          // running and failed entries always stay visible.
+          const callItems = calls.map((call, callIndex) => ({
+            call,
+            index: callIndex,
+            recent: callIndex >= calls.length - ORCH_RECENT_CALLS,
+            always: call?.state === 'running' || call?.state === 'error',
+          }))
+          const visibleCalls = showAllCalls === true ? callItems : callItems.filter(item => item.recent || item.always)
+          const hiddenCalls = calls.length - visibleCalls.length
+          const stepItems = steps.map((step, stepIndex) => ({
+            step,
+            index: stepIndex,
+            recent: stepIndex >= steps.length - ORCH_RECENT_STEPS,
+            always: step?.state === 'ACTIVE' || step?.state === 'ERROR',
+          }))
+          const visibleSteps = showAllSteps === true ? stepItems : stepItems.filter(item => item.recent || item.always)
+          const hiddenSteps = steps.length - visibleSteps.length
+          const costGuardLine = snapshot?.costGuard?.exceeded === true
+            ? `${t('costGuardWarn')}: ${[
+                snapshot.costGuard.calls === undefined ? undefined : `${snapshot.costGuard.calls.used}/${snapshot.costGuard.calls.limit} calls`,
+                snapshot.costGuard.tokens === undefined ? undefined : `${snapshot.costGuard.tokens.used}/${snapshot.costGuard.tokens.limit} tokens`,
+              ].filter(Boolean).join(' · ')}`
+            : undefined
+          const planVisible = snapshot?.plan !== undefined && snapshot?.plan !== null
+            && typeof snapshot?.plan?.text === 'string' && snapshot.plan.text.length > 0
+          const todos = Array.isArray(snapshot?.todos) ? snapshot.todos : []
           return h('div', { className: 'agy-orch' }, [
-            h('div', { className: 'agy-orch-head', key: 'head' }, [
-              h('span', { className: 'agy-orch-live', key: 'live', 'data-live': live, 'aria-hidden': true }),
-              h('span', { className: 'agy-orch-title', key: 'title' }, t('orchTab')),
-              h('span', { className: 'agy-orch-mode', key: 'mode' }, hostModeLabel(snapshot?.preset)),
-              typeof snapshot?.turn === 'number'
-                ? h('span', { className: 'agy-orch-meta', key: 'turn' }, `#${snapshot.turn}`)
-                : null,
-              derivedAny ? h('span', { className: 'agy-orch-derived', key: 'derived' }, t('orchDerived')) : null,
+            // Sticky summary header (UI-05): run state, one-line gate state,
+            // cumulative usage and the cost warning that used to sit in the footer.
+            h('div', { className: 'agy-orch-summary', key: 'summary' }, [
+              h('div', { className: 'agy-orch-head', key: 'head' }, [
+                h('span', { className: 'agy-orch-live', key: 'live', 'data-live': live, 'aria-hidden': true }),
+                h('span', { className: 'agy-orch-title', key: 'title' }, t('orchTab')),
+                h('span', { className: 'agy-orch-mode', key: 'mode' }, hostModeLabel(snapshot?.preset)),
+                typeof snapshot?.turn === 'number'
+                  ? h('span', { className: 'agy-orch-meta', key: 'turn' }, `#${snapshot.turn}`)
+                  : null,
+                derivedAny ? h('span', { className: 'agy-orch-derived', key: 'derived' }, t('orchDerived')) : null,
+              ]),
+              h('div', { className: 'agy-orch-summary-row', key: 'row' }, [
+                h('span', { className: 'agy-orch-summary-run', key: 'run', 'data-live': live }, live ? t('orchLive') : t('orchIdle')),
+                snapshot?.gate === undefined || snapshot?.gate === null
+                  ? null
+                  : h('span', {
+                      className: 'agy-orch-summary-gate',
+                      key: 'gate',
+                      'data-state': typeof snapshot.gate.state === 'string' ? snapshot.gate.state : 'dirty',
+                    }, gateSummaryLine(snapshot.gate, key => t(key))),
+                usageBits.length === 0
+                  ? null
+                  : h('span', { className: 'agy-orch-summary-usage', key: 'usage', title: t('orchCallsNote') },
+                      `${t('orchUsage')}: ${usageBits.join(' · ')}`),
+              ]),
+              costGuardLine === undefined
+                ? null
+                : h('div', { className: 'agy-orch-control-error agy-orch-summary-cost', key: 'cost' }, costGuardLine),
             ]),
             inactiveHistory
               ? h('div', { className: 'agy-orch-inactive-note', key: 'inactive' }, t('orchInactiveHistory'))
@@ -4623,106 +5388,168 @@ window.__ModuleLoader__.load({
                   h('span', { className: 'agy-orch-activity-label', key: 'label' }, `${t('orchActivity')}:`),
                   h('span', { className: 'agy-orch-activity-text', key: 'text' }, activityText),
                 ]),
-            h('div', { className: 'agy-orch-sec', key: 'seats' }, [
-              h('div', { className: 'agy-orch-sec-head', key: 'head' }, [
-                h('span', { className: 'agy-orch-sec-title', key: 'title' }, t('orchSeats')),
-                h('span', { className: 'agy-orch-sec-hint', key: 'hint' }, t('orchSeatsHint')),
-              ]),
-              h('div', { className: 'agy-orch-seats', key: 'rows' }, seats.map(seat => h(SeatRow, {
-                key: seat?.tier ?? 'seat',
-                seat,
-                onOpen: onOpenSettings,
-              }))),
-            ]),
+            // Sections follow "conclusion → process → configuration" (UI-05).
             snapshot?.gate === undefined || snapshot?.gate === null
               ? null
-              : h('div', { className: 'agy-orch-sec', key: 'gate' }, [
-                  h('div', { className: 'agy-orch-sec-head', key: 'head' }, [
-                    h('span', { className: 'agy-orch-sec-title', key: 'title' }, t('orchGate')),
-                  ]),
-                  h(GateSection, { key: 'body', gate: snapshot.gate, repoPolicy: snapshot.repoPolicy }),
-                  h(GateControls, {
-                    key: 'controls',
-                    gate: snapshot.gate,
-                    live: snapshot.live,
-                    conversation: snapshot.conversation,
-                    onAction,
-                    busy: actionBusy,
-                    error: actionError,
-                  }),
-                ]),
-            snapshot?.plan === undefined || snapshot?.plan === null
-            || typeof snapshot?.plan?.text !== 'string' || snapshot.plan.text.length === 0
-              ? null
-              : h('div', { className: 'agy-orch-sec', key: 'plan' }, [
-                  h('div', { className: 'agy-orch-sec-head', key: 'head' }, [
-                    h('span', { className: 'agy-orch-sec-title', key: 'title' }, t('orchPlan')),
-                  ]),
-                  h(PlanBlock, {
-                    key: 'body',
-                    plan: snapshot.plan,
-                    history: snapshot.planHistory,
-                    sessionId: snapshot.sessionId,
-                  }),
-                ]),
+              : h(PanelSection, {
+                  key: 'gate',
+                  id: 'gate',
+                  title: t('orchGate'),
+                  count: gateUnresolved > 0 ? `${t('orchGateUnresolved')} ${gateUnresolved}` : undefined,
+                  open: isOpen('gate'),
+                  onToggle: toggleSection,
+                  children: [
+                    h(GateSection, {
+                      key: 'body',
+                      gate: snapshot.gate,
+                      repoPolicy: snapshot.repoPolicy,
+                      latestReview,
+                    }),
+                    h(GateControls, {
+                      key: 'controls',
+                      gate: snapshot.gate,
+                      live: snapshot.live,
+                      conversation: snapshot.conversation,
+                      onAction,
+                      busy: actionBusy,
+                      error: actionError,
+                    }),
+                  ],
+                }),
             history.length === 0
               ? null
-              : h('div', { className: 'agy-orch-sec', key: 'review' }, [
-                  h('div', { className: 'agy-orch-sec-head', key: 'head' }, [
-                    h('span', { className: 'agy-orch-sec-title', key: 'title' }, t('orchReview')),
-                  ]),
-                  h(ReviewSection, {
-                    key: 'body',
-                    history,
-                    selected: index,
-                    onSelect: setSelectedRound,
-                  }),
-                ]),
-            !Array.isArray(snapshot?.todos) || snapshot.todos.length === 0
+              : h(PanelSection, {
+                  key: 'review',
+                  id: 'review',
+                  title: t('orchReview'),
+                  count: history.length,
+                  open: isOpen('review'),
+                  onToggle: toggleSection,
+                  children: [
+                    h(ReviewSection, {
+                      key: 'body',
+                      history,
+                      selected: index,
+                      onSelect: setSelectedRound,
+                    }),
+                  ],
+                }),
+            !planVisible
               ? null
-              : h('div', { className: 'agy-orch-sec', key: 'todos' }, [
-                  h('div', { className: 'agy-orch-sec-head', key: 'head' }, [
-                    h('span', { className: 'agy-orch-sec-title', key: 'title' }, t('orchTodos')),
-                  ]),
-                  h('div', { className: 'agy-orch-todos', key: 'rows' },
-                    snapshot.todos.map((todo, todoIndex) => h(TodoRow, {
-                      key: `todo${todoIndex}`,
-                      todo,
-                    }))),
-                ]),
+              : h(PanelSection, {
+                  key: 'plan',
+                  id: 'plan',
+                  title: t('orchPlan'),
+                  count: Array.isArray(snapshot.planHistory) && snapshot.planHistory.length > 1 ? snapshot.planHistory.length : undefined,
+                  open: isOpen('plan'),
+                  onToggle: toggleSection,
+                  children: [
+                    h(PlanBlock, {
+                      key: 'body',
+                      plan: snapshot.plan,
+                      history: snapshot.planHistory,
+                      sessionId: snapshot.sessionId,
+                    }),
+                  ],
+                }),
+            todos.length === 0
+              ? null
+              : h(PanelSection, {
+                  key: 'todos',
+                  id: 'todos',
+                  title: t('orchTodos'),
+                  count: todos.length,
+                  open: isOpen('todos'),
+                  onToggle: toggleSection,
+                  children: [
+                    h('div', { className: 'agy-orch-todos', key: 'rows' },
+                      todos.map((todo, todoIndex) => h(TodoRow, {
+                        key: `todo${todoIndex}`,
+                        todo,
+                      }))),
+                  ],
+                }),
             empty
               ? null
-              : h('div', { className: 'agy-orch-sec', key: 'calls' }, [
-                  h('div', { className: 'agy-orch-sec-head', key: 'head' }, [
-                    h('span', { className: 'agy-orch-sec-title', key: 'title' }, t('orchCalls')),
-                  ]),
-                  calls.length === 0
-                    ? h('div', { className: 'agy-orch-sub', key: 'empty' }, t('orchNoCalls'))
-                    : h('div', { className: 'agy-orch-calls', key: 'rows' }, calls.map((call, callIndex) => h(CallRow, {
-                        key: call?.id ?? `call${callIndex}`,
-                        call,
-                      }))),
-                ]),
-            h('div', { className: 'agy-orch-sec', key: 'budget' }, [
-              h('div', { className: 'agy-orch-sec-head', key: 'head' }, [
-                h('span', { className: 'agy-orch-sec-title', key: 'title' }, t('orchBudget')),
-              ]),
-              h(BudgetSection, { key: 'body', budget: snapshot?.budget }),
-            ]),
+              : h(PanelSection, {
+                  key: 'calls',
+                  id: 'calls',
+                  title: t('orchCalls'),
+                  count: calls.length,
+                  open: isOpen('calls'),
+                  onToggle: toggleSection,
+                  children: [
+                    calls.length === 0
+                      ? h('div', { className: 'agy-orch-sub', key: 'empty' }, t('orchNoCalls'))
+                      : h('div', { className: 'agy-orch-calls', key: 'rows' }, visibleCalls.map(item => h(CallRow, {
+                          key: item.call?.id ?? `call${item.index}`,
+                          call: item.call,
+                        }))),
+                    hiddenCalls > 0 || showAllCalls === true
+                      ? h('button', {
+                          type: 'button',
+                          className: 'agy-orch-showall',
+                          key: 'showall',
+                          'aria-expanded': showAllCalls === true ? 'true' : 'false',
+                          onClick: () => setShowAllCalls(value => value !== true),
+                        }, showAllCalls === true ? t('orchShowLess') : `${t('orchShowAll')} (${hiddenCalls})`)
+                      : null,
+                  ],
+                }),
             empty
               ? null
-              : h('div', { className: 'agy-orch-sec', key: 'steps' }, [
-                  h('div', { className: 'agy-orch-sec-head', key: 'head' }, [
-                    h('span', { className: 'agy-orch-sec-title', key: 'title' }, t('orchSteps')),
-                  ]),
-                  steps.length === 0
-                    ? h('div', { className: 'agy-orch-sub', key: 'empty' }, t('orchNoSteps'))
-                    : h('div', { className: 'agy-orch-steps', key: 'rows' }, steps.map((step, stepIndex) => h(StepRow, {
-                        key: step?.id ?? `step${stepIndex}`,
-                        step,
-                        now,
-                      }))),
-                ]),
+              : h(PanelSection, {
+                  key: 'steps',
+                  id: 'steps',
+                  title: t('orchSteps'),
+                  count: steps.length,
+                  open: isOpen('steps'),
+                  onToggle: toggleSection,
+                  children: [
+                    steps.length === 0
+                      ? h('div', { className: 'agy-orch-sub', key: 'empty' }, t('orchNoSteps'))
+                      : h('div', { className: 'agy-orch-steps', key: 'rows' }, visibleSteps.map(item => h(StepRow, {
+                          key: item.step?.id ?? `step${item.index}`,
+                          step: item.step,
+                          now,
+                        }))),
+                    hiddenSteps > 0 || showAllSteps === true
+                      ? h('button', {
+                          type: 'button',
+                          className: 'agy-orch-showall',
+                          key: 'showall',
+                          'aria-expanded': showAllSteps === true ? 'true' : 'false',
+                          onClick: () => setShowAllSteps(value => value !== true),
+                        }, showAllSteps === true ? t('orchShowLess') : `${t('orchShowAll')} (${hiddenSteps})`)
+                      : null,
+                  ],
+                }),
+            h(PanelSection, {
+              key: 'seats',
+              id: 'seats',
+              title: t('orchSeats'),
+              count: seats.length,
+              hint: t('orchSeatsHint'),
+              open: isOpen('seats'),
+              onToggle: toggleSection,
+              children: [
+                h('div', { className: 'agy-orch-seats', key: 'rows' }, seats.map(seat => h(SeatRow, {
+                  key: seat?.tier ?? 'seat',
+                  seat,
+                  onOpen: onOpenSettings,
+                }))),
+              ],
+            }),
+            h(PanelSection, {
+              key: 'budget',
+              id: 'budget',
+              title: t('orchBudget'),
+              open: isOpen('budget'),
+              onToggle: toggleSection,
+              children: [
+                h(BudgetSection, { key: 'body', budget: snapshot?.budget }),
+              ],
+            }),
             empty
               ? h('div', { className: 'agy-orch-empty', key: 'empty' }, [
                   h('div', { key: 'title' }, t('orchEmpty')),
@@ -4730,16 +5557,6 @@ window.__ModuleLoader__.load({
                 ])
               : null,
             h('div', { className: 'agy-orch-foot', key: 'foot' }, [
-              usageBits.length === 0
-                ? null
-                : h('div', { key: 'usage', title: t('orchCallsNote') }, `${t('orchUsage')}: ${usageBits.join(' · ')}`),
-              snapshot?.costGuard?.exceeded === true
-                ? h('div', { className: 'agy-orch-control-error', key: 'cost-guard' },
-                    `${t('costGuardWarn')}: ${[
-                      snapshot.costGuard.calls === undefined ? undefined : `${snapshot.costGuard.calls.used}/${snapshot.costGuard.calls.limit} calls`,
-                      snapshot.costGuard.tokens === undefined ? undefined : `${snapshot.costGuard.tokens.used}/${snapshot.costGuard.tokens.limit} tokens`,
-                    ].filter(Boolean).join(' · ')}`)
-                : null,
               h('div', { className: 'agy-orch-foot-meta', key: 'session' },
                 `${t('orchSession')} ${String(snapshot?.sessionId ?? '').replace(/^session-/, '').slice(0, 8)}`),
             ]),
@@ -4808,7 +5625,7 @@ window.__ModuleLoader__.load({
             if (channel.subscribers.size === 0) return
             if (!anyVisible(channel) || hidden()) return
             if (typeof fetch !== 'function') {
-              channel.data = { loaded: true, forSession: sessionId, snapshot: null, unavailable: true }
+              channel.data = { loaded: true, forSession: sessionId, snapshot: null, unavailable: true, error: false }
               notify(channel)
               return
             }
@@ -4862,7 +5679,25 @@ window.__ModuleLoader__.load({
                   schedule(channel, ORCH_POLL_IDLE_MS)
                   return
                 }
-                throw new Error('HTTP 404')
+                // UI-09: an older host that never registered the route still
+                // belongs to the "unavailable" state (restart DSH hint), not
+                // the transient polling-error state with a retry countdown.
+                channel.revision = undefined
+                channel.data = { loaded: true, forSession: sessionId, snapshot: null, unavailable: true, error: false }
+                notify(channel)
+                schedule(channel, ORCH_POLL_ERROR_MS)
+                return
+              }
+              if (response.status === 503) {
+                // UI-09: the orchestration bridge is unavailable (route not
+                // served yet / older host) — its own state, not a transient
+                // polling error. Reuse the existing error cadence to check
+                // again, without clearing the channel's subscribers.
+                channel.revision = undefined
+                channel.data = { loaded: true, forSession: sessionId, snapshot: null, unavailable: true, error: false }
+                notify(channel)
+                schedule(channel, ORCH_POLL_ERROR_MS)
+                return
               }
               if (!response.ok) throw new Error(`HTTP ${response.status}`)
               const snapshot = await response.json()
@@ -4883,7 +5718,19 @@ window.__ModuleLoader__.load({
               // conditional request the server answered with 304 — and a 304
               // has no body, so the panel stayed unavailable for good.
               channel.revision = undefined
-              channel.data = { loaded: true, forSession: sessionId, snapshot: null, unavailable: true }
+              // UI-09: additive error/retryAt tell the panel that this is a
+              // retrying poll failure (countdown + Retry now) rather than an
+              // unavailable bridge. `unavailable` stays true so existing
+              // readers and tests keep their meaning; the next success (or any
+              // non-error data) clears both fields by omission.
+              channel.data = {
+                loaded: true,
+                forSession: sessionId,
+                snapshot: null,
+                unavailable: true,
+                error: true,
+                retryAt: Date.now() + ORCH_POLL_ERROR_MS,
+              }
               notify(channel)
               schedule(channel, ORCH_POLL_ERROR_MS)
             } finally {
@@ -5058,9 +5905,46 @@ window.__ModuleLoader__.load({
             forSession: state.forSession,
             snapshot: state.snapshot,
             unavailable: state.unavailable === true,
+            // UI-09: a polling failure (not the same thing as an unavailable
+            // bridge) exposes when the hub's next automatic retry is due.
+            error: state.error === true,
+            retryAt: typeof state.retryAt === 'number' && Number.isFinite(state.retryAt) ? state.retryAt : undefined,
             current: state.forSession === sessionId,
             retry: () => snapshotHub.refresh(sessionId),
           }
+        }
+
+        /**
+         * One shared status view for the panel's empty / loading / error /
+         * inactive / no-session / unavailable states (UI-09): icon, title, one
+         * sentence of description, an optional action, and a stable
+         * `data-state` hook. The loading variant renders skeleton bars instead
+         * of a bare text line.
+         */
+        function StatusView({ state, icon, title, description, action, tone, loading }) {
+          const skeleton = loading === true || state === 'loading'
+          return h('div', {
+            className: 'agy-orch-status agy-status',
+            'data-state': state,
+            'data-tone': tone ?? 'muted',
+            role: state === 'error' ? 'alert' : 'status',
+            'aria-busy': skeleton ? 'true' : undefined,
+          },
+            h('div', { className: 'agy-status-view' },
+              h('span', { className: 'agy-status-icon', 'aria-hidden': true }, icon ?? '◇'),
+              h('div', { className: 'agy-status-copy' },
+                title ? h('div', { className: 'agy-status-title' }, title) : null,
+                skeleton
+                  ? h('div', { className: 'agy-skeleton', 'aria-hidden': true },
+                    h('span', { className: 'agy-skeleton-bar' }),
+                    h('span', { className: 'agy-skeleton-bar', 'data-span': '2' }),
+                    h('span', { className: 'agy-skeleton-bar', 'data-span': '3' }),
+                  )
+                  : (description ? h('div', { className: 'agy-status-desc' }, description) : null),
+                action ? h('div', { className: 'agy-status-actions' }, action) : null,
+              ),
+            ),
+          )
         }
 
         /**
@@ -5089,6 +5973,8 @@ window.__ModuleLoader__.load({
           const inactive = snapshotInactive && !snapshotHasHistory(snapshot) && configState?.active !== true
           const live = snapshot?.live?.status === 'running'
           const activeSteps = Array.isArray(snapshot?.steps) && snapshot.steps.some(step => step?.state === 'ACTIVE')
+          const pollingFailed = data.loaded === true && data.current === true
+            && data.unavailable === true && data.error === true
           const [now, setNow] = useState(() => Date.now())
           const [actionState, setActionState] = useState({ busy: false, error: undefined })
           const closedRef = useRef(false)
@@ -5136,6 +6022,17 @@ window.__ModuleLoader__.load({
             return () => clearInterval(timer)
           }, [live, activeSteps])
 
+          // UI-09: tick the retry countdown only while the poll is in its error
+          // state. The hub keeps its own backoff cadence; this interval only
+          // re-renders the number and never issues a request.
+          useEffect(() => {
+            if (!pollingFailed) return () => {}
+            if (typeof setInterval !== 'function') return () => {}
+            setNow(Date.now())
+            const timer = setInterval(() => setNow(Date.now()), 1000)
+            return () => clearInterval(timer)
+          }, [pollingFailed])
+
           useEffect(() => {
             if (!inactive) {
               closedRef.current = false
@@ -5148,29 +6045,80 @@ window.__ModuleLoader__.load({
             return () => {}
           }, [inactive, tab, sessionId])
 
-          if (inactive) return h('div', { className: 'agy-orch-status' }, t('orchInactiveMode'))
+          const retryAt = typeof data.retryAt === 'number' ? data.retryAt : undefined
+          // `now` is only refreshed by effects; compare against the real clock
+          // too so entering the error state (or a consecutive failed retry)
+          // never paints a stale, inflated countdown for one frame.
+          const retrySeconds = retryAt === undefined
+            ? undefined
+            : Math.max(0, Math.ceil((retryAt - Math.max(now, Date.now())) / 1000))
+          const retryNow = (label) => h('button', {
+            type: 'button',
+            className: 'agy-btn',
+            onClick: () => data.retry(),
+          }, label)
+
+          if (inactive) {
+            return h(StatusView, {
+              state: 'inactive',
+              tone: 'muted',
+              icon: '○',
+              title: t('stateInactive'),
+              description: t('orchInactiveMode'),
+            })
+          }
           if (typeof sessionId !== 'string' || sessionId.length === 0) {
-            return h('div', { className: 'agy-orch-status' }, t('orchNoSession'))
+            return h(StatusView, {
+              state: 'no-session',
+              tone: 'muted',
+              icon: '◇',
+              title: t('stateSessionMissing'),
+              description: t('orchNoSession'),
+            })
           }
           if (!data.loaded || !data.current) {
-            return h('div', { className: 'agy-orch-status' }, t('orchLoading'))
+            return h(StatusView, {
+              state: 'loading',
+              tone: 'muted',
+              icon: '◌',
+              title: t('stateLoading'),
+              loading: true,
+            })
           }
           if (data.unavailable) {
-            return h('div', { className: 'agy-orch-status' }, [
-              h('div', { key: 'message' }, t('orchUnavailable')),
-              h('div', { key: 'retry', style: { marginTop: '10px' } },
-                h('button', {
-                  type: 'button',
-                  className: 'agy-btn',
-                  onClick: () => data.retry(),
-                }, t('orchRetry'))),
-            ])
+            if (pollingFailed) {
+              return h(StatusView, {
+                state: 'error',
+                tone: 'danger',
+                icon: '⚠',
+                title: t('stateError'),
+                description: t('stateErrorHint'),
+                action: [
+                  retrySeconds === undefined
+                    ? null
+                    : h('span', { key: 'count', className: 'agy-status-count', 'aria-live': 'off' },
+                      fillTemplate(t('stateRetryingIn'), { seconds: retrySeconds })),
+                  h('span', { key: 'retry' }, retryNow(t('stateRetryNow'))),
+                ],
+              })
+            }
+            return h(StatusView, {
+              state: 'unavailable',
+              tone: 'warn',
+              icon: '⚠',
+              title: t('stateUnavailable'),
+              description: t('orchUnavailable'),
+              action: retryNow(t('orchRetry')),
+            })
           }
           if (snapshot === null || snapshot === undefined) {
-            return h('div', { className: 'agy-orch-status' }, [
-              h('div', { key: 'title' }, t('orchEmpty')),
-              h('div', { className: 'agy-orch-sub', key: 'hint', style: { marginTop: '4px' } }, t('orchEmptyHint')),
-            ])
+            return h(StatusView, {
+              state: 'empty',
+              tone: 'muted',
+              icon: '◇',
+              title: t('stateEmpty'),
+              description: t('orchEmptyHint'),
+            })
           }
           const hostId = `orchestration:${sessionId}`
           return h(React.Fragment, null,

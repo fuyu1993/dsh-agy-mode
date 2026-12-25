@@ -1,9 +1,11 @@
 # 开发与演进规划 / Development Roadmap（v1.1.0 → v2.0.0）
 
 > 当前已发布版本：`v1.2.0`（2026-12-25 发布到 npm 与 GitHub），`npm test` **436 项通过**  
+> 已实现待发布：`v1.2.1`（UI 优化②：编排面板与工具卡，`UI-05` ~ `UI-09` 全部完成），`npm test` **458 项通过**  
 > 上一版本：`v1.1.2`（发布守卫、CI、真机基线与 `agy` 1.6 对齐，2026-12-25 已发布），`npm test` **423 项通过**  
-> 下一个目标版本：`v1.2.1`（UI 优化②：编排面板与工具卡）  
-> 最近更新：2026-12-25（完成并发布 `v1.2.0` 的 `UI-01` ~ `UI-04`：`--agy-*` token 基座与组件变体、插件页五组信息架构与内嵌可搜索模型选择、字段级保存反馈/防抖/回滚、用量指标网格与自检分组清单；`npm test` 436 项通过，覆盖率 97.38% 行 / 84.70% 分支 / 92.38% 函数；并在隔离 DSH_HOME 的真实 DSH 0.4.0-alpha.1 + agy 1.6.4 上完成插件页渲染与交互验证（23 个真实模型过滤选择、折叠重载保持、自检 19 项 / 6 组））  
+> 下一个目标版本：`v1.2.2`（UI 优化③：入口、快捷配置、窄屏适配与视觉基线刷新）  
+> 最近更新：2026-12-25（完成 `v1.2.1` 的 `UI-05` ~ `UI-09`：编排面板吸顶摘要头与折叠分组、`gate.dirs` 只读目录摘要与闸门「下一步」/放行二次确认、finding 分组与演进筛选/时间线、工具卡结论摘要与报错分类、统一状态视图与轮询失败重试倒计时；`npm test` 458 项通过，覆盖率 97.41% 行 / 85.01% 分支 / 92.42% 函数）  
+> 上一版更新：2026-12-25（完成并发布 `v1.2.0` 的 `UI-01` ~ `UI-04`：`--agy-*` token 基座与组件变体、插件页五组信息架构与内嵌可搜索模型选择、字段级保存反馈/防抖/回滚、用量指标网格与自检分组清单；`npm test` 436 项通过，覆盖率 97.38% 行 / 84.70% 分支 / 92.38% 函数；并在隔离 DSH_HOME 的真实 DSH 0.4.0-alpha.1 + agy 1.6.4 上完成插件页渲染与交互验证（23 个真实模型过滤选择、折叠重载保持、自检 19 项 / 6 组））  
 > 关联文档：[DETAIL.md](./DETAIL.md)（架构与交互说明）· [VERIFICATION.md](./VERIFICATION.md)（测试与真机验证记录）
 
 ---
@@ -65,7 +67,7 @@
 | **v1.1.1** | 质量闸门加固与高危缺陷修复（✅ 2026-12-25 已发布） | `V1.1.1-FIX-01` ~ `V1.1.1-FIX-11` |
 | **v1.1.2** | 发布守卫、CI、真机基线与 `agy` 1.6 对齐（✅ 2026-12-25 已发布） | `QA-01` ~ `QA-04`、`UX-01`、`UX-07` |
 | **v1.2.0** | UI 优化①：样式基座与插件页信息架构（✅ 2026-12-25 已发布） | `UI-01` ~ `UI-04` |
-| **v1.2.1** | UI 优化②：编排面板与工具卡 | `UI-05` ~ `UI-09` |
+| **v1.2.1** | UI 优化②：编排面板与工具卡（✅ 已实现，待发布） | `UI-05` ~ `UI-09` |
 | **v1.2.2** | UI 优化③：入口、快捷配置、窄屏适配与视觉基线刷新 | `UI-10` ~ `UI-14` |
 | **v1.3.0** | 结构拆分与契约测试（不改行为） | `ENG-01` ~ `ENG-03`、`QA-05` |
 | **v1.4.0** | 送审安全、官方权限引擎加固、大改动评审与多进程同步 | `SEC-01` ~ `SEC-03`、`REV-01`、`REV-02`、`REV-07`、`REL-01`、`OBS-01` |
@@ -79,7 +81,7 @@ flowchart LR
   A0["v1.1.0<br/>脱离预设·跨模式<br/>+ DSH 0.4 适配<br/>已发布"] --> A1["v1.1.1<br/>闸门加固<br/>已发布"]
   A1 --> A2["v1.1.2<br/>CI/真机/1.6对齐<br/>已发布"]
   A2 --> B0["v1.2.0<br/>样式基座·插件页<br/>已发布"]
-  B0 --> B1["v1.2.1<br/>编排面板·工具卡"]
+  B0 --> B1["v1.2.1<br/>编排面板·工具卡<br/>已实现"]
   B1 --> B2["v1.2.2<br/>入口·弹窗·基线刷新"]
   B2 --> C["v1.3.0<br/>结构拆分与契约"]
   C --> D["v1.4.0<br/>安全·权限·同步"]
@@ -355,39 +357,44 @@ flowchart LR
   - 验收：模拟 `agy 1.5` 与 `agy 1.6.4` 的自检样本都能正确渲染；字段缺失时回落为文本行而不报错；没有任何后台请求。
   - ✅ v1.2.0：`UsageGrid` 将今日 / 近 7 天改为两列 × 五指标（调用、输入、输出、思考、缓存命中率），调用数与输入+输出+思考超过 `softCallLimit` / `softTokenLimit`（0=关闭，与成本护栏同口径）的指标 `data-over="true"` 标黄并显示软预算告警；概览组显示今日用量摘要。新增 `doctorSections` + `DoctorReport`：按版本 / 登录 / 模型目录 / 能力矩阵 / 安全与合规水位（另有运行环境：暴露工具、状态文件、仓库配置）分组，每项 ✓/⚠/✗ + 详情 + 处置建议，直接消费 `report.capabilities` / `report.safety` / `report.server`（含 `server.error` 兜底）；结构化字段全缺时回落为 `doctorLines` 的 `<pre>` 文本；保留「复制原始报告」（复制未修改的 JSON），新报告到达时重置「已复制」；只读动作使用各自的动词（自检：运行中/已完成/自检失败；用量：刷新中/已刷新/刷新失败；模型：读取中/已读取/读取失败），不再显示「已保存」。插件页与 `/agy` 弹窗共用该组件，仍只在点击时请求。回归：`client-bundle` 新增 2 项——1.5 / 1.6.4 / 未登录 / 缺失字段 / sharedServer 开与关的 `doctorSections` 纯函数断言，以及页面渲染（两列十项指标与标黄、点击前零 doctor 请求、分组清单与建议、只读动作不显示 saved、复制原始 JSON 与新报告重置、旧报告回落文本、三次点击仅三次 doctor 请求）。
 
-#### v1.2.1 — 编排面板与工具卡
+#### v1.2.1 — 编排面板与工具卡（✅ 已实现，待发布）
 
-- [ ] **UI-05：编排面板分层布局（摘要头、小节折叠与长列表收纳）**
+- [x] **UI-05：编排面板分层布局（摘要头、小节折叠与长列表收纳）**
   - 现状：[OrchestrationPanelView](../client.js#L3536-L3710) 的八个小节按固定顺序平铺，最需要注意的成本告警反而放在页脚；调用（≤ 40）与步骤列表全部展开，长任务要大量滚动；小节标题不带数量。
   - 方案：
     1. 顶部新增吸顶摘要头：运行态、闸门一句话状态、成本告警（从页脚上移）与本任务累计用量；
     2. 小节按「结论 → 过程 → 配置」重排：闸门 → 评审 → 计划 → 清单 → 调用 → 步骤 → 席位 / 子代理预算；每个小节可折叠并分别记住状态，标题显示计数（如 `调用 7`、`步骤 23`、`未解决 3`）；
     3. 调用与步骤默认只显示最近 N 条（运行中与失败的条目始终可见），其余收进「展开全部」。
   - 验收：长任务（40 次调用、数百步骤）首屏即可看到闸门与评审结论；折叠状态在重开面板后保留；`QA-01` 记录的「八个区块均可滚动到达」不倒退。
+  - ✅ v1.2.1：面板顶部新增吸顶摘要头 `.agy-orch-summary`（运行态 / 闸门一句话 / 成本告警从页脚上移 / 本任务累计用量）；八节按「闸门 → 评审 → 计划 → 清单 → 调用 → 步骤 → 席位 → 预算」重排，`PanelSection` 提供折叠开关与 `aria-expanded`，标题带计数（闸门未解决数、评审轮数、清单/调用/步骤/席位数量），折叠状态写入 `localStorage['dsh-agy-mode:orch-panel-fold:v1']` 并在重开面板后恢复；调用默认显示最近 8 条、步骤最近 12 条（运行中与失败/ERROR/ACTIVE 始终可见），其余收进「展开全部」按钮。回归：`test/panel-v121.test.js` 3 项（摘要头与节顺序/计数、40 调用 + 200 步骤的收纳与展开、折叠状态持久化）。
 
-- [ ] **UI-06：质量闸门状态卡（下一步提示、按目录展开与控制确认）**
+- [x] **UI-06：质量闸门状态卡（下一步提示、按目录展开与控制确认）**
   - 现状：[GateSection](../client.js#L3192-L3243) 只展示状态词、轮数与事实标签，下一步要用户自己推断；`V1.1.1-FIX-06` 之后闸门已按目录维护，但快照只给聚合视图；「接受现状放行」与其他控制按钮视觉上等权。
   - 方案：
     1. 状态卡给出一句「下一步」：`dirty` → 等待送审；`fail` → 需修复 N 项 blocker / major；`stalled` → 需要你决定（放行 / 重置轮次）；`stale` → 改动晚于评审，需要重审；`partial` → 评审不完整（列出 `omittedFiles`）；
     2. 快照加法新增只读的 `gate.dirs` 摘要（目录、状态、轮次、未解决数），面板可按目录展开；旧快照没有该字段时维持现有聚合展示；
     3. 控制分级：放行使用 `danger` 变体，必须填写原因并二次确认；进行中与失败原因就地显示在按钮旁。
   - 验收：每种闸门状态样本都有对应的中英文「下一步」文案；多目录样本可展开查看；未填原因时放行不可提交；控制仍只能由用户点击触发，模型没有可达入口。
+  - ✅ v1.2.1：`gateNextStep` 为 `dirty` / `fail` / `stalled` / `stale` / `partial`（最新评审 `partial: true`，列出 `omittedFiles`）/ `reviewing` / `accepted` / `clean` 各给出中英文「下一步」标题与建议，渲染在闸门卡片内。快照加法新增只读 `gate.dirs: [{ dir, state: 'dirty'|'fail'|'stale'|'clean', rounds, unresolved }]`（`orchestration-store.js` 的 `snapshotGate`：仅当运行时 `gate.dirs` 为非空 Map 时输出，排序 fail → stale → dirty → clean 再按目录名，上限 32；旧/派生闸门省略该字段，`normalizeGate` 透传；迁移遗留的合成 `(task)` 桶不输出）。面板在 `gate.dirs` 存在时显示「按目录查看 (N)」折叠列表（状态词、目录路径、轮次与未解决数），旧快照维持聚合展示。放行按钮改为 `agy-orch-control-danger` 危险变体，原因必填（空白时禁用并就地提示），首次点击进入二次确认并显示取消与说明，再次点击才调用 `accept-stalled`；忙碌与失败原因仍就地显示。回归：`panel-v121.test.js` 4 项（8 种状态 × 中英文案、多目录展开与旧快照回落、原因/二次确认/取消/忙碌失败提示），`orchestration-store` / `orchestration-snapshot` 新增 6 项（多目录状态排序、截断、旧闸门无 dirs、normalizeGate/assembleSnapshot 透传、迁移桶过滤）。
 
-- [ ] **UI-07：评审与 finding 阅读体验**
+- [x] **UI-07：评审与 finding 阅读体验**
   - 现状：finding 按返回顺序平铺；问题演进标签（新增 / 仍存在 / 已消除）只是行内小标；轮次串只有 chip，看不出 fail → pass 的走势；过长的 `problem` 完整展开。
   - 方案：finding 按严重度分组并显示组内计数；演进标签做成可点选的筛选 chip；轮次串改为带判定配色的紧凑时间线；长文本默认截断两行、可展开；宿主提供打开文件能力时 `file:line` 可点击，否则保持复制（与 `UX-02` 的插入草稿互不冲突）。
   - 验收：20+ 条 finding 的样本按严重度正确分组；筛选与切换轮次不触发额外请求；宿主没有打开文件 API 时行为与现状一致。
+  - ✅ v1.2.1：`ReviewSection` 用 `groupFindingsBySeverity` 把 finding 按 blocker → major → minor → nit 分组并显示组内计数；`new` / `persisted` 演进标签保留在行内，并新增可点选的筛选 chip（全部 / 新增 / 仍存在，带计数，`aria-pressed`，纯本地状态、不发请求）；轮次串改为带判定配色圆点与 PASS / PASS · notes / FAIL / STALE / PARTIAL 文字的紧凑时间线；长 problem（>140 字符或含换行）默认两行截断（`-webkit-line-clamp`）并提供展开/收起；宿主提供 `openFile` / `openDocument` / `open` 服务（候选 `fileViewer` / `fileOpener` / `documentPreview` / `workspaceFiles` / `editor` / `workspaceController`）时 `file:line` 渲染为可点击按钮，否则保持纯文本 + 原有复制动作。回归：`panel-v121.test.js` 3 项（24 条 finding 分组/筛选零请求、长文本截断与宿主打开器、时间线判定配色与切轮次本地化）。
 
-- [ ] **UI-08：工具卡紧凑化与报错分类提示**
+- [x] **UI-08：工具卡紧凑化与报错分类提示**
   - 现状：[AgyToolView](../client.js#L2888) 结束后只显示判定 chip，要展开才知道问题数量与严重度；调用失败时直接展示原始 stderr。
   - 方案：卡片头部给出结论摘要（如 `FAIL · 2 blocker · 1 minor · 38s · 12k tok`），用词与配色和面板一致；失败卡优先展示分类后的提示与处置建议（登录、限流、权限 / entitlement、Workspace 组织策略，复用 `UX-01` 的分类），原始报错收进折叠区；运行中卡片的「最新活动」行限制高度，避免对话流抖动。
   - 依赖：`UX-01`。
   - 验收：pass / pass with notes / fail / partial / stale 以及各类报错样本的头部摘要都正确；运行中卡片高度保持稳定。
+  - ✅ v1.2.1：新增纯函数 `classifyToolError(text, lookup)`（按 Workspace 组织策略 → 账号 / ToS 受限 → 未登录 → 权限 / entitlement → 限流 / 配额 → 通用 的 UX-01 顺序分类，中英文标签、提示与处置建议）、`toolResultMetrics(block)`（只读取已结算 block 真实携带的耗时 / tokens：`durationMs` / `ms` / `meta` / `result` 或 `time - callTime`；tokens 取 input+output+thinking，不估算）、`toolSeverityCounts(findings)`（非零严重度计数）。`AgyToolView` 结束卡头部保留 tier / 标题 / 判定 chip，meta 改为结论摘要（如 `FAIL` + `2 blocker · 1 major · 1 minor · 38s · 12k tok`；无 finding / 指标时回落评审 summary，agy_consult 显示 model · 耗时 · tokens · prompt）。失败卡头部显示分类短标签，展开后先显示 `.agy-tool-error`（分类提示 + 处置建议），原始 stderr 收进默认折叠的 `<details class="agy-tool-raw">`（仍可复制）。运行中卡片的 `.agy-tool-activity-cap` 限制活动行高度，保持头部与卡片高度稳定。回归：`client-bundle` 新增 5 项（分类顺序与本地化、指标只取真实字段、结束卡摘要、失败卡分类提示 + 原始输出折叠、运行卡活动行限高）。
 
-- [ ] **UI-09：空态、加载态与错误态统一**
+- [x] **UI-09：空态、加载态与错误态统一**
   - 现状：面板的加载、会话不存在（404）、无 bridge（503）、未启用、来自会话日志、轮询失败等状态各自渲染，文案与样式不统一；轮询失败时用户不知道是否还在重试。
   - 方案：抽出统一的状态视图（图标 + 标题 + 一句说明 + 可选操作），首次加载用骨架占位代替空白；轮询失败显示「N 秒后重试」与「立即重试」按钮（沿用现有退避节奏，不提高请求频率）；插件页、弹窗与面板共用同一组状态文案。
   - 验收：各状态都有渲染测试覆盖；「立即重试」只触发一次请求，且不打乱 `snapshotHub` 的 revision 与订阅计数。
+  - ✅ v1.2.1：新增 `StatusView({ state, icon, title, description, action, tone, loading })`（图标 + 标题 + 一句说明 + 可选操作；根节点保留 `agy-orch-status` 并加 `agy-status` 与 `data-state="loading|unavailable|empty|inactive|no-session|error"`，loading 时渲染 3 条 `.agy-skeleton-bar` 骨架占位并 `aria-busy`）。`OrchestrationPage` 的未启用 / 无会话 / 首次加载 / 空态 / 不可用（503、旧 Host 非 JSON 404）/ 轮询失败全部改走 `StatusView`，并复用新增的通用状态文案（`stateLoading` / `stateInactive` / `stateSessionMissing` / `stateUnavailable` / `stateEmpty` / `stateError` / `stateErrorHint` / `stateRetryingIn` / `stateRetryNow`）。`createSnapshotHub` 加法：仅在网络 / 非 OK 失败时 `channel.data` 带 `error: true` 与 `retryAt = now + ORCH_POLL_ERROR_MS`，成功 / 503 / 会话不存在时清除；`useOrchestrationSnapshot` 透传 `error` / `retryAt`。轮询失败视图显示「N 秒后重试」倒计时（仅在错误态运行 1s `setInterval`，不增加轮询）与「立即重试」按钮；立即重试经 `refresh(sessionId)` 清 revision、取消已排定计时器并只发一次完整请求，成功后错误态清除，退避常量与订阅计数逻辑不变。插件页 / 快捷弹窗的等价状态本轮未改动（新文案键可复用）。回归：`client-bundle` 新增 3 项（hub 失败标记 / retryAt / 成功清除 / 刷新一次、五种状态统一渲染、倒计时只在错误态运行且立即重试只发一次完整请求）。
 
 #### v1.2.2 — 入口、快捷配置、窄屏适配与视觉基线刷新
 

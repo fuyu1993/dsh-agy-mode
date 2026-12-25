@@ -1,0 +1,624 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+
+// --- minimal bundle loader (stateful hooks shim) ---------------------------
+// A trimmed copy of the harness in client-bundle.test.js, kept separate so the
+// v1.2.1 panel tests do not collide with the tool-card/status tests appended
+// there by the parallel workstream.
+
+function makeHooksShim() {
+  const slots = []
+  const effectDeps = []
+  const cleanups = []
+  let cursor = 0
+  const hooks = {
+    useState(init) {
+      const i = cursor++
+      if (!(i in slots)) slots[i] = typeof init === 'function' ? init() : init
+      const set = (v) => { slots[i] = typeof v === 'function' ? v(slots[i]) : v }
+      return [slots[i], set]
+    },
+    useRef(init) {
+      const i = cursor++
+      if (!(i in slots)) slots[i] = { current: init }
+      return slots[i]
+    },
+    useEffect(fn, deps) {
+      const i = cursor++
+      const prev = effectDeps[i]
+      const changed = prev === undefined || deps === undefined || deps.length !== prev.length || deps.some((d, j) => d !== prev[j])
+      if (changed) {
+        effectDeps[i] = deps === undefined ? undefined : [...deps]
+        cleanups[i]?.()
+        cleanups[i] = fn()
+      }
+    },
+    useCallback(fn) { cursor++; return fn },
+    useSyncExternalStore(_subscribe, get) { cursor++; return get() },
+  }
+  return {
+    hooks,
+    begin() { cursor = 0 },
+    unmountAll() { for (const fn of cleanups) { try { fn?.() } catch {} } },
+  }
+}
+
+function loadBundleWithHooks(extraWindow = {}) {
+  const source = readFileSync(new URL('../client.js', import.meta.url), 'utf8').replace(/\r\n?/g, '\n')
+  let definition
+  const shim = makeHooksShim()
+  const react = {
+    createElement: (type, props, ...children) => ({ type, props, children }),
+    Fragment: Symbol('Fragment'),
+    ...shim.hooks,
+  }
+  const seedRequire = (specifier) => {
+    if (specifier === 'react') return react
+    if (specifier === 'react-dom') return { createPortal: (children) => children }
+    throw new Error(`client-modules: require("${specifier}") missed the module table`)
+  }
+  const sandbox = {
+    window: { __ModuleLoader__: { load: (value) => { definition = value } }, ...(extraWindow ?? {}) },
+    document: { createElement: () => ({ setAttribute() {}, appendChild() {}, remove() {}, style: {}, textContent: '' }), head: { appendChild() {}, removeChild() {} } },
+    console,
+  }
+  const run = new Function('window', 'document', 'require', 'console', `${source}\n`)
+  run(sandbox.window, sandbox.document, seedRequire, console)
+  return { definition, shim, react, seedRequire }
+}
+
+function makeMemoryStorage(initial = {}) {
+  const map = new Map(Object.entries(initial))
+  return {
+    getItem: key => (map.has(key) ? map.get(key) : null),
+    setItem: (key, value) => { map.set(key, String(value)) },
+    removeItem: key => { map.delete(key) },
+  }
+}
+
+function makeCtxWithSidebar({ registered, tabs, services = {}, dicts = undefined, locale = 'zh' }) {
+  return {
+    effect(fn) { const d = fn(); return typeof d === 'function' ? d : () => {} },
+    inject(servicesWanted, fn) {
+      if (servicesWanted.includes('commandUi')) fn({ get: () => undefined, effect: f => f() })
+    },
+    get(name) {
+      if (services[name] !== undefined) return services[name]
+      if (name === 'sidebarRightTabs') return { register(definition) { tabs.push(definition); return () => {} } }
+      if (name === 'sidebarRight') return { openTab() {}, openTabIn() {} }
+      return undefined
+    },
+    locale: {
+      register: (_ns, value) => { if (dicts !== undefined) dicts.value = value },
+      bind: () => (key => (dicts?.value?.[locale]?.[key] ?? key)),
+    },
+    configForms: { get: () => ({ getSnapshot: () => ({}), subscribe: () => () => {} }) },
+    slots: {
+      inject: (_name, fn) => fn(),
+      register: (config, component) => { registered.push({ ...config, component }); return () => {} },
+    },
+  }
+}
+
+/** Mount the orchestration tab preview with a stateful hooks shim. */
+function mountPanel({ snapshot, options = {}, services = {}, storage, dicts, locale = 'zh' }) {
+  const registered = []
+  const tabs = []
+  const extraWindow = {}
+  if (storage !== undefined) extraWindow.localStorage = storage
+  const { definition, shim } = loadBundleWithHooks(extraWindow)
+  const ctx = makeCtxWithSidebar({ registered, tabs, services, dicts, locale })
+  const bundle = definition.factory(shim.react ? (s => s === 'react' ? shim.react : (s === 'react-dom' ? { createPortal: c => c } : {})) : undefined, ctx)
+  return { bundle, ctx, registered, tabs, shim }
+}
+
+function panelHarness({ snapshot, options = {}, services = {}, storage, dicts, locale = 'zh' }) {
+  const registered = []
+  const tabs = []
+  const extraWindow = {}
+  if (storage !== undefined) extraWindow.localStorage = storage
+  const loaded = loadBundleWithHooks(extraWindow)
+  const ctx = makeCtxWithSidebar({ registered, tabs, services, dicts, locale })
+  // The real loader require: react + react-dom only.
+  const customRequire = (specifier) => {
+    if (specifier === 'react') return loaded.react
+    if (specifier === 'react-dom') return { createPortal: (children) => children }
+    throw new Error(`client-modules: require("${specifier}") missed the module table`)
+  }
+  const bundle = loaded.definition.factory(customRequire, ctx)
+  bundle.apply(ctx)
+  const body = registered.find(entry => entry.name === 'sidebar.right.pane.tab')
+  assert.ok(body, 'the orchestration tab must register')
+  const render = () => {
+    loaded.shim.begin()
+    return body.component.preview(snapshot, options)
+  }
+  return { bundle, ctx, registered, tabs, shim: loaded.shim, body, render }
+}
+
+/** Expand a stubbed element tree, collecting texts, classes and raw nodes. */
+function collect(node) {
+  const out = { texts: [], classes: [], nodes: [], buttons: [], inputs: [] }
+  const walk = (n) => {
+    if (n === null || n === undefined || n === false || n === true) return
+    if (Array.isArray(n)) { n.forEach(walk); return }
+    if (typeof n === 'string' || typeof n === 'number') { out.texts.push(String(n)); return }
+    if (typeof n !== 'object') return
+    if (typeof n.type === 'function') { walk(n.type({ ...n.props })); return }
+    out.nodes.push(n)
+    const cls = typeof n.props?.className === 'string' ? n.props.className : ''
+    if (cls) out.classes.push(cls)
+    if (n.type === 'button') out.buttons.push(n)
+    if (n.type === 'input' || n.type === 'textarea' || n.type === 'select') out.inputs.push(n)
+    walk(n.children)
+  }
+  walk(node)
+  return out
+}
+
+const hasClass = (node, name) => typeof node.props?.className === 'string' && node.props.className.split(' ').includes(name)
+const textOf = (node) => {
+  const out = collect(node)
+  return out.texts.join(' ')
+}
+const nodesWithClass = (view, name) => view.nodes.filter(n => hasClass(n, name))
+const buttonWithText = (view, needle) => view.buttons.find(b => textOf(b).includes(needle))
+
+function baseSnapshot(overrides = {}) {
+  return {
+    sessionId: 'session-panel-v121',
+    active: true,
+    seats: [
+      { tier: 'plan', model: 'gemini-4-hydrogen', effort: 'high', enabled: true, modelSource: 'default' },
+      { tier: 'consult', model: 'gemini-3.8-flash', effort: 'low', enabled: true, modelSource: 'default' },
+      { tier: 'review', model: 'gemini-4-hydrogen', effort: 'high', enabled: true, modelSource: 'default' },
+    ],
+    steps: [],
+    calls: [],
+    reviewHistory: [],
+    gate: { state: 'dirty', dirty: 1, cwds: ['/repo'], epoch: 1, rounds: 0, stalled: false, reviewing: 0, unresolved: [], requireReview: true },
+    budget: { allow: true, maxChildren: 2, maxDepth: 1, source: 'default' },
+    derived: { calls: false, reviews: false, plan: false, gate: false },
+    updatedAt: 1,
+    ...overrides,
+  }
+}
+
+// --- UI-05: sticky summary header, section order, counts, long-list limits --
+
+test('UI-05: the panel shows a sticky summary header and orders sections conclusion → process → configuration', () => {
+  const snapshot = baseSnapshot({
+    calls: [{ id: 'c1', tier: 'review', state: 'done' }, { id: 'c2', tier: 'plan', state: 'done' }],
+    steps: [{ id: 's1', tool: 'read', state: 'DONE', ms: 10 }],
+    todos: [{ status: 'completed', content: 'a' }, { status: 'in_progress', content: 'b' }],
+    plan: { version: 1, text: 'Plan v1' },
+    planHistory: [{ version: 1, text: 'Plan v1' }],
+    reviewHistory: [{ cycle: 1, round: 1, verdict: 'fail', summary: 'bad', findings: [{ severity: 'major', problem: 'p' }] }],
+    gate: { state: 'fail', dirty: 1, cwds: ['/repo'], epoch: 2, rounds: 1, stalled: false, reviewing: 0, unresolved: [{ severity: 'major', problem: 'p1' }, { severity: 'major', problem: 'p2' }], requireReview: true },
+    usage: { calls: 3, input: 1000, output: 100, cached: 500, thinking: 0 },
+    costGuard: { exceeded: true, calls: { used: 3, limit: 2 } },
+  })
+  const { shim, render } = panelHarness({ snapshot })
+  try {
+    const view = collect(render())
+    // Sticky summary header carries run state, gate one-liner, usage and cost warning.
+    const summary = view.nodes.find(n => hasClass(n, 'agy-orch-summary'))
+    assert.ok(summary, 'a summary header must render')
+    const summaryText = textOf(summary)
+    assert.match(summaryText, /orchIdle/)
+    assert.match(summaryText, /orchGate: orchGateFail/)
+    assert.match(summaryText, /2 orchGateUnresolved/)
+    assert.match(summaryText, /orchUsage: 3 orchCallsUnit/)
+    assert.match(summaryText, /costGuardWarn: 3\/2 calls/)
+    assert.equal(hasClass(summary, 'agy-orch-summary'), true)
+    // The footer keeps only the session meta (usage/cost moved up).
+    const foot = view.nodes.find(n => hasClass(n, 'agy-orch-foot'))
+    assert.ok(foot)
+    assert.equal(/orchUsage|costGuardWarn/.test(textOf(foot)), false, 'usage and cost warning moved out of the footer')
+
+    // Sections follow conclusion → process → configuration.
+    const sections = nodesWithClass(view, 'agy-orch-panel-sec')
+    assert.deepEqual(sections.map(n => n.props['data-sec']), ['gate', 'review', 'plan', 'todos', 'calls', 'steps', 'seats', 'budget'])
+    // Counts are part of the section headers.
+    const sectionText = id => textOf(sections.find(n => n.props['data-sec'] === id))
+    assert.match(sectionText('gate'), /orchGateUnresolved 2/)
+    assert.match(sectionText('review'), /orchReview 1/)
+    assert.match(sectionText('todos'), /orchTodos 2/)
+    assert.match(sectionText('calls'), /orchCalls 2/)
+    assert.match(sectionText('steps'), /orchSteps 1/)
+    assert.match(sectionText('seats'), /orchSeats 3/)
+  } finally {
+    shim.unmountAll()
+  }
+})
+
+test('UI-05: long call and step lists show the recent entries plus always-visible failures, and "show all" reveals the rest', () => {
+  const calls = Array.from({ length: 40 }, (_, index) => ({
+    id: `c${index}`,
+    tier: 'plan',
+    state: index === 0 ? 'error' : index === 1 ? 'running' : 'done',
+    error: index === 0 ? 'boom' : undefined,
+  }))
+  const steps = Array.from({ length: 200 }, (_, index) => ({
+    id: `s${index}`,
+    tool: 'read',
+    state: index === 0 ? 'ERROR' : index === 1 ? 'ACTIVE' : 'DONE',
+    ms: 1,
+  }))
+  const snapshot = baseSnapshot({ calls, steps })
+  const { shim, render } = panelHarness({ snapshot })
+  try {
+    let view = collect(render())
+    // 8 recent calls + the old failed call + the old running call = 10.
+    assert.equal(nodesWithClass(view, 'agy-orch-call').length, 10)
+    // 12 recent steps + the old ERROR + the old ACTIVE = 14.
+    assert.equal(nodesWithClass(view, 'agy-orch-step').length, 14)
+    const callsSec = view.nodes.find(n => n.props['data-sec'] === 'calls')
+    const showAllCalls = buttonWithText(collect(callsSec), 'orchShowAll')
+    assert.ok(showAllCalls, 'a show-all button appears when calls are hidden')
+    assert.match(textOf(showAllCalls), /orchShowAll \(30\)/)
+    showAllCalls.props.onClick()
+    view = collect(render())
+    assert.equal(nodesWithClass(view, 'agy-orch-call').length, 40)
+    assert.equal(nodesWithClass(view, 'agy-orch-step').length, 14, 'expanding calls must not expand steps')
+    const stepsSec = view.nodes.find(n => n.props['data-sec'] === 'steps')
+    const showAllSteps = buttonWithText(collect(stepsSec), 'orchShowAll')
+    assert.match(textOf(showAllSteps), /orchShowAll \(186\)/)
+    showAllSteps.props.onClick()
+    view = collect(render())
+    assert.equal(nodesWithClass(view, 'agy-orch-step').length, 200)
+    assert.ok(buttonWithText(collect(view.nodes.find(n => n.props['data-sec'] === 'steps')), 'orchShowLess'), 'expanded lists offer a collapse control')
+  } finally {
+    shim.unmountAll()
+  }
+})
+
+test('UI-05: a folded section stays folded after the panel is reopened (localStorage)', () => {
+  const storage = makeMemoryStorage()
+  const snapshot = baseSnapshot({ calls: [{ id: 'c1', tier: 'plan', state: 'done' }] })
+  const first = panelHarness({ snapshot, storage })
+  try {
+    let view = collect(first.render())
+    const callsSection = () => collect(first.render()).nodes.find(n => n.props['data-sec'] === 'calls')
+    assert.equal(callsSection().props['data-open'], 'true')
+    const toggle = buttonWithText(collect(first.render()), 'orchCalls')
+    assert.ok(toggle)
+    assert.equal(toggle.props['aria-expanded'], 'true')
+    toggle.props.onClick()
+    view = collect(first.render())
+    const folded = view.nodes.find(n => n.props['data-sec'] === 'calls')
+    assert.equal(folded.props['data-open'], 'false')
+    assert.equal(nodesWithClass(view, 'agy-orch-call').length, 0, 'a folded section does not render its body')
+    assert.deepEqual(JSON.parse(storage.getItem('dsh-agy-mode:orch-panel-fold:v1')), { calls: false })
+  } finally {
+    first.shim.unmountAll()
+  }
+  // A fresh mount (a reopened panel) restores the fold state.
+  const second = panelHarness({ snapshot, storage })
+  try {
+    const view = collect(second.render())
+    const calls = view.nodes.find(n => n.props['data-sec'] === 'calls')
+    assert.equal(calls.props['data-open'], 'false')
+    assert.equal(nodesWithClass(view, 'agy-orch-call').length, 0)
+    // Folding another section leaves the first one's choice alone.
+    const toggle = buttonWithText(view, 'orchReview') // review is absent in this snapshot; use seats
+    assert.equal(toggle, undefined)
+    buttonWithText(view, 'orchSeats').props.onClick()
+    const after = collect(second.render())
+    assert.equal(after.nodes.find(n => n.props['data-sec'] === 'seats').props['data-open'], 'false')
+    assert.equal(after.nodes.find(n => n.props['data-sec'] === 'calls').props['data-open'], 'false')
+  } finally {
+    second.shim.unmountAll()
+  }
+})
+
+// --- UI-06: gate next step, gate.dirs, accept confirmation ------------------
+
+function snapshotWithGate(gate, reviewHistory = []) {
+  return baseSnapshot({ gate, reviewHistory })
+}
+
+test('UI-06: every gate state has its own zh and en next-step title and advice', () => {
+  const dicts = { value: undefined }
+  const samples = [
+    ['dirty', { state: 'dirty', dirty: 1, cwds: ['/r'], epoch: 1, rounds: 0, reviewing: 0, unresolved: [] }, [], 'orchGateNextDirtyTitle', 'orchGateNextDirtyAdvice'],
+    ['fail', { state: 'fail', dirty: 1, cwds: ['/r'], epoch: 2, rounds: 1, reviewing: 0, unresolved: [{ severity: 'blocker', problem: 'a' }, { severity: 'major', problem: 'b' }] }, [], 'orchGateNextFailTitle', 'orchGateNextFailAdvice'],
+    ['stalled', { state: 'stalled', dirty: 1, cwds: ['/r'], epoch: 2, rounds: 3, stalled: true, reviewing: 0, unresolved: [{ severity: 'major', problem: 'a' }] }, [], 'orchGateNextStalledTitle', 'orchGateNextStalledAdvice'],
+    ['stale', { state: 'stale', dirty: 1, cwds: ['/r'], epoch: 2, rounds: 0, stale: true, reviewing: 0, unresolved: [] }, [], 'orchGateNextStaleTitle', 'orchGateNextStaleAdvice'],
+    ['reviewing', { state: 'reviewing', dirty: 0, cwds: [], epoch: 1, rounds: 0, reviewing: 1, unresolved: [] }, [], 'orchGateNextReviewingTitle', 'orchGateNextReviewingAdvice'],
+    ['accepted', { state: 'accepted', dirty: 0, cwds: [], epoch: 1, rounds: 0, reviewing: 0, unresolved: [], accepted: { at: 1, reason: 'later' } }, [], 'orchGateNextAcceptedTitle', 'orchGateNextAcceptedAdvice'],
+    ['clean', { state: 'clean', dirty: 0, cwds: [], epoch: 1, rounds: 0, reviewing: 0, unresolved: [] }, [], 'orchGateNextCleanTitle', 'orchGateNextCleanAdvice'],
+    ['partial', { state: 'fail', dirty: 1, cwds: ['/r'], epoch: 2, rounds: 1, reviewing: 0, unresolved: [{ severity: 'major', problem: 'only judged part' }] }, [{ cycle: 1, round: 1, verdict: 'fail', partial: true, omittedFiles: ['src/a.js', 'src/b.js'], findings: [] }], 'orchGateNextPartialTitle', 'orchGateNextPartialAdviceFiles'],
+  ]
+  for (const locale of ['zh', 'en']) {
+    for (const [name, gate, history, titleKey, adviceKey] of samples) {
+      const snapshot = snapshotWithGate(gate, history)
+      const { shim, render } = panelHarness({ snapshot, dicts, locale })
+      try {
+        const view = collect(render())
+        const next = view.nodes.find(n => hasClass(n, 'agy-orch-gate-next'))
+        assert.ok(next, `${locale}/${name}: next-step block must render`)
+        const nextText = textOf(next)
+        const expectedTitle = dicts.value[locale][titleKey]
+        const expectedAdviceRaw = dicts.value[locale][adviceKey]
+        const expectedAdvice = name === 'partial'
+          ? expectedAdviceRaw.replace('{count}', '2').replace('{files}', 'src/a.js, src/b.js')
+          : expectedAdviceRaw
+        const title = titleKey === 'orchGateNextFailTitle'
+          ? expectedTitle.replace('{count}', String(gate.unresolved.length))
+          : titleKey === 'orchGateNextPartialAdviceFiles'
+            ? expectedTitle.replace('{count}', '2').replace('{files}', 'src/a.js, src/b.js')
+            : expectedTitle
+        assert.ok(nextText.includes(title), `${locale}/${name}: title ${JSON.stringify(title)} missing from ${JSON.stringify(nextText)}`)
+        assert.ok(nextText.includes(expectedAdvice), `${locale}/${name}: advice missing`)
+        if (name === 'partial') {
+          assert.ok(nextText.includes('src/a.js') && nextText.includes('src/b.js'), 'omitted files are listed')
+        }
+      } finally {
+        shim.unmountAll()
+      }
+    }
+  }
+})
+
+test('UI-06: gate.dirs renders an expandable per-directory summary and old snapshots keep the aggregate view', () => {
+  const gate = {
+    state: 'fail', dirty: 2, cwds: ['/repo/b', '/repo/c'], epoch: 4, rounds: 2, reviewing: 0,
+    unresolved: [{ severity: 'major', problem: 'x' }],
+    dirs: [
+      { dir: '/repo/a', state: 'clean', rounds: 0, unresolved: 0 },
+      { dir: '/repo/b', state: 'dirty', rounds: 0, unresolved: 0 },
+      { dir: '/repo/c', state: 'fail', rounds: 2, unresolved: 2 },
+      { dir: '/repo/d', state: 'stale', rounds: 1, unresolved: 1 },
+    ],
+  }
+  const first = panelHarness({ snapshot: snapshotWithGate(gate) })
+  try {
+    let view = collect(first.render())
+    const toggle = buttonWithText(view, 'orchGateDirs')
+    assert.ok(toggle, 'a per-directory toggle appears when gate.dirs is present')
+    assert.match(textOf(toggle), /orchGateDirs \(4\)/)
+    assert.equal(nodesWithClass(view, 'agy-orch-gate-dir').length, 0, 'the list starts folded')
+    toggle.props.onClick()
+    view = collect(first.render())
+    const rows = nodesWithClass(view, 'agy-orch-gate-dir')
+    assert.equal(rows.length, 4)
+    assert.deepEqual(rows.map(r => r.props['data-state']), ['clean', 'dirty', 'fail', 'stale'])
+    const failRow = rows.find(r => r.props['data-state'] === 'fail')
+    assert.match(textOf(failRow), /\/repo\/c/)
+    assert.match(textOf(failRow), /orchGateFail/)
+    assert.match(textOf(failRow), /2 orchGateRounds/)
+    assert.match(textOf(failRow), /2 orchGateUnresolved/)
+    const cleanRow = rows.find(r => r.props['data-state'] === 'clean')
+    assert.match(textOf(cleanRow), /\/repo\/a/)
+    assert.equal(/orchGateUnresolved/.test(textOf(cleanRow)), false, 'clean dirs show no unresolved count')
+  } finally {
+    first.shim.unmountAll()
+  }
+  // Old snapshot: no gate.dirs → no toggle, aggregate gate still renders.
+  const second = panelHarness({ snapshot: snapshotWithGate({ state: 'dirty', dirty: 1, cwds: ['/r'], epoch: 1, rounds: 0, reviewing: 0, unresolved: [] }) })
+  try {
+    const view = collect(second.render())
+    assert.equal(buttonWithText(view, 'orchGateDirs'), undefined)
+    assert.ok(view.nodes.find(n => hasClass(n, 'agy-orch-gate')), 'the aggregate gate card still renders')
+  } finally {
+    second.shim.unmountAll()
+  }
+})
+
+test('UI-06: accepting a stalled gate uses the danger variant, needs a reason and a second confirmation', () => {
+  const actions = []
+  const gate = {
+    state: 'stalled', dirty: 1, cwds: ['/r'], epoch: 2, rounds: 3, stalled: true, reviewing: 0,
+    unresolved: [{ severity: 'major', problem: 'x' }],
+  }
+  const snapshot = snapshotWithGate(gate)
+  const { shim, render } = panelHarness({ snapshot, options: { onAction: (action, extra) => actions.push([action, extra]) } })
+  try {
+    let view = collect(render())
+    const acceptButton = () => view.buttons.find(b => hasClass(b, 'agy-orch-control-danger'))
+    assert.ok(acceptButton(), 'the accept control uses the danger variant')
+    assert.equal(acceptButton().props.disabled, true, 'accept is disabled without a reason')
+    assert.ok(view.texts.some(t => t.includes('orchAcceptReasonRequired')), 'the reason requirement is shown in place')
+    const reason = () => view.inputs.find(n => hasClass(n, 'agy-orch-reason'))
+    reason().props.onChange({ target: { value: '   ' } })
+    view = collect(render())
+    assert.equal(acceptButton().props.disabled, true, 'a blank reason is not enough')
+    reason().props.onChange({ target: { value: '  ship the rest later  ' } })
+    view = collect(render())
+    assert.equal(acceptButton().props.disabled, false)
+    acceptButton().props.onClick()
+    view = collect(render())
+    assert.equal(actions.length, 0, 'the first click only arms the confirmation')
+    assert.ok(textOf(acceptButton()).includes('orchAcceptConfirm'))
+    assert.ok(buttonWithText(view, 'orchCancel'), 'a cancel control appears while confirming')
+    assert.ok(view.texts.some(t => t.includes('orchAcceptConfirmHint')))
+    // Editing the reason disarms the confirmation.
+    reason().props.onChange({ target: { value: 'ship it' } })
+    view = collect(render())
+    assert.ok(textOf(acceptButton()).includes('orchAcceptStalled'))
+    acceptButton().props.onClick()
+    view = collect(render())
+    assert.ok(textOf(acceptButton()).includes('orchAcceptConfirm'))
+    acceptButton().props.onClick()
+    assert.deepEqual(actions, [['accept-stalled', { reason: 'ship it' }]])
+  } finally {
+    shim.unmountAll()
+  }
+  // Busy and failure feedback stays next to the controls.
+  const busy = panelHarness({ snapshot, options: { onAction: () => {}, actionBusy: true, actionError: 'network down' } })
+  try {
+    const view = collect(busy.render())
+    const controls = view.nodes.find(n => hasClass(n, 'agy-orch-controls'))
+    assert.match(textOf(controls), /orchBusy/)
+    assert.match(textOf(controls), /orchControlFailed: network down/)
+  } finally {
+    busy.shim.unmountAll()
+  }
+})
+
+// --- UI-07: finding groups, evolution filter, timeline, clamp, file opener --
+
+function reviewSnapshot() {
+  // 24 findings (20+) across the four severities; 11 new / 13 persisted.
+  const findings = [
+    ...Array.from({ length: 3 }, (_, i) => ({ severity: 'blocker', problem: `b${i}`, evolution: i === 0 ? 'new' : 'persisted' })),
+    ...Array.from({ length: 7 }, (_, i) => ({ severity: 'major', problem: `m${i}`, evolution: i < 4 ? 'new' : 'persisted' })),
+    ...Array.from({ length: 10 }, (_, i) => ({ severity: 'minor', problem: `n${i}`, evolution: i < 5 ? 'new' : 'persisted' })),
+    ...Array.from({ length: 4 }, (_, i) => ({ severity: 'nit', problem: `t${i}`, evolution: i === 0 ? 'new' : 'persisted' })),
+  ]
+  const history = [
+    { cycle: 1, round: 1, verdict: 'fail', summary: 'first failure', findings: [{ severity: 'major', problem: 'old one', file: 'src/a.js' }] },
+    { cycle: 1, round: 2, verdict: 'fail', summary: 'still broken', findings, resolvedFindings: [{ severity: 'minor', problem: 'fixed' }] },
+    { cycle: 1, round: 3, verdict: 'pass', notes: true, summary: 'all good', findings: [] },
+  ]
+  return baseSnapshot({
+    reviewHistory: history,
+    gate: { state: 'fail', dirty: 1, cwds: ['/r'], epoch: 2, rounds: 2, reviewing: 0, unresolved: [{ severity: 'blocker', problem: 'b1' }] },
+  })
+}
+
+test('UI-07: findings are grouped by severity with counts, and the evolution filter is local only', () => {
+  const snapshot = reviewSnapshot()
+  const { shim, render } = panelHarness({ snapshot, options: { reviewIndex: 1 } })
+  let fetches = 0
+  const prevFetch = globalThis.fetch
+  globalThis.fetch = async () => { fetches += 1; throw new Error('no request expected') }
+  try {
+    let view = collect(render())
+    const reviewView = () => collect(render()).nodes.find(n => hasClass(n, 'agy-orch-review'))
+    // Active findings only: the resolved block below the groups also uses FindingRow.
+    const reviewFindings = () => nodesWithClass(collect(reviewView()), 'agy-orch-finding-group')
+      .reduce((sum, group) => sum + nodesWithClass(collect(group), 'agy-orch-finding').length, 0)
+    const groups = () => collect(reviewView()).nodes.filter(n => hasClass(n, 'agy-orch-finding-group'))
+    assert.deepEqual(groups().map(g => g.props['data-sev']), ['blocker', 'major', 'minor', 'nit'])
+    assert.match(textOf(groups()[0]), /sevBlocker 3/)
+    assert.match(textOf(groups()[1]), /sevMajor 7/)
+    assert.match(textOf(groups()[2]), /sevMinor 10/)
+    assert.match(textOf(groups()[3]), /sevNit 4/)
+    assert.equal(reviewFindings(), 24, 'all 24 findings render by default')
+
+    const chip = id => view.buttons.find(b => hasClass(b, 'agy-orch-filter-chip') && b.props['data-filter'] === id)
+    assert.match(textOf(chip('all')), /orchFilterAll 24/)
+    assert.match(textOf(chip('new')), /orchFindingNew 11/)
+    assert.match(textOf(chip('persisted')), /orchFindingPersisted 13/)
+    assert.equal(chip('all').props['aria-pressed'], 'true')
+
+    chip('new').props.onClick()
+    view = collect(render())
+    assert.equal(chip('new').props['aria-pressed'], 'true')
+    assert.equal(chip('all').props['aria-pressed'], 'false')
+    assert.equal(reviewFindings(), 11, 'only the new findings render')
+    assert.deepEqual(groups().map(g => g.props['data-sev']), ['blocker', 'major', 'minor', 'nit'])
+
+    chip('persisted').props.onClick()
+    view = collect(render())
+    assert.equal(reviewFindings(), 13)
+    assert.deepEqual(groups().map(g => g.props['data-sev']), ['blocker', 'major', 'minor', 'nit'])
+
+    chip('all').props.onClick()
+    view = collect(render())
+    assert.equal(reviewFindings(), 24)
+    assert.equal(fetches, 0, 'filtering never issues a request')
+    // Switching rounds keeps the same local rendering path (no requests are made).
+    assert.match(textOf(view.nodes.find(n => hasClass(n, 'agy-orch-review'))), /orchResolved \(1\)/)
+  } finally {
+    if (prevFetch === undefined) delete globalThis.fetch
+    else globalThis.fetch = prevFetch
+    shim.unmountAll()
+  }
+})
+
+test('UI-07: a long problem clamps to two lines with a toggle, and file:line opens only when the host offers an opener', () => {
+  const longProblem = `This is a very long finding problem ${'x'.repeat(220)}`
+  const snapshot = baseSnapshot({
+    reviewHistory: [{
+      cycle: 1, round: 1, verdict: 'fail', summary: 'long',
+      findings: [{ severity: 'major', problem: longProblem, file: 'src/a.js', line: 42 }],
+    }],
+  })
+  // Without an opener: location stays a span, copy remains, clamp toggle works.
+  const first = panelHarness({ snapshot })
+  try {
+    let view = collect(first.render())
+    const row = view.nodes.find(n => hasClass(n, 'agy-orch-finding'))
+    const loc = view.nodes.find(n => hasClass(n, 'agy-orch-finding-loc'))
+    assert.ok(loc && loc.type === 'span', 'without a host opener the location stays plain text')
+    assert.ok(view.nodes.some(n => hasClass(n, 'agy-orch-copy')), 'the copy action is unchanged')
+    const body = () => collect(first.render()).nodes.find(n => hasClass(n, 'agy-orch-finding-text'))
+    assert.ok(hasClass(body(), 'agy-orch-finding-text-clamped'), 'long problems clamp to two lines by default')
+    const toggle = () => collect(first.render()).buttons.find(b => hasClass(b, 'agy-orch-finding-toggle'))
+    assert.match(textOf(toggle()), /orchExpand/)
+    assert.equal(toggle().props['aria-expanded'], 'false')
+    toggle().props.onClick()
+    view = collect(first.render())
+    assert.equal(hasClass(body(), 'agy-orch-finding-text-clamped'), false, 'expanding removes the clamp')
+    assert.match(textOf(toggle()), /orchCollapse/)
+    assert.equal(toggle().props['aria-expanded'], 'true')
+    assert.ok(row)
+  } finally {
+    first.shim.unmountAll()
+  }
+  // With an opener service: the location becomes a button and calls the host.
+  const opened = []
+  const second = panelHarness({
+    snapshot,
+    services: { fileViewer: { openFile: (file, line) => opened.push([file, line]) } },
+  })
+  try {
+    const view = collect(second.render())
+    const locButton = view.nodes.find(n => hasClass(n, 'agy-orch-finding-loc-link'))
+    assert.ok(locButton && locButton.type === 'button', 'with a host opener the location becomes a button')
+    assert.match(textOf(locButton), /src\/a\.js:42/)
+    locButton.props.onClick()
+    assert.deepEqual(opened, [['src/a.js', 42]])
+  } finally {
+    second.shim.unmountAll()
+  }
+  // Short problems get no clamp toggle.
+  const third = panelHarness({
+    snapshot: baseSnapshot({
+      reviewHistory: [{ cycle: 1, round: 1, verdict: 'fail', findings: [{ severity: 'major', problem: 'short', file: 'a.js' }] }],
+    }),
+  })
+  try {
+    const view = collect(third.render())
+    assert.equal(view.buttons.some(b => hasClass(b, 'agy-orch-finding-toggle')), false)
+    assert.equal(hasClass(view.nodes.find(n => hasClass(n, 'agy-orch-finding-text')), 'agy-orch-finding-text-clamped'), false)
+  } finally {
+    third.shim.unmountAll()
+  }
+})
+
+test('UI-07: review rounds render as a verdict-coloured timeline and switching rounds is local', () => {
+  const snapshot = reviewSnapshot()
+  const { shim, render } = panelHarness({ snapshot })
+  try {
+    let view = collect(render())
+    const chips = () => collect(render()).nodes.filter(n => hasClass(n, 'agy-orch-timeline-chip'))
+    assert.equal(chips().length, 3)
+    assert.deepEqual(chips().map(c => c.props['data-verdict']), ['fail', 'fail', 'notes'])
+    assert.deepEqual(chips().map(c => c.props['data-active']), ['false', 'false', 'true'], 'the newest round is selected by default')
+    assert.ok(chips().every(c => collect(c).nodes.some(n => hasClass(n, 'agy-orch-timeline-dot'))))
+    assert.match(textOf(chips()[2]), /orchReviewNotes/)
+    // Click the first round: the displayed summary changes, no fetch is issued.
+    let fetches = 0
+    const prevFetch = globalThis.fetch
+    globalThis.fetch = async () => { fetches += 1; throw new Error('no request expected') }
+    try {
+      chips()[0].props.onClick()
+      view = collect(render())
+      assert.equal(chips()[0].props['data-active'], 'true')
+      assert.equal(chips()[2].props['data-active'], 'false')
+      const review = view.nodes.find(n => hasClass(n, 'agy-orch-review'))
+      assert.match(textOf(review), /first failure/)
+      assert.equal(fetches, 0, 'switching rounds must not issue a request')
+    } finally {
+      if (prevFetch === undefined) delete globalThis.fetch
+      else globalThis.fetch = prevFetch
+    }
+  } finally {
+    shim.unmountAll()
+  }
+})
