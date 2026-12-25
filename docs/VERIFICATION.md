@@ -203,7 +203,7 @@
 
 ### 1.2.x UI 基线
 
-**环境。** macOS arm64、DSH `0.4.0-alpha.1`、隔离 `DSH_HOME=/tmp/v122-home2`、`npm pack` 打出的 `dsh-agy-mode-1.2.1.tgz`（发布前版本号仍为 1.2.1，内容为本轮改动）经 `dsh plugin --profile web add` 安装，`dsh --profile web --no-open --port 0 --host 127.0.0.1` 启动；由 Tabbit 浏览器的真实 Chromium 打开并操作，中文界面、暗色主题（浅色为 DOM 级 `color-scheme` 切换）。截图归档于 `.gitignore` 忽略的 `review/v1.2.2-qa/`（不进仓库与 npm 包），作为 `ENG-01` 结构拆分后的回归对照基准。
+**环境。** macOS arm64、DSH `0.4.0-alpha.1`、隔离 `DSH_HOME=/tmp/v122-home2`、`npm pack` 打出的 `dsh-agy-mode-1.2.1.tgz`（验证时版本号仍为 1.2.1，发布前升至 1.2.2；内容为本轮改动）经 `dsh plugin --profile web add` 安装，`dsh --profile web --no-open --port 0 --host 127.0.0.1` 启动；由 Tabbit 浏览器的真实 Chromium 打开并操作，中文界面、暗色主题（浅色为 DOM 级 `color-scheme` 切换）。截图归档于 `.gitignore` 忽略的 `review/v1.2.2-qa/`（不进仓库与 npm 包），作为 `ENG-01` 结构拆分后的回归对照基准。发布前版本号已升到 `1.2.2`，并通过发布脚本推送到 npm 与 GitHub（tag、Release、`origin/main` 与 npm `gitHead` 指向同一提交）。
 
 | # | 状态 / 界面 | 状态 | 截图 / 证据 |
 |---|---|---|---|
