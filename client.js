@@ -3268,7 +3268,7 @@ window.__ModuleLoader__.load({
 .agy-orch-tab-badge{display:inline-flex;align-items:center;justify-content:center;min-width:16px;height:16px;padding:0 4px;border-radius:var(--agy-radius-pill);background:var(--agy-warning-bg);color:var(--agy-warning-fg);font-size:var(--agy-fs-2xs);font-weight:600;line-height:1;flex:none}
 .agy-orch-tab-badge[data-tone="danger"]{background:var(--agy-danger-bg);color:var(--agy-danger-fg)}
 .agy-orch-tab-live{width:6px;height:6px;border-radius:50%;background:var(--agy-success-fg);flex:none;animation:agy-pulse 1.4s ease-in-out infinite}
-.agy-orch-tabpanel{min-width:0}
+.agy-orch-tabpanel{display:flex;flex-direction:column;gap:16px;min-width:0}
 .agy-orch-tabpanel[hidden]{display:none!important}
 .agy-orch-conclusion-grid,.agy-orch-config-grid{display:flex;flex-direction:column;gap:16px;min-width:0}
 .agy-orch-col-main,.agy-orch-col-side{display:flex;flex-direction:column;gap:16px;min-width:0}
@@ -3318,8 +3318,9 @@ window.__ModuleLoader__.load({
 .agy-orch-summary-usage{display:none}
 }
 @container agy-orch (min-width: 720px) {
-.agy-orch-conclusion-grid{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,.9fr);gap:16px;align-items:start}
+.agy-orch-conclusion-grid[data-cols="2"]{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,.9fr);gap:16px;align-items:start}
 .agy-orch-config-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;align-items:start}
+.agy-orch-config-grid>.agy-orch-panel-sec{padding-top:0;border-top:none}
 }
 @container agy-orch (max-width: 480px) {
 .agy-orch-tab{height:30px;padding:0 6px;gap:4px}
@@ -3336,7 +3337,7 @@ window.__ModuleLoader__.load({
 }
 @media (forced-colors:active){
 .agy-chip-on,.agy-pill-on,.agy-orch-seat[data-live="true"],.agy-orch-gate,.agy-scene-card-box[data-active="true"],.agy-orch-tab[aria-selected="true"]{outline:2px solid Highlight;outline-offset:-1px}
-.agy-pill-dot,.agy-pill-dot-live,.agy-pill-dot-gate,.agy-tool-live-dot,.agy-orch-live[data-live="true"],.agy-orch-activity-dot{background:Highlight;forced-color-adjust:none}
+.agy-pill-dot,.agy-pill-dot-live,.agy-pill-dot-gate,.agy-tool-live-dot,.agy-orch-live[data-live="true"],.agy-orch-activity-dot,.agy-orch-progressbar-fill,.agy-orch-tab-live{background:Highlight;forced-color-adjust:none}
 .agy-tool-verdict,.agy-tool-sev,.agy-orch-sev,.agy-orch-verdict,.agy-orch-summary-gate,.agy-orch-tab-badge,.agy-orch-progressbar{border:1px solid CanvasText}
 .agy-btn,.agy-orch-control,.agy-tool-abort,.agy-orch-copy,.agy-input,.agy-select,.agy-textarea,.agy-model-list{border-color:CanvasText}
 .agy-doctor-glyph{forced-color-adjust:none}
@@ -5557,15 +5558,24 @@ window.__ModuleLoader__.load({
               : h('div', { className: 'agy-orch-sub', key: 'accepted' }, `${t('orchGateAccepted')}: ${acceptedReason}`),
             unresolved.length === 0
               ? h('div', { className: 'agy-orch-sub', key: 'settled' }, t('orchGateSettled'))
-              : h('div', { className: 'agy-orch-gate-unresolved', key: 'unresolved' }, [
-                  h('span', { className: 'agy-orch-sub', key: 'count' }, `${t('orchGateUnresolved')} (${unresolved.length})`),
-                  h('button', {
-                    type: 'button',
-                    className: 'agy-orch-link agy-orch-gate-review-link',
-                    key: 'review-link',
-                    onClick: onReview,
-                  }, t('orchGateViewReview')),
-                ]),
+              : typeof onReview === 'function'
+                // With a review section in the same panel, the gate links to it
+                // instead of rendering the same findings twice.
+                ? h('div', { className: 'agy-orch-gate-unresolved', key: 'unresolved' }, [
+                    h('span', { className: 'agy-orch-sub', key: 'count' }, `${t('orchGateUnresolved')} (${unresolved.length})`),
+                    h('button', {
+                      type: 'button',
+                      className: 'agy-orch-link agy-orch-gate-review-link',
+                      key: 'review-link',
+                      onClick: onReview,
+                    }, t('orchGateViewReview')),
+                  ])
+                // A durable gate can survive a restart with no review history;
+                // without a review section the gate must still show its blockers.
+                : h('div', { key: 'unresolved' }, [
+                    h('div', { className: 'agy-orch-sub', key: 'title' }, `${t('orchGateUnresolved')} (${unresolved.length})`),
+                    ...unresolved.map((finding, index) => h(FindingRow, { key: `u${index}`, finding })),
+                  ]),
           ])
         }
 
@@ -6169,17 +6179,24 @@ window.__ModuleLoader__.load({
               setFoldState(nextFold)
               writeOrchFold(nextFold)
             }
+            setSelectedRound(undefined)
             setActiveTab('conclusion')
-            if (typeof document !== 'undefined' && document !== null && typeof document.getElementById === 'function') {
-              const jump = () => {
-                const target = document.getElementById('agy-orch-sec-review')
-                if (target !== null && typeof target.scrollIntoView === 'function') target.scrollIntoView({ block: 'start' })
-              }
-              jump()
-              // If the review section was folded, wait one commit for its body
-              // to exist before asking the browser to scroll to it.
-              if (typeof window !== 'undefined' && window !== null && typeof window.setTimeout === 'function') window.setTimeout(jump, 0)
+            const jump = () => {
+              const scroller = rootRef.current
+              if (scroller === undefined || scroller === null || typeof scroller.querySelector !== 'function') return
+              const target = scroller.querySelector('[data-sec="review"]')
+              if (target === null || target === undefined) return
+              const top = scroller.querySelector('.agy-orch-top')
+              const stickyHeight = top !== null && top !== undefined && typeof top.getBoundingClientRect === 'function'
+                ? top.getBoundingClientRect().height
+                : 0
+              const targetTop = target.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop - stickyHeight
+              scroller.scrollTop = Math.max(0, targetTop)
             }
+            jump()
+            // If the review section was folded, wait one commit for its body
+            // to exist before scrolling to the section header.
+            if (typeof window !== 'undefined' && window !== null && typeof window.setTimeout === 'function') window.setTimeout(jump, 0)
           }
 
           const gateSection = gate === undefined || gate === null
@@ -6197,7 +6214,7 @@ window.__ModuleLoader__.load({
                     gate,
                     repoPolicy: snapshot.repoPolicy,
                     latestReview,
-                    onReview: focusReview,
+                    onReview: history.length > 0 ? focusReview : undefined,
                   }),
                   h(GateControls, {
                     key: 'controls',
@@ -6374,7 +6391,9 @@ window.__ModuleLoader__.load({
                   : null,
               ])
             : null
-          const conclusionHasSections = gateSection !== null || reviewSection !== null || planSection !== null
+          const conclusionHasMain = gateSection !== null || reviewSection !== null
+          const conclusionHasSide = planSection !== null
+          const conclusionHasSections = conclusionHasMain || conclusionHasSide
 
           return h('div', { className: 'agy-orch', ref: rootRef }, [
             // Compact sticky top block (v1.2.3): title/run/gate in two lines,
@@ -6438,9 +6457,17 @@ window.__ModuleLoader__.load({
               : null,
             h('div', tabPanelProps('conclusion'), [
               conclusionHasSections
-                ? h('div', { className: 'agy-orch-conclusion-grid', key: 'grid' }, [
-                    h('div', { className: 'agy-orch-col-main', key: 'main' }, [gateSection, reviewSection]),
-                    h('div', { className: 'agy-orch-col-side', key: 'side' }, [planSection]),
+                ? h('div', {
+                    className: 'agy-orch-conclusion-grid',
+                    'data-cols': conclusionHasMain && conclusionHasSide ? '2' : '1',
+                    key: 'grid',
+                  }, [
+                    conclusionHasMain
+                      ? h('div', { className: 'agy-orch-col-main', key: 'main' }, [gateSection, reviewSection])
+                      : null,
+                    conclusionHasSide
+                      ? h('div', { className: 'agy-orch-col-side', key: 'side' }, [planSection])
+                      : null,
                   ])
                 : null,
               emptyBlock,

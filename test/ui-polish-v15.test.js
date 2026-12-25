@@ -139,7 +139,9 @@ test('UI-16 layout: tab panels hide cleanly, the wide grid engages at 720px and 
   assert.match(css, /\.agy-orch-tabpanel\[hidden\]\{display:none!important\}/)
   assert.match(css, /\.agy-orch-tabs\{display:flex;/)
   assert.match(css, /\.agy-orch-tab\[aria-selected="true"\]\{[^}]*border-bottom-color:var\(--agy-brand\)/)
-  assert.match(css, /@container agy-orch \(min-width: 720px\) \{[\s\S]*?\.agy-orch-conclusion-grid\{display:grid;grid-template-columns:minmax\(0,1\.1fr\) minmax\(0,\.9fr\)/)
+  assert.match(css, /@container agy-orch \(min-width: 720px\) \{[\s\S]*?\.agy-orch-conclusion-grid\[data-cols="2"\]\{display:grid;grid-template-columns:minmax\(0,1\.1fr\) minmax\(0,\.9fr\)/)
+  assert.match(css, /@container agy-orch \(min-width: 720px\) \{[\s\S]*?\.agy-orch-config-grid>\.agy-orch-panel-sec\{padding-top:0;border-top:none\}/)
+  assert.match(css, /\.agy-orch-tabpanel\{display:flex;flex-direction:column;gap:16px;min-width:0\}/)
   assert.match(css, /@container agy-orch \(min-width: 720px\) \{[\s\S]*?\.agy-orch-config-grid\{display:grid;grid-template-columns:minmax\(0,1fr\) minmax\(0,1fr\)/)
   assert.match(css, /@container agy-orch \(max-width: 560px\) \{\n\.agy-orch-summary-usage\{display:none\}\n\}/)
   assert.match(css, /\.agy-orch-progressbar\{[^}]*background:var\(--agy-bg-3\)/)
@@ -150,5 +152,6 @@ test('UI-16 layout: tab panels hide cleanly, the wide grid engages at 720px and 
   assert.match(css, /\.agy-orch-empty-icon\{/)
   // forced colours keep the selected tab and progress bar visible
   assert.match(css, /\.agy-orch-tab\[aria-selected="true"\]\{outline:2px solid Highlight/)
+  assert.match(css, /\.agy-orch-progressbar-fill,\.agy-orch-tab-live\{background:Highlight;forced-color-adjust:none\}/)
   assert.match(css, /\.agy-orch-tab-badge,\.agy-orch-progressbar\{border:1px solid CanvasText\}/)
 })

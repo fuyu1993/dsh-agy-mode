@@ -49,7 +49,16 @@ function loadBundleWithHooks(extraWindow = {}) {
   let definition
   const shim = makeHooksShim()
   const react = {
-    createElement: (type, props, ...children) => ({ type, props, children }),
+    createElement: (type, props, ...children) => {
+      const node = { type, props, children }
+      const ref = props?.ref
+      // Only the panel root uses a ref; a tiny fake scroller lets tests drive
+      // scrollTop save/restore without a browser.
+      if (ref !== undefined && ref !== null && typeof ref === 'object' && (ref.current === undefined || ref.current === null)) {
+        ref.current = { scrollTop: 0 }
+      }
+      return node
+    },
     Fragment: Symbol('Fragment'),
     ...shim.hooks,
   }
@@ -747,6 +756,19 @@ test('UI-16: conclusion/process/config tabs switch with ARIA and keyboard, and k
     view = collect(render({ ...snapshot, usage: { calls: 9, input: 10, output: 1, cached: 0 } }))
     assert.equal(tabs()[1].props['aria-selected'], 'true')
 
+    // Each tab remembers its own scrollTop; a new session resets it.
+    const scroller = view.nodes.find(n => hasClass(n, 'agy-orch')).props.ref.current
+    assert.ok(scroller && typeof scroller.scrollTop === 'number', 'the panel root ref is attached')
+    scroller.scrollTop = 90
+    tabs()[0].props.onClick()
+    view = collect(render())
+    assert.equal(scroller.scrollTop, 0, 'conclusion starts at its own saved offset')
+    scroller.scrollTop = 150
+    tabs()[1].props.onClick()
+    view = collect(render())
+    assert.equal(scroller.scrollTop, 90, 'process restores the offset it had when leaving')
+    scroller.scrollTop = 60
+
     // Roving tab: ArrowRight moves 过程 → 配置; Home/End jump to the ends.
     let prevented = 0
     tabs()[1].props.onKeyDown({ key: 'ArrowRight', preventDefault: () => { prevented += 1 } })
@@ -759,9 +781,10 @@ test('UI-16: conclusion/process/config tabs switch with ARIA and keyboard, and k
     tabs()[0].props.onKeyDown({ key: 'End', preventDefault() {} })
     view = collect(render())
     assert.equal(tabs()[2].props['aria-selected'], 'true')
-    // A different session starts on the conclusion tab again.
+    // A different session starts on the conclusion tab again, at the top.
     view = collect(render({ ...snapshot, sessionId: 'session-another' }))
     assert.equal(tabs()[0].props['aria-selected'], 'true')
+    assert.equal(scroller.scrollTop, 0, 'a session switch clears the saved scroll offset')
   } finally {
     shim.unmountAll()
   }
@@ -779,7 +802,7 @@ test('UI-18: the gate links to the single findings list, plan progress folds the
   })
   const { shim, render } = panelHarness({ snapshot })
   try {
-    const view = collect(render())
+    let view = collect(render())
     const gateNode = view.nodes.find(n => hasClass(n, 'agy-orch-gate'))
     assert.ok(gateNode)
     assert.equal(nodesWithClass(collect(gateNode), 'agy-orch-finding').length, 0, 'gate no longer repeats finding rows')
@@ -789,7 +812,18 @@ test('UI-18: the gate links to the single findings list, plan progress folds the
     assert.ok(link, 'the gate card links to the review list')
     assert.equal(textOf(link), 'orchGateViewReview')
     assert.equal(nodesWithClass(view, 'agy-orch-finding').length, 2, 'the review section is the single source of finding rows')
+    assert.equal(view.nodes.find(n => hasClass(n, 'agy-orch-conclusion-grid')).props['data-cols'], '2')
     link.props.onClick() // no DOM in this harness: must stay a safe no-op
+
+    // Folding the review section and using the gate link unfolds it again.
+    const reviewToggle = () => collect(render()).buttons.find(b => hasClass(b, 'agy-orch-sec-toggle') && textOf(b).includes('orchReview'))
+    reviewToggle().props.onClick()
+    view = collect(render())
+    assert.equal(view.nodes.find(n => n.props['data-sec'] === 'review').props['data-open'], 'false')
+    const foldedLink = collect(view.nodes.find(n => hasClass(n, 'agy-orch-gate'))).buttons.find(b => hasClass(b, 'agy-orch-gate-review-link'))
+    foldedLink.props.onClick()
+    view = collect(render())
+    assert.equal(view.nodes.find(n => n.props['data-sec'] === 'review').props['data-open'], 'true', 'the gate link unfolds the review section')
 
     const planSec = view.nodes.find(n => n.props['data-sec'] === 'plan')
     assert.ok(planSec, 'plan and checklist share one plan-progress section')
@@ -803,6 +837,49 @@ test('UI-18: the gate links to the single findings list, plan progress folds the
     assert.equal(planView.nodes.some(n => n.props['data-sec'] === 'todos'), false, 'todos no longer render as their own accordion')
   } finally {
     shim.unmountAll()
+  }
+
+  // A durable gate can outlive its review history: without a review section,
+  // the gate must fall back to showing its unresolved findings (no dead link).
+  const noHistory = panelHarness({
+    snapshot: baseSnapshot({
+      gate: { state: 'fail', dirty: 1, cwds: ['/r'], epoch: 2, rounds: 1, reviewing: 0, unresolved: [{ severity: 'major', problem: 'durable blocker' }] },
+      reviewHistory: [],
+    }),
+  })
+  try {
+    const view = collect(noHistory.render())
+    const gate = view.nodes.find(n => hasClass(n, 'agy-orch-gate'))
+    assert.equal(nodesWithClass(collect(gate), 'agy-orch-finding').length, 1, 'the gate shows findings when there is no review section')
+    assert.ok(textOf(gate).includes('durable blocker'))
+    assert.equal(collect(gate).buttons.some(b => hasClass(b, 'agy-orch-gate-review-link')), false, 'no dead review link without review history')
+  } finally {
+    noHistory.shim.unmountAll()
+  }
+
+  // Jumping from the gate to review always shows the newest round.
+  const twoRounds = panelHarness({
+    snapshot: baseSnapshot({
+      gate: { state: 'fail', dirty: 1, cwds: ['/r'], epoch: 2, rounds: 2, reviewing: 0, unresolved: [{ severity: 'major', problem: 'p' }] },
+      reviewHistory: [
+        { cycle: 1, round: 1, verdict: 'fail', summary: 'OLDER_SUMMARY', findings: [{ severity: 'major', problem: 'old' }] },
+        { cycle: 1, round: 2, verdict: 'pass', summary: 'LATEST_SUMMARY', findings: [] },
+      ],
+    }),
+  })
+  try {
+    let rv = collect(twoRounds.render())
+    const chips = rv.buttons.filter(b => hasClass(b, 'agy-orch-timeline-chip'))
+    assert.equal(chips.length, 2)
+    chips[0].props.onClick()
+    rv = collect(twoRounds.render())
+    assert.ok(textOf(rv.nodes.find(n => hasClass(n, 'agy-orch-review'))).includes('OLDER_SUMMARY'))
+    const link = collect(rv.nodes.find(n => hasClass(n, 'agy-orch-gate'))).buttons.find(b => hasClass(b, 'agy-orch-gate-review-link'))
+    link.props.onClick()
+    rv = collect(twoRounds.render())
+    assert.ok(textOf(rv.nodes.find(n => hasClass(n, 'agy-orch-review'))).includes('LATEST_SUMMARY'), 'the gate jump resets to the latest round')
+  } finally {
+    twoRounds.shim.unmountAll()
   }
 
   let clicks = 0
