@@ -310,7 +310,20 @@ function pickCatalogModel(catalog, base, effort) {
   if (catalog.includes(base)) return base
   const prefix = `${base}-`
   if (typeof effort === 'string' && catalog.includes(`${base}-${effort}`)) return `${base}-${effort}`
-  return catalog.find(id => id.startsWith(prefix) && AGY_EFFORTS.includes(id.slice(prefix.length)))
+  const variants = catalog.filter(id => id.startsWith(prefix) && AGY_EFFORTS.includes(id.slice(prefix.length)))
+  if (variants.length === 0) return undefined
+  const targetIdx = typeof effort === 'string' ? AGY_EFFORTS.indexOf(effort) : -1
+  if (targetIdx === -1) return variants[0]
+  // Pick the closest effort in AGY_EFFORTS order; ties prefer the lighter tier
+  // so a cost-saving preset requesting `none` lands on `-low`, never `-high`.
+  return variants.reduce((best, id) => {
+    const bestIdx = AGY_EFFORTS.indexOf(best.slice(prefix.length))
+    const curIdx = AGY_EFFORTS.indexOf(id.slice(prefix.length))
+    const bestDist = Math.abs(bestIdx - targetIdx)
+    const curDist = Math.abs(curIdx - targetIdx)
+    if (curDist < bestDist || (curDist === bestDist && curIdx < bestIdx)) return id
+    return best
+  })
 }
 
 /**

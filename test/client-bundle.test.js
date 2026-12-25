@@ -3482,3 +3482,40 @@ test('V1.1.1-FIX-05: the client parser marks a PARTIAL REVIEW text as partial, n
   ].join('\n'))
   assert.equal(parsed.verdictKind, 'partial')
 })
+
+test('QA-01 fixes: primary button uses DSH foreground token and orchestration footer strips session- prefix', () => {
+  const source = readFileSync(new URL('../client.js', import.meta.url), 'utf8')
+  const btnRule = source.match(/\.agy-btn-primary\{[^}]+\}/)?.[0] ?? ''
+  assert.ok(btnRule.includes('--dsw-alias-label-primary-foreground'), 'primary button must not hardcode white-on-white text in dark mode')
+  assert.ok(!/color:\s*#fff\s*[;}]/.test(btnRule))
+
+  const { definition, seedRequire } = loadBundle()
+  const registered = []
+  const ctx = {
+    effect(fn) { fn(); return () => {} },
+    inject: (services, fn) => { if (services.includes('commandUi')) fn({ get: () => undefined, effect: f => f() }) },
+    get(name) {
+      if (name === 'sidebarRightTabs') return { register: () => () => {} }
+      if (name === 'sidebarRight') return { openTab() {}, openTabIn() {} }
+      return undefined
+    },
+    locale: { register: () => {}, bind: () => (key => key) },
+    configForms: { get: () => ({ getSnapshot: () => undefined, subscribe: () => () => {} }) },
+    slots: { inject: (_n, fn) => fn(), register: (config, component) => { registered.push({ ...config, component }); return () => {} } },
+  }
+  const bundle = definition.factory(seedRequire, ctx)
+  bundle.apply(ctx)
+  const Body = registered.find(entry => entry.name === 'sidebar.right.pane.tab')?.component
+  const tree = Body.preview({
+    sessionId: 'session-62cb3c37-c244-4cd8-bdb0-aadaeb98f578',
+    active: true,
+    seats: [],
+    steps: [],
+    calls: [],
+    reviewHistory: [],
+    budget: { allow: true, maxChildren: 2, maxDepth: 1, source: 'default' },
+    derived: { calls: false, reviews: false, plan: false, gate: false },
+  })
+  const texts = collectTexts(tree)
+  assert.ok(texts.includes('orchSession 62cb3c37'), `expected stripped short id in footer, got: ${JSON.stringify(texts)}`)
+})

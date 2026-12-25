@@ -191,17 +191,52 @@
 
 ### v1.1.2
 
-工程基线、CI 与 `agy` 1.6.x 对齐（`QA-03` / `QA-04` / `UX-01` / `UX-07` 完成；`QA-01` / `QA-02` 真机项未执行，阻塞原因见下）。`npm test` **422 项通过**（v1.1.1 为 399 项，本轮 +23：新增 21 项回归 + 拆分 2 项平台相关用例），`npm run check:client` 与 `npm run check:patch` 通过，`npm run test:coverage` 通过（10 个核心模块：行 97.31% / 分支 84.72% / 函数 92.35%，门槛 90 / 80 / 85）。验证环境：macOS arm64、Node `v22.23.1`、npm `10.9.8`、`agy 1.6.4`（只做 `--version` / `--help` / `server status` / `models` 零额度探测，`agy models` 返回 `not logged into Antigravity`）。
+工程基线、CI、`agy` 1.6.x 对齐与真机基线（`QA-01` / `QA-02` / `QA-03` / `QA-04` / `UX-01` / `UX-07` **全部完成**）。`npm test` **423 项通过**（v1.1.1 为 399 项，本轮 +24：含 QA-01 真机发现的 3 个缺陷修复与回归），`npm run check:client` 与 `npm run check:patch` 通过，`npm run test:coverage` 通过（10 个核心模块：行 97.32% / 分支 84.65% / 函数 92.38%，门槛 90 / 80 / 85），`node scripts/smoke-dsh04/smoke.mjs` 在 DSH `0.4.0-alpha.1` 上 **20/20 全绿**。验证环境：macOS arm64、Node `v22.23.1`、npm `10.9.8`、DSH `0.4.0-alpha.1`（隔离 `DSH_HOME` 运行真实 `dsh --profile web` + 真实 Chromium 浏览器驱动全部 GUI 交互与截图）、`agy 1.6.4`（已登录，实测返回 23 个模型与真实调用）、DSH 执行模型 `auto/deepseek-v4.1-flash-1214`。
 
-- **UX-01 `none` 强度、动态场景预设与账号报错分类。** `AGY_EFFORTS` 在 `config-model.js` / `index.js` / `client.js` 三处同步加入 `none`，省钱场景快问档默认 `none`；`config.js` 真实 schema 的 `planEffort` / `consultEffort` / `reviewEffort` union 值为 `['', 'none', 'low', 'medium', 'high', 'xhigh', 'max']`。新增 `resolveScenePresets(catalog)`：全量付费目录下严格把关规划/审核选 `gemini-4-neon`、快问选 `gemini-4-carbon`，日常均衡规划/审核选 `gemini-4-carbon`、快问 `gemini-3.8-flash`；目录只有 Flash 时所有建议均为 Flash，只有 `gemini-4-hydrogen` 时回落 hydrogen，带强度后缀的 id 按家族与 effort 匹配，未知/空目录保持静态默认；`config-http` 的 `presets` 字段随 `modelCatalog` 动态解析（插件页、快捷弹窗、`/agy` 共用）。错误分类新增 `workspaceHint` / `accountRestrictionHint` / `failureHint`：Workspace AI Credits / spending limit / 管理员禁用模型命中 Workspace 提示且只出现 `gemini.admin.google.com`（断言不含 `one.google.com` 与 `/credits`），ToS / 账号受限命中不可重试提示；`runAgy` 的快失败条件与最终错误文案、`agy_models` 失败文案统一走 `failureHint`，模拟 Workspace 与 ToS 失败各只 spawn 1 次（`retries: 2` 下零重试）。回归：`config-model` 3 项、`config-http` 1 项、`index` 3 项（含 `--effort none` argv 与 `-none` 后缀）。
-- **UX-07 `doctor` 1.6.x 能力矩阵与安全/合规水位。** `config-model.js` 新增 `parseCliCapabilities(helpText)` 与 `CLI_SAFETY`（`index.js` argv 构建读取同一份 `turbo` / `readOnlyMode`，自检与真实调用不漂移）。`runDoctor` 返回 `capabilities`（`sandbox` / `settings` / `server` / `agent` / `streamJsonInput` / `usage` / `conversations`）、`safety`（`readOnlyMode` / `sandbox` / `turbo` / `permissionDeny` / `sharedServer` / `customReadOnlyAgent`）与 `server`；仅在 CLI 支持 `server` 子命令时附查一次 `agy server status`（1.6.4 实测输出 `Status: inactive` → `server: { supported: true, active: false, status: 'inactive', message: 'Status: inactive' }`）。模拟 `agy 1.5` 的 `--help` 七项能力全 false（旧 `flags` 五项 true），模拟 `1.6.4` 七项全 true；对真实 `agy 1.6.4 --help`（帮助文本输出在 stderr，两路合并）解析七项同样全 true。`doctorLines` 渲染能力矩阵 ✓/✗、server 状态、安全水位 ✓/⚠/•，中英文字典 key 对齐；旧报告缺少新字段时仍按原 `flags` 行渲染。回归：`config-model` 1 项、`config-runtime` 2 项（含可选 `server status` 探测失败不中断）、`client-bundle` 1 项。
+- **UX-01 `none` 强度、动态场景预设与账号报错分类。** `AGY_EFFORTS` 在 `config-model.js` / `index.js` / `client.js` 三处同步加入 `none`，省钱场景快问档默认 `none`；`config.js` 真实 schema 的 `planEffort` / `consultEffort` / `reviewEffort` union 值为 `['', 'none', 'low', 'medium', 'high', 'xhigh', 'max']`。新增 `resolveScenePresets(catalog)`：全量付费目录下严格把关规划/审核选 `gemini-4-neon`、快问选 `gemini-4-carbon`，日常均衡规划/审核选 `gemini-4-carbon`、快问 `gemini-3.8-flash`；目录只有 Flash 时所有建议均为 Flash，只有 `gemini-4-hydrogen` 时回落 hydrogen，带强度后缀的 id 按家族与最接近 effort 匹配（同距优先更轻档，QA-01 实机修正），未知/空目录保持静态默认；`config-http` 的 `presets` 字段随 `modelCatalog` 动态解析（插件页、快捷弹窗、`/agy` 共用）。错误分类新增 `workspaceHint` / `accountRestrictionHint` / `failureHint`：Workspace AI Credits / spending limit / 管理员禁用模型命中 Workspace 提示且只出现 `gemini.admin.google.com`（断言不含 `one.google.com` 与 `/credits`），ToS / 账号受限命中不可重试提示；`runAgy` 的快失败条件与最终错误文案、`agy_models` 失败文案统一走 `failureHint`，模拟 Workspace 与 ToS 失败各只 spawn 1 次（`retries: 2` 下零重试）。回归：`config-model` 3 项（含真实 `agy 1.6.4` 目录断言）、`config-http` 1 项、`index` 3 项（含 `--effort none` argv 与 `-none` 后缀）。
+- **UX-07 `doctor` 1.6.x 能力矩阵与安全/合规水位。** `config-model.js` 新增 `parseCliCapabilities(helpText)` 与 `CLI_SAFETY`（`index.js` argv 构建读取同一份 `turbo` / `readOnlyMode`，自检与真实调用不漂移）。`runDoctor` 返回 `capabilities`（`sandbox` / `settings` / `server` / `agent` / `streamJsonInput` / `usage` / `conversations`）、`safety`（`readOnlyMode` / `sandbox` / `turbo` / `permissionDeny` / `sharedServer` / `customReadOnlyAgent`）与 `server`；仅在 CLI 支持 `server` 子命令时附查一次 `agy server status`（1.6.4 实测输出 `Status: inactive` → `server: { supported: true, active: false, status: 'inactive', message: 'Status: inactive' }`）。模拟 `agy 1.5` 的 `--help` 七项能力全 false（旧 `flags` 五项 true），模拟 `1.6.4` 七项全 true；对真实 `agy 1.6.4 --help`（帮助文本输出在 stderr，两路合并）解析七项同样全 true。`doctorLines` 渲染能力矩阵 ✓/✗、server 状态、安全水位 ✓/⚠/•，中英文字典 key 对齐；旧报告缺少新字段时仍按原 `flags` 行渲染。插件页实机点击「运行自检」实测输出 `version: 1.6.4`、`auth: ok`、`models: 23`、7 项能力全 ✓、`共享本地 server: 未运行 (Status: inactive)` 及 6 项安全水位。回归：`config-model` 1 项、`config-runtime` 2 项（含可选 `server status` 探测失败不中断）、`client-bundle` 1 项。
 - **QA-03 发布守卫。** `scripts/release.sh` 在 `npm test` 之后、notes 校验与 `--dry-run`/打包之前依次执行 `npm run check:client`、`npm run check:patch`，失败即 `fail` 退出；`publish.yml` 同样在发布前跑两项守卫。`test/release-guards.test.js` 2 项断言脚本顺序与失败文案，并从脚本提取守卫行用假 `npm` 验证命令失败时非零退出、成功时通过。端到端在临时 git 副本（版本设为未发布的 `1.1.2-rc.0`）运行 `scripts/release.sh --notes … --dry-run`：基线 exit 0；把 `cordis.patch.yml` 的 `agy-planner-config` 行改坏、或往 `client.js` 的 `@shared-generated` 块插入 drift 注释后，都在打包前 exit 1（被 `npm test` 先拦截，未走到 pack/push）。
-- **QA-04 依赖锁定、真实加载、打包冒烟与三平台 CI。** `package-lock.json` 锁定 `@deepseek-ai/schemastery 3.20.1`、`@deepseek-ai/cosmokit 1.10.1`、`@standard-schema/spec 1.1.0`，全部 `resolved` 指向 `https://registry.npmjs.org/`；`npm ci` 本地实测成功。`test/config-load.test.js` 3 项真实导入 `config.js`，钉住 32 个字段的 `meta.volatile === true`、默认值与 effort union（删一个 volatile 或改错默认值即红）；`test/pack-smoke.test.js` 1 项执行 `npm pack --json` → `tar` 解包 → 从产物目录导入 `config.js` 与 `index.js`，并检查所有 `exports` 目标与 `docs/development.md`、`locale` 在包内；`test/ci-config.test.js` 3 项钉住 `ci.yml` 的 `push` / `pull_request`、三平台 × Node 22/24 矩阵、`npm ci` 与四项命令、`publish.yml` 的 `npm ci` + 守卫在 `npm publish` 之前、lockfile 的公网 registry 与完整性哈希。`.github/workflows/ci.yml` 新增；`.github/workflows/publish.yml` 改 `npm ci`。Windows 适配：目录符号链接改 junction，文件符号链接（2 项）与 `chmod 000`（1 项）带原因显式 `skip`，预检 shell 识别兼容 `ComSpec /d /s /c`，`DSH_HOME` 断言改用 `path.join`，`shared.test.js` 的路径判断改用 `isAbsolute`。**三平台 CI 尚未实际触发**，本机只验证了 macOS。
+- **QA-04 依赖锁定、真实加载、打包冒烟与三平台 CI。** `package-lock.json` 锁定 `@deepseek-ai/schemastery 3.20.1`、`@deepseek-ai/cosmokit 1.10.1`、`@standard-schema/spec 1.1.0`，全部 `resolved` 指向 `https://registry.npmjs.org/`；`npm ci` 本地实测成功。`test/config-load.test.js` 3 项真实导入 `config.js`，钉住 32 个字段的 `meta.volatile === true`、默认值与 effort union（删一个 volatile 或改错默认值即红）；`test/pack-smoke.test.js` 1 项执行 `npm pack --json` → `tar` 解包 → 从产物目录导入 `config.js` 与 `index.js`，并检查所有 `exports` 目标与 `docs/development.md`、`locale` 在包内；`test/ci-config.test.js` 3 项钉住 `ci.yml` 的 `push` / `pull_request`、三平台 × Node 22/24 矩阵、`npm ci` 与四项命令、`publish.yml` 的 `npm ci` + 守卫在 `npm publish` 之前、lockfile 的公网 registry 与完整性哈希。`.github/workflows/ci.yml` 新增；`.github/workflows/publish.yml` 改 `npm ci`。Windows 适配：目录符号链接改 junction，文件符号链接（2 项）与 `chmod 000`（1 项）带原因显式 `skip`，预检 shell 识别兼容 `ComSpec /d /s /c`，`DSH_HOME` 断言改用 `path.join`，`shared.test.js` 的路径判断改用 `isAbsolute`。**三平台 CI 随本次推送首次触发**（本机只验证了 macOS）。
 
-**v1.1.2 未执行的真机项（阻塞，不计为完成）：**
+#### 1.1.2 真机基线（QA-01 / QA-02）
 
-- **QA-01 桌面 GUI 跨模式截图基线（未执行）。** 需要把包装进本地 profile 并在真实桌面会话中重启宿主，逐项截 Standard / PTC / Creator / Minimal 的胶囊、插件页、`/agy`、工具卡实时进度、编排面板 8 区块与重启恢复；当前自动化会话运行在同一个宿主进程内，重启会中断本会话，且 `agy` 未登录无法覆盖真实工具卡与远程鉴权路径。`docs/VERIFICATION.md` 的「1.1.2 真机基线」截图清单待人工补齐。
-- **QA-02 真实模型端到端任务回归（未执行）。** 本机 `agy models` 返回 `not logged into Antigravity`，无法进行真实模型调用与耗时/token 记录；待登录 `agy 1.6.x` 后按「规划 → 实现 → 预检被拦 → 送审 fail → 增量复审 pass」链路执行。
+通过 `npm pack` 打出 `dsh-agy-mode-1.1.1.tgz` 并以 `dsh plugin --profile web add <tgz>` 装入隔离 `DSH_HOME` 的真实 DSH `0.4.0-alpha.1`（不碰 `~/.dsh`），启动真实宿主进程并由 Chromium（`ego-browser`）逐项操作与截屏留档（本地归档于 `.gitignore` 忽略的 `review/v1.1.2-qa/`，共 28 张，不进仓库与 npm 包）。
+
+**QA-01 跨模式 GUI 冒烟与截图清单（全部勾选）：**
+
+| 检查项 | 状态 | 实测结果与基线截图（`review/v1.1.2-qa/`） |
+| --- | --- | --- |
+| 首页胶囊与四预设零侵入 | ✅ | 预设菜单仅 Standard / Chat / PTC / Minimal / Creator（无 `preset-agy`）；四预设首页 `agy · 关` 与切换开启态均正常：`01-home-standard-off.png`、`02a-home-ptc-off.png`、`02b-home-ptc-on.png`、`02c-home-minimal-on.png`、`02d-home-creator-on.png` |
+| 快捷配置弹窗（首页 + 会话内 `repoPolicy`） | ✅ | 展示会话开关、默认启用策略、一键场景、三档开关与模型/强度（含 `none`）、刷新模型与子代理预算；会话内展示 `仓库策略：已生效`：`03-home-quick-popover.png`、`03b-popover-refreshed-models.png`、`08d-session-popover-repopolicy.png` |
+| 插件页全部卡片 / 场景 / 用量 / 自检 | ✅ | 三档配置、默认启用策略、预检与成本策略、累计用量+「刷新用量」、23 个 `agy 1.6.4` 模型 chip、「运行自检」完整输出 7 项能力全 ✓ + `server: inactive` + 6 项安全水位；点击「允许仓库配置的预检命令」即时写入 `cordis.patch.yml`：`04a-plugin-page-top.png`、`04b-plugin-page-mid.png`、`04c-plugin-page-doctor-usage.png`、`04d-plugin-page-bottom.png` |
+| `/agy` 命令面板 | ✅ | 输入 `/agy` 命中 `反重力配置`，面板展示开关协同、环境自检与完整快捷配置入口：`05a-slash-agy-menu.png`、`05b-slash-agy-palette.png` |
+| 四模式会话标题栏胶囊与 `◈ 编排` | ✅ | Standard / PTC / Minimal / Creator 会话标题栏均正常显示 `agy` 胶囊与 `◈ 编排`，面板头分别渲染 `Standard + agy` / `PTC + agy` / `Minimal + agy` / `Creator + agy`：`06a-toolcard-live-progress.png`、`11a-session-header-ptc.png`、`11b-session-header-minimal.png`、`11c-session-header-creator.png` |
+| 工具卡 `step_update` 实时进度与「中止」 | ✅ | 运行中 `agy_consult` 卡片展示计时、`当前活动: 步骤 5 · tool · DONE` 与「中止」按钮；实点「中止」显示 `中止中...`，3.2s 内终止子进程（`state: error`、`live: idle`）且不计入成功调用与用量：`06a-toolcard-live-progress.png`、`09b-toolcard-aborted.png` |
+| 编排面板 8 区块滚动与人工控制 | ✅ | 席位 / 质量闸门（含绿色 `仓库策略：已生效 · focus, preflightCommand · 含预检`） / AGY 计划（`[v1] [v2]` 切换有效） / 评审（轮次轨迹 `[第1轮·第1次]…[第2轮·第1次]` + `已消除 (2)` + 复制按钮） / 清单 / AGY 调用（含绿色缓存命中徽章与思考 token） / 子代理预算 / 步骤流全部渲染且容器滚动（`scrollHeight: 2088 / clientHeight: 791`）无裁切；「中止」「重置 agy 会话」实测生效：`06b-turn1-plan-v1-done.png`、`08a-orch-plan-v1.png`、`08b-orch-mid-reviews-todos-calls.png`、`08c-orch-bottom-calls-budget-steps.png` |
+| 重启后激活态 / 闸门 / 会话恢复 | ✅ | 制造 `dirty` 闸门（`epoch: 8`、`dirty: 1`）并确认落盘 `agy-mode-state.json` 后强杀重启 DSH：刷新后激活态（`Standard + agy`）、持久化闸门（`待审核 · 1 个目录有未审改动`，`derived.gate: false`）、续接轮数（`6/12`）、`v1`/`v2` 计划与 4 次评审记录全部恢复：`10a-before-restart-dirty-gate.png`、`10b-after-restart-recovery.png` |
+| DSH 0.4 路由鉴权与跨站守卫 | ✅ | 实测 `GET /api/agy-mode/config` 与 `/orchestration` 无 cookie 均为 `401`、带页面 owner cookie 均为 `200`；携带跨站 `Origin: https://evil.example` 的 `POST` 对 `/config`、`/orchestration`、`/doctor` 全部返回 `403`；`smoke-dsh04` 20/20 全绿（多主机真实远程配对与真实反代非 owner Peer 仍无双机环境，由 `test/compliance.test.js` 守卫） |
+
+**QA-01 实机发现并当场修复的 3 个缺陷（已补回归并重新打包在 DSH 0.4 实机复核通过）：**
+
+1. **暗色主题主按钮白底白字（`client.js`）**：DSH 0.4 暗色模式下 `--dsw-alias-brand-primary` 为 `#f9fafb`，`.agy-btn-primary` 硬编码 `color: #fff` 导致插件页「打开编排面板」与快捷弹窗「保存」按钮文字完全不可见（见 `04d-plugin-page-bottom.png`）。已改为使用 DSH 主题变量 `--dsw-alias-button-primary-fill` / `--dsw-alias-label-primary-foreground`（复核实测计算值 `bg: rgb(249, 250, 251)`、`color: rgb(15, 17, 21)`）。
+2. **`resolveScenePresets` 在 `agy 1.6.4` 目录下的「快速省钱」误选 `-high`（`config-model.js`）**：真实 `agy 1.6.4` 目录按 `high / xhigh / medium / low` 排列且无 `gemini-3.8-flash` / `-none` 后缀，旧实现 `catalog.find` 回落到同家族首项导致「快速省钱」快问档选中 `gemini-4-hydrogen-high`。已改为按 `AGY_EFFORTS` 距离选最近档位（同距优先更轻档），复核实测 `frugal` 落到 `gemini-4-hydrogen-low`、`balanced` 落到 `gemini-4-carbon-low`。
+3. **编排面板页脚任务 ID 恒显示 `任务 session-`（`client.js`）**：DSH 会话 ID 以 8 字符前缀 `session-` 开头，`slice(0, 8)` 把有效 ID 全部截掉。已改为剥离 `^session-` 后再取前 8 位，复核实测显示 `任务 62cb3c37`。
+
+**QA-02 真实模型端到端任务回归（全部完成）：**
+
+在隔离临时 Git 仓库（含已提交的 `.dsh-agy.json`，声明 `focus` 与 `preflightCommand: "node --test"`）中，Standard 模式开启反重力协同，使用真实 DSH 执行模型（`auto/deepseek-v4.1-flash-1214`）与真实 `agy 1.6.4`（`gemini-4-hydrogen` / `high`，复用单条 `agy` 会话 `69b474ad-...`）跑完「跳过开场 → 规划两版 → 实现 → 预检失败被拦 → 预检通过送审 fail → 增量复审 pass → 汇报」完整链路：
+
+| 阶段 | 工具 / 动作 | 结论 | 耗时 | 输入 | 缓存命中 | 输出 | 思考 | 说明 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 0. 跳过开场 | 首轮直接开工 | 通过 | — | — | — | — | — | `skipStartupQuestions: true` 生效，未弹开场四连问 |
+| 1. 规划 v1 | `agy_consult` (`plan`) | 完成 | `20.1s` | `16,229` | `11,344` (`41%`) | `3,150` | `1,353` | 产出 `divide(a, b)` 第 1 版方案，记录 `lastCliInit.toolsCount: 60` |
+| 2. 规划 v2 | `agy_consult` (`plan`) | 完成 | `28.4s` | `19,921` | `15,619` (`44%`) | `6,502` | `3,637` | 补充 `clamp` 与 `-0` 规范化，面板出现 `[v1] [v2]` 切换 |
+| 3. 实现与首审 | `apply_patch` → `agy_review` (#1) | `FAIL` | `15.1s` | `29,785` | `27,143` (`48%`) | `1,637` | `1,132` | 默认 `allowRepoPreflight: false` 时安全拒跑仓库预检；agy 检出错误测试断言与缺失 `-0` 规范化 |
+| 4. 修正测试再审 | `edit` → `agy_review` (#2 增量) | `FAIL` | `11.5s` | `6,548` | `63,877` (`91%`) | `906` | `512` | 13 条单测全过，agy 仍检出 2 条 `major`（`math.js:19` 与 `math.test.js:22` 缺失 `-0` 归一化/测试），闸门保持关闭 |
+| 5. 修复与增量复审 | `apply_patch` → `agy_review` (#3 增量) | `PASS` | `11.2s` | `6,050` | `76,379` (`93%`) | `634` | `446` | 14 条单测全过，面板展示 `已消除 (2)`，闸门放行收尾 |
+| 6. 仓库预检拦截 | 开启 `allowRepoPreflight` → 故意写错 `subtract` 断言 → `agy_review` | 本地拦截 (`ERROR`) | `<0.2s` | `0` | `0` | `0` | `0` | `.dsh-agy.json` 的 `node --test` 失败即拦住送审、返回日志尾部，**零 `agy` 进程启动、调用数维持 5** |
+| 7. 预检通过复审 | 修正断言 → `agy_review` (第 2 轮 #1) | `PASS` | `11.7s` | `6,421` | `88,914` (`93%`) | `626` | `485` | 输出 `✓ node --test in 140ms` 与 `agy review: PASS`（16 条单测全过），验收轮次推进至第 2 轮 |
+| **合计** | **6 次成功 `agy` 调用（+1 次预检本地拦截）** | **全链路通过** | **`98.0s`** | **`84,954`** | **`283,276` (`77%`)** | **`13,455`** | **`7,565`** | 全程复用单条会话（`turns: 6`），增量复审缓存命中达 `91%~93%` |
 
 ### v1.1.1
 
@@ -379,12 +414,13 @@ error: invalid model selection (--model "gemini-3.8-flash-low" --effort "high")
 
 ## 未验证
 
-- 模式选择器的渲染效果：Web 与桌面 UI 里画出的名称、描述与图标。声明与语言解析已验证，像素没有。
-- 一次完整的真实对话：用户作答 → `agy_consult` 出方案 → DSH 实现 → `agy_review` → 修复 → 汇报，由真实模型驱动而非测试替身。
+- ~~一次完整的真实对话：用户作答 → `agy_consult` 出方案 → DSH 实现 → `agy_review` → 修复 → 汇报，由真实模型驱动而非测试替身。~~（已于 v1.1.2 QA-02 在 DSH `0.4.0-alpha.1` + `agy 1.6.4` 实机完成，见上节「1.1.2 真机基线」）
 - `agents.list()` 不可用的 Host 下的审核闸门：此时后代计数报 0，`maxChildren` 无法经该路径被超出。深度上限与 `allow` 开关仍然生效。
-- 除 1.5.17 之外的 `agy` 版本上的行为。
-- 裁剪 `agy` 自带的工具集。它每次调用带 60 个工具（其中 16 个是浏览器自动化），编程任务一个都用不上。`--settings` 存在，但对 `agents`、`tools` 以及未知键一视同仁地拒绝，所以可接受的键名仍未知。
+- 除 `1.5.17` / `1.5.18` / `1.5.28` / `1.6.4` 之外的 `agy` 版本上的行为。
+- 裁剪 `agy` 自带的工具集。它每次调用带 60 个工具（其中 16 个是浏览器自动化），编程任务一个都用不上；`agy 1.6.x` 已提供 `--agent` 与 `--settings` 能力（已由 `UX-07` 探测），具体裁剪方案留至 `v1.6.0 PERF-02`。
 - 并发的 `agy` 调用是否共享提示词缓存。三次并行调用各自报了约 8.7k 缓存 token，但那只是一次观察，不是规律。
+- 真实双机远程配对与反向代理下的非 owner Peer 鉴权（本机仅实测了无 cookie 401、owner cookie 200、跨站 POST 403，非 owner Peer 403 由 `test/compliance.test.js` 路由级单测守卫）。
+- Windows / Linux 实机运行与 GitHub Actions 三平台 CI 首次触发（本机仅验证 macOS arm64）。
 
 ## 发布之后
 

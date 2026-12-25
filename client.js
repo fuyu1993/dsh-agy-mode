@@ -1493,8 +1493,8 @@ window.__ModuleLoader__.load({
 .agy-quick-repo-policy[data-status="trusted"] .agy-quick-repo-policy-text{color:var(--dsw-alias-state-success-primary,light-dark(#1a7f4b,#5ac489))}
 .agy-quick-repo-policy[data-status="degraded"] .agy-quick-repo-policy-text,.agy-quick-repo-policy[data-status="invalid"] .agy-quick-repo-policy-text{color:var(--dsw-alias-state-warning-primary,light-dark(#b45309,#d9a441))}
 .agy-quick-repo-policy-warn{color:var(--dsw-alias-label-secondary,light-dark(#4b5563,#b6bdc9));overflow-wrap:anywhere}
-.agy-btn-primary{background:var(--dsw-alias-brand-primary,#247bbf);border-color:var(--dsw-alias-brand-primary,#247bbf);color:#fff}
-.agy-btn-primary:hover:not(:disabled){opacity:.9;background:var(--dsw-alias-brand-primary,#247bbf)}
+.agy-btn-primary{background:var(--dsw-alias-button-primary-fill,var(--dsw-alias-brand-primary,#247bbf));border-color:var(--dsw-alias-button-primary-fill,var(--dsw-alias-brand-primary,#247bbf));color:var(--dsw-alias-label-primary-foreground,var(--dsw-alias-label-primary-inverted,#fff))}
+.agy-btn-primary:hover:not(:disabled){opacity:.92;background:var(--dsw-alias-button-primary-hover,var(--dsw-alias-brand-primary,#247bbf))}
 .agy-tool{display:flex;flex-direction:column;gap:6px;margin:2px 0;font-size:12px;line-height:18px;color:var(--dsw-alias-label-primary,light-dark(#0f1115,#f9fafb))}
 .agy-tool-head{display:flex;align-items:center;gap:8px;width:100%;box-sizing:border-box;padding:6px 10px;border:1px solid var(--dsw-alias-border-secondary,light-dark(#e3e6ec,#2c313c));border-radius:8px;background:var(--dsw-alias-bg-layer-2,light-dark(#f7f8fa,#1a1e26));color:inherit;font:inherit;text-align:left;cursor:pointer}
 .agy-tool-head-static{cursor:default}
@@ -3783,7 +3783,7 @@ window.__ModuleLoader__.load({
                     ].filter(Boolean).join(' · ')}`)
                 : null,
               h('div', { className: 'agy-orch-foot-meta', key: 'session' },
-                `${t('orchSession')} ${String(snapshot?.sessionId ?? '').slice(0, 8)}`),
+                `${t('orchSession')} ${String(snapshot?.sessionId ?? '').replace(/^session-/, '').slice(0, 8)}`),
             ]),
           ])
         }

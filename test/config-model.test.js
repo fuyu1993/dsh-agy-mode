@@ -102,6 +102,26 @@ test('UX-01: suffixed catalog ids are matched by family and effort', () => {
   // Trimming and de-duplication keep a dirty stored catalog usable.
   const cleaned = resolveScenePresets([' gemini-4-neon ', 'gemini-4-neon', ''])
   assert.equal(cleaned.find(preset => preset.id === 'strict').tiers.plan.model, 'gemini-4-neon')
+
+  // Real agy 1.6.4 catalog lists `-high` before `-low` and omits `-none`. A
+  // cost-saving tier asking for `none` must pick the closest lighter variant
+  // (`-low`), never the first catalog entry (`-high`).
+  const agy164 = [
+    'gemini-4-neon-high', 'gemini-4-neon-xhigh', 'gemini-4-neon-medium', 'gemini-4-neon-low',
+    'gemini-4-carbon-medium', 'gemini-4-carbon-high', 'gemini-4-carbon-low',
+    'gemini-4-hydrogen-high', 'gemini-4-hydrogen-xhigh', 'gemini-4-hydrogen-medium', 'gemini-4-hydrogen-low',
+  ]
+  const resolved164 = resolveScenePresets(agy164)
+  const frugal164 = resolved164.find(preset => preset.id === 'frugal')
+  assert.equal(frugal164.tiers.plan.model, 'gemini-4-hydrogen-medium')
+  assert.equal(frugal164.tiers.consult.model, 'gemini-4-hydrogen-low')
+  assert.equal(frugal164.tiers.review.model, 'gemini-4-hydrogen-medium')
+  const balanced164 = resolved164.find(preset => preset.id === 'balanced')
+  assert.equal(balanced164.tiers.plan.model, 'gemini-4-carbon-high')
+  assert.equal(balanced164.tiers.consult.model, 'gemini-4-carbon-low')
+  const strict164 = resolved164.find(preset => preset.id === 'strict')
+  assert.equal(strict164.tiers.plan.model, 'gemini-4-neon-xhigh')
+  assert.equal(strict164.tiers.consult.model, 'gemini-4-carbon-medium')
 })
 
 test('UX-07: the --help capability matrix distinguishes agy 1.5 from 1.6.4', () => {
