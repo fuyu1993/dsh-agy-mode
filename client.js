@@ -470,7 +470,7 @@ window.__ModuleLoader__.load({
       quickScopeTitle: '保存作用域',
       quickScopeHint: '「本会话」只写当前会话的覆盖；「全局默认」影响所有跟随默认的会话。',
       quickScopeBlankHint: '空白会话还没有会话级配置，只能保存为全局默认。',
-      quickSaveChanges: '保存将改动',
+      quickSaveChanges: '保存将改动的档位路线',
       quickNoChanges: '无改动',
       quickDirty: '未保存的修改',
       quickDiscardConfirm: '有未保存的修改，确定关闭？',
@@ -899,7 +899,7 @@ window.__ModuleLoader__.load({
       quickScopeTitle: 'Save scope',
       quickScopeHint: '“This session” writes only this session’s override; “Global defaults” affects every session that follows the defaults.',
       quickScopeBlankHint: 'A blank session has no session-level config yet, so it can only save global defaults.',
-      quickSaveChanges: 'Changes on save',
+      quickSaveChanges: 'Tier route changes on save',
       quickNoChanges: 'No changes',
       quickDirty: 'Unsaved changes',
       quickDiscardConfirm: 'You have unsaved changes. Close anyway?',
@@ -3017,7 +3017,7 @@ window.__ModuleLoader__.load({
 .agy-quick-global-defaults{display:flex;flex-direction:column;gap:var(--agy-space-3);margin-top:var(--agy-space-2);padding-top:var(--agy-space-4);border-top:1px dashed var(--agy-border-2)}
 .agy-quick-presets{gap:var(--agy-space-3);padding:var(--agy-space-4)}
 .agy-quick-scene-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:var(--agy-space-3)}
-.agy-scene-card-box{display:flex;flex-direction:column;gap:var(--agy-space-2);min-width:0;padding:var(--agy-space-3) var(--agy-space-4);border:1px solid var(--agy-border-2);border-radius:var(--agy-radius-md);background:var(--agy-bg-1)}
+.agy-scene-card-box{position:relative;display:flex;flex-direction:column;gap:var(--agy-space-2);min-width:0;padding:var(--agy-space-3) var(--agy-space-4);border:1px solid var(--agy-border-2);border-radius:var(--agy-radius-md);background:var(--agy-bg-1)}
 .agy-scene-card-box[data-active="true"]{border-color:var(--agy-brand-soft-border);background:var(--agy-brand-soft-bg)}
 .agy-scene-card{display:flex;align-items:center;justify-content:space-between;gap:var(--agy-space-2);width:100%;padding:0;border:none;background:transparent;color:var(--agy-text-1);font:inherit;font-size:var(--agy-fs-base);font-weight:600;text-align:left;cursor:pointer}
 .agy-scene-card:hover:not(:disabled){color:var(--agy-brand)}
@@ -3025,6 +3025,8 @@ window.__ModuleLoader__.load({
 .agy-scene-card[aria-pressed="true"]::after{content:"✓";flex:none;font-size:var(--agy-fs-sm);color:var(--agy-brand)}
 .agy-scene-card:disabled{opacity:.55;cursor:not-allowed}
 .agy-scene-card:focus-visible{outline:var(--agy-focus-ring);outline-offset:2px;border-radius:var(--agy-radius-xs)}
+/* The whole scene card is the click target; the preview lines stay selectable. */
+.agy-scene-card::before{content:"";position:absolute;inset:0;border-radius:var(--agy-radius-md)}
 .agy-scene-preview{display:flex;flex-direction:column;gap:2px;font-size:var(--agy-fs-xs);line-height:15px;color:var(--agy-text-2);overflow-wrap:anywhere}
 .agy-scene-preview-line,.agy-quick-diff-line{font-family:var(--agy-mono);font-size:var(--agy-fs-xs);line-height:15px}
 .agy-scene-preview-none{color:var(--agy-text-3)}
@@ -3105,7 +3107,7 @@ window.__ModuleLoader__.load({
 }
 @media (forced-colors:active){
 .agy-chip-on,.agy-pill-on,.agy-orch-seat[data-live="true"],.agy-orch-gate{outline:2px solid Highlight;outline-offset:-1px}
-.agy-tool-live-dot,.agy-orch-live[data-live="true"],.agy-orch-activity-dot{background:Highlight;forced-color-adjust:none}
+.agy-pill-dot,.agy-pill-dot-live,.agy-pill-dot-gate,.agy-tool-live-dot,.agy-orch-live[data-live="true"],.agy-orch-activity-dot{background:Highlight;forced-color-adjust:none}
 .agy-tool-verdict,.agy-tool-sev,.agy-orch-sev,.agy-orch-verdict{border:1px solid CanvasText}
 .agy-btn,.agy-orch-control,.agy-tool-abort,.agy-orch-copy,.agy-input,.agy-select,.agy-textarea,.agy-model-list{border-color:CanvasText}
 .agy-doctor-glyph{forced-color-adjust:none}
@@ -4047,7 +4049,7 @@ window.__ModuleLoader__.load({
           const tooltip = [
             t('quickTitle'),
             ...routeLines,
-            `${t('overviewActivation')}: ${sourceText ?? '—'}`,
+            `${t('overviewActivation')}: ${sourceText || '—'}`,
             gateText,
             ...statusBits.length === 0 ? [] : [`${t('pillStatus')}: ${statusBits.join(' · ')}`],
           ].join('\n')
@@ -4252,6 +4254,7 @@ window.__ModuleLoader__.load({
           }
 
           const onSave = async () => {
+            setConfirmClose(false)
             setSaving(true)
             setErr(undefined)
             try {
@@ -4457,10 +4460,11 @@ window.__ModuleLoader__.load({
                               className: 'agy-scene-card',
                               'data-preset': preset.id,
                               'aria-pressed': active,
+                              'aria-describedby': `agy-scene-preview-${preset.id}`,
                               disabled: saving,
                               onClick: () => applyPreset(preset),
                             }, h('span', { className: 'agy-scene-card-label' }, presetLabel(preset.id, t))),
-                            h('div', { className: 'agy-scene-preview' },
+                            h('div', { className: 'agy-scene-preview', id: `agy-scene-preview-${preset.id}` },
                               changes.length === 0
                                 ? h('span', { className: 'agy-scene-preview-none agy-hint' }, t('quickNoChanges'))
                                 : changes.map(change => h('span', {
@@ -4598,8 +4602,8 @@ window.__ModuleLoader__.load({
                 err ? h('div', { className: 'agy-note agy-note-err' }, err) : null,
                 h('div', { className: 'agy-quick-foot' },
                   confirmClose && dirty
-                    ? h('div', { className: 'agy-quick-confirm', role: 'group', key: 'confirm' },
-                        h('span', { className: 'agy-quick-confirm-text', role: 'alert' }, t('quickDiscardConfirm')),
+                    ? h('div', { className: 'agy-quick-confirm', role: 'group', 'aria-labelledby': 'agy-quick-confirm-text', key: 'confirm' },
+                        h('span', { className: 'agy-quick-confirm-text', id: 'agy-quick-confirm-text', role: 'alert' }, t('quickDiscardConfirm')),
                         h('div', { className: 'agy-actions' },
                           h('button', {
                             type: 'button',
