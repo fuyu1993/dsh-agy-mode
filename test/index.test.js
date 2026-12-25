@@ -1,8 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, realpathSync, rmSync, writeFileSync, mkdirSync, symlinkSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { mkdtempSync, realpathSync as nodeRealpathSync, rmSync, writeFileSync, mkdirSync, symlinkSync } from 'node:fs'
+import { tmpdir as osTmpdir } from 'node:os'
 import { join, resolve as resolvePath } from 'node:path'
 
 import {
@@ -36,6 +36,13 @@ import {
 import { collectUntrackedDiffs, porcelainPath } from '../agy-git.js'
 import { createReader } from '../config-model.js'
 import { createRuntimeState } from '../config-runtime.js'
+
+// Windows' JS realpathSync can keep the 8.3 short form (RUNNER~1), while the
+// plugin uses fs.promises.realpath, which resolves to the long form. Use the
+// native form in expectations and start every temp dir from the canonical root
+// so path comparisons agree on all three platforms.
+const realpathSync = nodeRealpathSync.native ?? nodeRealpathSync
+const tmpdir = () => realpathSync(osTmpdir())
 
 function makeAgent({ id = 'root-1', parentSession = undefined, depth = 0, cwd = process.cwd(), preset = 'agy' } = {}) {
   const steered = []
@@ -2031,7 +2038,9 @@ test('a review prompt keeps the rubric and requirement when the diff is huge', a
     execFileSync('git', ['commit', '-m', 'init'], { cwd: dir })
     // A change larger than the whole prompt budget, in CJK: three bytes per
     // character, so a character count would badly understate it.
-    const chars = Math.ceil((PROMPT_LIMIT_BYTES * 2) / 3)
+    // promptUnits is UTF-16 units on win32 but UTF-8 bytes elsewhere, so the
+    // same CJK change must be sized against the unit that platform counts.
+    const chars = process.platform === 'win32' ? PROMPT_LIMIT_BYTES * 2 : Math.ceil((PROMPT_LIMIT_BYTES * 2) / 3)
     writeFileSync(join(dir, 'app.js'), `export const a = '${'中'.repeat(chars)}'\n`)
 
     const root = makeAgent({ id: 'root-1', depth: 0, cwd: dir })

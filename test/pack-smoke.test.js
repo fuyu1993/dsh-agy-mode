@@ -33,7 +33,9 @@ test('QA-04: the npm pack tarball contains every export and loads from the extra
         npm_config_logs_dir: join(temp, 'npm-logs'),
       },
     })
-    const packed = JSON.parse(stdout.trim())
+    const parsed = JSON.parse(stdout.trim())
+    // npm <= 11 prints an array; npm 12 prints an object keyed by package name.
+    const packed = Array.isArray(parsed) ? parsed : Object.values(parsed)
     assert.equal(packed.length, 1)
     const info = packed[0]
     const tarball = join(temp, info.filename)

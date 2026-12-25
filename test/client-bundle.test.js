@@ -19,7 +19,7 @@ import { parseReviewText as parseReviewTextOnServer } from '../orchestration-sna
  * bug this test exists to catch.
  */
 function loadBundle({ strict = true } = {}) {
-  const source = readFileSync(new URL('../client.js', import.meta.url), 'utf8')
+  const source = readFileSync(new URL('../client.js', import.meta.url), 'utf8').replace(/\r\n?/g, '\n')
   let definition
   const required = []
   const seedRequire = (specifier) => {
@@ -588,7 +588,7 @@ test('openPanel prefers the session-scoped opener and reports failure honestly (
   // With a session in scope the scoped opener must be tried FIRST (the stub
   // React hooks cannot mount the header entry, which needs a loaded config
   // cache, so the preference order is pinned at the source instead).
-  const source = readFileSync(new URL('../client.js', import.meta.url), 'utf8')
+  const source = readFileSync(new URL('../client.js', import.meta.url), 'utf8').replace(/\r\n?/g, '\n')
   const panelStart = source.indexOf('openPanel(sessionId) {')
   assert.ok(panelStart >= 0)
   // Slice to the function's own closing `return false` (the first one after
@@ -1808,7 +1808,7 @@ test('the built-in scene presets match the server copy exactly', () => {
 })
 
 test('QA-04: the generated client block comparison tolerates a CRLF checkout (Windows)', () => {
-  const source = readFileSync(new URL('../review-parser.js', import.meta.url), 'utf8')
+  const source = readFileSync(new URL('../review-parser.js', import.meta.url), 'utf8').replace(/\r\n?/g, '\n')
   const lf = renderSharedBlock(source)
   assert.equal(renderSharedBlock(source.replace(/\n/g, '\r\n')), lf)
   const crlfClient = `/* @shared-generated:start */\r\n${lf.replace(/\n/g, '\r\n')}\r\n/* @shared-generated:end */`
