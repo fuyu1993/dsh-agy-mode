@@ -189,6 +189,24 @@
 - **编辑器状态不进提示词。** `.idea/workspace.xml` 不出现在 diff、改动文件列表或省略列表里；旁边未跟踪的源码文件会出现，提示词只报一个被跳过路径的数量。
 - **补丁形状。** `cordis.patch.yml` 用 loader 的 `js` 标签可解析：两条 insert（`agy-planner-config`、`preset-agy`）、24 个子行、`name` 仍是字面量字符串、4 个 `!!js` 子表达式保留。
 
+### v1.1.1
+
+质量闸门加固与高危缺陷修复（`V1.1.1-FIX-01` ~ `V1.1.1-FIX-11`）。`npm test` **399 项通过**（v1.1.0 为 349 项，本版新增 50 项回归），`npm run check:client` 与 `npm run check:patch` 通过。验证环境：macOS arm64、Node `v22.23.1`。本版全部为自动化回归与单元测试证据，未做真机桌面 GUI 冒烟（仍按路线图顺延到 `v1.1.2 QA-01` / `QA-02`）。
+
+- **FIX-01 结构化评审 fail-closed。** 新增 `validateStructuredReview`；`{}`、`{ verdict: 'error', findings: [] }`、未知 severity、缺失 findings、空 problem 等畸形形状全部抛错且闸门保持关闭（工具层用 `{}` 回归确认抛错并继续收尾提醒）；`resolveVerdict` 对未知 verdict / 缺 findings / 未知 severity 均返回 `fail`，同时保留「fail 且仅 minor/nit → pass with notes」。2 项回归。
+- **FIX-02 `.dsh-agy.json` 基线 blob 信任。** `.gitignore` 隐藏的新建配置、修改/暂存/重命名后的配置均不可信（provenance `not-in-baseline` / `changed-since-baseline`），根目录与子目录 tracked 配置在各自评审路径下可信（`clean`）。以 `git ls-tree` + git blob 哈希对工作区字节比对。4 项回归。
+- **FIX-03 失败调用改盘检测。** `echo x > app.js && exit 1` 标脏并触发收尾提醒，重启后持久化闸门一致；`grep` 失败不标脏；失败的文件工具保守标脏。2 项回归。
+- **FIX-04 workdir / 文件目标路径脏检测。** 跨仓库 `workdir` 与跨目录 `write` 标脏目标仓库并由该仓库评审清除；子目录 `workdir`/`write`/`apply_patch` 与根目录评审双向清除；只读 `workdir` 不标脏。`dirtyCwds` 与 `baseHeads` 统一归并到 `baselineDir` 键。2 项回归。
+- **FIX-05 裁剪 diff 止血。** 超预算源码 diff 返回 `partial: true` + `omittedFiles`，闸门保持 `fail`、`baseHead` 不推进，提示改用 `scope: "repo"` 或缩减 `evidence`；`diffRoom <= 128` 在调用 agy 前拒绝；仅锁文件/产物被裁仍正常 pass；非噪音 untracked 被省略也判 partial。4 项回归。
+- **FIX-06 按目录/epoch 收口。** A 仓库 pass 不清除 B 的 blocker/rounds；跨仓库并发编辑不使 A 的 pass 过期；同目录并发编辑时结果、历史与面板一致为 `stale` 且持久化跨重启；旧任务级 gates 可迁移。3 项 index + 3 项 store 回归。
+- **FIX-07 调用计数口径统一。** 无 usage 的纯文本成功调用计入 `calls` 并触发软上限、日统计一致；续接零增量计一次调用且 token 不虚增；失败调用不计数；零 token 时 costLine 不显示 `0 in, 0 out`。3 项回归。
+- **FIX-08 客户端缓存与轮询生命周期。** 200 → 500 → 304 自动恢复展示；强制 config 加载 abort 旧请求并保留 inflight 槽位；260 个会话后缓存 ≤ 200 且保留最新；插件页场景写入经 `configStore` 通知订阅者并失效其他缓存。4 项 client 回归。
+- **FIX-09 场景预设不重开已关闭档位。** `sceneTierPayload` 只含 model/effort；快捷弹窗关闭 review 后应用场景保存仍 `enabled: false`；`/agy` 场景选项不发送 `enabled`；config-http 在全局与会话两种 scope 合并场景时保留关闭状态。4 项回归。
+- **FIX-10 远程配对鉴权收尾与非代理合规守卫。** 新增 `test/compliance.test.js`：只注册 config 前缀与 orchestration 两条路由；`/consult`、`/generate`、`/v1/chat/completions` 等代理路径 404 且无模型答案；所有非 owner principal（share-viewer / remote-access / share-editor / 空 / null）对 config 读写、doctor、编排 GET 与 POST 全量 403；owner peer 远程 socket 可读 config；旧版 `connection.requestRejection` 拒绝仍生效。4 项守卫测试。
+- **FIX-11 state-store 读错误分类与事件窗一致。** `chmod 000` 注入 EACCES 时不覆盖原文件并给出 `info().readError.code`（EISDIR 同样拒绝）；损坏文档先备份 `.corrupt.*.bak` 且最多保留 2 份；851 事件未结束 turn 下 `steps` 为 ACTIVE、`calls` 为 running（不再 canceled）；无 turn/start 时两者一致 canceled；`snapshotEvents` fallback 按 limit 尾部截断。2 项 store + 4 项 snapshot 回归。
+
+**质量闸门复审后的修复。** 第一轮 `agy_review` 提出 4 项 major 与若干 minor，已全部修复并补回归：`runAgy` 的 raw plain-text（无 JSON 信封）成功回答也计入 `calls` 与软预算（FIX-07）；`assembleReview` 内部的二次裁剪（含 `stdin → argv` 回退重建提示词）也判 `partial` 并列出省略文件（FIX-05，补紧预算与 argv 回退 2 项回归）；非 Git 工作区子目录目标归并到规范化 workspace 根、`canonicalCwd` 对尚未创建的目录回溯最近存在祖先，默认评审可清除子目录编辑（FIX-04，补 1 项回归）；`agy_review` 输出 schema 声明 `stale`/`partial`/`omittedFiles`（补 1 项回归）。另修：`refreshModels` 失效其它缓存会话、stale 文案只给 stale 提示、partial 清掉 stale 标记、损坏备份前缀用 `basename`、`PARTIAL REVIEW` 文本往返标记与卡片徽章不再显示绿色 PASS。
+
 ### v1.1.0
 
 脱离 Agent 预设的独立跨模式协同架构（ARCH-01 ~ ARCH-07），并完成 DSH 0.3.0-rc.4 `app.asar` 真机边界审计后的三项兼容修复、一项提示词精细化增强、审查后修复与复审后修复。`npm test` **330 项通过**，`npm run check:client` 与 `npm run check:patch` 通过。验证环境：macOS arm64、Node `v22.23.1`、DSH **0.3.0-rc.4**（`/Applications/DeepSeek Harness.app`，实现源码核对自 `app.asar/dsh` 下的 `@deepseek-ai/*` 包）、`agy 1.6.0`。
@@ -258,11 +276,11 @@ node scripts/smoke-dsh04/smoke.mjs --home /tmp/qa06-030-home --keep \
 
 **0.4 的关键结论：路由鉴权没有破坏，但需要补一层授权。** `config-http.js` 与编排路由都没有声明 `auth` 字段，而 0.4 的 `dsh-host-webserver`（`lib/index.js:647-649`）对这类路由取 `policy = auth ?? 'required'`；`dsh-client-connection`（`lib/index.js:377-395`）注册的 `webserver/authorize` 再经认证提供方给出 peer。实测**回环未认证请求 `401`、页面 cookie 请求 `200`**，即 0.4 认证的是「页面」而不是「套接字」，插件两个路由在桌面 profile 下正常工作，无需改 `auth` 声明。同时确认 `@deepseek-ai/dsh-connection` 包在 0.4 已不存在，`connection` **服务**由 `@deepseek-ai/dsh-client-connection` 继续提供（`HostConnectionService`），因此 `rejectionFor()` 在无 peer 时仍会走回环兜底（`requestRejection` 自 v0.2.2-rc.2 起移除，早于本包下界 `0.2.3-alpha.3`）。
 
-**但 `auth: 'required'` 只认证、不授权。** 它只保证请求来自「任意存活 Peer」，不校验 principal（`dsh-host-webserver/lib/index.js:650-670`）；0.4 会签发非 owner 的 Peer（`dsh-experimental-liveshare` 的 `share-viewer`、`dsh-api-remote-access` 的非 owner 策略表），而 DSH 第一方管理路由的做法是 `auth: 'required'` **加** handler 内 `peer?.principal.kind !== 'owner'` → 403（`dsh-host-open-in-app/lib/index.js:1231-1249`、`dsh-experimental-inspector` 同）。上述 20 项冒烟**没有覆盖**这一点（它只测回环，且回环请求在本地反代下与远程请求无法区分）。本轮据此给两个 handler 补了第 3 参 `peer` 的 owner 闸门，三态语义为：`peer` 存在且 `principal.kind === 'owner'` → 放行（不再看 `remoteAddress`）；`peer` 存在但非 owner（含 `{}`、`null`、`share-viewer`）→ `403` fail-closed；`peer === undefined`（旧宿主与全部双参单测）→ 维持原有 `requestRejection` / 回环兜底。单测覆盖三态并断言「403 时业务逻辑不执行」（`updateGlobal` 计数 0、`runtimeState.controls.interrupt` 未被调用），见 `docs/ECO-05_DSH_0.4_AUDIT.md` 6.1。
+**但 `auth: 'required'` 只认证、不授权。** 它只保证请求来自「任意存活 Peer」，不校验 principal（`dsh-host-webserver/lib/index.js:650-670`）；0.4 会签发非 owner 的 Peer（`dsh-experimental-liveshare` 的 `share-viewer`、`dsh-api-remote-access` 的非 owner 策略表），而 DSH 第一方管理路由的做法是 `auth: 'required'` **加** handler 内 `peer?.principal.kind !== 'owner'` → 403（`dsh-host-open-in-app/lib/index.js:1231-1249`、`dsh-experimental-inspector` 同）。上述 20 项冒烟**没有覆盖**这一点（它只测回环，且回环请求在本地反代下与远程请求无法区分）。本轮据此给两个 handler 补了第 3 参 `peer` 的 owner 闸门，三态语义为：`peer` 存在且 `principal.kind === 'owner'` → 放行（不再看 `remoteAddress`）；`peer` 存在但非 owner（含 `{}`、`null`、`share-viewer`）→ `403` fail-closed；`peer === undefined`（旧宿主与全部双参单测）→ 维持原有 `requestRejection` / 回环兜底。单测覆盖三态并断言「403 时业务逻辑不执行」（`updateGlobal` 计数 0、`runtimeState.controls.interrupt` 未被调用），见 `docs/development.md` 6.1。
 
 > **取舍说明（非纯收紧）。** 非 owner 一律 `403` 是纯收紧；但「owner 不再被回环地址拦下」会让**远程配对的 owner 从被拒变为放行**——这正是 `V1.1.1-FIX-10` 的目标语义，本轮提前落地。该行为**只有单测覆盖，未做真机远程配对与本机反代验证**，见下文未覆盖项。
 
-**0.4 的环境事实（非插件缺陷，记录备查）：** `agentPresets.list()` 是 `async`，`await` 之后才拿到数组；这一点**两个版本都一样** —— 0.3.0-rc.4 的 `dsh-agent-preset-registry/lib/index.js:649` 与 0.4.0-alpha.1 的 `:648` 都是 `async list()`（`resolve` / `retain` / `mount` 同样在 0.3 就已 `async`），所以它不是 0.4 的变更。另外两个包是**并存的两种角色**而非改名：`@deepseek-ai/dsh-agent-preset` 是声明式预设行（`AgentPreset`，`inject: ['agentPresets']`），`@deepseek-ai/dsh-agent-preset-registry` 才是 `agentPresets` 服务实现（`super(ctx, "agentPresets")`），两个版本都在，`dsh-web-app/package.json` 也都同时依赖；服务名 `agentPresets` 未变。插件源码不调用 `list()`，本包用到的方法（`presetForSession`/`composedPreset`/`serviceFor`/`retain`/`resolve`/`mount`）在 0.4 均存在，且桥接原样透传 Promise，见 `docs/ECO-05_DSH_0.4_AUDIT.md` 6.7。
+**0.4 的环境事实（非插件缺陷，记录备查）：** `agentPresets.list()` 是 `async`，`await` 之后才拿到数组；这一点**两个版本都一样** —— 0.3.0-rc.4 的 `dsh-agent-preset-registry/lib/index.js:649` 与 0.4.0-alpha.1 的 `:648` 都是 `async list()`（`resolve` / `retain` / `mount` 同样在 0.3 就已 `async`），所以它不是 0.4 的变更。另外两个包是**并存的两种角色**而非改名：`@deepseek-ai/dsh-agent-preset` 是声明式预设行（`AgentPreset`，`inject: ['agentPresets']`），`@deepseek-ai/dsh-agent-preset-registry` 才是 `agentPresets` 服务实现（`super(ctx, "agentPresets")`），两个版本都在，`dsh-web-app/package.json` 也都同时依赖；服务名 `agentPresets` 未变。插件源码不调用 `list()`，本包用到的方法（`presetForSession`/`composedPreset`/`serviceFor`/`retain`/`resolve`/`mount`）在 0.4 均存在，且桥接原样透传 Promise，见 `docs/development.md` 6.7。
 
 **冒烟脚本本身修掉的两个问题（不是插件缺陷，但会误导结论）：** ① 早先把探针行追加到 profile 自己的 `cordis.patch.yml`，而该文件由 settings 服务同时写入、且模板是「注释 + 裸 `[]`」，追加会得到第二个 YAML 文档并触发 `YAMLParseError`；现已改为用 `--patch <overlay>` 叠加探针行，profile 补丁层保持原样。② 脱壳 `sh -c` 后只结束 shell 不会结束真正的服务进程，端口会被残留；现在 boot 用独立进程组并按启动 URL 里的端口 `lsof` 复核，收尾未释放则直接失败（Z1），不静默通过。
 
@@ -270,7 +288,7 @@ node scripts/smoke-dsh04/smoke.mjs --home /tmp/qa06-030-home --keep \
 
 - **桌面 GUI 逐项截图冒烟**（未覆盖）。胶囊启停的点击、插件页表单/弹窗渲染、`/agy` 面板、编排面板 8 区块的滚动与四个控制按钮，均需真实桌面会话中的人工点击；本环境为无头自动化，无法可靠模拟。**替代手段**：Host 服务层同一条代码路径已用真实 DSH 进程验证（四个预设的真实会话 + `config` 路由的 `active`/`activeSource` + 编排快照路由 200）。**注意：首页 `200` 不能作为「客户端 bundle 已加载」的证据** —— 它只证明 DSH 静态前端存活，与 `dsh-agy-mode` 的 `./client` 是否被 `dsh-client-modules` 解析、下发、无运行时报错无关；路由可用也只覆盖后端 HTTP，不经过 `client.js`。客户端侧目前只有 `npm test` 里的 `client.test.js` / `client-bundle.test.js` 单测（含 slot/服务契约的静态断言）作保障，尚无真实浏览器内的证据。**影响评估**：GUI/加载层若与 API 层不一致本冒烟不覆盖，建议由 `lead` 安排一次人工 GUI 冒烟（含插件 bundle 路径返回 200 + 非空 JS 的探测）；**不阻塞** 0.4 适配结论。
 - **DOM 级客户端断言**（未覆盖）。脚本不断言浏览器里胶囊/面板的实际 DOM，只断言接口与发布面。原因同上（无头环境无真实渲染上下文）。
-- **远程配对 / 非 owner Peer 鉴权**（未覆盖）。按约定负面用例**只测回环**；远程路径属 v1.1.1 的 `FIX-10`。需要说明的是：本轮已给两个路由补上 **owner 闸门**（handler 第 3 参 `peer`，非 owner → 403，owner 无论是否回环都放行，详见 `docs/ECO-05_DSH_0.4_AUDIT.md` 6.1），单元测试覆盖了 owner / 非 owner / 无 peer 三态；但**真实远程配对与真实反代下的非 owner Peer 仍未做真机验证**，且「非 owner 的远程策略」本身仍待 FIX-10 决定。
+- **远程配对 / 非 owner Peer 真机鉴权**（仍未覆盖）。本轮已给两个路由补上 **owner 闸门**（handler 第 3 参 `peer`，非 owner → 403，owner 无论是否回环都放行，详见 `docs/development.md` 6.1）。**v1.1.1 `FIX-10`** 已确定策略：非 owner 对 config 读写、doctor、编排只读 GET 与人工控制一律 403（`share-viewer` 不提供只读视图），并新增 `test/compliance.test.js` 覆盖所有非 owner principal、owner 远程 socket 放行、旧宿主 `requestRejection` 拒绝与路由面合规守卫（无推理/模型代理端点）。**真实远程配对与真实反代下的非 owner Peer 仍未做真机验证**（无头环境无远程 Host），只有单元与路由级回归。
 - **真实 `agy` CLI + 真实模型端到端任务**（未覆盖）。冒烟不发送任何 prompt，因此不需要 `DEEPSEEK_API_KEY`，也不触发模型计费；质量闸门的端到端行为仍由 `npm test` 与历史真机记录覆盖。
 - **DSH 0.2.x / Windows / Linux**（未覆盖）。本机 `app.asar` 内仅有 0.4.0-alpha.1，另经临时前缀装过 0.3.0-rc.4；平台为 macOS arm64。
 

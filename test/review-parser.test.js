@@ -71,3 +71,22 @@ test('the exported server adapter is the strict variant of the same parser (CHOR
   assert.equal(headless.verdict, undefined)
   assert.equal(headless.head, 'not a review')
 })
+
+test('V1.1.1-FIX-05: the PARTIAL REVIEW marker survives the text round-trip', () => {
+  const raw = [
+    'agy review: PASS',
+    'Looks fine as far as it was shown.',
+    '',
+    'scope: diff · agy so far: 1 call(s)',
+    '',
+    'PARTIAL REVIEW — not signed off: omitted 1 file(s): src/app.js',
+    'The quality gate stays closed and the review baseline did not move. Call agy_review again with scope: "repo", exclude paths that do not belong in this change, or ask the user to accept the incomplete review manually.',
+  ].join('\n')
+  const parsed = parseReviewTextCore(raw, { extractLocation: true })
+  assert.equal(parsed.verdict, 'pass')
+  assert.equal(parsed.partial, true)
+  // The plugin's own notice is not folded into agy's summary.
+  assert.equal(parsed.summary, 'Looks fine as far as it was shown.')
+  // A normal review carries no partial flag.
+  assert.equal(parseReviewTextCore(REVIEW_FAIL, { extractLocation: true }).partial, undefined)
+})

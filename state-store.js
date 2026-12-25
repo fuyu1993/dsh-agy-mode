@@ -48,13 +48,14 @@ import { randomUUID } from 'node:crypto'
 import {
   copyFileSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   renameSync,
   unlinkSync,
   writeFileSync,
 } from 'node:fs'
 import { homedir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 
 import { MAX_TRACKED_ROOTS, boundedSet } from './shared.js'
 
@@ -69,6 +70,8 @@ export const MAX_PERSISTED_BASE_HEADS = 400
 export const MAX_STATS_DAYS = 30
 /** Coalesce this many milliseconds of writes into one flush. */
 export const STATE_FLUSH_MS = 250
+/** How many unreadable-document backups are kept beside the state file. */
+export const MAX_CORRUPT_BACKUPS = 2
 
 /**
  * Waits before a `rename` that a Windows process may be holding open is retried.
@@ -188,10 +191,17 @@ function readDocument(file) {
   let text
   try {
     text = readFileSync(file, 'utf8')
-  } catch {
-    // ENOENT is the ordinary first run; anything else (a permission error, a
-    // directory in the way) is not data this writer can merge with either.
-    return { status: 'missing' }
+  } catch (error) {
+    // V1.1.1-FIX-11: only ENOENT is "nothing written yet". A permission error,
+    // a busy file or a directory in the way says the document exists but could
+    // not be read — treating that as missing made the next flush silently
+    // overwrite the user's data with this process's empty view of it.
+    if (error?.code === 'ENOENT') return { status: 'missing' }
+    return {
+      status: 'error',
+      ...typeof error?.code === 'string' ? { code: error.code } : {},
+      message: String(error?.message ?? error),
+    }
   }
   if (text.trim().length === 0) return { status: 'missing' }
   let parsed
@@ -281,6 +291,10 @@ export function createStateStore(options = {}) {
 
   const initial = readDocument(stateFile)
   const document = initial.status === 'ok' ? initial.data : undefined
+  /** Why the last read failed, if it did: exposed through `info()` for diagnosis. */
+  let lastReadError = initial.status === 'error'
+    ? { ...typeof initial.code === 'string' ? { code: initial.code } : {}, message: initial.message, at: now() }
+    : undefined
   const routes = loadMap(document?.routes, maxRoots)
   const budgets = loadMap(document?.budgets, maxRoots)
   const conversations = loadMap(document?.conversations, maxRoots)
@@ -483,10 +497,52 @@ export function createStateStore(options = {}) {
     retryTimer.unref?.()
   }
 
+  /**
+   * Keep a copy of a document that could not be parsed before replacing it
+   * (V1.1.1-FIX-11). At most MAX_CORRUPT_BACKUPS are retained, newest first.
+   * Failure to back up is not a reason to fail the write: the document was
+   * already unusable.
+   */
+  const backUpCorrupt = (file) => {
+    try {
+      const stamp = new Date(now()).toISOString().replace(/[:.]/g, '-')
+      const target = `${file}.corrupt.${stamp}.bak`
+      copyFileSync(file, target)
+      const dir = dirname(file)
+      const prefix = `${basename(file)}.corrupt.`
+      const backups = readdirSync(dir)
+        .filter(name => name.startsWith(prefix) && name.endsWith('.bak'))
+        .sort()
+      while (backups.length > MAX_CORRUPT_BACKUPS) {
+        const oldest = backups.shift()
+        try { unlinkSync(join(dir, oldest)) } catch {}
+      }
+    } catch {
+      // Best effort: a read-only directory leaves the corrupt file in place,
+      // which the next write will still replace.
+    }
+  }
+
   /** Write the document atomically after merging any newer disk copy. Failure is silent. */
   const writeNow = () => {
     if (stateFile === undefined || disposed) return false
     const disk = readDocument(stateFile)
+    if (disk.status === 'error') {
+      // The document exists but could not be read (EACCES, EBUSY, …). Writing
+      // now would replace data this process never saw with its empty or stale
+      // view of it, so refuse and keep the diagnostic for `info()`.
+      lastReadError = {
+        ...typeof disk.code === 'string' ? { code: disk.code } : {},
+        message: disk.message,
+        at: now(),
+      }
+      return false
+    }
+    lastReadError = undefined
+    if (disk.status === 'corrupt') {
+      // Isolate the unreadable document before the self-healing overwrite.
+      backUpCorrupt(stateFile)
+    }
     let diskRevision = 0
     if (disk.status === 'ok') {
       diskRevision = revisionOf(disk.data)
@@ -706,6 +762,7 @@ export function createStateStore(options = {}) {
       baseHeads: baseHeads.size,
       activation: activation.size,
       days: dailyStats.size,
+      ...lastReadError === undefined ? {} : { readError: lastReadError },
     }),
     flush,
     dispose() {

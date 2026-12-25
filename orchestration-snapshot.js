@@ -33,6 +33,8 @@ import { MUTATING_TOOLS } from './shared.js'
 
 /** How many events at the tail of the log are inspected. */
 export const MAX_EVENT_TAIL = 800
+/** How far back a tail window may widen to include the newest turn's start. */
+export const MAX_EVENT_LOOKBACK = 8 * MAX_EVENT_TAIL
 /** How many steps the panel lists. */
 export const MAX_STEPS = 24
 /** How many calls the event-derived trail keeps. */
@@ -51,17 +53,40 @@ export const MAX_TODOS = 20
 /** Argument fields worth showing as a step's one-line brief, best first. */
 const BRIEF_FIELDS = ['prompt', 'work', 'requirements', 'command', 'description', 'file_path', 'path', 'pattern', 'query', 'url']
 
-/** Read the newest events of one session, tolerating either reader. */
+/**
+ * Read the newest events of one session, tolerating either reader.
+ *
+ * V1.1.1-FIX-11: the window is tail-truncated to `limit` on both readers (the
+ * snapshot fallback used to return the whole log). When that tail contains no
+ * `turn/start` — a turn longer than the window — the read looks back, up to
+ * MAX_EVENT_LOOKBACK events, for the newest turn start and widens the window to
+ * include it. Without that the turn window could not tell an open turn from a
+ * closed one, and the step list and call list disagreed about the same missing
+ * result. If the log has no turn start in that range the plain tail is returned.
+ */
 export function readSessionEvents(session, limit = MAX_EVENT_TAIL) {
   if (session === undefined || session === null) return []
+  const tail = Number.isFinite(limit) ? Math.max(0, Math.trunc(limit)) : MAX_EVENT_TAIL
+  if (tail === 0) return []
+  const hasTurnStart = events => events.some(event => event?.type === 'turn/start')
   try {
     if (typeof session.eventAt === 'function' && typeof session.seq === 'number') {
       const end = session.seq
-      const from = Number.isFinite(limit) ? Math.max(0, end - limit) : 0
-      const events = []
-      for (let seq = from; seq < end; seq += 1) {
-        const event = session.eventAt(seq)
-        if (event !== undefined && event !== null) events.push(event)
+      const readFrom = (from) => {
+        const events = []
+        for (let seq = from; seq < end; seq += 1) {
+          const event = session.eventAt(seq)
+          if (event !== undefined && event !== null) events.push(event)
+        }
+        return events
+      }
+      const from = Math.max(0, end - tail)
+      const events = readFrom(from)
+      if (!hasTurnStart(events)) {
+        const floor = Math.max(0, end - MAX_EVENT_LOOKBACK)
+        for (let seq = from - 1; seq >= floor; seq -= 1) {
+          if (session.eventAt(seq)?.type === 'turn/start') return readFrom(seq)
+        }
       }
       return events
     }
@@ -69,7 +94,19 @@ export function readSessionEvents(session, limit = MAX_EVENT_TAIL) {
     // Fall through to the snapshot reader.
   }
   try {
-    return typeof session.snapshotEvents === 'function' ? session.snapshotEvents() : []
+    if (typeof session.snapshotEvents !== 'function') return []
+    const all = session.snapshotEvents()
+    if (!Array.isArray(all)) return []
+    if (all.length <= tail) return all
+    const from = all.length - tail
+    const window = all.slice(from)
+    if (!hasTurnStart(window)) {
+      const floor = Math.max(0, all.length - MAX_EVENT_LOOKBACK)
+      for (let index = from - 1; index >= floor; index -= 1) {
+        if (all[index]?.type === 'turn/start') return all.slice(index)
+      }
+    }
+    return window
   } catch {
     return []
   }
@@ -118,20 +155,26 @@ export function latestTurnWindow(events) {
       break
     }
   }
-  const windowEvents = startIndex >= 0 ? events.slice(startIndex) : events
+  if (startIndex < 0) {
+    // V1.1.1-FIX-11: no turn/start in the window. `open` cannot be established,
+    // so report the window as closed as well — `buildSteps` and
+    // `callsFromEvents` then agree (both treat an unanswered call as canceled)
+    // instead of one showing ACTIVE and the other canceled. A long open turn
+    // normally gets its start from `readSessionEvents`' bounded lookback.
+    return { events, open: false, ended: true }
+  }
+  const windowEvents = events.slice(startIndex)
   let ended = false
-  if (startIndex >= 0) {
-    for (const event of windowEvents) {
-      if (event?.type === 'turn/end' && (turn === undefined || event.data?.turn === turn)) {
-        ended = true
-        break
-      }
+  for (const event of windowEvents) {
+    if (event?.type === 'turn/end' && (turn === undefined || event.data?.turn === turn)) {
+      ended = true
+      break
     }
   }
   return {
     events: windowEvents,
     ...(typeof turn === 'number' ? { turn } : {}),
-    open: typeof turn === 'number' && !ended,
+    open: !ended,
     ended,
   }
 }
@@ -325,6 +368,7 @@ export function callsFromEvents(events, options = {}) {
       // quote review-shaped prose that is not a verdict.
       const parsed = parseReviewText(toolResultText(event.data?.message))
       if (parsed.verdict !== undefined) entry.verdict = parsed.verdict
+      if (parsed.partial === true) entry.partial = true
     }
   }
   if (options.turnOpen !== true) {
@@ -361,8 +405,13 @@ export function reviewsFromEvents(events, options = {}) {
     if (event.data?.message?.isError === true) continue
     const parsed = parseReviewText(toolResultText(event.data?.message))
     if (parsed.verdict === undefined) continue
+    // A PARTIAL REVIEW notice means the diff was clipped: the gate stayed shut
+    // (V1.1.1-FIX-05), so the derived trail must not read it as a pass either.
+    const partial = parsed.partial === true
     reviews.push({
-      verdict: parsed.verdict === 'fail' ? 'fail' : 'pass',
+      verdict: partial ? 'fail' : parsed.verdict === 'fail' ? 'fail' : parsed.verdict === 'stale' ? 'stale' : 'pass',
+      ...partial ? { partial: true } : {},
+      ...parsed.verdict === 'stale' ? { stale: true } : {},
       ...parsed.verdict === 'pass_with_notes' ? { notes: true } : {},
       ...typeof event.time === 'number' ? { at: event.time } : {},
       ...parsed.summary.length === 0 ? {} : { summary: oneLine(parsed.summary, 800) },
@@ -562,28 +611,34 @@ export function gateFromEvents(events, options = {}) {
   if (lastMutationAt === undefined && lastReview === undefined) return undefined
   const dirty = lastMutationAt !== undefined
     && (lastReview === undefined || (typeof lastReview.at === 'number' && lastMutationAt > lastReview.at))
-  const blocking = lastReview?.verdict === 'fail'
+  // A stale pass is a pass that no longer covers the disk (V1.1.1-FIX-06): it
+  // locks the gate exactly as a fail does, so a restart cannot read it as clean.
+  const stale = lastReview?.verdict === 'stale'
+  const blocking = lastReview?.verdict === 'fail' || stale
     ? normalizeFindings((lastReview.findings ?? []).filter(finding => finding.severity === 'blocker' || finding.severity === 'major'))
     : []
   // A fail without a blocking finding still locks the gate; say so rather than
   // showing an empty list that looks like a pass.
-  const unresolved = lastReview?.verdict !== 'fail'
+  const unresolved = lastReview?.verdict !== 'fail' && !stale
     ? []
     : blocking.length > 0
       ? blocking
-      : [{ severity: 'major', problem: 'agy reported a failure without naming a finding' }]
+      : [{ severity: 'major', problem: stale
+        ? 'the workspace changed while the review was running, so the pass does not cover that change'
+        : 'agy reported a failure without naming a finding' }]
   let rounds = 0
   for (let index = reviews.length - 1; index >= 0; index -= 1) {
     if (reviews[index].verdict !== 'fail') break
     rounds += 1
   }
   return {
-    state: unresolved.length > 0 ? 'fail' : dirty ? 'dirty' : 'clean',
+    state: stale ? 'stale' : unresolved.length > 0 ? 'fail' : dirty ? 'dirty' : 'clean',
     dirty: dirty ? 1 : 0,
     cwds: [],
     epoch: 0,
     rounds,
     stalled: false,
+    ...stale ? { stale: true } : {},
     reviewing: 0,
     unresolved,
     ...typeof options.maxRounds === 'number' ? { maxRounds: options.maxRounds } : {},

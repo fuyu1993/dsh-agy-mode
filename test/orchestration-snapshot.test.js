@@ -14,6 +14,7 @@ import {
   latestTurnWindow,
   parseReviewText,
   planFromEvents,
+  readSessionEvents,
   resolveDelegation,
   reviewsFromEvents,
   todosFromEvents,
@@ -620,4 +621,77 @@ test('the panel snapshot forwards a bounded repository-policy summary (V1-UX-03)
     defaults: { tiers: {}, delegation: { allow: true, maxChildren: 2, maxDepth: 1 } },
   })
   assert.equal('repoPolicy' in none, false)
+})
+
+test('V1.1.1-FIX-11: a turn longer than the event window keeps steps and calls in the same state', () => {
+  // 851 events in an open turn: the 800-event tail window alone has no
+  // turn/start, which used to make buildSteps say ACTIVE while callsFromEvents
+  // said canceled for the same unanswered call.
+  const events = [{ type: 'turn/start', data: { turn: 9 }, time: 1 }]
+  for (let i = 0; i < 850; i += 1) {
+    events.push({
+      type: 'tool/call',
+      data: {
+        callId: `c${i}`,
+        name: i % 2 === 0 ? 'agy_consult' : 'bash',
+        arguments: JSON.stringify({ prompt: 'p' }),
+      },
+      time: 2 + i,
+    })
+  }
+  const session = { seq: events.length, eventAt: seq => events[seq] }
+  const read = readSessionEvents(session)
+  assert.equal(read[0].type, 'turn/start', 'the bounded lookback includes the newest turn start')
+  assert.equal(read.length, events.length)
+  const window = latestTurnWindow(read)
+  assert.equal(window.turn, 9)
+  assert.equal(window.open, true, 'the turn is still open')
+
+  const snapshot = buildOrchestrationSnapshot({ sessionId: 's-long', events: read, active: true, now: 1 })
+  assert.equal(snapshot.turn, 9)
+  assert.equal(snapshot.turnOpen, true)
+  assert.equal(snapshot.steps.at(-1).state, 'ACTIVE')
+  const agyCalls = snapshot.calls.filter(call => call.derived === true)
+  assert.ok(agyCalls.length > 0)
+  assert.equal(agyCalls.every(call => call.state === 'running'), true, 'calls agree with the steps: still running')
+  assert.equal(snapshot.calls.some(call => call.state === 'canceled'), false)
+})
+
+test('V1.1.1-FIX-11: without any turn start, steps and calls agree that the window is closed', () => {
+  // No turn/start anywhere (e.g. a turn longer than the lookback cap, or a log
+  // with no turn events): both views must pick the same answer.
+  const events = [
+    { type: 'tool/call', data: { callId: 'c1', name: 'agy_consult', arguments: '{}' }, time: 1 },
+    { type: 'tool/call', data: { callId: 'c2', name: 'bash', arguments: '{}' }, time: 2 },
+  ]
+  const window = latestTurnWindow(events)
+  assert.equal(window.open, false)
+  assert.equal(window.ended, true)
+  const snapshot = buildOrchestrationSnapshot({ sessionId: 's-no-turn', events, active: true, now: 1 })
+  assert.equal(snapshot.steps.every(step => step.state === 'CANCELED'), true)
+  assert.equal(snapshot.calls.every(call => call.state === 'canceled'), true)
+})
+
+test('V1.1.1-FIX-11: readSessionEvents tail-truncates the snapshotEvents fallback', () => {
+  const all = Array.from({ length: 100 }, (_, i) => ({
+    type: 'tool/call',
+    data: { callId: `c${i}`, name: 'bash', arguments: '{}' },
+    time: i,
+  }))
+  const session = { snapshotEvents: () => all }
+  const read = readSessionEvents(session, 10)
+  assert.equal(read.length, 10, 'the fallback must honour the limit')
+  assert.equal(read[0], all[90])
+  assert.equal(read.at(-1), all[99])
+})
+
+test('V1.1.1-FIX-11: readSessionEvents widens the snapshot fallback only when a turn start exists', () => {
+  const all = [{ type: 'turn/start', data: { turn: 1 }, time: 0 }]
+  for (let i = 1; i <= 50; i += 1) {
+    all.push({ type: 'tool/call', data: { callId: `c${i}`, name: 'bash', arguments: '{}' }, time: i })
+  }
+  const read = readSessionEvents({ snapshotEvents: () => all }, 10)
+  assert.equal(read[0].type, 'turn/start', 'a long open turn gets its start back from the snapshot')
+  assert.equal(read.length, 51)
+  assert.equal(latestTurnWindow(read).open, true)
 })

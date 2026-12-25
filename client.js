@@ -81,6 +81,30 @@ window.__ModuleLoader__.load({
     ]
 
     /**
+     * The tier payload one scene applies: `model` and `effort` only
+     * (V1.1.1-FIX-09).
+     *
+     * A scene chooses routes; it must never re-enable a tier the user switched
+     * off. The config route merges a tier object field by field, so an omitted
+     * `enabled` keeps whatever the user chose. All three scene entry points
+     * (plugin page, quick dialog, `/agy`) build their write from this helper so
+     * the promise cannot drift between them.
+     */
+    function sceneTierPayload(preset) {
+      const tiers = {}
+      if (preset === null || typeof preset !== 'object') return tiers
+      for (const tier of TIERS) {
+        const route = preset.tiers?.[tier.id]
+        if (route === null || route === undefined || typeof route !== 'object') continue
+        const entry = {}
+        if (typeof route.model === 'string') entry.model = route.model
+        if (typeof route.effort === 'string') entry.effort = route.effort
+        if (Object.keys(entry).length > 0) tiers[tier.id] = entry
+      }
+      return tiers
+    }
+
+    /**
      * The one live channel hub (V1-UX-02), created where its dependencies are
      * in scope and exposed through `internals` so a test can assert channel
      * sharing without driving React.
@@ -230,6 +254,7 @@ window.__ModuleLoader__.load({
       toolPass: '通过',
       toolPassNotes: '通过 · 有备注',
       toolFail: '未通过',
+      toolStale: '已过期',
       toolError: '失败',
       toolFixLabel: '修复建议：',
       toolFindings: '项问题',
@@ -273,6 +298,7 @@ window.__ModuleLoader__.load({
       orchGateClean: '已通过',
       orchGateDirty: '待审核',
       orchGateFail: '未通过',
+      orchGateStale: '已过期',
       orchGateReviewing: '审核中',
       orchGateStalled: '已停下',
       orchGateRounds: '轮',
@@ -305,6 +331,8 @@ window.__ModuleLoader__.load({
       orchReviewPass: '通过',
       orchReviewNotes: '通过 · 有备注',
       orchReviewFail: '未通过',
+      orchReviewStale: '已过期',
+      orchReviewPartial: '部分评审',
       orchFindingNew: '新增',
       orchFindingPersisted: '仍存在',
       orchResolved: '已消除',
@@ -332,6 +360,7 @@ window.__ModuleLoader__.load({
       orchBudgetLive: '在跑',
       orchUsage: '本次任务',
       orchCallsUnit: '次调用',
+      orchCallsNote: '只统计成功完成的 agy 调用，不含失败或中止的调用',
       orchTokens: 'tokens',
       orchSession: '任务',
       orchStepActive: '进行中',
@@ -481,6 +510,7 @@ window.__ModuleLoader__.load({
       toolPass: 'PASS',
       toolPassNotes: 'PASS · notes',
       toolFail: 'FAIL',
+      toolStale: 'STALE',
       toolError: 'failed',
       toolFixLabel: 'fix: ',
       toolFindings: 'finding(s)',
@@ -524,6 +554,7 @@ window.__ModuleLoader__.load({
       orchGateClean: 'passed',
       orchGateDirty: 'needs review',
       orchGateFail: 'failing',
+      orchGateStale: 'stale',
       orchGateReviewing: 'reviewing',
       orchGateStalled: 'stopped',
       orchGateRounds: 'round(s)',
@@ -556,6 +587,8 @@ window.__ModuleLoader__.load({
       orchReviewPass: 'PASS',
       orchReviewNotes: 'PASS · notes',
       orchReviewFail: 'FAIL',
+      orchReviewStale: 'STALE',
+      orchReviewPartial: 'PARTIAL',
       orchFindingNew: 'new',
       orchFindingPersisted: 'still present',
       orchResolved: 'Resolved',
@@ -583,6 +616,7 @@ window.__ModuleLoader__.load({
       orchBudgetLive: 'live',
       orchUsage: 'This task',
       orchCallsUnit: 'call(s)',
+      orchCallsNote: 'counts successful agy calls only; failed or aborted calls are excluded',
       orchTokens: 'tokens',
       orchSession: 'task',
       orchStepActive: 'running',
@@ -882,7 +916,10 @@ window.__ModuleLoader__.load({
         setSaving(true)
         setNote(undefined)
         try {
-          await postConfig({ refreshModels: true })
+          // Through configStore, not a bare POST (V1.1.1-FIX-08): the cached
+          // config the capsule and `/agy` read must see the refreshed catalog.
+          const data = await configStore.save({ refreshModels: true })
+          if (data !== undefined) setRemote(data)
           setNote('ok')
         } catch {
           setNote('err')
@@ -907,20 +944,13 @@ window.__ModuleLoader__.load({
         setSaving(true)
         setNote(undefined)
         try {
-          const tiers = {}
-          for (const tier of TIERS) {
-            const route = preset.tiers?.[tier.id]
-            if (route === undefined) continue
-            const entry = {}
-            if (typeof route.model === 'string') entry.model = route.model
-            if (typeof route.effort === 'string') entry.effort = route.effort
-            if (Object.keys(entry).length > 0) tiers[tier.id] = entry
-          }
+          const tiers = sceneTierPayload(preset)
           if (Object.keys(tiers).length === 0) return
-          await postConfig({ scope: 'global', tiers })
-          // One read back: the page's own snapshot comes from the form, and the
-          // scene also changes what `/agy` and the panel show.
-          setRemote(await fetchConfig())
+          // Through configStore, not a bare POST (V1.1.1-FIX-08): a scene must
+          // also invalidate the per-session cache the capsule and `/agy` read,
+          // or they keep showing the old models until the next reload.
+          const data = await configStore.save({ scope: 'global', tiers })
+          if (data !== undefined) setRemote(data)
           setNote('ok')
         } catch {
           setNote('err')
@@ -1168,13 +1198,14 @@ window.__ModuleLoader__.load({
     }
 
     /** Fetch live configuration + session preset status. */
-    async function fetchConfig(sessionId) {
+    async function fetchConfig(sessionId, options = {}) {
       const suffix = typeof sessionId === 'string' && sessionId.length > 0
         ? `?sessionId=${encodeURIComponent(sessionId)}`
         : ''
       const response = await fetch(`${ROUTE}/config${suffix}`, {
         credentials: 'same-origin',
         headers: { accept: 'application/json' },
+        ...options?.signal === undefined ? {} : { signal: options.signal },
       })
       if (!response.ok) throw new Error(`HTTP ${response.status}`)
       return response.json()
@@ -1398,6 +1429,7 @@ window.__ModuleLoader__.load({
 .agy-tool-verdict-pass{color:var(--dsw-alias-state-success-primary,light-dark(#1a7f4b,#5ac489));background:var(--dsw-alias-state-success-surface,light-dark(#e8f6ee,#12281d))}
 .agy-tool-verdict-notes{color:var(--dsw-alias-state-warning-primary,light-dark(#b45309,#d9a441));background:light-dark(#fef3c7,#2b2110)}
 .agy-tool-verdict-fail{color:var(--dsw-alias-state-danger-primary,light-dark(#b3261e,#e0736b));background:light-dark(#fdecea,#2c1517)}
+.agy-tool-verdict-stale{color:var(--dsw-alias-state-warning-primary,light-dark(#b45309,#d9a441));background:light-dark(#fef3c7,#2b2110)}
 .agy-tool-title{font-family:var(--dsw-alias-font-family-mono,ui-monospace,monospace);font-weight:600;flex:none}
 .agy-tool-meta{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dsw-alias-label-secondary,light-dark(#5c6270,#a8aebc))}
 .agy-tool-timer{flex:none;font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-tertiary,light-dark(#7b8291,#8f96a5))}
@@ -1448,6 +1480,7 @@ window.__ModuleLoader__.load({
 .agy-orch-src[data-src="session"]{color:var(--dsw-alias-brand-primary,#247bbf)}
 .agy-orch-gate{display:flex;flex-direction:column;gap:6px;padding:8px 10px;border:1px solid var(--dsw-alias-border-secondary,light-dark(#e3e6ec,#2c313c));border-radius:8px;background:var(--dsw-alias-bg-layer-2,light-dark(#f7f8fa,#1a1e26))}
 .agy-orch-gate[data-state="fail"]{border-color:var(--dsw-alias-state-danger-primary,light-dark(#b3261e,#e0736b))}
+.agy-orch-gate[data-state="stale"]{border-color:var(--dsw-alias-state-warning-primary,light-dark(#b45309,#d9a441))}
 .agy-orch-gate[data-state="reviewing"]{border-color:var(--dsw-alias-brand-primary,#247bbf)}
 .agy-orch-gate[data-state="stalled"]{border-color:var(--dsw-alias-state-warning-primary,light-dark(#b45309,#d9a441))}
 .agy-orch-gate[data-state="accepted"]{border-color:var(--dsw-alias-state-success-primary,light-dark(#1a7f4b,#5ac489))}
@@ -1467,6 +1500,7 @@ window.__ModuleLoader__.load({
 .agy-orch-gate-state{font-weight:600;font-size:12px}
 .agy-orch-gate[data-state="clean"] .agy-orch-gate-state{color:var(--dsw-alias-state-success-primary,light-dark(#1a7f4b,#5ac489))}
 .agy-orch-gate[data-state="fail"] .agy-orch-gate-state{color:var(--dsw-alias-state-danger-primary,light-dark(#b3261e,#e0736b))}
+.agy-orch-gate[data-state="stale"] .agy-orch-gate-state{color:var(--dsw-alias-state-warning-primary,light-dark(#b45309,#d9a441))}
 .agy-orch-gate[data-state="dirty"] .agy-orch-gate-state,.agy-orch-gate[data-state="stalled"] .agy-orch-gate-state{color:var(--dsw-alias-state-warning-primary,light-dark(#b45309,#d9a441))}
 .agy-orch-repo-policy{display:flex;flex-direction:column;gap:2px;padding:4px 6px;border-radius:6px;background:var(--dsw-alias-bg-layer-1,light-dark(#f1f3f6,#14171d))}
 .agy-orch-repo-policy-text{font-size:11px;color:var(--dsw-alias-label-secondary,light-dark(#4b5563,#b6bdc9))}
@@ -1488,11 +1522,13 @@ window.__ModuleLoader__.load({
 .agy-orch-verdict[data-verdict="pass"]{color:var(--dsw-alias-state-success-primary,light-dark(#1a7f4b,#5ac489));background:light-dark(#e8f6ee,#12281d)}
 .agy-orch-verdict[data-verdict="notes"]{color:var(--dsw-alias-state-warning-primary,light-dark(#b45309,#d9a441));background:light-dark(#fef3c7,#2b2110)}
 .agy-orch-verdict[data-verdict="fail"]{color:var(--dsw-alias-state-danger-primary,light-dark(#b3261e,#e0736b));background:light-dark(#fdecea,#2c1517)}
+.agy-orch-verdict[data-verdict="stale"],.agy-orch-verdict[data-verdict="partial"]{color:var(--dsw-alias-state-warning-primary,light-dark(#b45309,#d9a441));background:light-dark(#fef3c7,#2b2110)}
 .agy-orch-summary{font-size:11px;line-height:16px;color:var(--dsw-alias-label-secondary,light-dark(#5c6270,#a8aebc))}
 .agy-orch-trail{display:flex;gap:4px;flex-wrap:wrap}
 .agy-orch-trail-chip{padding:0 6px;border-radius:5px;border:1px solid var(--dsw-alias-border-primary,light-dark(#d7dbe3,#353b48));background:transparent;color:inherit;font:inherit;font-size:10px;cursor:pointer}
 .agy-orch-trail-chip[data-active="true"]{border-color:var(--dsw-alias-brand-primary,#247bbf);color:var(--dsw-alias-brand-primary,#247bbf)}
 .agy-orch-trail-chip[data-verdict="fail"]{border-color:light-dark(#e7b4ae,#6b3330)}
+.agy-orch-trail-chip[data-verdict="stale"],.agy-orch-trail-chip[data-verdict="partial"]{border-color:light-dark(#e2c58d,#6b5a30)}
 .agy-orch-plan{display:flex;flex-direction:column;gap:6px}
 .agy-orch-plan-trail{display:flex;gap:4px;flex-wrap:wrap}
 .agy-orch-evolution{flex:none;align-self:flex-start;padding:0 4px;border-radius:4px;font-size:9px;border:1px solid var(--dsw-alias-border-primary,light-dark(#d7dbe3,#353b48));color:var(--dsw-alias-label-secondary,light-dark(#5c6270,#a8aebc))}
@@ -1732,15 +1768,21 @@ window.__ModuleLoader__.load({
       const settings = options === undefined || options === null ? {} : options
       const lines = String(rawText ?? '').split(/\r?\n/)
       const headIndex = lines.findIndex(function (line) {
-        return /^agy review:\s*(?:PASS|FAIL)\b/i.test(line)
+        return /^agy review:\s*(?:PASS|FAIL|STALE)\b/i.test(line)
       })
       const head = lines[headIndex === -1 ? 0 : headIndex] ?? ''
       let verdict
       if (/^agy review:\s*PASS with notes/i.test(head)) verdict = 'pass_with_notes'
       else if (/^agy review:\s*PASS\b/i.test(head)) verdict = 'pass'
       else if (/^agy review:\s*FAIL\b/i.test(head)) verdict = 'fail'
+      else if (/^agy review:\s*STALE\b/i.test(head)) verdict = 'stale'
       const roundMatch = /\(round (\d+)\)/.exec(head)
       const round = roundMatch === null ? undefined : Number(roundMatch[1])
+      // V1.1.1-FIX-05: a clipped review prints the PASS/FAIL header agy returned and
+      // then the plugin's own PARTIAL REVIEW notice. The marker must survive the
+      // text round-trip, or the card badge and the event-log fallback would read the
+      // unsigned result as an ordinary pass.
+      const partial = lines.some(function (line) { return /^PARTIAL REVIEW\b/.test(line) })
 
       const findings = []
       const summaryLines = []
@@ -1766,6 +1808,9 @@ window.__ModuleLoader__.load({
           continue
         }
         if (/^Fix every blocker and major/i.test(line)) continue
+        if (/^PARTIAL REVIEW\b/i.test(line)) continue
+        if (/^The quality gate stays closed\b/i.test(line)) continue
+        if (/^Call agy_review again on the current state\./i.test(line)) continue
         // A soft-budget warning is appended below the verdict, not part of the
         // review prose: folding it into the summary would show it as agy's words.
         if (/^⚠\s*agy budget warning:/i.test(line)) continue
@@ -1794,6 +1839,7 @@ window.__ModuleLoader__.load({
       if (verdict !== undefined) parsed.verdict = verdict
       if (foot.length > 0) parsed.foot = foot
       if (round !== undefined) parsed.round = round
+      if (partial) parsed.partial = true
       return parsed
     }
     /* @shared-generated:end */
@@ -1808,9 +1854,11 @@ window.__ModuleLoader__.load({
      */
     function parseReviewText(rawText) {
       const parsed = parseReviewTextCore(rawText, { extractLocation: false })
-      const verdictKind = parsed.verdict === 'pass'
-        ? 'pass'
-        : parsed.verdict === 'pass_with_notes' ? 'notes' : parsed.verdict === 'fail' ? 'fail' : 'unknown'
+      const verdictKind = parsed.partial === true
+        ? 'partial'
+        : parsed.verdict === 'pass'
+          ? 'pass'
+          : parsed.verdict === 'pass_with_notes' ? 'notes' : parsed.verdict === 'fail' ? 'fail' : parsed.verdict === 'stale' ? 'stale' : 'unknown'
       return {
         verdictKind,
         head: parsed.head,
@@ -2049,11 +2097,32 @@ window.__ModuleLoader__.load({
 
     /** Shared client store for agy config, session preset state, and modal hosts. */
     function createConfigStore(ctx) {
+      /** Upper bound of cached session configs (V1.1.1-FIX-08). */
+      const MAX_CONFIG_CACHE = 200
       const cache = new Map()
       const inflight = new Map()
+      /** Abort handles for loads in flight, one per key. */
+      const loadControllers = new Map()
       /** Monotonic per-key load sequence: a stale response must not overwrite a newer one. */
       const loadSeq = new Map()
       const listeners = new Set()
+
+      /**
+       * Write one cache entry and enforce the LRU bound.
+       *
+       * A long-lived page can load a config for every session it ever shows;
+       * the cache used to grow without limit. The entry just written (the
+       * session being viewed) is never the one evicted.
+       */
+      const remember = (key, data) => {
+        if (cache.has(key)) cache.delete(key)
+        cache.set(key, data)
+        while (cache.size > MAX_CONFIG_CACHE) {
+          const oldest = cache.keys().next().value
+          if (oldest === undefined || oldest === key) break
+          cache.delete(oldest)
+        }
+      }
       let dialogState = { open: false, sessionId: undefined, hostId: undefined }
       /** Host ids currently mounted, so the dialog can be handed to one that is. */
       const mountedHosts = new Set()
@@ -2074,15 +2143,26 @@ window.__ModuleLoader__.load({
         const key = keyOf(sessionId)
         if (!force && cache.has(key)) return cache.get(key)
         if (!force && inflight.has(key)) return inflight.get(key)
+        // A forced reload supersedes whatever is in flight for this key: abort
+        // the old request so its late answer cannot compete with the new one
+        // (V1.1.1-FIX-08). The sequence guard below is the second line of defence
+        // for hosts whose fetch ignores `signal`.
+        try { loadControllers.get(key)?.abort?.() } catch {}
+        const controller = typeof AbortController === 'function' ? new AbortController() : undefined
+        if (controller !== undefined) loadControllers.set(key, controller)
         const seq = (loadSeq.get(key) ?? 0) + 1
         loadSeq.set(key, seq)
-        const pending = fetchConfig(sessionId).then((data) => {
+        const pending = fetchConfig(sessionId, controller === undefined ? undefined : { signal: controller.signal }).then((data) => {
           if (loadSeq.get(key) !== seq) return cache.get(key)
-          cache.set(key, data)
+          remember(key, data)
           notify()
           return data
         }).catch(() => cache.get(key)).finally(() => {
-          if (loadSeq.get(key) === seq) inflight.delete(key)
+          // Only the request that still owns the slot may clear it. A newer
+          // forced load has already replaced `inflight` (and its own `.finally`
+          // will do the cleaning); deleting by sequence number could orphan it.
+          if (inflight.get(key) === pending) inflight.delete(key)
+          if (controller !== undefined && loadControllers.get(key) === controller) loadControllers.delete(key)
         })
         inflight.set(key, pending)
         return pending
@@ -2091,8 +2171,8 @@ window.__ModuleLoader__.load({
       const save = async (payload) => {
         const data = await postConfig(payload)
         const key = keyOf(payload?.sessionId)
-        cache.set(key, data)
-        if (payload?.scope === 'global' || payload?.alsoSaveDefault === true) {
+        remember(key, data)
+        if (payload?.scope === 'global' || payload?.alsoSaveDefault === true || payload?.refreshModels === true) {
           // A global write changes every other session's effective routes, and
           // patching just `defaults` in place would leave their `effective` tiers
           // stale. Dropping the entry makes the next read refetch the truth.
@@ -2132,8 +2212,20 @@ window.__ModuleLoader__.load({
           return () => listeners.delete(fn)
         },
         getVersion: () => version,
-        peek: (sessionId) => cache.get(keyOf(sessionId)),
+        peek: (sessionId) => {
+          const key = keyOf(sessionId)
+          const value = cache.get(key)
+          if (value !== undefined) {
+            // Touch: reading a session makes it the most recent entry, so the
+            // bound evicts the least recently *viewed* config.
+            cache.delete(key)
+            cache.set(key, value)
+          }
+          return value
+        },
         isActive: (sessionId) => cache.get(keyOf(sessionId))?.active === true,
+        /** Number of cached session configs; exposed so the bound is testable. */
+        cacheSize: () => cache.size,
         load,
         save,
         /** Refetch every cached session after a global default changes. */
@@ -2256,7 +2348,7 @@ window.__ModuleLoader__.load({
       internals: {
         pickDialogHost, clampReviewIndex, toggleOnKey, isSessionMissing404, formatCount, fillTemplate,
         severityLabel, scopeLabel, formatTokenBits, formatReviewCycleLabel, formatActivity,
-        findingClipboardText, parseReviewText, repoPolicyLine, presetLabel, SCENE_PRESETS,
+        findingClipboardText, parseReviewText, repoPolicyLine, presetLabel, SCENE_PRESETS, sceneTierPayload,
         hostPresetLabel, hostModeLabel, snapshotHasHistory, activeSourceLabel,
         createConfigStore,
         // A getter, not a snapshot: the hub is created later in `apply`'s setup
@@ -2464,14 +2556,17 @@ window.__ModuleLoader__.load({
           const hasOverride = isSessionScope && (state.session?.hasRoutes || state.session?.hasBudget)
           const presets = Array.isArray(state.presets) ? state.presets : []
           const applyPreset = (preset) => {
+            // Models and efforts only (V1.1.1-FIX-09): a scene must not switch a
+            // tier the user turned off back on. The draft keeps its enabled
+            // flags, and `onSave` sends them as the user left them.
+            const tiers = sceneTierPayload(preset)
             setDraft(prev => {
               const next = { ...prev }
               for (const tier of TIERS) {
-                const route = preset?.tiers?.[tier.id]
+                const route = tiers[tier.id]
                 if (route === undefined) continue
                 if (typeof route.model === 'string') next[`${tier.id}Model`] = route.model
                 if (typeof route.effort === 'string') next[`${tier.id}Effort`] = route.effort
-                next[`${tier.id}Enabled`] = true
               }
               return next
             })
@@ -2898,6 +2993,11 @@ window.__ModuleLoader__.load({
               verdictBadge = h('span', { className: 'agy-tool-verdict agy-tool-verdict-notes' }, t('toolPassNotes'))
             } else if (parsedReview.verdictKind === 'fail') {
               verdictBadge = h('span', { className: 'agy-tool-verdict agy-tool-verdict-fail' }, t('toolFail'))
+            } else if (parsedReview.verdictKind === 'stale') {
+              verdictBadge = h('span', { className: 'agy-tool-verdict agy-tool-verdict-stale' }, t('toolStale'))
+            } else if (parsedReview.verdictKind === 'partial') {
+              // A clipped review is never a green PASS (V1.1.1-FIX-05).
+              verdictBadge = h('span', { className: 'agy-tool-verdict agy-tool-verdict-stale' }, t('orchReviewPartial'))
             }
           }
 
@@ -2978,13 +3078,22 @@ window.__ModuleLoader__.load({
           if (state === 'stalled') return t('orchGateStalled')
           if (state === 'accepted') return t('orchGateAccepted')
           if (state === 'fail') return t('orchGateFail')
+          if (state === 'stale') return t('orchGateStale')
           return t('orchGateDirty')
         }
 
         /** The chip one review's verdict is shown with. */
         function verdictChip(review) {
+          // V1.1.1-FIX-06: an expired pass reads as stale in the trail, and a
+          // clipped review (V1.1.1-FIX-05) never looks like a clean pass.
+          if (review?.verdict === 'stale') {
+            return h('span', { className: 'agy-orch-verdict', 'data-verdict': 'stale' }, t('orchReviewStale'))
+          }
           if (review?.verdict === 'fail') {
             return h('span', { className: 'agy-orch-verdict', 'data-verdict': 'fail' }, t('orchReviewFail'))
+          }
+          if (review?.partial === true) {
+            return h('span', { className: 'agy-orch-verdict', 'data-verdict': 'partial' }, t('orchReviewPartial'))
           }
           if (review?.notes === true) {
             return h('span', { className: 'agy-orch-verdict', 'data-verdict': 'notes' }, t('orchReviewNotes'))
@@ -3223,7 +3332,7 @@ window.__ModuleLoader__.load({
                   type: 'button',
                   className: 'agy-orch-trail-chip',
                   'data-active': trailIndex === index,
-                  'data-verdict': entry?.verdict === 'fail' ? 'fail' : (entry?.notes === true ? 'notes' : 'pass'),
+                  'data-verdict': entry?.verdict === 'stale' ? 'stale' : entry?.verdict === 'fail' ? 'fail' : entry?.partial === true ? 'partial' : (entry?.notes === true ? 'notes' : 'pass'),
                   title: [formatReviewCycleLabel(entry, key => t(key)), entry?.summary]
                     .filter(Boolean).join(' '),
                   onClick: () => onSelect(trailIndex),
@@ -3585,7 +3694,7 @@ window.__ModuleLoader__.load({
             h('div', { className: 'agy-orch-foot', key: 'foot' }, [
               usageBits.length === 0
                 ? null
-                : h('div', { key: 'usage' }, `${t('orchUsage')}: ${usageBits.join(' · ')}`),
+                : h('div', { key: 'usage', title: t('orchCallsNote') }, `${t('orchUsage')}: ${usageBits.join(' · ')}`),
               snapshot?.costGuard?.exceeded === true
                 ? h('div', { className: 'agy-orch-control-error', key: 'cost-guard' },
                     `${t('costGuardWarn')}: ${[
@@ -3688,7 +3797,16 @@ window.__ModuleLoader__.load({
               if (!current()) return
               if (response.status === 304) {
                 // Nothing changed: keep the snapshot on screen and reschedule on
-                // the cadence its last answer earned.
+                // the cadence its last answer earned. Unless the surface has no
+                // snapshot to show (an error state that cleared it): then a
+                // silent 304 would leave the UI stuck unavailable forever, so
+                // drop the conditional and ask for the full payload now
+                // (V1.1.1-FIX-08).
+                if (channel.data?.unavailable === true || channel.data?.snapshot === null || channel.data?.snapshot === undefined) {
+                  channel.revision = undefined
+                  schedule(channel, 0)
+                  return
+                }
                 schedule(channel, channel.lastLive ? ORCH_POLL_LIVE_MS : ORCH_POLL_IDLE_MS)
                 return
               }
@@ -3722,6 +3840,11 @@ window.__ModuleLoader__.load({
               // Aborted because the window hid (or the channel tore down): not
               // an error — becoming visible again reloads.
               if (error?.name === 'AbortError') return
+              // V1.1.1-FIX-08: an error clears the snapshot, so the revision
+              // that described it must go too. Keeping it made the next poll a
+              // conditional request the server answered with 304 — and a 304
+              // has no body, so the panel stayed unavailable for good.
+              channel.revision = undefined
               channel.data = { loaded: true, forSession: sessionId, snapshot: null, unavailable: true }
               notify(channel)
               schedule(channel, ORCH_POLL_ERROR_MS)
@@ -4365,13 +4488,13 @@ window.__ModuleLoader__.load({
                   const preset = (Array.isArray(st?.presets) ? st.presets : [])
                     .find(candidate => `preset:${candidate.id}` === option.id)
                   if (preset !== undefined) {
-                    const tiers = {}
-                    for (const tier of TIERS) {
-                      const route = preset.tiers?.[tier.id]
-                      if (route === undefined) continue
-                      tiers[tier.id] = { model: route.model ?? '', effort: route.effort ?? '', enabled: true }
+                    // Same payload helper as the dialog and plugin page
+                    // (V1.1.1-FIX-09): no `enabled: true`, so a scene never
+                    // re-opens a tier the user switched off.
+                    const tiers = sceneTierPayload(preset)
+                    if (Object.keys(tiers).length > 0) {
+                      await configStore.save({ sessionId: sid, scope: scopeKind, tiers })
                     }
-                    await configStore.save({ sessionId: sid, scope: scopeKind, tiers })
                   }
                   return
                 }

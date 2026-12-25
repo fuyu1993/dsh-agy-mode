@@ -625,3 +625,57 @@ test('GET resolves a child session activation from the task root preset (ARCH-03
     assert.equal(child.activeSource, 'preset-default')
   }, { ctx, configBridge: bridge })
 })
+
+test('V1.1.1-FIX-09: a scene write without an enabled flag preserves the switched-off tier in both scopes', async () => {
+  const config = {
+    planModel: 'gemini-4-hydrogen',
+    planEffort: 'high',
+    consultModel: 'gemini-3.8-flash',
+    consultEffort: 'low',
+    reviewModel: 'gemini-4-hydrogen',
+    reviewEffort: 'high',
+    reviewEnabled: false,
+    defaultAllowSubagents: true,
+    defaultMaxChildren: 2,
+    defaultMaxDepth: 1,
+    skipStartupQuestions: true,
+    interruptOnUserMessage: true,
+  }
+  const runtimeState = createRuntimeState()
+  const sessions = makeSessions()
+  const ctx = { get: name => (name === 'sessions' ? sessions : undefined) }
+  const configBridge = makeBridge(config, runtimeState)
+  const scene = {
+    plan: { model: 'gemini-4-hydrogen', effort: 'xhigh' },
+    consult: { model: 'gemini-4-hydrogen', effort: 'medium' },
+    review: { model: 'gemini-4-hydrogen', effort: 'xhigh' },
+  }
+
+  await withServer(async ({ base }) => {
+    const post = async (body) => {
+      const res = await fetch(`${base}/config`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      })
+      assert.equal(res.status, 200)
+      return res.json()
+    }
+
+    // A global scene: review was switched off and stays off, the models change.
+    const globalScene = await post({ scope: 'global', tiers: scene })
+    assert.equal(config.reviewEnabled, false, 'the global review switch must stay off')
+    assert.equal(globalScene.effective.tiers.review.enabled, false)
+    assert.equal(globalScene.effective.tiers.review.model, 'gemini-4-hydrogen')
+    assert.equal(globalScene.effective.tiers.review.effort, 'xhigh')
+
+    // A session-scoped scene: same contract on the per-session override.
+    await post({ sessionId: 'sess-active', scope: 'session', tiers: { plan: { enabled: false } } })
+    const sessionScene = await post({ sessionId: 'sess-active', scope: 'session', tiers: scene })
+    assert.equal(sessionScene.effective.tiers.review.enabled, false, 'the session review switch must stay off')
+    assert.equal(sessionScene.effective.tiers.plan.enabled, false, 'the session plan switch must stay off')
+    assert.equal(sessionScene.effective.tiers.review.model, 'gemini-4-hydrogen')
+    // The scene does not leak the disabled flag into the global row either.
+    assert.equal(config.planEnabled, undefined)
+  }, { ctx, configBridge })
+})

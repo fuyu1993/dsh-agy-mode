@@ -45,7 +45,7 @@ export const NON_GIT_MAX_FILES = 200
 const NON_GIT_MAX_DEPTH = 6
 
 /** Files deprioritized when a large diff must be clipped to fit budget. */
-const LOW_PRIORITY_DIFF_RE = /(?:^|\/)(?:package-lock\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?|Cargo\.lock|poetry\.lock|Gemfile\.lock|composer\.lock|go\.sum)$|\.(?:min\.js|min\.css|map|snap)$/i
+export const LOW_PRIORITY_DIFF_RE = /(?:^|\/)(?:package-lock\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?|Cargo\.lock|poetry\.lock|Gemfile\.lock|composer\.lock|go\.sum)$|\.(?:min\.js|min\.css|map|snap)$/i
 
 /**
  * Untracked paths never worth spending review budget on. These are editor and

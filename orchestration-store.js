@@ -134,12 +134,30 @@ export function serializeGate(gate) {
   if (gate === null || typeof gate !== 'object') return undefined
   const dirtyCwds = []
   const entries = gate.dirtyCwds instanceof Map ? gate.dirtyCwds : []
+  const dirtyKeys = new Set()
   for (const [cwd, entry] of entries) {
     if (dirtyCwds.length >= MAX_PERSISTED_DIRTY_CWDS) break
+    dirtyKeys.add(cwd)
     dirtyCwds.push([cwd, {
       epoch: typeof entry?.epoch === 'number' && Number.isFinite(entry.epoch) ? entry.epoch : 0,
       ...typeof entry?.reason === 'string' && entry.reason.length > 0 ? { reason: oneLine(entry.reason, 32) } : {},
     }])
+  }
+  // V1.1.1-FIX-06: the per-directory gate state is what a restart must restore
+  // (unresolved findings, round count, cycle, epoch, stall and stale flags).
+  // Only meaningful states are written, so the document stays small.
+  const dirs = []
+  if (gate.dirs instanceof Map) {
+    for (const [key, state] of gate.dirs) {
+      if (dirs.length >= MAX_PERSISTED_DIRTY_CWDS) break
+      if (typeof key !== 'string' || key.length === 0) continue
+      const normalized = normalizeDirState(state)
+      if (normalized === undefined) continue
+      const meaningful = normalized.unresolved !== undefined || normalized.findings !== undefined
+        || normalized.rounds > 0 || normalized.stale || dirtyKeys.has(key)
+      if (!meaningful) continue
+      dirs.push([key, normalized])
+    }
   }
   const unresolved = normalizeFindings(gate.unresolved)
   const findings = normalizeFindings(gate.findings)
@@ -157,6 +175,8 @@ export function serializeGate(gate) {
     dirtyCwds,
     ...unresolved.length === 0 ? {} : { unresolved },
     ...findings.length === 0 ? {} : { findings },
+    ...dirs.length > 0 ? { dirs } : {},
+    ...gate.stale === true ? { stale: true } : {},
     ...accepted === undefined ? {} : { accepted },
   }
 }
@@ -170,6 +190,60 @@ export function serializeGate(gate) {
  * shows the gate that outlived the restart instead of inventing a clean one.
  * @param raw - the document's gate entry.
  */
+/** The bucket legacy task-level gate state migrates into when no dirty directory names one. */
+const LEGACY_GATE_DIR = '(task)'
+
+/**
+ * Normalize one persisted per-directory gate state (V1.1.1-FIX-06).
+ * @param raw - one `dirs` entry value.
+ */
+function normalizeDirState(raw) {
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return undefined
+  const unresolved = normalizeFindings(raw.unresolved)
+  const findings = normalizeFindings(raw.findings)
+  return {
+    epoch: typeof raw.epoch === 'number' && Number.isFinite(raw.epoch) ? raw.epoch : 0,
+    unresolved: unresolved.length === 0 ? undefined : unresolved,
+    findings: findings.length === 0 ? undefined : findings,
+    rounds: typeof raw.rounds === 'number' && Number.isFinite(raw.rounds) ? Math.max(0, Math.trunc(raw.rounds)) : 0,
+    cycle: typeof raw.cycle === 'number' && Number.isFinite(raw.cycle) && raw.cycle >= 1 ? Math.trunc(raw.cycle) : 1,
+    stale: raw.stale === true,
+  }
+}
+
+/**
+ * Fold per-directory gate states into the task-level view the panel reads.
+ *
+ * A task is only cleared globally once every dirty directory has passed, so the
+ * aggregate keeps every directory's unresolved findings, the worst round count
+ * and cycle, and reports stalled/stale when any directory is.
+ * @param dirs - Map<directoryKey, DirState>.
+ */
+export function aggregateGateDirs(dirs) {
+  const unresolved = []
+  const findings = []
+  let rounds = 0
+  let cycle = 1
+  let stale = false
+  if (dirs instanceof Map) {
+    for (const state of dirs.values()) {
+      if (state === null || typeof state !== 'object') continue
+      if (Array.isArray(state.unresolved)) unresolved.push(...state.unresolved)
+      if (Array.isArray(state.findings)) findings.push(...state.findings)
+      if (typeof state.rounds === 'number' && state.rounds > rounds) rounds = state.rounds
+      if (typeof state.cycle === 'number' && state.cycle > cycle) cycle = state.cycle
+      if (state.stale === true) stale = true
+    }
+  }
+  return {
+    unresolved: unresolved.length === 0 ? undefined : unresolved,
+    findings: findings.length === 0 ? undefined : findings,
+    rounds,
+    cycle,
+    stale,
+  }
+}
+
 export function reviveGate(raw) {
   if (raw === null || typeof raw !== 'object') return undefined
   const dirtyCwds = new Map()
@@ -183,23 +257,56 @@ export function reviveGate(raw) {
       })
     }
   }
-  const unresolved = normalizeFindings(raw.unresolved)
-  const findings = normalizeFindings(raw.findings)
+  // V1.1.1-FIX-06: per-directory state. Documents written before this format
+  // carry only task-level fields; migrate them into one bucket so a restart
+  // keeps the open gate instead of silently reopening it.
+  const dirs = new Map()
+  if (Array.isArray(raw.dirs)) {
+    for (const entry of raw.dirs) {
+      if (!Array.isArray(entry) || entry.length !== 2) continue
+      if (typeof entry[0] !== 'string' || entry[0].length === 0) continue
+      const state = normalizeDirState(entry[1])
+      if (state !== undefined) dirs.set(entry[0], state)
+    }
+  }
+  const legacyUnresolved = normalizeFindings(raw.unresolved)
+  const legacyFindings = normalizeFindings(raw.findings)
+  const legacyRounds = typeof raw.rounds === 'number' && Number.isFinite(raw.rounds) ? Math.max(0, Math.trunc(raw.rounds)) : 0
+  const legacyCycle = typeof raw.cycle === 'number' && Number.isFinite(raw.cycle) && raw.cycle >= 1 ? Math.trunc(raw.cycle) : 1
+  const legacyStalled = raw.stalled === true
+  const legacyStale = raw.stale === true
+  if (dirs.size === 0 && (legacyUnresolved.length > 0 || legacyFindings.length > 0 || legacyRounds > 0 || legacyStale)) {
+    const firstDirty = dirtyCwds.keys().next().value
+    const key = typeof firstDirty === 'string' ? firstDirty : LEGACY_GATE_DIR
+    dirs.set(key, {
+      epoch: dirtyCwds.get(key)?.epoch ?? 0,
+      unresolved: legacyUnresolved.length === 0 ? undefined : legacyUnresolved,
+      findings: legacyFindings.length === 0 ? undefined : legacyFindings,
+      rounds: legacyRounds,
+      cycle: legacyCycle,
+      stale: legacyStale,
+    })
+  }
+  const aggregate = aggregateGateDirs(dirs)
   return {
     dirtyCwds,
+    dirs,
     epoch: typeof raw.epoch === 'number' && Number.isFinite(raw.epoch) ? raw.epoch : 0,
-    unresolved: unresolved.length === 0 ? undefined : unresolved,
-    rounds: typeof raw.rounds === 'number' && Number.isFinite(raw.rounds) ? Math.max(0, Math.trunc(raw.rounds)) : 0,
-    cycle: typeof raw.cycle === 'number' && Number.isFinite(raw.cycle) && raw.cycle >= 1 ? Math.trunc(raw.cycle) : 1,
+    unresolved: aggregate.unresolved,
+    rounds: aggregate.rounds,
+    cycle: aggregate.cycle,
     nudgedTurn: undefined,
-    stalled: raw.stalled === true,
+    // `stalled` is a task-level flag: the round cap stopped the loop, and a
+    // change in any directory re-arms it.
+    stalled: legacyStalled,
+    stale: aggregate.stale,
     accepted: raw.accepted !== null && typeof raw.accepted === 'object'
       ? {
           at: typeof raw.accepted.at === 'number' && Number.isFinite(raw.accepted.at) ? raw.accepted.at : 0,
           reason: typeof raw.accepted.reason === 'string' ? raw.accepted.reason.slice(0, MAX_ACCEPT_REASON_CHARS) : '',
         }
       : undefined,
-    findings: findings.length === 0 ? undefined : findings,
+    findings: aggregate.findings,
     reviews: 0,
   }
 }
@@ -289,10 +396,15 @@ export function normalizeRepoPolicy(raw) {
 export function snapshotGate(gate, options = {}) {
   if (gate === null || typeof gate !== 'object') return undefined
   const dirtyCwds = gate.dirtyCwds instanceof Map ? [...gate.dirtyCwds.keys()] : []
-  const unresolved = normalizeFindings(gate.unresolved)
+  // A live runtime gate carries per-directory states; fold them here so the
+  // panel never reads a half-updated aggregate (V1.1.1-FIX-06). A legacy or
+  // hand-built gate without `dirs` keeps its task-level fields.
+  const live = gate.dirs instanceof Map ? aggregateGateDirs(gate.dirs) : undefined
+  const unresolved = normalizeFindings(live === undefined ? gate.unresolved : live.unresolved)
   const reviewing = typeof gate.reviews === 'number' && gate.reviews > 0
-  const rounds = typeof gate.rounds === 'number' ? gate.rounds : 0
+  const rounds = live === undefined ? (typeof gate.rounds === 'number' ? gate.rounds : 0) : live.rounds
   const stalled = gate.stalled === true
+  const stale = live === undefined ? gate.stale === true : live.stale
   // Acceptance only reads as "放行" while nothing else is outstanding: a new
   // change clears it in the runtime, and this guard keeps a stale record from
   // claiming a clean pass it was never given.
@@ -307,13 +419,15 @@ export function snapshotGate(gate, options = {}) {
     ? 'stalled'
     : reviewing
       ? 'reviewing'
-      : unresolved.length > 0
-        ? 'fail'
-        : accepted !== undefined
-          ? 'accepted'
-          : dirtyCwds.length > 0
-            ? 'dirty'
-            : 'clean'
+      : stale
+        ? 'stale'
+        : unresolved.length > 0
+          ? 'fail'
+          : accepted !== undefined
+            ? 'accepted'
+            : dirtyCwds.length > 0
+              ? 'dirty'
+              : 'clean'
   return {
     state,
     dirty: dirtyCwds.length,
@@ -321,6 +435,7 @@ export function snapshotGate(gate, options = {}) {
     epoch: typeof gate.epoch === 'number' ? gate.epoch : 0,
     rounds,
     stalled,
+    ...stale ? { stale: true } : {},
     reviewing: typeof gate.reviews === 'number' ? gate.reviews : 0,
     unresolved,
     ...accepted === undefined ? {} : { accepted },
@@ -563,7 +678,11 @@ export function createOrchestrationStore(options = {}) {
      */
     recordReview(rootId, review = {}) {
       const entry = {
-        verdict: review.verdict === 'pass' ? 'pass' : 'fail',
+        // `stale` is a pass whose directory changed while agy was still running
+        // (V1.1.1-FIX-06): history and gate both name it instead of counting it
+        // as an ordinary pass.
+        verdict: review.verdict === 'pass' ? 'pass' : review.verdict === 'stale' ? 'stale' : 'fail',
+        ...review.stale === true || review.verdict === 'stale' ? { stale: true } : {},
         at: now(),
         // "pass with notes" is still a pass to the gate, but the panel shows the
         // difference: the tool card and the rendered review both say so.
@@ -572,6 +691,10 @@ export function createOrchestrationStore(options = {}) {
           ? { summary: oneLine(review.summary, 800) }
           : {},
         findings: normalizeFindings(review.findings),
+        ...review.partial === true ? { partial: true } : {},
+        ...Array.isArray(review.omittedFiles) && review.omittedFiles.length > 0
+          ? { omittedFiles: review.omittedFiles.filter(file => typeof file === 'string').slice(0, 20).map(file => oneLine(file, 240)) }
+          : {},
         ...typeof review.round === 'number' ? { round: review.round } : {},
         ...typeof review.cycle === 'number' ? { cycle: review.cycle } : {},
         ...typeof review.scope === 'string' && review.scope.length > 0 ? { scope: review.scope } : {},

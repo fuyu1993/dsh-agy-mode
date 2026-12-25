@@ -1,0 +1,621 @@
+# 开发与演进规划 / Development Roadmap（v1.1.0 → v2.0.0）
+
+> 当前已发布版本：`v1.1.0`（`bc6293a`，2026-12-24 发布到 npm 与 GitHub），`npm test` **349 项通过**  
+> 已实现待发布：`v1.1.1`（质量闸门加固与高危缺陷修复，11 项全部完成），`npm test` **399 项通过**  
+> 下一个目标版本：`v1.1.2`  
+> 最近更新：2026-12-25（完成 `V1.1.1-FIX-01` ~ `FIX-11`，详见各条目 ✅ 说明与 [VERIFICATION.md](./VERIFICATION.md)）  
+> 排期假设：单人开发，按工作日估时（人日）；2027 年元旦（1/1）与春节（2/5 ~ 2/15）不排期；每个版本预留约 20% 缓冲。  
+> 关联文档：[DETAIL.md](./DETAIL.md)（架构与交互说明）· [VERIFICATION.md](./VERIFICATION.md)（测试与真机验证记录）
+
+---
+
+## 一、定位、核心原则与 Google 官方合规边界
+
+### 1.1 定位与六步演进主线
+
+1.0 系列完成了「agy 判断、DSH 执行、闸门签收」主链路；**v1.1.0** 已彻底移除独立预设 `preset-agy`，将本插件升级为 Host/profile 层的跨模式独立协同能力（叠加在 Standard / PTC / Creator / Minimal 及任意自定义预设之上），并同步完成了 DSH 0.4.* 适配（`ECO-05` / `QA-06`）。
+
+后续演进沿五条主线推进：
+
+1. **加固质量闸门与高危边界（v1.1.1）**：补齐结构化判定 fail-closed、`.dsh-agy.json` 基线 blob 信任校验、失败调用/`workdir` 脏检测、裁剪 diff 止血、目录级闸门收口与客户端缓存/轮询修复；
+2. **夯实工程基线与对齐 `agy` 1.6.x（v1.1.2 ~ v1.3.0）**：冻结跨模式桌面 GUI 与真实模型真机基线，补齐三平台 CI、`config.js` 真实加载、lockfile、`none` 强度与动态模型预设、`doctor` 能力/合规水位探测，随后完成不改行为的 `client.js` / `index.js` 结构拆分与多版本契约测试；
+3. **送审安全、官方权限引擎加固与多进程同步（v1.4.0）**：送审前密钥脱敏、预检执行隔离、接入官方 `--sandbox` + `--settings permissions.deny` 纵深只读防御、大改动分片评审与状态文件跨进程互斥同步；
+4. **评审闭环、计划驱动与交互体验（v1.5.0）**：finding 申诉、结构化计划逐条对照验收、第二意见复核、专项 profile、文本往返完整度、可访问性与配置 API 收口；
+5. **降冷启动、合规成本观测与走出单机（v1.6.0 ~ v2.0.0）**：以官方 `agy server`（次选 `--input-format stream-json`）替代高风险 ACP 重写，以官方 `--agent` 白名单裁剪工具集，区分个人/Workspace 接入 `agy usage`，为 CI Headless 闸门建立合规计费双轨，最终演进至计划驱动 DAG 编排。
+
+### 1.2 不变的设计原则
+
+- **跨模式零侵入**：未开启反重力协同的会话不注入反重力提示词、不拦截收尾与子代理、不额外触发 git/fs 采样，且不覆盖宿主预设自带的 persona 与工具集；
+- **判断与执行分离**：`agy` 始终只读（`--mode plan` + 权限防御），不让它写文件或直接改代码；
+- **闸门由插件 fail-closed 判定**：只认经过运行时校验的结构化判定，模型没有任何工具能自己放行；人工控制只由用户点击触发；
+- **零后台轮询 CLI**：自检、模型目录、额度、会话列表与服务端状态一律手动点击或随正常调用惰性触发；
+- **仓库配置只收紧、不放宽**：`.dsh-agy.json` 这类 agent 可写文件永远不能放宽 `allowedRoots`、脱敏规则或绕过预检确认。
+
+### 1.3 Google 官方合规边界（Antigravity Additional Terms of Service）
+
+当前架构处于 Google 官方明确**允许区**内：通过受支持的官方接口（headless `--print` / `--input-format`、`agy server`、`agy acp`）调用**未修改的官方 `agy` 二进制**，将其作为另一套 agent harness 的协作工具或子代理，并通过原生扩展机制（`--agent`、`--settings`、MCP、Skills、Hooks）定制行为。
+
+后续所有版本必须严守以下 **4 条官方合规红线**：
+
+1. **严禁提取/复用 OAuth 凭证或绕过官方 runtime**：绝不读取或解析 `~/.gemini/antigravity-cli` 中的凭证，也绝不直连后端接口；包括额度（`agy usage`）、会话管理（`agy conversations`）、模型目录（`agy models`）在内的一切交互一律走未修改的官方 CLI。
+2. **严禁演进为裸模型代理（Raw Model Proxy）**：绝不新增通用 `/api/agy-mode/consult`、OpenAI/Anthropic 兼容反代或供外部循环直接消费的 HTTP 推理端点；Web 路由始终仅服务本机/已认证 owner 的配置管理、只读编排视图与人工控制。
+3. **严禁个人 OAuth 跨人共享 / 团队订阅池化（Subscription Pooling）**：消费级个人账号 OAuth 仅限单人本机人工驱动。多贡献者 CI 流水线、共享团队评审队列（`ECO-01`）必须走官方 API 计费路径（`--settings '{"modelProvider":"gemini"}'` + `GEMINI_API_KEY`、Google Cloud PAYG / Vertex AI、Gemini Enterprise 或官方 Python SDK）。违规可能触发 Antigravity 服务封禁（官方仅提供**一次申诉机会**）。
+4. **严禁使用内部未公开 Flag 或绕过组织策略上限**：不透传 `agy acp --help` 暴露的内部参数（如 `--cloud_code_endpoint`、`--override_user_agent_name`、`--use_stubby_auth`、`--is_google3_workspace`）；兼容 Google Workspace / Gemini Enterprise 管理员在 `gemini.admin.google.com` 设定的权限天花板（`Request Review` / `Auto` / `Turbo`）与允许模型清单，且**绝不**将 Workspace 账号引导至个人消费级 `one.google.com/ai/credits` 或 `/credits`。
+
+### 1.4 已有护栏：不要推倒重来
+
+以下现有机制方向正确，后续拆分与修复应保留并补测试，而不是推倒重写：
+
+- **闸门基础**：epoch 防并发改动、按目录的 `dirtyCwds`、shell 前后 fingerprint、失败轮次上限、人工放行带原因、闸门持久化；
+- **持久层基础**：temp+rename、revision/writerId、逐键 dirty 合并、spend 的 pending delta、200 root / 400 baseHead / 30 天上限；
+- **评审与成本**：diff-first、预检默认关闭且仓库 preflight 需可信 provenance、自适应快审默认关闭且源码小改另需 opt-in、流式解析与 stdin→argv 回退、会话复用与 usage 水位线、token 计入 thinking、缓存命中率口径 `cached/(input+cached)`；
+- **仓库策略**：`.dsh-agy.json` 不跟随符号链接、限制 32KB 与字段长度、忽略 `allowedRoots`、glob 线性编译；
+- **客户端**：每会话共享 `snapshotHub`、可见性暂停、同会话单请求、channel LRU、304、中英文 key 对齐、`review-parser` 共享块自动同步。
+
+---
+
+## 二、总排期与依赖关系
+
+| 版本 | 主题 | 时间窗口 | 条目 | 估时 |
+|---|---|---|---|---|
+| **v1.1.0** | 脱离 Agent 预设的跨模式架构 + DSH 0.4.* 适配（✅ 已发布） | 12/24 已发布 | `ARCH-01` ~ `ARCH-07d`、`ECO-05`、`QA-06` | 13 人日 |
+| **v1.1.1** | 质量闸门加固与高危缺陷修复（✅ 已实现，待发布） | 01/11 ~ 01/22 | `V1.1.1-FIX-01` ~ `V1.1.1-FIX-11` | 8 人日 |
+| **v1.1.2** | 发布守卫、CI、真机基线与 `agy` 1.6 对齐 | 01/25 ~ 02/01 | `QA-01` ~ `QA-04`、`UX-01`、`UX-07` | 5 人日 |
+| **v1.3.0** | 结构拆分与契约测试（不改行为） | 02/17 ~ 03/08 | `ENG-01` ~ `ENG-03`、`QA-05` | 11 人日 |
+| **v1.4.0** | 送审安全、官方权限引擎加固、大改动评审与多进程同步 | 03/09 ~ 04/09 | `SEC-01` ~ `SEC-03`、`REV-01`、`REV-02`、`REV-07`、`REL-01`、`OBS-01` | 19.5 人日 |
+| **v1.5.0** | 评审闭环、计划驱动与交互体验 | 04/10 ~ 05/08 | `REV-03` ~ `REV-06`、`REV-08`、`UX-02`、`UX-05`、`UX-06` | 17 人日 |
+| **v1.6.0** | 官方共享服务降冷启动、工具裁剪、成本与质量趋势 | 05/09 ~ 06/02 | `PERF-01` ~ `PERF-05`、`OBS-02`、`OBS-03` | 13.5 人日 |
+| **v1.7.0** | 团队化与合规 CI 闸门 | 06/03 ~ 07/01 | `ECO-01` ~ `ECO-04`、`UX-03`、`UX-04` | 17 人日 |
+| **v2.0.0** | 编排深化与兼容层清理 | 07/02 ~ 07/19 | `ORC-01`、`ENG-04` | 10 人日 |
+
+```mermaid
+flowchart LR
+  A0["v1.1.0<br/>脱离预设·跨模式<br/>+ DSH 0.4 适配<br/>12/24 已发布"] --> A1["v1.1.1<br/>闸门加固<br/>01/11-01/22"]
+  A1 --> A2["v1.1.2<br/>CI/真机/1.6对齐<br/>01/25-02/01"]
+  A2 --> C["v1.3.0<br/>结构拆分与契约<br/>02/17-03/08"]
+  C --> D["v1.4.0<br/>安全·权限·同步<br/>03/09-04/09"]
+  D --> E["v1.5.0<br/>评审闭环与体验<br/>04/10-05/08"]
+  E --> F["v1.6.0<br/>共享服务与趋势<br/>05/09-06/02"]
+  F --> G["v1.7.0<br/>团队与合规 CI<br/>06/03-07/01"]
+  G --> H["v2.0.0<br/>编排深化与清理<br/>07/02-07/19"]
+  P1["PERF-01 agy server 验证<br/>v1.5 末尾 1 天"] -.-> F
+  P2["PERF-02 --agent 模板验证<br/>v1.5 末尾 1 天"] -.-> F
+```
+
+**关键依赖链**：
+- `V1.1.1-FIX-01` ~ `11` → `QA-01` / `QA-02`（避免把已知缺陷冻进跨模式真机基线）→ `ENG-01` / `ENG-02`（重构靠真机基线回归）；
+- `V1.1.1-FIX-05`（裁剪 diff 止血）→ `REV-01`（大改动分片评审完整解）；
+- `V1.1.1-FIX-11`（读错误分类）→ `REL-01`（跨进程锁与多窗口内存同步）；
+- `ENG-02`（`index.js` 拆分）→ `REV-01` / `REV-03` / `REV-04` / `REV-07`；
+- `QA-05`（agy 1.5/1.6 契约录制）→ `PERF-01`（接入 `agy server` / `stream-json` 前先有可回放基准）；
+- `ENG-01` + `ENG-02` + `SEC-01` + `REV-01` + `OBS-01` → `ECO-01`（Headless CLI 复用拆分后的纯函数模块）。
+
+### 条目总表
+
+| ID | 标题 | 优先级 | 估时 | 版本 |
+|---|---|---|---|---|
+| ARCH-01 ~ 07d | 脱离 `preset-agy` 的独立跨模式架构（详见第五节归档） | P0 | 9 | ~~v1.1.0~~ ✅ |
+| ECO-05 / QA-06 | DSH 0.4.* 接口适配、owner 闸门与 0.3/0.4 双版本冒烟 | P0 | 4 | ~~v1.1.0~~ ✅ |
+| V1.1.1-FIX-01 | 结构化评审结果 fail-closed（原 `ds_ROADMAP` P0-1） | P0 | 0.5 | v1.1.1 |
+| V1.1.1-FIX-02 | 仓库配置信任校验防 `.gitignore` 绕过（原 P0-2） | P0 | 1 | v1.1.1 |
+| V1.1.1-FIX-03 | 失败的 shell/文件调用也检查是否改盘（原 P0-3） | P0 | 0.5 | v1.1.1 |
+| V1.1.1-FIX-04 | 把 `bash`/`pwsh` 的 `workdir` 与文件工具路径纳入脏检测（原 P0-4） | P0 | 1 | v1.1.1 |
+| V1.1.1-FIX-05 | 被裁剪/省略的 diff 禁止静默签收（原 P0-5 止血版） | P0 | 0.5 | v1.1.1 |
+| V1.1.1-FIX-06 | 闸门状态按目录/epoch 收口，过期 pass 不入正常历史（原 P1-1） | P1 | 1.5 | v1.1.1 |
+| V1.1.1-FIX-07 | 调用次数与软预算口径统一（原 P1-3） | P1 | 0.5 | v1.1.1 |
+| V1.1.1-FIX-08 | 客户端缓存与轮询生命周期修复（原 P1-4） | P1 | 1 | v1.1.1 |
+| V1.1.1-FIX-09 | 场景预设不得重新启用已关闭档位（原 P1-5） | P1 | 0.5 | v1.1.1 |
+| V1.1.1-FIX-10 | 远程配对鉴权收尾与非代理合规边界守卫（原 P1-6 收敛版） | P1 | 0.5 | v1.1.1 |
+| V1.1.1-FIX-11 | `state-store` 读错误分类与长 turn 事件窗一致性（原 P1-2/P2-7） | P1 | 0.5 | v1.1.1 |
+| QA-01 | 真机 DSH 桌面端跨模式 GUI 冒烟基线（结转 `V1-TEST-01`） | P0 | 1 | v1.1.2 |
+| QA-02 | 真实模型端到端任务回归（结转 `V1-TEST-02`） | P0 | 1 | v1.1.2 |
+| QA-03 | 发布脚本集成客户端生成块与补丁结构检查（结转 `V1-TEST-03`） | P0 | 0.5 | v1.1.2 |
+| QA-04 | PR / push CI、三平台矩阵、lockfile 与 `config.js` 真实加载（原 P2-1） | P0 | 1 | v1.1.2 |
+| UX-01 | 对齐官方模型与账号体系：`none` 强度、动态场景预设与 Workspace/ToS 报错分类 | P1 | 1 | v1.1.2 |
+| UX-07 | `doctor` 升级为 `agy` 1.6.x 能力 + 安全/合规水位零额度自检 | P2 | 0.5 | v1.1.2 |
+| ENG-01 | 拆分 `client.js` 为 `src/client/*`（结转 `CHORE-01`） | P1 | 4 | v1.3.0 |
+| ENG-02 | 拆分 `index.js`（规划端运行时） | P1 | 4 | v1.3.0 |
+| ENG-03 | 发布 `.dsh-agy.json` 的 JSON Schema | P2 | 1 | v1.3.0 |
+| QA-05 | agy 多版本契约测试（1.5/1.6 stream-json 录制回放 + `--help` 能力快照） | P1 | 2 | v1.3.0 |
+| SEC-01 | 送审前密钥检测与脱敏 | P0 | 3 | v1.4.0 |
+| SEC-02 | 预检命令执行加固 | P1 | 2 | v1.4.0 |
+| SEC-03 | 官方权限引擎纵深防御：`--sandbox`、`--settings permissions.deny`、可配 Turbo 与 `extraArgs` 护栏 | P0 | 2 | v1.4.0 |
+| REV-01 | 大改动分片评审（map-reduce，衔接 `V1.1.1-FIX-05`） | P0 | 5 | v1.4.0 |
+| REV-02 | 预检证据结构化（测试数 / 覆盖率） | P1 | 2 | v1.4.0 |
+| REV-07 | Prompt 尾部预算、裁剪后增量对比与 Git 特殊路径 diff 保真（原 P2-3/P2-4） | P2 | 1.5 | v1.4.0 |
+| REL-01 | 状态存储跨进程互斥锁与多窗口运行态磁盘同步（原 P1-2/P2-2） | P1 | 2.5 | v1.4.0 |
+| OBS-01 | 评审报告导出（Markdown / JSON） | P2 | 1.5 | v1.4.0 |
+| REV-03 | Finding 申诉与误报反馈 | P1 | 4 | v1.5.0 |
+| REV-04 | 结构化计划与「计划-实现」逐条对照 | P1 | 5 | v1.5.0 |
+| REV-05 | 高风险改动的第二意见复核 | P2 | 3 | v1.5.0 |
+| REV-06 | 专项评审 profile 与 rubric 模板库 | P2 | 2 | v1.5.0 |
+| REV-08 | 评审文本 `renderReview → parseReviewText` 往返完整度（原 P2-5） | P2 | 0.5 | v1.5.0 |
+| UX-02 | Finding 一键插入追问草稿 | P2 | 1 | v1.5.0 |
+| UX-05 | 快捷配置弹窗与策略表单可访问性（原 P2-8） | P2 | 0.5 | v1.5.0 |
+| UX-06 | 配置接口反馈、未知 session 校验与来源优先级收口（原 P2-9） | P2 | 1 | v1.5.0 |
+| PERF-01 | 接入官方 `agy server`（`--server`）与 `--input-format stream-json` 降冷启动 | P1 | 3 | v1.6.0 |
+| PERF-02 | 基于官方 Custom Agent（`--agent`）白名单裁剪只读工具集 | P1 | 2 | v1.6.0 |
+| PERF-03 | 接入 `agy usage --json` 账户额度（区分个人与 Workspace 语义） | P1 | 1.5 | v1.6.0 |
+| PERF-04 | agy 会话卫生（清理 / 压缩插件创建的会话） | P2 | 1.5 | v1.6.0 |
+| PERF-05 | 编排快照轮询热路径降本（原 P2-6） | P2 | 1 | v1.6.0 |
+| OBS-02 | 质量趋势统计（首轮通过率、平均轮数、问题分布） | P1 | 3 | v1.6.0 |
+| OBS-03 | 重启后的编排历史保真（原 P2-7 持久化部分） | P2 | 1.5 | v1.6.0 |
+| ECO-01 | Headless CLI（个人 hook / 合规 API 计费 CI 双轨闸门） | P1 | 8 | v1.7.0 |
+| ECO-02 | Monorepo 分包策略继承 | P2 | 2 | v1.7.0 |
+| ECO-03 | 可选透传 `--project` / `--remote-agent`（合规校验） | P2 | 1.5 | v1.7.0 |
+| ECO-04 | 英文文档 | P2 | 2 | v1.7.0 |
+| UX-03 | 推送替代轮询（SSE，视 Host 能力） | P2 | 2 | v1.7.0 |
+| UX-04 | 长调用完成 / 闸门停下时的桌面通知 | P2 | 1 | v1.7.0 |
+| ORC-01 | 计划驱动的子任务编排（plan → DAG → 子代理 → 分段评审） | P1 | 8 | v2.0.0 |
+| ENG-04 | 清理兼容层（旧字段名、旧导出路径与历史 `preset-agy` 兼容分支） | P2 | 2 | v2.0.0 |
+
+---
+
+## 三、未完成版本详细规划（v1.1.1 → v2.0.0）
+
+### v1.1.1 — 质量闸门加固与高危缺陷修复（01/11 ~ 01/22）（✅ 已实现，待发布）
+
+目标：在跨模式新架构之上，集中清零质量闸门可信度、安全边界、客户端缓存与远程鉴权收尾缺陷，为冻结全量真机基线与结构拆分扫清隐患。所有条目遵循「先写会红的回归测试，再修复」。
+
+- [x] **V1.1.1-FIX-01：结构化评审结果 fail-closed**（原 P0-1）
+  - 现状：[resolveVerdict](../index.js#L363-L368) 对 `{}`、`{ verdict: 'error', findings: [] }`、`{ verdict: 'fail', findings: [{ severity: 'critical', problem: 'x' }] }` 等畸形输出均返回 `pass`；下游返回时还会静默填充 `severity ?? 'minor'` 与 `problem ?? ''`。
+  - 方案：前置统一的 `validateStructuredReview(structured)` 运行时校验，只接受明确的 `'pass' | 'fail'`、`Array.isArray(findings)`、合法 `severity` 枚举及非空 `problem`；任何非法形状直接报错/保持闸门关闭，不依赖 CLI `--json-schema`；同时保留合法的「`fail` 且仅 `minor`/`nit` → `pass with notes`」语义并移除下游静默兜底。
+  - 验收：上述畸形形状均有回归测试且保持闸门关闭；合法的 `pass with notes` 行为不变。
+  - ✅ v1.1.1：新增 `validateStructuredReview` 运行时校验（`verdict` 仅 `pass`/`fail`、`findings` 必须是数组、`severity` 必须是合法枚举、`problem` 非空），`agy_review` 先校验再派生判定，畸形输出直接抛错保持闸门关闭；`resolveVerdict` 改为 fail-closed 并删除下游 `severity ?? 'minor'` / `problem ?? ''` 兜底；保留「fail 且仅 minor/nit → pass with notes」。回归：test/index.test.js 2 项。
+
+- [x] **V1.1.1-FIX-02：仓库配置信任校验防 `.gitignore` 绕过**（原 P0-2）
+  - 现状：`loadReviewRepoPolicy` 依赖 `git status --porcelain` + `git diff --name-only <base>` 为空来判 `trusted = true`；若 `.gitignore` 忽略 `.dsh-agy.json`，agent 新建的配置文件会让两条命令皆返回空而被误判为可信。
+  - 方案：以基线提交中的 blob 为准——先解析该配置文件相对 Git 仓库根目录的路径 `relPath`（兼容子目录 `cwd` 找到配置文件的场景），确认 `baseHead:<relPath>` 存在，再将工作区文件内容与该 blob（或 `git hash-object`）逐字节比对一致才判 `trusted = true`；非 Git 或无 `baseHead` 继续保持 fail-closed。
+  - 验收：被 `.gitignore` 忽略的新建配置降级；基线中存在且未改的根目录与子目录 tracked 配置均可信；修改/暂存/重命名均不可信。
+  - ✅ v1.1.1：`loadReviewRepoPolicy` 改为基线 blob 校验 —— `git ls-tree <baseHead> -- :(literal).dsh-agy.json`（相对配置文件所在目录）确认基线 blob 存在，再按仓库对象格式（sha1/sha256）对工作区原始字节计算 git blob 哈希并与基线比对；新增 provenance `not-in-baseline`。回归 4 项：`.gitignore` 隐藏的新建配置降级、子目录 tracked 配置可信、根目录 tracked 配置在子目录评审时可信、修改/暂存/重命名均不可信。
+
+- [x] **V1.1.1-FIX-03：失败的工具调用也检查是否改盘**（原 P0-3）
+  - 现状：`tools/execute` 中间件仅在 `result.isError === false` 时标脏；非零退出但已写文件的 shell 命令（如格式化、生成器、快照写入失败）不会触发闸门。
+  - 方案：运行时对 `SHELL_TOOLS` 无论 `isError` 与否都做调用前后 `repoFingerprint` 对比，指纹变化即标脏（保留非 Git/git 不可用且读数缺失时不误伤只读命令的保护）；直接文件工具在可能部分生效的失败路径按保守策略标脏。事件日志回退 `gateFromEvents` 因无磁盘指纹，不盲目把所有失败 shell（如 `grep` 返回 1）标脏，跨重启保真以 `persistedGate` 为准。
+  - 验收：`echo x > a && exit 1` 标脏并触发收尾提醒；纯只读失败命令不标脏；持久化闸门在重启后与运行时一致。
+  - ✅ v1.1.1：shell 工具不论 `isError` 都做调用前后 `repoFingerprint` 对比，指纹变化即标脏；无读数且失败时不误伤（只读失败命令不标脏）；失败的文件工具保守标脏。回归 2 项：`echo x > a && exit 1` 标脏并触发收尾提醒且重启持久化一致；`grep` 失败不标脏；失败的 `write` 标脏。
+
+- [x] **V1.1.1-FIX-04：把 `bash`/`pwsh` 的 `workdir` 与文件工具目标路径纳入脏检测**（原 P0-4）
+  - 现状：`v1.1.0` 已在 `resolveCwd` 支持 `bash`/`pwsh` 的 `workdir`，但尚未解析 `write`/`edit`/`str_replace_editor`/`apply_patch` 的文件路径参数；且 `baseHeads` 按 `baselineDir`（仓库根）做键而 `dirtyCwds` 按子目录做键，会导致根目录评审清不掉子目录脏项。
+  - 方案：将「工具影响目录解析（`resolveToolTargetCwds`）」与 `resolveCwd` 分离，覆盖 `workdir` 及文件工具目标路径的 `dirname`；无法解析时保守标记相关目录；将 Git 仓库内的 `dirtyCwds` 与 `baseHeads` 统一归并到 `baselineDir` 规范化键（明确静态边界：不解析 shell 脚本内部的任意 `cd`）。
+  - 验收：A 会话通过 `workdir` 或跨目录 `write` 修改 B 会标脏 B；在 B（或其仓库根）调用 `agy_review` 能覆盖并清除该脏项；只读 `workdir` 命令不标脏。
+  - ✅ v1.1.1：新增 `resolveFileTargetCwds` / `patchFilePaths`，覆盖 `bash`/`pwsh` 的 `workdir` 与 `write`/`edit`/`str_replace_editor`/`apply_patch` 的目标路径 `dirname`（无路径时保守回落 workspace）；`dirtyKeyFor` 把 Git 仓库内 `dirtyCwds` 与 `baseHeads` 统一归并到 `baselineDir` 规范化键。回归 2 项：跨仓库 `workdir`/跨目录 `write` 标脏另一仓库并由该仓库评审清除；子目录与根目录双向清除，只读 `workdir` 不标脏。
+
+- [x] **V1.1.1-FIX-05：被裁剪/省略的 diff 禁止静默签收（止血版）**（原 P0-5）
+  - 现状：预算耗尽时会发送 `The change was omitted` 后照常请求 verdict；`collected.clipped` 目前只禁止自适应降档，不阻止闸门把不完整评审当成完整 `pass` 并推进 `baseHead`。
+  - 方案：先落地低复杂度安全底线（完整分片自动评审留给 `v1.4.0` 的 `REV-01`）：
+    1. `diffRoom <= 128` 时直接拒绝走 `diff` 签收，提示改用 `scope: "repo"` 或缩减 `evidence`；
+    2. `collected.clipped === true` 或存在被省略的非噪音 untracked 文件时，区分「仅裁剪了锁文件/产物（`LOW_PRIORITY_DIFF_RE`）」与「裁剪了源码/配置文件」；源码/配置被裁时在结果中标记 `partial: true` 与 `omittedFiles`，**禁止清空闸门及推进 `baseHead`**，要求改用 `scope: "repo"`、排除无关路径或由用户人工放行。
+  - 验收：超预算源码 diff 与超长 evidence 无法静默 pass；正常大小的评审不受影响。
+  - ✅ v1.1.1：`collectDiff` 返回 `omittedFiles`；`diffRoom <= 128` 时在调用 agy 前抛错拒绝 diff 签收并提示缩减 `evidence` 或改用 `scope: "repo"`；源码/配置被裁或非噪音 untracked 被省略时结果标记 `partial: true` + `omittedFiles`，闸门保持关闭且不推进 `baseHead`；仅锁文件/产物被裁仍正常通过。回归 4 项。
+
+- [x] **V1.1.1-FIX-06：闸门状态按目录/epoch 收口，过期 pass 不入正常历史**（原 P1-1）
+  - 现状：`gateOf` 的 `unresolved`/`findings`/`rounds`/`epoch` 为全任务共享，A 目录 pass 会清空 B 目录的 blocker 并重置 `maxReviewRounds`，并发改 B 也会误伤 A 的 pass；且 `recordReview` 早于中间件的 epoch 校验，导致过期 pass 进入正常历史。
+  - 方案：将 `unresolved`/`findings`/`rounds`/`epoch` 归属到目录（`baselineDir`）维度，仅当所有 dirty 目录均通过时才全局清零，同步做好 `state-store` 旧格式 `gates` 的向后兼容迁移（`reviveGate`）；把 epoch 有效性判断与 `recordReview` 收拢到同一状态转换中，过期 pass 标为 `stale`、不计入正常轮次，面板与运行时只消费这份最终状态。
+  - 验收：B fail → A pass 后 B 的 blocker、轮次与提醒仍在；并行改 B 不误伤 A 的 pass；同目录并发修改时历史与闸门一致显示 `stale`。
+  - ✅ v1.1.1：gate 新增按目录 `dirs`（`unresolved`/`findings`/`rounds`/`cycle`/`epoch`/`stale` 归目录，`stalled` 仍任务级）；新增 `dirStateOf` / `refreshGateView` / `settleReview` 统一收口（epoch 校验与 `recordReview` 同一状态转换，过期 pass 标 `stale` 并写入历史与面板）；`serializeGate`/`reviveGate` 兼容旧任务级 gates 迁移，`snapshotGate` 按目录聚合。回归：index 3 项 + orchestration-store 3 项。
+
+- [x] **V1.1.1-FIX-07：调用次数与软预算口径统一**（原 P1-3）
+  - 现状：`recordSpend` 在 `usage == null` 时直接返回，纯文本回答分支与 usage 增量为 0 的续接调用均不增加 `calls`，导致 `softCallLimit` 与日统计偏小。
+  - 方案：将「调用计数」与「token 统计」解耦——每次成功调用均计 `calls + 1`（注释与 UI 明确不含失败/中止调用），token 字段有则累加、无则跳过；内存 spend、pending delta、日统计和软预算统一口径；`costLine` 在 token 全 0 时避免显示误导性的 `0 in, 0 out`。
+  - 验收：无 usage 的纯文本成功调用使 `calls + 1` 并触发软上限告警；续接增量为 0 时计一次调用且 token 不虚增。
+  - ✅ v1.1.1：`recordSpend` 对没有 usage 的成功调用也 `calls + 1`（token 有则累加、无则加 0），内存 spend、pending delta、日统计与软预算同口径；空回答失败不计入；`costLine` 在 token 全 0 时显示 `no token usage reported` 而非 `0 in, 0 out`；client 用量行 title 说明只统计成功调用。回归 3 项。
+
+- [x] **V1.1.1-FIX-08：客户端缓存与轮询生命周期修复**（原 P1-4）
+  - 现状：轮询失败清掉 `snapshot` 却保留 `revision`，下轮 304 直接 return 不通知，UI 永久卡在不可用态；`createConfigStore.load` 的 `force=true` 需完善 `.finally` 校验与并发取消；插件页部分写操作绕过 `configStore` 导致胶囊与 `/agy` 不同步；`configStore.cache` 无上限。
+  - 方案：轮询失败时清掉 `revision`（或保留旧快照加弱错误态），304 确保必要时通知订阅者；`configStore.load` 引入 generation/AbortController 并在 `.finally` 校验 `inflight.get(key) === pending`；插件页写操作（含跨模式默认启用策略）统一更新或失效 `configStore`；为 `configStore.cache` 加有界 LRU 并保留当前会话。
+  - 验收：200 → 500 → 304 自动恢复展示；逆序响应不覆盖新状态；插件页改模型或默认启用策略后胶囊与 `/agy` 即时同步；灌入 200+ session 缓存受上限约束。
+  - ✅ v1.1.1：`snapshotHub` 轮询失败时清掉 `revision`，收到 304 且当前无快照时丢弃 revision 立即重新全量拉取；`configStore.load` 增加每键 AbortController（force 重载 abort 旧请求）与 `.finally` 按 `inflight.get(key) === pending` 清理；cache 改为有界 LRU（200，`peek` 触摸顺序）；插件页 `refreshModels` 与 `applyPreset` 改走 `configStore.save`。回归 4 项（client-bundle）。
+
+- [x] **V1.1.1-FIX-09：场景预设不得重新启用已关闭档位**（原 P1-5）
+  - 现状：快捷弹窗 `applyPreset` 写 `next[...Enabled] = true`，`/agy` 场景分支硬编码 `enabled: true`，与插件页及 README 的承诺冲突。
+  - 方案：三处共用只含 `model`/`effort` 的 scene payload，依赖服务端保留未提交的 `enabled` 字段。
+  - 验收：关闭 review 后分别从弹窗、`/agy`、插件页应用任一场景（含全局与会话覆盖两种作用域），`reviewEnabled` 保持 `false`。
+  - ✅ v1.1.1：新增 `sceneTierPayload` 只输出 `model`/`effort`，插件页、快捷弹窗、`/agy` 三处共用；快捷弹窗不再把 draft 的 `*Enabled` 置 true，`/agy` 不再发送 `enabled: true`；服务端逐字段合并保留未提交的 `enabled`。回归 4 项（含全局与会话两种 scope 的 config-http 用例）。
+
+- [x] **V1.1.1-FIX-10：远程配对鉴权收尾与非代理合规边界守卫**（原 P1-6 收敛版）
+  - 现状：`v1.1.0` 已在 `config-http.js` 与 `orchestration-http.js` 落地 **owner 闸门**（接收 Host 第 3 参 `peer`：`peer?.principal?.kind === 'owner'` 放行含远程配对，非 owner 返回 403 fail-closed，`peer === undefined` 维持旧宿主 `requestRejection`/回环兜底）。剩余部分为：真实远程配对与本地反代下的非 owner Peer 真机验证，以及确认「非 owner 的远程策略」（如 `share-viewer` 是否一律 403 或提供只读视图）。
+  - 方案：
+    1. 保持所有写接口与人工控制接口对非 owner 严格 403 fail-closed；决定编排只读 GET 是否对 `share-viewer` 保持 403（默认推荐继续全量 403，最符合单用户隐私与合规边界）；
+    2. 补充真机远程配对与本地反代负面用例验证；
+    3. 增加合规架构守卫测试：确保 HTTP 路由清单仅包含配置、自检与编排视图/人工控制，绝不暴露通用推理/模型代理端点（守住 Google ToS 禁止 Raw Model Proxy / 多用户中继的红线）。
+  - 验收：DSH 0.3/0.4 真实远程配对 owner 正常、反代非 owner 403、旧版 DSH 0.2 保持 fail-closed、路由面合规守卫全绿。
+  - ✅ v1.1.1：确认并保持非 owner 对 config 读写、doctor、编排只读 GET 与人工控制全量 403（`share-viewer` 不提供只读视图，最符合单用户隐私与合规边界），owner 放行、旧版 DSH 的 `requestRejection`/回环兜底保持 fail-closed；新增 `test/compliance.test.js` 4 项守卫：只注册 config 前缀与 orchestration 两条路由、无推理/模型代理端点、非 owner 全量 403、owner 放行与旧宿主回退。
+
+- [x] **V1.1.1-FIX-11：`state-store` 读错误分类与长 turn 事件窗一致性**（原 P1-2 / P2-7）
+  - 现状：`readDocument` 把 `EACCES`/`EBUSY` 等读错误一律当 `missing`，后续写盘可能静默覆盖用户数据；`orchestration-snapshot.js` 在长 turn 超过 800 事件且 `turn/start` 掉出窗口时，`buildSteps` 标 `ACTIVE` 而 `callsFromEvents` 标 `canceled`，且 `readSessionEvents` fallback 未按尾部截断。
+  - 方案：`readDocument` 仅把 `ENOENT` 视作 `missing`，其余 I/O 错误返回可诊断状态且禁止覆盖原文件，损坏文件隔离备份（保留最近 1–2 份 `.corrupt.*.bak`）；`latestTurnWindow` 在窗口未见 `turn/start` 时向前回溯查找（或统一开放态语义），`snapshotEvents` fallback 按 `limit` 尾部截断。
+  - 验收：注入 `EACCES` 不会覆盖原文件；损坏文件留有备份；801+ 事件的未结束 turn 下 `steps` 与 `calls` 状态一致。
+  - ✅ v1.1.1：`readDocument` 仅 `ENOENT` 视作 missing，其余 I/O 错误（EACCES/EBUSY/EISDIR）返回可诊断状态且写盘拒绝覆盖（`info().readError`）；损坏文档先备份 `.corrupt.<时间>.bak`（最多保留 2 份）；`readSessionEvents` 两种 reader 都按 limit 尾部截断，尾窗无 `turn/start` 时向前回溯（上限 `MAX_EVENT_LOOKBACK`）补上最近 turn start；`latestTurnWindow` 无 turn/start 时统一 `ended: true`/`open: false` 语义，使 `buildSteps` 与 `callsFromEvents` 一致。回归：state-store 2 项 + orchestration-snapshot 4 项。
+
+---
+
+### v1.1.2 — 发布守卫、CI、真机基线与 `agy` 1.6 对齐（01/25 ~ 02/01）
+
+目标：在跨模式新架构与闸门加固版本之上，冻结全量真机基线，补齐依赖锁定、`config.js` schema 真实加载与跨平台 CI，并对齐 `agy` 1.6.x 的模型矩阵、思考强度、账户报错语义与零额度自检能力。
+
+- [ ] **QA-01：真机 DSH 桌面端跨模式 GUI 冒烟基线**（结转 `V1-TEST-01`）
+  - 内容：npm 包装进本地 profile 并重启宿主，逐项截图留档：多模式（Standard / PTC / Creator / Minimal）下首页与标题栏的 `agy` 启停胶囊、插件页全部卡片/默认启用策略/场景按钮、`/agy`、工具卡 `step_update` 实时进度与中止、编排面板 8 个区块的滚动与四个控制、重启后的激活态/闸门/会话恢复，以及 DSH 0.3/0.4 远程鉴权路径。
+  - 产出：`docs/VERIFICATION.md` 新增「1.1.2 真机基线」小节，附截图清单，作为 `ENG-01` / `ENG-02` 的回归基准。
+  - 验收：清单逐项勾完；发现的问题当场修掉再进入 `v1.3.0`。
+
+- [ ] **QA-02：真实模型端到端任务回归**（结转 `V1-TEST-02`）
+  - 内容：真实 `agy` 1.6.x + DSH（在 Standard 或 PTC 模式下开启反重力）跑一个小任务的完整链路：跳过开场 → `agy_consult` 规划（至少两版）→ 实现 → 预检失败被拦 → 预检通过送审 → `agy_review` fail → 增量复审 pass → 汇报。
+  - 验收：记录每一步的耗时与 token，写进 `VERIFICATION.md`，同时把「未验证」里的「完整真实对话」一项划掉。
+
+- [ ] **QA-03：发布脚本集成客户端生成块与补丁结构检查**（结转 `V1-TEST-03`）
+  - 现状：`scripts/release.sh` 只跑 `npm test`，`check:client` 与 `check:patch` 需手动执行。
+  - 方案：`release.sh` 在测试之后依次跑 `npm run check:client` 与 `npm run check:patch`。
+  - 验收：故意改坏 `cordis.patch.yml` 或 `client.js` 生成块，`release:check` 失败退出。
+
+- [ ] **QA-04：PR / push CI、三平台矩阵、lockfile 与 `config.js` 真实加载**（原 P2-1）
+  - 现状：`.github/workflows/` 只有 tag 触发的 `publish.yml` 且不装依赖；仓库无 lockfile，`npm test` 从未导入依赖 `@deepseek-ai/schemastery` 的 `config.js`。
+  - 方案：
+    1. 确认 `@deepseek-ai/schemastery` 在公网 registry 可安装后提交 lockfile，CI 与 `publish.yml` 改用 `npm ci`；
+    2. 新增 `config.js` 真实导入、默认值 / `volatile()` 字段契约测试，以及对 `npm pack` 产物的加载冒烟；
+    3. 新增 `ci.yml`（`push` / `pull_request` 触发，`ubuntu` / `macos` / `windows` × Node `22` / `24`），运行 `npm test`、`check:client`、`check:patch` 与核心模块分支覆盖率门槛。
+  - 验收：三平台全绿；删掉一个 `volatile`、改错默认值或破坏 `cordis.patch.yml` 结构都会变红；Windows 失败用例要么修复要么带原因显式 `skip`。
+
+- [ ] **UX-01：对齐官方模型与账号体系——补齐 `none` 强度、动态场景预设与 Workspace / ToS 报错分类**
+  - 现状：
+    1. `AGY_EFFORTS`（[config-model.js](../config-model.js#L15)）缺少 `agy` 已支持的 `none` 思考强度；
+    2. `SCENE_PRESETS`（[config-model.js](../config-model.js#L219-L241)）仅写死 `gemini-3.8-flash` 与 `gemini-4-hydrogen`，未覆盖官方旗舰模型 `gemini-4-neon`、`gemini-4-carbon` 与混合路由 `gemini-pro-orchestrator`；且 Free / Starter 账号无权访问 Neon/Carbon，硬编码旗舰 ID 会直接报 entitlement 错误；
+    3. `authHint` / `entitlementHint` / `rateLimitHint`（[index.js](../index.js#L415-L448)）未区分个人账号与 Google Workspace / Team / Enterprise / PAYG 报错，也未单独识别账号受限 / ToS 告警。
+  - 方案：
+    1. `AGY_EFFORTS` 加入 `none`，插件页与快捷弹窗下拉同步（快问档默认或省钱场景可选 `none`）；
+    2. 场景预设支持结合 `modelCatalog`（来自 `agy models`）动态解析：严格把关/日常均衡在账号可用时优先匹配 `gemini-4-neon` / `gemini-4-carbon` / `gemini-pro-orchestrator`，不可用时平滑回落 `gemini-4-hydrogen`；
+    3. 细化错误分类与提示文案：
+       - Workspace 预付 AI Credits 耗尽 / spending limit / 管理员禁用模型 → 提示联系管理员在 `gemini.admin.google.com` 处理（**绝不**出现 `one.google.com/ai/credits` 或 `/credits` 引导）；
+       - 疑似账号受限 / ToS 告警 → 归类为不可重试的快失败并提示查看官方 Antigravity 申诉说明，绝不触发自动重试。
+  - 验收：选 `none` 后命令行带 `--effort none`；不同 `modelCatalog` 样本下场景预设不选出无权模型；Workspace 与 ToS 报错样本均命中对应分类且零重试。
+
+- [ ] **UX-07：`doctor` 升级为 `agy` 1.6.x 能力与安全/合规水位零额度自检**
+  - 现状：[config-runtime.js](../config-runtime.js#L439-L448) 的 `runDoctor` 仅检测 5 个旧 flag（`stdin` / `streamJson` / `jsonSchema` / `disableSlashCommands` / `addDir`）。
+  - 方案：不增加额外额度消耗（复用现有 `--help` 输出解析，按需在用户点击时附查 `agy server status`），扩展返回：
+    1. 新能力矩阵：`sandbox`、`settings`、`server`、`agent`、`streamJsonInput`、`usage`、`conversations`；
+    2. 当前运行安全/合规水位摘要（只读模式、是否启用 `--sandbox`、是否开启 Turbo / 权限 deny、是否附着共享本地 server、自定义只读 Agent 状态）；
+    3. 插件页「环境自检」卡片清晰渲染上述水位标签。
+  - 验收：仍保持零 prompt 调用、零后台轮询；模拟 `agy 1.5` 与 `agy 1.6.4` 的 `--help` 输出能准确区分能力开关。
+
+---
+
+### v1.3.0 — 结构拆分与契约测试（02/17 ~ 03/08）
+
+目标：两个超大文件（`client.js` 约 4,000 行、`index.js` 约 3,900 行）拆成可单独测试的模块，后续安全与评审管线改造才不会每次都动整个文件。**本版本不改行为**，靠 `QA-01` 基线与全量测试回归。
+
+- [ ] **ENG-01：拆分 `client.js`**（结转 `CHORE-01` 剩余部分）
+  - 方案：按 v1.0.3 已冻结方案拆为 `src/client/{constants,dict,styles,formatters,api,store,settings,quick-dialog,tool-view,orchestration-panel,entry}.js`；零依赖构建脚本 `scripts/build-client.mjs` 按序去掉 import/export、包回 `window.__ModuleLoader__.load` 产出单文件 `client.js`（不引入前端框架或重型打包器）；`check:client` 升级为「构建产物与提交的 `client.js` 逐字节一致」。
+  - 验收：`client-bundle.test.js` 不改断言即通过；真机冒烟与 `QA-01` 截图一致。
+
+- [ ] **ENG-02：拆分 `index.js`**
+  - 方案：按职责拆为 `planner/consult.js`（调用 agy、重试、stdin 回退、权限与参数组装）、`planner/review.js`（收集 diff、预检、判定）、`planner/gate.js`（闸门状态机与收尾拦截）、`planner/delegation.js`（子任务预算）、`planner/tools.js`（五个工具声明）；`index.js` 只保留挂载、跨模式激活门控与依赖注入，原有导出路径不变。
+  - 验收：现有测试不改 import 即通过；单个模块可以脱离 Cordis 上下文单测。
+
+- [ ] **ENG-03：发布 `.dsh-agy.json` 的 JSON Schema**
+  - 方案：在包内提供 `schema/dsh-agy.schema.json`（导出为 `dsh-agy-mode/schema`），支持 `"$schema"` 字段，编辑器即可补全与校验；`repo-config.js` 与 schema 由同一份定义生成或互相校验，避免漂移。
+  - 验收：VS Code / JetBrains 打开带 `$schema` 的配置有字段提示；schema 与 `repo-config.js` 字段集合一致性有测试守护。
+
+- [ ] **QA-05：agy 多版本契约测试**
+  - 现状：插件依赖 agy 的若干隐式行为（stream-json 事件形状、`result.usage` 累计语义、`--json-schema` 的 `structured_output`、stderr 登录/限流/权限提示），CLI 升级时容易靠事后报错才发现变化。
+  - 方案：
+    1. `test/fixtures/agy/<version>/` 存真实录制的 stream-json 输出（脱敏），解析器测试对每个版本回放；
+    2. `scripts/capture-agy-fixtures.mjs` 手动录制新版本；
+    3. 对 `agy --help` 做能力快照（覆盖 1.5.x 与 1.6.4+），自检时与快照比对，新增 / 消失的 flag 给出提示。
+  - 验收：至少覆盖 `1.5.17`、`1.5.28`、`1.6.4` 三个版本；删掉某个 flag 的模拟 `--help` 能被自检识别。
+
+---
+
+### v1.4.0 — 送审安全、官方权限引擎加固、大改动评审与多进程同步（03/09 ~ 04/09）
+
+目标：在模块化拆分之上解决四类深层风险：送审 diff 的密钥泄露、预检隔离、`agy` 权限边界纵深加固（脱离硬编码 Turbo）、大改动分片全量评审与 diff/prompt 保真，以及多窗口并开时的跨进程互斥与运行态同步。
+
+- [ ] **SEC-01：送审前密钥检测与脱敏**
+  - 现状：`collectDiff`、非 Git 快照、`artifacts` 内容会原样进入提示词；仓库若误改 `.env` 或硬编码 token，都会发给 agy。
+  - 方案：
+    1. 在 `agy-git.js` 出口统一过一道扫描：私钥块、AWS / GCP / GitHub / OpenAI 等常见 token 形状、高熵 `KEY=`/`SECRET=` 赋值、JWT；
+    2. 命中内容替换为 `[REDACTED:<类型>]`，在提示词中说明「已脱敏 N 处」，让 agy 把「提交了密钥」本身当作 blocker 报出；
+    3. `.env*`、`*.pem`、`id_rsa*` 默认不进 diff（只报路径）；
+    4. `.dsh-agy.json` 只能**追加**检测规则，不能关闭内置规则；插件页提供总开关（默认开）。
+  - 验收：写入假 AWS key 与私钥，送审提示词里看不到原文，评审结果出现对应 blocker，面板显示脱敏计数。
+
+- [ ] **SEC-02：预检命令执行加固**
+  - 方案：
+    1. 预检子进程使用最小环境变量白名单（`PATH`、`HOME`、语言相关），不继承 DSH 进程里的令牌类变量；
+    2. 输出捕获设上限（只保留头尾），防止测试刷屏占满内存；
+    3. 仓库来源的 `preflightCommand` 首次执行或内容变化时，需要用户在面板确认一次（按命令哈希记住），不只依赖「允许仓库预检」总开关。
+  - 验收：未确认的新仓库预检不会执行并在面板给出确认按钮；预检里 `env` 看不到被过滤的变量。
+
+- [ ] **SEC-03：官方权限引擎纵深防御（`--sandbox` + `--settings permissions.deny` + 可配 Turbo + `extraArgs` 护栏）**
+  - 现状：[index.js](../index.js#L2907-L2923) 每次调用无条件硬编码 `--dangerously-skip-permissions`（对应官方 **Turbo** 预设，会禁用终端沙箱），且 `extraArgs` 未校验即直接透传。这在 Workspace / Gemini Enterprise 管理员锁定权限上限为 `Auto` / `Request Review` 时会产生策略冲突，也缺少 OS 级沙箱与权限引擎层面的只读兜底。
+  - 方案：
+    1. **三层纵深只读防御**：
+       - 第 1 层：保留 `--mode plan`；
+       - 第 2 层：支持 `--sandbox`（以及通过一次性 `--settings '{"enableTerminalSandbox":true}'` 开启，不污染 `~/.gemini/antigravity-cli/settings.json`），旧版 CLI 拒绝时一次性自动回退；
+       - 第 3 层：利用官方 `--settings` 注入会话级 `permissions.deny` 规则（官方优先级 $\text{Deny} > \text{Ask} > \text{Allow}$，即使在 Turbo 下也强制拦截写文件与危险命令）；
+    2. **可配权限策略**：提供配置项控制是否传递 `--dangerously-skip-permissions`（兼容受管 Workspace 组织上限）；当因组织策略拒绝 Turbo 时给出明确诊断提示，而不是盲目重试；
+    3. **`extraArgs` 安全与合规校验**：拒绝覆盖 `--mode` 为可写模式（`auto` / `accept-edits`），拦截内部未公开 flag（`--cloud_code_endpoint`、`--override_user_agent_name`、`--use_stubby_auth`、`--is_google3_workspace` 等），保持严格处于 Google 官方合规参数面内。
+  - 验收：开启沙箱与 deny 后命令行携带 `--sandbox` 与一次性 `--settings`；模拟旧 CLI 拒绝时自动回退一次；传入 `--mode auto` 或内部 flag 到 `extraArgs` 会被拒绝或过滤并有回归测试。
+
+- [ ] **REV-01：大改动分片评审（map-reduce）**（衔接 `V1.1.1-FIX-05`）
+  - 现状：`V1.1.1-FIX-05` 已兜底防止裁剪 diff 静默 pass，但大改动仍需手工走 `scope: "repo"` 或拆分提交。
+  - 方案：
+    1. 超限时按目录 / 模块把 diff 切成若干片，每片单独走一次 `review` 档（并发数受子任务预算 `maxChildren` 约束）并维护覆盖清单；
+    2. 最后一次轻量汇总调用对各片 findings 去重、合并跨片问题，产出一份结构化判定；
+    3. 闸门判定规则不变（任意一片有 blocker / major 即 fail）；成本预估在调用前写进工具结果，超过软上限时先提示再执行；
+    4. 插件页加开关：`严格提示/裁剪`（保留 `V1.1.1-FIX-05` 止血行为）/ `分片`（新默认）。
+  - 依赖：`ENG-02`、`V1.1.1-FIX-05`。
+  - 验收：200KB 改动在分片模式下所有文件均进入评审；面板评审区可见每片判定与耗时。
+
+- [ ] **REV-02：预检证据结构化**
+  - 方案：解析常见测试输出（`node --test` TAP 汇总、Jest / Vitest、pytest、`go test`），提取通过 / 失败 / 跳过数与覆盖率，以结构化字段进评审提示词、工具结果与面板（`✓ pnpm test · 349 passed · 0 failed · 3.2s`）。
+  - 验收：四种主流输出各有固定样例回归；解析失败时回落到现有退出码摘要。
+
+- [ ] **REV-07：Prompt 尾部预算、裁剪后增量对比与 Git 特殊路径 diff 保真**（原 P2-3 / P2-4）
+  - 现状：review tail 中 `work`/`requirements`/`evidence`/`gate.findings` 无长度上限，超限时 `runAgy` 兜底从末尾硬切会裁掉评分规则；增量对比用裁剪后的 `collected.diff` 会误报 `reverted`；`diffChunkPath` 只匹配未引号化的 `diff --git a/... b/...`，开启 `ignoreGlobs` 时含 tab/反斜杠/引号（或路径含 ` b/`）的 chunk 会在 `splitDiffChunks` 中被丢弃。
+  - 方案：
+    1. 给 tail 各段设独立上限，优先裁剪长 evidence 与规范化 findings，为评分规则与 diff 保留最小预算；
+    2. 增量对比区分 `{ shown, all }`（或当 `clipped === true` 时直接抑制增量对比），既不误报 `reverted`，也不把未展示文件标成 `unchanged`；
+    3. `diffChunkPath` 支持 Git C 风格引号路径并处理路径含 ` b/` 边界，无法解析的 chunk 保留并标注未知路径，`ignoreGlobs` 匹配前先解码路径。
+  - 依赖：`ENG-02`。
+  - 验收：超长 evidence 仍保留评分规则并注明截断；裁剪后下一轮不出现假 `reverted` / 假 `unchanged`；特殊字符路径完整保留或精确忽略。
+
+- [ ] **REL-01：状态存储跨进程互斥锁与多窗口运行态磁盘同步**（原 P1-2 / P2-2）
+  - 现状：`writeNow` 的读-合并-写无跨进程锁，双窗口并发写会互相覆盖 revision；Windows `copyFile` 回退可能让读者读到半截文件；`createRuntimeState` 与 `index.js` 启动时一次性拷贝独立 Map，另一窗口提交的激活态/路由/预算/会话/花费本进程看不到，回写时还可能用旧对象整值覆盖。
+  - 方案：
+    1. 用 `stateFile.lock`（`open(..., 'wx')` 写入 `{ pid, createdAt }`）包裹读-合并-写并在写后校验 revision；热路径仅做几十毫秒有界同步退避，抢不到锁立即交给异步 `scheduleLockRetry()`，POSIX 通过 `process.kill(pid, 0)` 快速回收死进程残留锁，仅 `dispose()` 允许稍长同步等待；Windows 同步处理写锁与读端容错；
+    2. 激活态/`routes`/`budgets` getter 改为直读 store（或按文件 `mtimeMs`/`size` + `revision` 懒刷新，避免脆弱的 `fs.watch`），回写路由/预算使用字段级合并，向 `agy-planner` 同步更新视图。
+  - 依赖：`V1.1.1-FIX-11`。
+  - 验收：barrier 并发双写不同 key 与 additive usage，两边 key 均保留且计数相加不丢；窗口 B 改激活态/路由/预算后窗口 A 立即读到新值，A 只改预算不抹掉 B 的路由。
+
+- [ ] **OBS-01：评审报告导出**
+  - 方案：面板评审区与工具卡加「复制为 Markdown」与「导出 JSON」：判定、摘要、findings（含 `file:line`）、预检证据、轮次、模型与成本。Markdown 可直接贴进 PR 描述。
+  - 验收：导出内容与面板一致；JSON 带版本号字段，便于 `ECO-01` 复用。
+
+---
+
+### v1.5.0 — 评审闭环、计划驱动与交互体验（04/10 ~ 05/08）
+
+目标：让评审从单向变为可申诉、可对照计划验收的闭环，并收口文本解析往返、弹窗可访问性与配置 API 语义细节。
+
+- [ ] **REV-03：Finding 申诉与误报反馈**
+  - 方案：
+    1. `agy_review` 增加可选参数 `disputes: [{ findingId, reason }]`：DSH 认为某条 finding 不成立时附理由提交，agy 在复审里逐条裁决「维持 / 撤回」，判定结果仍由插件规则决定；
+    2. 同一条 finding 最多申诉一次，防止来回拉扯；
+    3. 面板每条 finding 加「误报」按钮（只有用户能点），误报计入本地统计；同类误报累计后，面板建议用户沉淀成 `.dsh-agy.json` 的 rubric（需用户确认后才写文件）。
+  - 验收：申诉被接受时该 finding 进入「已撤回」并不再阻塞闸门；被维持时闸门仍关闭；误报统计跨重启保留。
+
+- [ ] **REV-04：结构化计划与「计划-实现」逐条对照**
+  - 方案：
+    1. `agy_consult` 的 plan 档可选结构化输出（`--json-schema`）：`steps[]`、`acceptance[]`、`risks[]`；
+    2. 计划步骤可一键同步为 DSH 的 todo 清单；
+    3. `agy_review` 自动带上最新计划的验收标准，判定增加 `acceptance: [{ id, status: met | unmet | uncovered }]`，`unmet` 按 major 计；
+    4. 面板计划区显示验收标准完成度。
+  - 依赖：`ENG-02`。
+  - 验收：有计划的任务评审结果逐条列出验收标准状态；没有计划时行为不变。
+
+- [ ] **REV-05：高风险改动的第二意见复核**
+  - 方案：仅当首轮判定出现 blocker 且改动命中敏感文件 / 场景为「严格把关」时，可选用另一个模型只复核这几条 blocker（不重审全量），两边一致才维持；不一致时降为 major 并在汇报里标出分歧。默认关闭。
+  - 验收：开关关闭时零额外调用；开启后复核调用在面板单独成行并计入成本。
+
+- [ ] **REV-06：专项评审 profile 与 rubric 模板库**
+  - 方案：内置「安全 / 性能 / 可访问性 / API 兼容性」等专项 profile（各自一组 focus 与 rubric），`agy_review` 可传 `profile`，`.dsh-agy.json` 可设默认；附带按语言 / 框架整理的 rubric 模板（Node、Python、Go、前端），放在 `docs/rubrics/` 供复制。
+  - 验收：指定 profile 后提示词包含对应 rubric；模板通过 `ENG-03` schema 校验。
+
+- [ ] **REV-08：评审文本 `renderReview → parseReviewText` 往返完整度**（原 P2-5）
+  - 现状：`renderReview` 未折叠多行 `problem`/`fix`，而 `review-parser.js` 仅取首行且 `looksLikePath` 拒绝含空格路径，导致多行 finding 与含空格的 `file:line` 在重启后丢失。
+  - 方案：渲染前将 `problem`/`fix` 折叠为单行（或使用固定缩进续行并让解析器支持），放宽 `looksLikePath` 允许路径含空格并优先从右侧解析 `:line`（保留对 `(edge case)` 等普通括号注记的防误判）。
+  - 验收：多行 problem/fix、带空格路径与 `:line` 经 `renderReview → parseReviewText` 往返与运行时一致。
+
+- [ ] **UX-02：Finding 一键插入追问草稿**
+  - 方案：若 Host 会话 UI 暴露输入框写入 API，在 finding 旁加「插入草稿」，将 `file:line + 问题 + 修复建议` 写进输入框；无该 API 时保持现有复制按钮。
+  - 验收：有 API 时点击后输入框出现草稿且不自动发送。
+
+- [ ] **UX-05：快捷配置弹窗与策略表单可访问性**（原 P2-8）
+  - 现状：快捷配置 dialog 缺 `aria-labelledby`、初始聚焦、Tab 焦点圈闭与关闭后焦点还原；模型/强度控件及策略数字输入框缺少语义关联。
+  - 方案：补齐 `aria-labelledby`/`aria-describedby`、打开聚焦首个控件、Tab 圈闭与关闭还原焦点；所有输入关联 `<label>` 或 `aria-labelledby`，错误提示加 `role="alert"`/`aria-live`。
+  - 依赖：`ENG-01`。
+  - 验收：纯键盘完成打开 → 修改 → 保存 → Esc 关闭并回到触发按钮；加入静态/渲染层可访问性回归检查。
+
+- [ ] **UX-06：配置接口反馈、未知 session 校验与来源优先级收口**（原 P2-9）
+  - 现状：`refreshModels` 忽略 `probeModels()` 失败结果仍返回 200；`inspectSession` 对未知 `sessionId` 返回 `rootId = sessionId` 允许写入无主覆盖占满 200 root 上限；`readPreflight` 等默认值遮蔽 `agy-planner` 行回退。
+  - 方案：
+    1. `refreshModels` 返回结构化 `{ refreshed, reason? }`（或非 2xx），失败不更新时间戳且 UI 展示原因；
+    2. 区分「`sessions` 服务存在但查无此 `sessionId` → 返回 404 拒绝写入」与「极简宿主/旧测试桩无 `sessions` 服务 → 保持兼容」；
+    3. 收口配置来源契约：明确 preflight/repo/reviewPolicy/cli/guardrails 归 Host 配置行（`agy-planner-config`）唯一管理（无 Host 行时才由 `agy-planner` 兜底），同步清理旧注释与文档。
+  - 验收：probe 失败前端显示失败且 catalog 不变；向未知 `sessionId` 写 session scope 返回 404 且不落盘；配置来源说明与运行时一致。
+
+- **预研（v1.5 末尾各 1 天）**：实测 `agy 1.6.x` 下 `agy server` + `--server`（`PERF-01`）与 `--agent` 只读白名单模板（`PERF-02`）的端到端延迟与 token 变化。
+
+---
+
+### v1.6.0 — 官方共享服务降冷启动、工具裁剪、成本与质量趋势（05/09 ~ 06/02）
+
+目标：借助 `agy` 1.6.x 官方原生能力大幅降低冷启动与固定工具 token 开销，压低轮询热路径成本，补齐重启后历史保真，并合规呈现账户额度与质量趋势。
+
+- [ ] **PERF-01：接入官方 `agy server`（`--server`）与 `--input-format stream-json` 降冷启动**
+  - 现状：每次调用都要拉起新 `agy` 进程与嵌入式 language server；原路线图曾计划押注 `agy acp`（6 人日），但 ACP 对 `--mode plan` 与 `--json-schema` 的支持不明确、协议改写成本高。`agy v1.6.0+` 已提供官方共享本地服务（`agy server` / `--server`）与多轮 NDJSON 流式输入（`--input-format stream-json`）。
+  - 方案（按优先级两阶段）：
+    1. **首选（低成本、零协议退化）：支持 `--server` 附着共享本地 CLI Server**。插件页新增 `serverMode`（`standalone` 默认 / `attach` 传 `--server`，未启动时清晰报错或回落 standalone / `no-server` 显式传 `--no-server`），完整保留现有 `--mode plan`、`--json-schema`、`--output-format stream-json`、`--conversation` 契约；
+    2. **备选/增强：`--input-format stream-json` + `--output-format stream-json` 常驻会话**。同一任务根复用单一常驻 NDJSON 进程，直接复用 `stream-parser.js`，空闲超时退出、崩溃自动回落一次性进程（仅在 `--server` 收益不足或需要更低每轮延迟时启用）；原 `agy acp` 方案取消优先排期；
+    3. **合规边界**：共享本地服务严格限定单用户本机连接，绝不暴露远程连接或跨用户复用。
+  - 依赖：`QA-05`。
+  - 验收：开启 `--server` 后同一任务第二次调用的端到端冷启动开销显著下降；server 停止/崩溃时按策略安全回落且不丢结果；中止/打断/预算/记账路径与现有一致。
+
+- [ ] **PERF-02：基于官方 Custom Agent（`--agent`）白名单裁剪只读工具集**
+  - 现状：每次调用固定携带约 60 个工具（含 16 个浏览器工具），`--settings` 拒绝 `tools` 键。`agy` 官方支持通过 `--agent <name>` 指定自定义 Agent，在 `agent.json` 的 `customAgentSpec.customAgent.toolNames` 中声明工具白名单。
+  - 方案：
+    1. 提供两份标准只读自定义 Agent 模板（如 `dsh-readonly-planner` 仅含只读文件/检索工具、`dsh-diff-reviewer` 极简审校工具集），彻底剔除 16 个浏览器自动化与全部写文件/执行工具；
+    2. 插件页增加可选 `planAgent` / `reviewAgent` 配置（对应 `--agent` 透传，旧版 CLI 或未安装该 agent 时一次性安全回退并提示）；
+    3. 严守零侵入原则：不静默写用户 `~/.gemini/antigravity-cli/agents/`，提供 `agy agents` 探测与一键导出/复制到仓库 `.agents/agents/` 的显式引导。
+  - 验收：启用只读自定义 Agent 后 `initToolsCount` 与固定输入 token 显著下降；未配置时行为不变；记录实测数据至 `VERIFICATION.md`。
+
+- [ ] **PERF-03：接入 `agy usage --json` 账户额度（区分个人与 Workspace 语义）**
+  - 方案：自检与插件页用量区加「查看账户额度」，调用未修改的官方 `agy usage --json`（**仅在用户点击时执行，绝不后台轮询**）；
+    - **账户类型适配（合规要点）**：个人账号展示 5 小时 / 每周重置窗口；Google Workspace Team / PAYG 账号展示信息性 Team Quota 或 Workspace AI Credits 摘要，**绝不**套用消费级 5 小时重置倒计时，也**绝不**展示 `one.google.com/ai/credits` 或 `/credits` 购买链接（需要增额时仅提示联系管理员在 `gemini.admin.google.com` 调整）；
+    - 额度偏低时在面板提示可手动切到「快速省钱」场景，**不自动切换**。
+  - 验收：点击后正确展示个人与 Workspace 两种样本；CLI 不支持时按钮隐藏并在自检注明。
+
+- [ ] **PERF-04：agy 会话卫生**
+  - 方案：通过官方 `agy conversations list` 在插件页展示插件创建的会话数与磁盘占用（手动刷新），提供「清理已结束任务的会话」按钮（`agy conversations clean` / `compact`），只处理状态文件里记录过的 conversation id，不碰用户自己的会话；可选在 LRU 淘汰任务时一并 `compact`。
+  - 验收：清理只影响插件记录的 id；清理后续接会自动冷启动而不是报错。
+
+- [ ] **PERF-05：编排快照轮询热路径降本**（原 P2-6）
+  - 现状：`orchestration-http.js` 每 2 秒轮询都要重扫 800 事件投影、对全量 payload 做 `JSON.stringify` + SHA-256，并在 `sendJson` 中再次序列化。
+  - 方案：先补 1000+ 事件基准；按 `record.revision + session.seq + active/routes/budget/defaults 版本 + liveChildren` 缓存投影结果与序列化字节，SHA-256 与 HTTP 响应复用同一份序列化字符串，304 尽量短路在轻量键上。
+  - 验收：无变化轮询不重复投影也不双重序列化；1000+ 事件基准耗时显著下降；ETag/304 行为不变。
+
+- [ ] **OBS-02：质量趋势统计**
+  - 方案：在 `state-store` 的 30 天统计上增加维度：首轮通过率、平均评审轮数、stalled 次数、人工放行次数、finding 严重度分布、每任务平均成本；插件页「近 30 天」区块用纯 CSS 小图展示。
+  - 验收：数据跨重启累计；多进程合并写入时同样不重复（复用 `REL-01` 增量合并）。
+
+- [ ] **OBS-03：重启后的编排历史保真**（原 P2-7 持久化部分）
+  - 现状：内存 `record.calls`/`reviews` 重启即空，回退事件日志解析会丢失精确的 `model`/`effort`/`ms`/`tokens`/`adaptive`/`preflight` 与覆盖范围。
+  - 方案：为已运行任务持久化紧凑的评审/调用元信息日志（独立于频繁合并的 `state-store.json`，按任务隔离或独立历史文件并设严格条数与保留期上限），重启后面板优先读取该元信息、事件日志仅作补充。
+  - 验收：重启后仍可展示带精确 `model`/`effort`/`tokens`/`ms`/`adaptive` 的评审与调用历史；不拖慢主状态写盘。
+
+---
+
+### v1.7.0 — 团队化与合规 CI 闸门（06/03 ~ 07/01）
+
+目标：让闸门走出单机会话，同时在团队与 CI 环境下严格满足 Google 官方计费与凭证合规边界。
+
+- [ ] **ECO-01：Headless CLI（个人 hook / 合规 API 计费 CI 双轨闸门）**
+  - 方案：
+    1. 包内提供 `bin/dsh-agy`：`dsh-agy review [--base <ref>] [--format text|json|sarif|github]`，复用拆分后的 diff 收集、仓库策略、脱敏、预检、分片评审与解析模块，不依赖 DSH 运行时；
+    2. **合规认证双轨设计（关键）**：
+       - **本机个人模式（`pre-push` hook / 本地脚本）**：走本机已登录的 `agy`（单人单机运行）；
+       - **CI / 团队自动化模式（`--auth-mode api` 或检测到 `CI=true`）**：默认走官方 API 计费路径——通过一次性 `--settings '{"modelProvider":"gemini"}'` + `GEMINI_API_KEY`（Google AI Studio / BYOK），或 Google Cloud PAYG / Vertex AI（ADC / Express API Key）/ Gemini Enterprise，并评估提供基于官方 **Google Antigravity Python SDK** / Gemini API 的无 OAuth runner 选项；
+       - **合规护栏**：当检测到 `CI=true` 且未配置 API Key / GCP 项目时，输出明确警告（提示个人 OAuth 凭据不可用于共享团队 CI 队列，避免触发服务封禁与消耗唯一一次申诉机会）。
+  - 依赖：`ENG-01`、`ENG-02`、`SEC-01`、`REV-01`、`OBS-01`。
+  - 验收：本仓库 `pre-push` 运行与 DSH 内判定一致；SARIF 输出可被 GitHub Code Scanning 识别；`CI=true` + API 计费模式全链路可跑通，无 API 凭据时触发合规警告。
+
+- [ ] **ECO-02：Monorepo 分包策略继承**
+  - 方案：子包目录下的 `.dsh-agy.json` 叠加在根配置之上；rubric / focus 合并，ignore 只能在根允许的范围内追加；信任判定（沿用 `V1.1.1-FIX-02` 的基线 blob 比对）对每一层单独生效。
+  - 验收：子包改动按「根 + 子包」规则评审；修改子包配置只让该层降级。
+
+- [ ] **ECO-03：可选透传 `--project` / `--remote-agent`**
+  - 方案：插件页高级区提供 agy 项目名与远端 agent 开关（默认关），用于团队共享 agy 项目上下文或把高强度评审放到远端执行；只读约束与 `cwd` 校验保持不变；对于 Workspace 账号明确提示 Hosted Remote Agents 默认关闭、需管理员在 `gemini.admin.google.com` 开启。
+  - 验收：开启后命令行带对应参数；旧版 CLI 不认时一次性回退；Workspace 未开启远端代理的报错能清晰提示管理员配置。
+
+- [ ] **ECO-04：英文文档**
+  - 方案：README 与 `docs/DETAIL.md` 提供英文版（`README.en.md`），中文仍是主文档；插件页与客户端已双语，不涉及代码。
+  - 验收：npm 页面可找到英文入口链接。
+
+- [ ] **UX-03：推送替代轮询（SSE，视 Host 能力）**
+  - 方案：若 Host HTTP 层允许长连接，为编排快照增加 SSE 通道，有变化才推送；不支持时保留现有 2s / 6s 轮询 + 304（叠加 `PERF-05` 缓存）。
+  - 验收：SSE 可用时运行中网络请求数显著下降；断线自动回落到轮询。
+
+- [ ] **UX-04：桌面通知**
+  - 方案：agy 调用超过一定时长后完成、或闸门进入「已停下」时，在窗口不可见情况下发一次系统通知（视 Host / 浏览器通知权限）；插件页可关。
+  - 验收：窗口可见时不通知；权限被拒时静默跳过。
+
+---
+
+### v2.0.0 — 编排深化与兼容层清理（07/02 ~ 07/19）
+
+- [ ] **ORC-01：计划驱动的子任务编排**
+  - 方案：在 `REV-04` 结构化计划基础上，将可并行步骤生成子任务 DAG，按子任务预算派给 DSH 子代理；每个子任务完成后按其范围做分段评审，最后总评审只看集成部分。面板新增 DAG 视图（步骤 → 子代理 → 评审状态）。
+  - 依赖：`REV-01`、`REV-04`。
+  - 验收：可拆分的中型任务能按 DAG 并行完成，每段评审可回看，总成本不高于串行做法的 1.2 倍。
+
+- [ ] **ENG-04：清理兼容层**
+  - 方案：大版本号允许破坏性变更：移除 `diffMaxChars` / `maxPromptChars` 旧字段名、`index.js` / `orchestration-http.js` 历史转发导出、已废弃配置字段，以及 `v1.1.0` 保留的历史 `preset === 'agy'` 会话兼容回退分支；提供一次性迁移提示。
+  - 验收：旧配置首次加载时给出迁移说明；文档同步删除兼容说明。
+
+---
+
+## 四、不做的事、风险与维护约定
+
+### 4.1 不做的事（Non-goals）
+
+- **让 agy 写文件或执行改动**：插件核心价值是「判断与执行分离」，agy 只读不变。
+- **自动放行或模型可调用的放行工具**：放行只能由用户在闸门停下后点击。
+- **后台定时调用 CLI**：自检、额度、会话列表与服务端检查只在用户点击时执行。
+- **由仓库文件放宽安全边界**：`allowedRoots`、脱敏开关、预检确认、权限策略永远不从 `.dsh-agy.json` 读取放宽项。
+- **侵占或覆盖宿主预设的 persona 与工具集**：跨模式协同层保持独立可开关，不改写宿主预设原生体验。
+- **任何触碰 Google 官方合规红线的能力**：不提取 OAuth token、不直连内部后端、不做裸模型代理/多人共享中继、不引导用个人 OAuth 跑团队 CI。
+- **引入重型前端框架/构建器或把本地状态上云加密**：客户端拆分保持零运行时依赖脚本，不新增多余的 agy 工具或档位。
+
+### 4.2 风险与应对
+
+| 风险 | 影响 | 应对 |
+|---|---|---|
+| agy CLI 升级改变事件形状、模型 ID 或 flag | 解析失败、记账错误或预设报错 | `QA-05` 契约回放 + `UX-07` 自检能力快照 + `UX-01` 动态场景预设；新版本发布先录制再升级 |
+| Workspace / Enterprise 管理员策略禁用 Turbo 或指定模型 | 硬传 `--dangerously-skip-permissions` 或固定模型报错 | `SEC-03` 支持可配权限 + `--sandbox` + `--settings permissions.deny`；`UX-01` 准确区分组织策略错误 |
+| 团队误用个人 OAuth 跑 `ECO-01` CI 导致服务封禁 | 账号受限（仅一次申诉机会） | `ECO-01` 强制 `CI=true` 告警并默认引导 `--settings modelProvider` + API 计费/Python SDK 轨道 |
+| DSH 0.4 仍处 alpha，接口可能继续变化 | 刚适配完又失效 | 以 `0.4.0-alpha.1` 为基线做最小适配；每次 DSH 升级先跑 `scripts/smoke-dsh04/` 与 `npm test`，0.4 正式版发布后复验 |
+| 跨进程文件锁阻塞主线程 | Host UI 卡顿 | `REL-01` 同步抢锁严格有界（几十 ms），超时转异步重试并检测死进程 PID |
+| `agy server` 或 `--agent` 在某些旧 CLI 版本不可用 | 降冷启动/工具裁剪收益打折 | 全部设计为可选开关 + 探测回退，不影响基础一次性 print 模式主链路 |
+| 分片评审成本上升 | 大改动额度消耗翻倍 | 调用前给出成本预估，软上限提示，可切回严格裁剪模式 |
+| 元旦与春节假期 | 有效工作日减少 | 已在排期中扣除，`v1.1.1` 跳过元旦，`v1.1.2` 之后跳过春节 |
+
+### 4.3 维护约定
+
+- 本文件（`docs/development.md`）为唯一开发规划与版本清单入口，不再按版本分散新建独立 checklist 文件；
+- 每个版本开工时直接在本文件对应条目勾选并在条目下追加 `✅ vX.Y.Z：...` 说明，发版后可移入第五节「历史里程碑归档」；
+- 新发现缺陷用 `<版本>-FIX-xx` 编号插入当期版本，不挤占后续版本；调整排期时同步更新总排期表、条目总表与顶部整理日期。
+
+---
+
+## 五、历史里程碑归档（v1.0.0 ~ v1.1.0）
+
+### 5.1 v1.1.0 — 脱离 Agent 预设的跨模式架构 + DSH 0.4.* 适配（✅ 2026-12-24 已发布，`bc6293a`）
+
+| 条目 | 状态 | 实现要点与主要证据 |
+|---|---|---|
+| ARCH-01 DSH 跨预设挂载与隔离边界（Spike） | ✅ | 核对 DSH 0.3.0-rc.4 源码：根作用域工具/系统提示词对全部 preset 可见；`agent.ctx.tools.restrict` 支持按会话隐藏；根上未标记监听器收全量事件；`AssembleContext` 携带 `agent`/`session`。结论记入 `docs/DETAIL.md`。 |
+| ARCH-02 移除 `preset-agy`，改为纯 Host/Profile 挂载 | ✅ | `cordis.patch.yml` 仅保留 `agy-planner-config` 与 `agy-planner` 两行 Host 行；删除旧预设漂移脚本，改为 `scripts/check-patch.mjs` + `test/patch-structure.test.js`。 |
+| ARCH-03 独立激活状态模型与持久化 | ✅ | `config-model.js` 新增 `enabledByDefault` / `defaultPresets`、`resolveSessionActivation`（会话 > 旧预设兼容 > 预设默认 > 全局默认）；`state-store.js` 加法字段 `activation`（200 root LRU）；安装 `installLegacyPresetBridge` 兼容旧 `agentPreset: 'agy'` 会话。 |
+| ARCH-04 非侵入式动态系统提示词注入 | ✅ | 注册 `agy-mode-collaboration`（order 120，`required:true`）、`agy-mode-startup-policy`（order 125，`required:true`）与变量 `agy_startup_policy`；关闭态返回空串零注入；兼容 Minimal `suppressRuntimeContext()` 并按 planMode / 子代理 / PTC 动态拼装。 |
+| ARCH-05 运行时全链路按会话激活态门控 | ✅ | 四条钩子前置激活门控，未开启零采样、零拦截、零打断；五个 `agy_*` 工具按会话隐藏；`tools/execute` 兼容 `execution.arguments` 与 `bash/pwsh workdir`。 |
+| ARCH-06 HTTP 接口、编排快照与跨模式 UI | ✅ | config/orchestration 接口返回 `active`/`activeSource`/`preset`/`hasHistory`；首页与标题栏全模式灰态/高亮胶囊、`/agy` 首项开关、弹窗与插件页默认启用策略、面板顶部 `Standard + agy` 标识。 |
+| ARCH-07 / 07b / 07c / 07d 实机冒烟与两轮审查修复 | ✅ | 隔离 `DSH_HOME` 四模式冒烟 + Antigravity Gemini Neon High 两轮审查修复（+16 回归，测试 314 → 330）；GUI 截图冒烟与真实模型长对话按计划顺延至 `v1.1.2`（`QA-01`/`QA-02`）。 |
+| ECO-05 DSH 0.4.* 插件接口适配与 owner 闸门 | ✅ | 对照 `0.4.0-alpha.1`（11 项）与 `0.3.0-rc.4`（13 项）升级指南全部不受影响；`engines.dsh` 放宽至 `>=0.2.3-alpha.3 <0.5.0-0`；两路由新增第 3 参 `peer` 的 **owner 闸门**（非 owner → 403，owner 放行，无 `peer` 退回旧宿主回环兜底）；新增 `test/dsh-compat.test.js`（+19 回归，`npm test` 达 **349 项**）。 |
+| QA-06 DSH 0.4.0-alpha.1 / 0.3.0-rc.4 真机双版本冒烟 | ✅ | 新增零依赖隔离冒烟套件 [scripts/smoke-dsh04/](../scripts/smoke-dsh04/)，0.4.0-alpha.1 与 0.3.0-rc.4 各 20/20 全绿；实测证实 0.4 回环无 cookie → 401、页面 cookie → 200。 |
+
+### 5.2 v1.0.0 ~ v1.0.3 — 持久化、策略、可靠性与去重（✅ 已发布，`b301823` ~ `30196f7`）
+
+- **v1.0.1（2026-12-11，`npm test` 237 → 251）**：
+  - `V1-FIX-01`：`baseHeads` 按 `baselineDir()` 仓库根归一；拿不到任务基线时 `.dsh-agy.json` fail-closed 降级并标注原因。
+  - `V1-FIX-02`：自适应快审拆分为纯文档（默认 ≤ 400 行 / 20 文件）与极小源码独立开关 `adaptiveTinyCode`（默认关）。
+  - `V1-FIX-03`：软预算 `evaluateCostGuard` 计入 `thinking` token。
+  - `V1-FIX-04`：会话轮换采用 `max(invocations, num_turns)` 双计数。
+  - `V1-FIX-05`：缓存命中率统一改为 `cached / (input + cached)` 并去掉 `Math.min(100, ...)`。
+  - `V1-FIX-06`：`stream-parser.netUsage()` 按持久化水位线截取续接净增量，消除重复记账。
+  - `V1-UX-01`：插件页一键场景改为单次 `POST /api/agy-mode/config`；累计用量加手动刷新与思考 token。
+  - `V1-UX-02`：新增 `createSnapshotHub()` 合并面板与工具卡同会话轮询；工具卡头部新增「中止」按钮。
+- **v1.0.2（2026-12-14，`npm test` 251）**：DSH 0.3.0-rc.1 兼容发布（该版本的预设对齐包袱已于 v1.1.0 移除）。
+- **v1.0.3（2026-12-14，`npm test` 251 → 288）**：
+  - `V1-REL-01`：`state-store` 新增 `gates` 持久化（重启恢复脏目录/未解决项/轮次/stalled/人工放行，刻意不存 `reviews` 与 `nudgedTurn`）。
+  - `V1-REL-02`：`state-store` 升级为 `revision` + `writerId` 读-合并-写与加法 pending delta；Windows 改为退避重试 + 原位覆盖。
+  - `V1-UX-03`：运行时在预检前发布 `repoPolicy` 摘要（trusted/degraded/invalid/disabled/absent），面板、快捷弹窗与自检同步可见。
+  - `CHORE-02`：抽取零依赖共享叶子模块 `shared.js`。
+  - `CHORE-01`（前一半）：抽取共享 `review-parser.js` 与 `scripts/sync-client-shared.mjs` 漂移守卫；后一半（`src/client/*` 拆分）结转至 `v1.3.0 ENG-01`。
+  - `V1-TEST-01` ~ `03`：结转至 `v1.1.2 QA-01` ~ `QA-03`。
+
+### 5.3 原 `ds_ROADMAP.md`（v1.0.3 审查基线）编号映射表
+
+为便于检索历史审查编号，原 `ds_ROADMAP.md` 全部 19 项审查条目均已完整并入本规划，映射如下：
+
+| 原编号 | 优先级 | 对应当前条目 | 目标版本 |
+|---|---|---|---|
+| P0-1 | P0 | `V1.1.1-FIX-01`（结构化评审 fail-closed） | v1.1.1 |
+| P0-2 | P0 | `V1.1.1-FIX-02`（仓库配置防 `.gitignore` 绕过） | v1.1.1 |
+| P0-3 | P0 | `V1.1.1-FIX-03`（失败调用改盘检测） | v1.1.1 |
+| P0-4 | P0 | `V1.1.1-FIX-04`（`workdir` 与文件工具路径脏检测） | v1.1.1 |
+| P0-5 | P0 | `V1.1.1-FIX-05`（止血）→ `REV-01`（分片完整解） | v1.1.1 / v1.4.0 |
+| P1-1 | P1 | `V1.1.1-FIX-06`（按目录/epoch 收口、过期 pass 处理） | v1.1.1 |
+| P1-2 | P1 | `V1.1.1-FIX-11`（读错误分类）→ `REL-01`（跨进程互斥锁） | v1.1.1 / v1.4.0 |
+| P1-3 | P1 | `V1.1.1-FIX-07`（调用次数与软预算口径统一） | v1.1.1 |
+| P1-4 | P1 | `V1.1.1-FIX-08`（客户端缓存与轮询生命周期修复） | v1.1.1 |
+| P1-5 | P1 | `V1.1.1-FIX-09`（场景预设不重开已关档位） | v1.1.1 |
+| P1-6 | P1 | `ECO-05`（v1.1.0 owner 闸门）→ `V1.1.1-FIX-10`（远程收尾与合规守卫） | v1.1.0 / v1.1.1 |
+| P2-1 | P2 | `QA-04`（lockfile、CI 矩阵与 `config.js` 真实加载） | v1.1.2 |
+| P2-2 | P2 | `REL-01`（多窗口运行态磁盘同步） | v1.4.0 |
+| P2-3 | P2 | `REV-07`（Prompt 尾部预算与裁剪后增量对比） | v1.4.0 |
+| P2-4 | P2 | `REV-07`（Git 引号/特殊路径 diff 保真） | v1.4.0 |
+| P2-5 | P2 | `REV-08`（评审文本 `render → parse` 往返完整度） | v1.5.0 |
+| P2-6 | P2 | `PERF-05`（编排快照轮询热路径降本） | v1.6.0 |
+| P2-7 | P2 | `V1.1.1-FIX-11`（事件窗一致）→ `OBS-03`（重启历史保真） | v1.1.1 / v1.6.0 |
+| P2-8 | P2 | `UX-05`（快捷配置弹窗与表单可访问性） | v1.5.0 |
+| P2-9 | P2 | `UX-06`（配置接口反馈、未知 session 校验与来源收口） | v1.5.0 |

@@ -36,15 +36,21 @@ function parseReviewTextCore(rawText, options) {
   const settings = options === undefined || options === null ? {} : options
   const lines = String(rawText ?? '').split(/\r?\n/)
   const headIndex = lines.findIndex(function (line) {
-    return /^agy review:\s*(?:PASS|FAIL)\b/i.test(line)
+    return /^agy review:\s*(?:PASS|FAIL|STALE)\b/i.test(line)
   })
   const head = lines[headIndex === -1 ? 0 : headIndex] ?? ''
   let verdict
   if (/^agy review:\s*PASS with notes/i.test(head)) verdict = 'pass_with_notes'
   else if (/^agy review:\s*PASS\b/i.test(head)) verdict = 'pass'
   else if (/^agy review:\s*FAIL\b/i.test(head)) verdict = 'fail'
+  else if (/^agy review:\s*STALE\b/i.test(head)) verdict = 'stale'
   const roundMatch = /\(round (\d+)\)/.exec(head)
   const round = roundMatch === null ? undefined : Number(roundMatch[1])
+  // V1.1.1-FIX-05: a clipped review prints the PASS/FAIL header agy returned and
+  // then the plugin's own PARTIAL REVIEW notice. The marker must survive the
+  // text round-trip, or the card badge and the event-log fallback would read the
+  // unsigned result as an ordinary pass.
+  const partial = lines.some(function (line) { return /^PARTIAL REVIEW\b/.test(line) })
 
   const findings = []
   const summaryLines = []
@@ -70,6 +76,9 @@ function parseReviewTextCore(rawText, options) {
       continue
     }
     if (/^Fix every blocker and major/i.test(line)) continue
+    if (/^PARTIAL REVIEW\b/i.test(line)) continue
+    if (/^The quality gate stays closed\b/i.test(line)) continue
+    if (/^Call agy_review again on the current state\./i.test(line)) continue
     // A soft-budget warning is appended below the verdict, not part of the
     // review prose: folding it into the summary would show it as agy's words.
     if (/^⚠\s*agy budget warning:/i.test(line)) continue
@@ -98,6 +107,7 @@ function parseReviewTextCore(rawText, options) {
   if (verdict !== undefined) parsed.verdict = verdict
   if (foot.length > 0) parsed.foot = foot
   if (round !== undefined) parsed.round = round
+  if (partial) parsed.partial = true
   return parsed
 }
 // @client-shared:end

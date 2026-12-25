@@ -27,7 +27,7 @@ v1.1.0 起 `cordis.patch.yml` 只在 Host/profile 层插入两行，不再声明
 
 支持的 DSH 版本写在 `package.json` 的 `engines.dsh`：`>=0.2.3-alpha.3 <0.5.0-0`。DSH 的门禁只读该字段（自带 `engines.dsh` 时忽略 peer 声明），并按 `semver.satisfies(range, { includePrerelease: true })` 比较，所以 `<0.5.0-0` 的 `-0` 哨兵放行 `0.4.0-alpha.1` 与整条 0.4 线、仍拒绝 `0.5.0-0` 及其后的预发布。
 
-下面的注册模型于 DSH 0.3.0-rc.4 核对安装包源码并在真实 `dsh --profile web` 进程中验证加载；`0.4.0-alpha.1` 已按官方升级指南逐条复核，结论是本插件实际使用面不受影响（`docs/ECO-05_DSH_0.4_AUDIT.md`）：
+下面的注册模型于 DSH 0.3.0-rc.4 核对安装包源码并在真实 `dsh --profile web` 进程中验证加载；`0.4.0-alpha.1` 已按官方升级指南逐条复核，结论是本插件实际使用面不受影响（`docs/development.md` v1.1.0 归档）：
 
 - **工具**：`ctx.tools` 的分层注册表把根（scoped 之外）的全局层沿作用域链继承给每个 preset 作用域的 Agent，所以 Host 级规划器注册的五个 `agy_*` 工具对 Standard / PTC / Creator / Minimal 均可见；同时 `ctx.tools.restrict({ deny })` 可以在 `agent.ctx`（Agent 自己的作用域）上按会话隐藏继承工具，因此未开启会话的工具目录与宿主预设完全一致。
 - **系统提示词**：`ctx.systemPrompt.section/context/variable` 的全局注册对所有作用域可见，同名时最近作用域覆盖；本插件使用不与宿主冲突的名字（`agy-mode-collaboration`、`agy-mode-startup-policy`、`agy_startup_policy`），不覆盖 `@deepseek-ai/dsh-persona` 的 persona。`AssembleContext` 带 `agent`/`session`，文本回调可以按会话激活态决定是否注入，未开启时返回空串（不进入提示词，也不产生 runtime-context 快照）。DSH 0.3.0-rc.4 的 Minimal（以及 Chat）预设给 `@deepseek-ai/dsh-persona` 设了 `complete: true` / `includeRuntimeContext: false`，persona 会调用 `ctx.systemPrompt.suppressRuntimeContext()`，而 `dsh-system-prompt` 组装 contexts 时会过滤 `!runtimeContextSuppressed || entry.required === true`；因此两个 `systemPrompt.context` 注册都带 `required: true`。`dsh-system-prompt` 在过滤 context 之前无条件计算变量表，所以 `agy-mode-startup-policy` 里的 `{{agy_startup_policy}}` 在 Minimal 开启态仍能正常插值；未开启时两者的文本提供者仍返回 `''`，`renderContextSections` 会过滤空串，不增加 token。
@@ -62,7 +62,7 @@ v1.1.0 起 `cordis.patch.yml` 只在 Host/profile 层插入两行，不再声明
 - **DSH 0.3 工具执行字段与 `workdir`**：`dsh-tools` 的 `ToolExecutionPipeline` 在 `tools/execute` 事件上传出的参数字段是 `execution.arguments`（旧单测替身用 `execution.args`），规划器改为读取 `execution.args ?? execution.arguments`。`resolveCwd(args, exec)` 统一解析：显式 `cwd`（绝对路径或相对会话工作区）优先；否则 `bash` / `pwsh` 的 `workdir` 基于会话工作区（`workingDirectory.get(session) ?? session?.header.cwd ?? process.cwd()`）按 `isAbsolute(wd) ? wd : resolve(workspace, wd)` 解析；否则回退会话工作目录。`agy_consult` / `agy_review` 的显式 `cwd` 也走同一解析后再做工作区包含校验。其余引用 `execution.args` 的位置已核查无遗漏。
 - **DSH 0.4 复核（v1.1.0）**：按 `0.4.0-alpha.1` 与 `0.3.0-rc.4` 两份升级指南逐条核对，本插件未使用任何被移除的接口，只放宽了 `engines.dsh`、订正了过时注释，并**收紧了路由鉴权**。注释与鉴权前提：DSH 的 Web Server 自身在 `0.2.2-rc.2` 之后就会鉴权 —— 路由按 `auth` 判定（缺省 `required`），由 `dsh-client-connection` 的 `webserver/authorize` 返回准入 `Peer`，插件曾依赖的 `connection.requestRejection` 正是在那一版被移除。因此两个路由对象都**不声明** `auth`（`auth: 'anonymous'` 会把配置与编排接口暴露给任何能连上端口的人）。
   - **owner 闸门**：`auth: 'required'` 只保证「请求来自任意存活 Peer」，不校验 principal，而 0.4 会签发非 owner 的 Peer（liveshare 的 `share-viewer`、remote-access 的非 owner 策略表）。因此 `rejectionFor(ctx, req, peer)` 与两个 handler 都接收 Host 传入的第 3 参 `peer`：`peer !== undefined` 时只认 `peer?.principal?.kind === 'owner'`（非 owner → 403；owner → 放行，回环与否不参与判定，因为反代会让远程调用者长得像 `127.0.0.1`）；只有 `peer === undefined`（`<0.2.2-rc.2` 旧宿主或双参调用）才退回原来的 `requestRejection` / 回环兜底。Host 在调用 handler 前已完成认证，因此**不**再调 `connection.admit(request)`（那是重复认证，且同样放过非 owner Peer）。
-  - **FIX-10 收敛**：owner 闸门落地后，被 Host 准入的 owner Peer（含远程配对）不再被回环地址拦下；`V1.1.1-FIX-10` 剩余的部分是「非 owner 的远程策略」与真实远程配对下的真机验证。本轮该负面用例（本机反代 + 非 owner Peer）只由单测覆盖，未做真机远程验证。逐条证据见 [ECO-05 审计](ECO-05_DSH_0.4_AUDIT.md)。
+  - **FIX-10 收敛**：owner 闸门落地后，被 Host 准入的 owner Peer（含远程配对）不再被回环地址拦下；`V1.1.1-FIX-10` 剩余的部分是「非 owner 的远程策略」与真实远程配对下的真机验证。本轮该负面用例（本机反代 + 非 owner Peer）只由单测覆盖，未做真机远程验证。逐条证据见 [开发文档](./development.md)。
 
 ## 跨模式交互（ARCH-06）
 

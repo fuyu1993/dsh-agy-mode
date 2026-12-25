@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { copyFileSync, existsSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -356,4 +356,68 @@ test('per-session activation overrides persist additively and merge across write
   const fromDirty = createStateStore({ stateFile: dirty, flushMs: 0 })
   assert.equal(fromDirty.getActivation('ok'), true)
   assert.equal(fromDirty.getActivation('bad'), undefined)
+}))
+
+test('V1.1.1-FIX-11: an unreadable state file is reported and never overwritten', () => withDir((dir) => {
+  const file = join(dir, 'unreadable.json')
+  writeFileSync(file, JSON.stringify({
+    version: 1, revision: 5, writerId: 'other',
+    routes: [['keep', { plan: { model: 'm' } }]],
+    budgets: [], conversations: [], gates: [], baseHeads: [], spends: [], dailyStats: {},
+  }))
+  chmodSync(file, 0o000)
+  try {
+    const store = createStateStore({ stateFile: file, flushMs: 0 })
+    assert.equal(store.getRoutes('keep'), undefined, 'an unreadable file is not mistaken for an empty one')
+    assert.equal(store.info().readError?.code, 'EACCES', 'the diagnostic names the I/O error')
+    store.setRoutes('root-1', { plan: { model: 'm' } })
+    assert.equal(store.flush(), false, 'a flush must refuse to replace a document it could not read')
+    assert.equal(store.info().readError?.code, 'EACCES')
+  } finally {
+    chmodSync(file, 0o600)
+  }
+  // Once readable again, the original bytes are intact: nothing was overwritten.
+  const original = JSON.parse(readFileSync(file, 'utf8'))
+  assert.equal(original.routes[0][0], 'keep')
+  assert.equal(original.revision, 5)
+
+  // The same refusal holds for a directory in the state file's place (EISDIR).
+  const asDir = join(dir, 'state-dir')
+  // Make the path a directory, then try to write through it.
+  mkdirSync(asDir)
+  const blocked = createStateStore({ stateFile: asDir, flushMs: 0 })
+  assert.equal(blocked.info().readError?.code, 'EISDIR')
+  blocked.setRoutes('root-2', { plan: { model: 'm' } })
+  assert.equal(blocked.flush(), false)
+}))
+
+test('V1.1.1-FIX-11: a corrupt document is backed up before self-healing, keeping at most two backups', () => withDir((dir) => {
+  const file = join(dir, 'broken.json')
+  let clock = Date.parse('2026-12-25T00:00:00Z')
+  const backups = () => readdirSync(dir)
+    .filter(name => name.includes('.corrupt.') && name.endsWith('.bak'))
+    .map(name => ({ name, content: readFileSync(join(dir, name), 'utf8') }))
+
+  writeFileSync(file, '{ not json 1')
+  const first = createStateStore({ stateFile: file, flushMs: 0, now: () => clock })
+  first.setRoutes('root-1', { plan: { model: 'm' } })
+  assert.equal(first.flush(), true)
+  assert.equal(backups().length, 1)
+  assert.equal(backups()[0].content, '{ not json 1', 'the unreadable bytes are kept verbatim')
+  assert.equal(JSON.parse(readFileSync(file, 'utf8')).routes[0][0], 'root-1', 'the document self-heals')
+
+  clock += 1000
+  writeFileSync(file, '{ not json 2')
+  const second = createStateStore({ stateFile: file, flushMs: 0, now: () => clock })
+  second.setRoutes('root-2', { plan: { model: 'm' } })
+  assert.equal(second.flush(), true)
+  assert.equal(backups().length, 2)
+
+  clock += 1000
+  writeFileSync(file, '{ not json 3')
+  const third = createStateStore({ stateFile: file, flushMs: 0, now: () => clock })
+  third.setRoutes('root-3', { plan: { model: 'm' } })
+  assert.equal(third.flush(), true)
+  assert.equal(backups().length, 2, 'only the two newest backups are kept')
+  assert.deepEqual(backups().map(item => item.content).sort(), ['{ not json 2', '{ not json 3'])
 }))

@@ -483,3 +483,97 @@ test('reviveGate tolerates a truncated or foreign document entry (V1-REL-01)', (
   assert.equal(revived.unresolved, undefined)
   assert.equal(snapshotGate(revived).state, 'dirty')
 })
+
+test('V1.1.1-FIX-06: per-directory gate state survives serialize/revive and aggregates', () => {
+  const gate = {
+    dirtyCwds: new Map([['/a', { epoch: 2, reason: 'edit' }], ['/b', { epoch: 4, reason: 'shell' }]]),
+    dirs: new Map([
+      ['/a', { epoch: 2, unresolved: [{ severity: 'blocker', problem: 'A is broken' }], rounds: 2, cycle: 2, stale: false }],
+      ['/b', { epoch: 4, findings: [{ severity: 'minor', problem: 'note' }], rounds: 1, cycle: 1, stale: false }],
+    ]),
+    epoch: 4,
+    unresolved: [{ severity: 'blocker', problem: 'A is broken' }],
+    findings: [{ severity: 'minor', problem: 'note' }],
+    rounds: 2,
+    cycle: 2,
+    nudgedTurn: 4,
+    stalled: false,
+    reviews: 1,
+  }
+  const persisted = serializeGate(gate)
+  assert.equal(persisted.dirs.length, 2)
+  assert.equal(persisted.dirs.find(entry => entry[0] === '/a')[1].unresolved[0].problem, 'A is broken')
+  assert.equal('nudgedTurn' in persisted, false)
+
+  const revived = reviveGate(persisted)
+  assert.ok(revived.dirs instanceof Map)
+  assert.equal(revived.dirs.get('/a').rounds, 2)
+  assert.equal(revived.dirs.get('/a').cycle, 2)
+  assert.equal(revived.dirs.get('/a').unresolved[0].severity, 'blocker')
+  assert.equal(revived.dirs.get('/b').rounds, 1)
+  assert.equal(revived.findings[0].problem, 'note')
+  // The panel's aggregate is folded from the directories, not from the first one.
+  assert.equal(revived.rounds, 2)
+  assert.equal(revived.cycle, 2)
+  const summary = snapshotGate(revived, { maxRounds: 3 })
+  assert.equal(summary.state, 'fail')
+  assert.equal(summary.rounds, 2)
+  assert.equal(summary.unresolved.length, 1)
+})
+
+test('V1.1.1-FIX-06: a legacy task-level gate migrates into the first dirty directory bucket', () => {
+  const legacy = {
+    dirtyCwds: [['/repo', { epoch: 5, reason: 'edit' }], ['/other', { epoch: 6 }]],
+    epoch: 6,
+    unresolved: [{ severity: 'blocker', problem: 'still broken' }],
+    findings: [{ severity: 'minor', problem: 'nit' }],
+    rounds: 2,
+    cycle: 3,
+    stalled: true,
+  }
+  const revived = reviveGate(legacy)
+  assert.equal(revived.dirs.size, 1)
+  assert.equal(revived.dirs.has('/repo'), true)
+  assert.equal(revived.dirs.get('/repo').rounds, 2)
+  assert.equal(revived.dirs.get('/repo').cycle, 3)
+  assert.equal(revived.unresolved[0].problem, 'still broken')
+  assert.equal(revived.findings[0].problem, 'nit')
+  assert.equal(revived.rounds, 2)
+  assert.equal(revived.cycle, 3)
+  assert.equal(revived.stalled, true)
+
+  // A legacy gate with task-level state but no dirty directory still keeps it.
+  const orphan = reviveGate({ rounds: 1, unresolved: [{ severity: 'major', problem: 'x' }] })
+  assert.equal(orphan.dirs.size, 1)
+  assert.equal(orphan.rounds, 1)
+  assert.equal(orphan.unresolved.length, 1)
+  assert.equal(snapshotGate(orphan).state, 'fail')
+})
+
+test('V1.1.1-FIX-06: snapshotGate reports stale, and recordReview keeps the stale verdict', () => {
+  const gate = {
+    dirtyCwds: new Map([['/repo', { epoch: 2, reason: 'edit' }]]),
+    epoch: 2,
+    unresolved: [{ severity: 'major', problem: 'the workspace changed while the review was running' }],
+    rounds: 0,
+    stalled: false,
+    stale: true,
+    reviews: 0,
+  }
+  const summary = snapshotGate(gate, { maxRounds: 3 })
+  assert.equal(summary.state, 'stale')
+  assert.equal(summary.stale, true)
+  assert.equal(summary.rounds, 0)
+
+  // A live gate with per-directory state reports stale through the directory fold.
+  const live = { ...gate, stale: undefined, dirs: new Map([['/repo', { epoch: 2, unresolved: gate.unresolved, rounds: 0, cycle: 1, stale: true }]]) }
+  assert.equal(snapshotGate(live).state, 'stale')
+  assert.equal(snapshotGate(live).stale, true)
+
+  const store = createOrchestrationStore()
+  store.recordReview('root-stale', { verdict: 'stale', findings: [], round: 2, cycle: 1 })
+  store.recordReview('root-stale', { verdict: 'fail', findings: [{ severity: 'major', problem: 'bad' }], round: 3, cycle: 1 })
+  assert.equal(store.getRecord('root-stale').reviews[0].verdict, 'stale')
+  assert.equal(store.getRecord('root-stale').reviews[0].stale, true)
+  assert.equal(store.getRecord('root-stale').reviews[1].verdict, 'fail')
+})

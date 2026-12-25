@@ -2932,3 +2932,493 @@ test('the quick dialog can clear an explicit session activation override (ARCH-0
     else globalThis.fetch = prevFetch
   }
 })
+
+test('V1.1.1-FIX-08: a failed snapshot poll recovers instead of sticking on an unreported 304', async () => {
+  const tick = () => new Promise(resolve => setImmediate(resolve))
+  const { definition, seedRequire, sandbox } = loadBundle()
+  const ctx = {
+    effect(fn) { fn(); return () => {} },
+    locale: { register: () => {}, bind: () => (key => key) },
+    configForms: { get: () => ({ getSnapshot: () => ({}), subscribe: () => () => {} }) },
+    slots: { inject: (_n, fn) => fn(), register: () => () => {} },
+  }
+  const bundle = definition.factory(seedRequire, ctx)
+  bundle.apply(ctx)
+  const hub = bundle.internals.snapshotHub
+  assert.ok(hub)
+
+  // The bundle's `window` object is what `later()` prefers; giving it fake
+  // timers lets the test drive the poll cadence without waiting six seconds.
+  let nextId = 1
+  const timers = new Map()
+  sandbox.window.setTimeout = (fn, delay) => { const id = nextId++; timers.set(id, { fn, delay }); return id }
+  sandbox.window.clearTimeout = (id) => { timers.delete(id) }
+  const runTimers = () => {
+    const pending = [...timers.values()]
+    timers.clear()
+    for (const timer of pending) timer.fn()
+  }
+
+  const payload = () => ({
+    sessionId: 's-rec',
+    active: true,
+    revision: 'rev-1',
+    live: { status: 'idle' },
+    seats: [],
+    steps: [],
+    calls: [],
+    reviewHistory: [],
+    derived: { calls: false, reviews: false, plan: false, gate: false },
+    updatedAt: 1,
+  })
+  const urls = []
+  let calls = 0
+  const prevFetch = globalThis.fetch
+  globalThis.fetch = async (url) => {
+    urls.push(String(url))
+    calls += 1
+    // 1: 200 with a revision. 2: a transient 500. 3: the server would answer
+    // 304 to a conditional request (the old client sent `sinceRev` and stayed
+    // unavailable forever); the fixed client asks unconditionally and gets 200.
+    if (calls === 2) return { ok: false, status: 500, headers: { get: () => 'application/json' }, json: async () => ({}) }
+    if (String(url).includes('sinceRev')) return { ok: true, status: 304, headers: { get: () => 'application/json' }, json: async () => ({}) }
+    return { ok: true, status: 200, headers: { get: () => 'application/json' }, json: async () => payload() }
+  }
+  try {
+    const seen = []
+    const detach = hub.attach('s-rec', true, (data) => seen.push(data))
+    for (let i = 0; i < 6; i += 1) await tick()
+    assert.equal(urls.length, 1)
+    assert.equal(seen.at(-1)?.snapshot?.active, true)
+    assert.equal(seen.at(-1)?.unavailable, false)
+
+    // Poll 2: the server fails; the panel shows the unavailable state.
+    runTimers()
+    for (let i = 0; i < 6; i += 1) await tick()
+    assert.equal(urls.length, 2)
+    assert.ok(urls[1].includes('sinceRev=rev-1'), 'a healthy poll sends the conditional revision')
+    assert.equal(seen.at(-1)?.unavailable, true)
+    assert.equal(seen.at(-1)?.snapshot, null)
+
+    // Poll 3: recovery. No stale revision may be sent, so the server answers 200.
+    runTimers()
+    for (let i = 0; i < 6; i += 1) await tick()
+    assert.equal(urls.length, 3)
+    assert.equal(urls[2].includes('sinceRev'), false, 'the failure must drop the revision')
+    assert.equal(seen.at(-1)?.unavailable, false, 'the panel must recover after 200 -> 500')
+    assert.equal(seen.at(-1)?.snapshot?.active, true)
+    detach()
+  } finally {
+    if (prevFetch === undefined) delete globalThis.fetch
+    else globalThis.fetch = prevFetch
+  }
+})
+
+test('V1.1.1-FIX-08: a forced config load aborts the superseded request and keeps the inflight slot', async () => {
+  const { definition, seedRequire } = loadBundle()
+  const made = definition.factory(seedRequire, {
+    effect(fn) { fn(); return () => {} },
+    locale: { register: () => {}, bind: () => (key => key) },
+    configForms: { get: () => ({ getSnapshot: () => ({}), subscribe: () => () => {} }) },
+    slots: { inject: (_n, fn) => fn(), register: () => () => {} },
+  })
+  const store = made.internals.createConfigStore({})
+  const pending = []
+  const prevFetch = globalThis.fetch
+  globalThis.fetch = (_url, options = {}) => new Promise((resolve, reject) => {
+    const entry = { resolve, signal: options.signal }
+    pending.push(entry)
+    options.signal?.addEventListener?.('abort', () => {
+      const error = new Error('aborted')
+      error.name = 'AbortError'
+      reject(error)
+    })
+  })
+  try {
+    const first = store.load('s-abort', true)
+    const second = store.load('s-abort', true)
+    assert.equal(pending.length, 2)
+    assert.equal(pending[0].signal?.aborted, true, 'the superseded request must be aborted')
+    assert.equal(pending[1].signal?.aborted, false)
+
+    // A plain load while the newer forced one is in flight joins that request
+    // instead of starting a third one.
+    const joined = store.load('s-abort', false)
+    assert.equal(pending.length, 2)
+    pending[1].resolve({ ok: true, status: 200, json: async () => ({ nonce: 2 }) })
+    assert.deepEqual(await second, { nonce: 2 })
+    await joined
+    assert.equal(store.peek('s-abort').nonce, 2)
+    // The aborted request settling later must not delete the newer slot or
+    // overwrite the cache.
+    await first
+    assert.equal(store.peek('s-abort').nonce, 2)
+    const cached = store.load('s-abort', false)
+    assert.equal(pending.length, 2, 'the cache answers without another request')
+    assert.equal((await cached).nonce, 2)
+  } finally {
+    if (prevFetch === undefined) delete globalThis.fetch
+    else globalThis.fetch = prevFetch
+  }
+})
+
+test('V1.1.1-FIX-08: the config cache is a bounded LRU that keeps the current session', async () => {
+  const { definition, seedRequire } = loadBundle()
+  const made = definition.factory(seedRequire, {
+    effect(fn) { fn(); return () => {} },
+    locale: { register: () => {}, bind: () => (key => key) },
+    configForms: { get: () => ({ getSnapshot: () => ({}), subscribe: () => () => {} }) },
+    slots: { inject: (_n, fn) => fn(), register: () => () => {} },
+  })
+  const store = made.internals.createConfigStore({})
+  const prevFetch = globalThis.fetch
+  globalThis.fetch = async (url) => {
+    const sid = /sessionId=([^&]+)/.exec(String(url))?.[1] ?? 'global'
+    return { ok: true, status: 200, json: async () => ({ sessionId: decodeURIComponent(sid), active: true }) }
+  }
+  try {
+    for (let i = 0; i < 260; i += 1) await store.load(`s-${i}`)
+    assert.ok(store.cacheSize() <= 200, `the cache must be bounded, got ${store.cacheSize()}`)
+    assert.equal(store.peek('s-259')?.sessionId, 's-259', 'the newest session stays cached')
+    assert.equal(store.peek('s-0'), undefined, 'the oldest entries are evicted')
+
+    // Reading an old entry makes it recent: it survives the next insert while
+    // its untouched neighbour is the one evicted.
+    assert.equal(store.cacheSize(), 200)
+    assert.ok(store.peek('s-60'), 'the oldest surviving entry is present before touching')
+    await store.load('s-touch')
+    assert.equal(store.cacheSize(), 200)
+    assert.ok(store.peek('s-60'), 'the touched entry survives the next insert')
+    assert.equal(store.peek('s-61'), undefined, 'the untouched neighbour was evicted')
+    await store.load('s-touch-2')
+    assert.ok(store.cacheSize() <= 200)
+    assert.ok(store.peek('s-60'), 'the touched entry is still recent')
+  } finally {
+    if (prevFetch === undefined) delete globalThis.fetch
+    else globalThis.fetch = prevFetch
+  }
+})
+
+test('V1.1.1-FIX-08: a plugin-page scene write goes through configStore and notifies the capsule readers', async () => {
+  const { definition, customRequire, shim } = loadBundleWithHooks()
+  const registered = []
+  const posts = []
+  const configPayload = {
+    ok: true,
+    active: true,
+    writable: true,
+    defaults: { tiers: {}, delegation: { allow: true, maxChildren: 2, maxDepth: 1 }, behavior: {} },
+    session: { hasRoutes: false, routes: null, hasBudget: false, budget: null },
+    effective: { tiers: {}, delegation: { allow: true, maxChildren: 2, maxDepth: 1 }, behavior: {} },
+  }
+  const prevFetch = globalThis.fetch
+  globalThis.fetch = async (url, options = {}) => {
+    posts.push({ url: String(url), body: options.body === undefined ? undefined : JSON.parse(options.body) })
+    return { status: 200, ok: true, headers: { get: () => 'application/json' }, json: async () => configPayload }
+  }
+  const form = {
+    getSnapshot: () => ({ value: { planModel: 'gemini-4-hydrogen' }, writable: true }),
+    subscribe: () => () => {},
+    set: async () => {},
+  }
+  try {
+    const ctx = {
+      effect(fn) { fn(); return () => {} },
+      inject: (services, fn) => { if (services.includes('commandUi')) fn({ get: () => undefined, effect: f => f() }) },
+      get: () => undefined,
+      locale: { register: () => {}, bind: () => (key => key) },
+      configForms: { get: () => form },
+      slots: { inject: (_n, fn) => fn(), register: (config, component) => { registered.push({ ...config, component }); return () => {} } },
+    }
+    const bundle = definition.factory(customRequire, ctx)
+    bundle.apply(ctx)
+    const store = bundle.internals.configStore
+    // Warm the per-session cache a capsule / `/agy` would read.
+    await store.load('s-cached')
+    assert.ok(store.peek('s-cached'))
+    let notified = 0
+    const off = store.subscribe(() => { notified += 1 })
+    const entry = registered.find(item => item.name === 'plugins.bundle.config')
+    shim.begin()
+    const tree = entry.component({})
+    for (let i = 0; i < 4; i += 1) await new Promise(resolve => setImmediate(resolve))
+    const findButton = (root, label) => {
+      let found
+      const walk = (node) => {
+        if (found !== undefined || node === null || node === undefined || typeof node !== 'object') return
+        if (Array.isArray(node)) { node.forEach(walk); return }
+        if (typeof node.type === 'function') { walk(node.type({ ...node.props })); return }
+        if (node.props?.type === 'button' && Array.isArray(node.children) && node.children.includes(label)) found = node
+        walk(node.children)
+      }
+      walk(root)
+      return found
+    }
+    const strict = findButton(tree, 'presetStrict')
+    assert.ok(strict)
+    strict.props.onClick()
+    for (let i = 0; i < 6; i += 1) await new Promise(resolve => setImmediate(resolve))
+    assert.ok(notified > 0, 'the store must notify its subscribers after the scene write')
+    assert.equal(store.peek('s-cached'), undefined, 'a global scene invalidates other cached sessions')
+    assert.ok(store.peek(), 'the global config the capsule reads is updated in place')
+    off()
+  } finally {
+    shim.unmountAll()
+    if (prevFetch === undefined) delete globalThis.fetch
+    else globalThis.fetch = prevFetch
+  }
+})
+
+test('V1.1.1-FIX-09: the shared scene payload carries only model and effort', () => {
+  const { definition, seedRequire } = loadBundle()
+  const bundle = definition.factory(seedRequire, { get: () => undefined })
+  const payload = bundle.internals.sceneTierPayload({
+    id: 'strict',
+    tiers: {
+      plan: { model: 'm1', effort: 'xhigh', enabled: true },
+      consult: { model: 'm2' },
+      review: { effort: 'high' },
+      extra: { model: 'ignored' },
+    },
+  })
+  assert.deepEqual(payload, {
+    plan: { model: 'm1', effort: 'xhigh' },
+    consult: { model: 'm2' },
+    review: { effort: 'high' },
+  })
+  for (const tier of Object.values(payload)) {
+    assert.equal('enabled' in tier, false, 'a scene must never carry an enabled flag')
+  }
+  assert.deepEqual(bundle.internals.sceneTierPayload(undefined), {})
+  assert.deepEqual(bundle.internals.sceneTierPayload({ tiers: { plan: { model: 5, effort: null } } }), {})
+})
+
+test('V1.1.1-FIX-09: applying a scene from the quick dialog keeps a switched-off review tier off', async () => {
+  const tick = () => new Promise(resolve => setImmediate(resolve))
+  const { definition, customRequire, shim } = loadBundleWithHooks({
+    document: { addEventListener() {}, removeEventListener() {} },
+  })
+  const registered = []
+  const savedBodies = []
+  const payload = {
+    ok: true,
+    active: true,
+    activeSource: 'session',
+    preset: 'standard',
+    isBlank: false,
+    rootId: 's-scene',
+    writable: true,
+    defaults: {
+      tiers: {},
+      delegation: { allow: true, maxChildren: 2, maxDepth: 1 },
+      behavior: {},
+      activation: { enabledByDefault: false, defaultPresets: [] },
+    },
+    session: { hasRoutes: false, routes: null, hasBudget: false, budget: null, activeOverride: true },
+    effective: {
+      tiers: {
+        plan: { model: 'm-plan', effort: 'high', enabled: true },
+        consult: { model: 'm-consult', effort: 'low', enabled: true },
+        review: { model: 'm-review', effort: 'high', enabled: false },
+      },
+      delegation: { allow: true, maxChildren: 2, maxDepth: 1 },
+      behavior: { skipStartupQuestions: true, interruptOnUserMessage: true },
+    },
+    catalog: ['m-plan'],
+    catalogAt: '',
+    efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+    presets: [{
+      id: 'strict',
+      tiers: {
+        plan: { model: 'm-plan', effort: 'xhigh' },
+        consult: { model: 'm-plan', effort: 'medium' },
+        review: { model: 'm-plan', effort: 'xhigh' },
+      },
+    }],
+  }
+  const prevFetch = globalThis.fetch
+  globalThis.fetch = async (url, options = {}) => {
+    if (String(url).includes('/config') && options.method === 'POST') {
+      savedBodies.push(JSON.parse(options.body))
+    }
+    return { ok: true, status: 200, headers: { get: () => 'application/json' }, json: async () => payload }
+  }
+  try {
+    const ctx = {
+      effect(fn) { fn(); return () => {} },
+      inject: (services, fn) => { if (services.includes('commandUi')) fn({ get: () => undefined, effect: f => f() }) },
+      get: () => undefined,
+      locale: { register: () => {}, bind: () => (key => key) },
+      configForms: { get: () => ({ getSnapshot: () => ({}), subscribe: () => () => {} }) },
+      slots: { inject: (_n, fn) => fn(), register: (config, component) => { registered.push({ ...config, component }); return () => {} } },
+    }
+    const bundle = definition.factory(customRequire, ctx)
+    bundle.apply(ctx)
+    const store = bundle.internals.configStore
+    const hero = registered.find(entry => entry.name === 'conversation.hero.options')
+    assert.ok(hero)
+    const textOf = (node) => {
+      if (typeof node === 'string' || typeof node === 'number') return String(node)
+      if (Array.isArray(node)) return node.map(textOf).join('')
+      if (node !== null && typeof node === 'object') return (node.children ?? []).map(textOf).join('')
+      return ''
+    }
+    const collect = () => {
+      shim.begin()
+      const out = { buttons: [] }
+      const walk = (node) => {
+        if (node === null || node === undefined || typeof node !== 'object') return
+        if (Array.isArray(node)) { node.forEach(walk); return }
+        if (typeof node.type === 'function') { walk(node.type({ ...node.props })); return }
+        if (node.props?.type === 'button') out.buttons.push(node)
+        walk(node.children)
+      }
+      walk(hero.component({ sessionId: 's-scene' }))
+      return out
+    }
+
+    await store.load('s-scene')
+    collect() // mount the dialog host so openDialog can find it
+    store.openDialog('s-scene')
+    let presetButton
+    for (let i = 0; i < 8 && presetButton === undefined; i += 1) {
+      await tick()
+      presetButton = collect().buttons.find(button => textOf(button) === 'presetStrict')
+    }
+    assert.ok(presetButton, 'the dialog must render the scene buttons')
+    presetButton.props.onClick()
+    for (let i = 0; i < 4; i += 1) await tick()
+    const save = collect().buttons.find(button => textOf(button) === 'quickSave')
+    assert.ok(save, 'the dialog must offer Save')
+    await save.props.onClick()
+    for (let i = 0; i < 6; i += 1) await tick()
+    assert.equal(savedBodies.length, 1)
+    const body = savedBodies[0]
+    assert.equal(body.tiers.review.enabled, false, 'a scene must not re-enable the switched-off review tier')
+    assert.equal(body.tiers.plan.enabled, true)
+    assert.equal(body.tiers.review.model, 'm-plan', 'the scene still fills the model')
+    assert.equal(body.tiers.review.effort, 'xhigh')
+  } finally {
+    shim.unmountAll()
+    if (prevFetch === undefined) delete globalThis.fetch
+    else globalThis.fetch = prevFetch
+  }
+})
+
+test('V1.1.1-FIX-09: the /agy scene option sends no enabled flag', async () => {
+  const tick = () => new Promise(resolve => setImmediate(resolve))
+  const { definition, seedRequire } = loadBundle()
+  const commands = []
+  const savedBodies = []
+  const payload = {
+    ok: true,
+    active: true,
+    activeSource: 'session',
+    isBlank: false,
+    rootId: 's-cmd-scene',
+    writable: true,
+    defaults: { tiers: {}, delegation: { allow: true, maxChildren: 2, maxDepth: 1 }, behavior: {} },
+    session: { hasRoutes: false, routes: null, hasBudget: false, budget: null, activeOverride: true },
+    effective: {
+      tiers: {
+        plan: { model: 'm-plan', effort: 'high', enabled: true },
+        consult: { model: 'm-consult', effort: 'low', enabled: true },
+        review: { model: 'm-review', effort: 'high', enabled: false },
+      },
+      delegation: { allow: true, maxChildren: 2, maxDepth: 1 },
+      behavior: { skipStartupQuestions: true, interruptOnUserMessage: true },
+    },
+    catalog: ['m-plan'],
+    efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+    presets: [{
+      id: 'strict',
+      tiers: {
+        plan: { model: 'm-plan', effort: 'xhigh' },
+        consult: { model: 'm-plan', effort: 'medium' },
+        review: { model: 'm-plan', effort: 'xhigh' },
+      },
+    }],
+  }
+  const prevFetch = globalThis.fetch
+  globalThis.fetch = async (url, options = {}) => {
+    if (String(url).includes('/config') && options.method === 'POST') {
+      savedBodies.push(JSON.parse(options.body))
+    }
+    return { ok: true, status: 200, headers: { get: () => 'application/json' }, json: async () => payload }
+  }
+  try {
+    const ctx = {
+      effect(fn) { fn(); return () => {} },
+      inject(services, fn) {
+        if (services.includes('commandUi')) {
+          fn({
+            get: name => (name === 'commandUi' ? { register: cmd => { commands.push(cmd); return () => {} } } : undefined),
+            effect: f => f(),
+          })
+        }
+      },
+      get: () => undefined,
+      locale: { register: () => {}, bind: () => (key => key) },
+      configForms: { get: () => ({ getSnapshot: () => ({}), subscribe: () => () => {} }) },
+      slots: { inject: (_n, fn) => fn(), register: () => () => {} },
+    }
+    const bundle = definition.factory(seedRequire, ctx)
+    bundle.apply(ctx)
+    const cmd = commands[0]
+    assert.ok(cmd)
+    const rows = await cmd.ui.options({ sessionId: 's-cmd-scene' })
+    const row = rows.find(entry => entry.id === 'preset:strict')
+    assert.ok(row, 'the active /agy menu must list the scene')
+    await cmd.ui.onSelect(row, { sessionId: 's-cmd-scene' })
+    for (let i = 0; i < 4; i += 1) await tick()
+    assert.equal(savedBodies.length, 1)
+    const body = savedBodies[0]
+    assert.equal(body.scope, 'session')
+    for (const tier of ['plan', 'consult', 'review']) {
+      assert.equal('enabled' in body.tiers[tier], false, `the /agy scene must not send enabled for ${tier}`)
+    }
+    assert.deepEqual(body.tiers.review, { model: 'm-plan', effort: 'xhigh' })
+  } finally {
+    if (prevFetch === undefined) delete globalThis.fetch
+    else globalThis.fetch = prevFetch
+  }
+})
+
+test('V1.1.1-FIX-08: refreshModels invalidates other cached sessions like a global write', async () => {
+  const { definition, seedRequire } = loadBundle()
+  const made = definition.factory(seedRequire, {
+    effect(fn) { fn(); return () => {} },
+    locale: { register: () => {}, bind: () => (key => key) },
+    configForms: { get: () => ({ getSnapshot: () => ({}), subscribe: () => () => {} }) },
+    slots: { inject: (_n, fn) => fn(), register: () => () => {} },
+  })
+  const store = made.internals.createConfigStore({})
+  const prevFetch = globalThis.fetch
+  globalThis.fetch = async (url, options = {}) => {
+    const sid = /sessionId=([^&]+)/.exec(String(url))?.[1] ?? 'global'
+    return { ok: true, status: 200, json: async () => ({ sessionId: decodeURIComponent(sid), nonce: options.method === 'POST' ? 2 : 1 }) }
+  }
+  try {
+    await store.load('s-a')
+    await store.load('s-b')
+    assert.ok(store.peek('s-a') && store.peek('s-b'))
+    await store.save({ refreshModels: true })
+    assert.equal(store.peek('s-a'), undefined, 'the refreshed catalog invalidates other cached sessions')
+    assert.equal(store.peek('s-b'), undefined)
+  } finally {
+    if (prevFetch === undefined) delete globalThis.fetch
+    else globalThis.fetch = prevFetch
+  }
+})
+
+test('V1.1.1-FIX-05: the client parser marks a PARTIAL REVIEW text as partial, not a clean pass', () => {
+  const { definition, seedRequire } = loadBundle()
+  const bundle = definition.factory(seedRequire, { get: () => undefined })
+  const parsed = bundle.internals.parseReviewText([
+    'agy review: PASS',
+    'ok',
+    '',
+    'PARTIAL REVIEW — not signed off: omitted 1 file(s): src/app.js',
+  ].join('\n'))
+  assert.equal(parsed.verdictKind, 'partial')
+})

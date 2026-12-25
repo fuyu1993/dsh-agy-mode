@@ -30,10 +30,10 @@
 
 import { homedir, tmpdir } from 'node:os'
 import { createHash, randomUUID } from 'node:crypto'
-import { lstat, realpath, stat, unlink } from 'node:fs/promises'
-import { isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { lstat, readFile, realpath, stat, unlink } from 'node:fs/promises'
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { createStreamParser, netUsage, normaliseResult } from './stream-parser.js'
-import { reviveGate, serializeGate, snapshotGate } from './orchestration-store.js'
+import { aggregateGateDirs, reviveGate, serializeGate, snapshotGate } from './orchestration-store.js'
 import {
   evaluateCostGuard,
   readActivationDefaults,
@@ -52,6 +52,7 @@ import {
 } from './shared.js'
 
 import {
+  LOW_PRIORITY_DIFF_RE,
   NON_GIT_MAX_FILES,
   PROMPT_LIMIT_BYTES,
   STDIN_PROMPT_LIMIT_BYTES,
@@ -353,17 +354,124 @@ export function reconcileEffort(model, effort) {
   return { model, effort: undefined, implied: suffix }
 }
 
+/** The severities a review may name. Anything else is a malformed answer. */
+const REVIEW_SEVERITIES = new Set(['blocker', 'major', 'minor', 'nit'])
+
+/** One readable line for an error message, bounded so a runaway answer cannot flood it. */
+function previewShape(value) {
+  try {
+    const text = JSON.stringify(value)
+    if (typeof text !== 'string') return String(value)
+    return text.length > 240 ? `${text.slice(0, 240)}…` : text
+  } catch {
+    return String(value)
+  }
+}
+
+/**
+ * Validate agy's structured review output before any verdict is derived.
+ *
+ * The CLI's `--json-schema` is advisory: a model that answers with `{}`, an
+ * unknown `verdict`, a missing `findings` array or findings without a
+ * `severity`/`problem` still exits successfully. Deriving a verdict from such an
+ * answer used to default to `pass` — the gate opened on a review that never
+ * said anything. So this is the runtime gate: anything not *positively* a
+ * well-formed review throws, the tool call fails, and the gate stays shut.
+ *
+ * `fail` with only minor/nit findings remains legal input; `resolveVerdict`
+ * turns that into `pass with notes`.
+ *
+ * @param structured - the `structured_output` agy returned.
+ * @returns `{ verdict, summary, findings }` with normalized findings.
+ * @throws when the shape cannot be trusted.
+ */
+export function validateStructuredReview(structured) {
+  if (structured === null || typeof structured !== 'object' || Array.isArray(structured)) {
+    throw new Error(`agy returned a review that is not an object (got ${previewShape(structured)}). The quality gate stays closed.`)
+  }
+  if (structured.verdict !== 'pass' && structured.verdict !== 'fail') {
+    throw new Error(`agy returned a review without a usable verdict (got ${previewShape(structured.verdict)}); only "pass" or "fail" is accepted. The quality gate stays closed.`)
+  }
+  if (!Array.isArray(structured.findings)) {
+    throw new Error(`agy returned a review without a findings array (got ${previewShape(structured.findings)}). The quality gate stays closed.`)
+  }
+  const findings = structured.findings.map((finding, index) => {
+    const at = `findings[${index}]`
+    if (finding === null || typeof finding !== 'object' || Array.isArray(finding)) {
+      throw new Error(`agy returned a review whose ${at} is not an object (got ${previewShape(finding)}). The quality gate stays closed.`)
+    }
+    if (!REVIEW_SEVERITIES.has(finding.severity)) {
+      throw new Error(`agy returned a review whose ${at}.severity is not one of blocker/major/minor/nit (got ${previewShape(finding.severity)}). The quality gate stays closed.`)
+    }
+    // A finding nobody can read is not a finding: an empty `problem` used to be
+    // filled with `''` and rendered as a blank blocker.
+    if (typeof finding.problem !== 'string' || finding.problem.trim().length === 0) {
+      throw new Error(`agy returned a review whose ${at}.problem is empty or not a string (got ${previewShape(finding.problem)}). The quality gate stays closed.`)
+    }
+    return {
+      severity: finding.severity,
+      ...typeof finding.file === 'string' && finding.file.length > 0 ? { file: finding.file } : {},
+      ...Number.isInteger(finding.line) ? { line: finding.line } : {},
+      problem: finding.problem,
+      ...typeof finding.fix === 'string' && finding.fix.length > 0 ? { fix: finding.fix } : {},
+    }
+  })
+  return {
+    verdict: structured.verdict,
+    summary: typeof structured.summary === 'string' ? structured.summary : '',
+    findings,
+  }
+}
+
 /**
  * Decide the gate verdict from agy's structured review output.
  *
+ * Fail-closed by construction (V1.1.1-FIX-01): only an explicit `pass` — or a
+ * `fail` that raises nothing above a note — opens the gate. An unrecognized
+ * verdict is a failure rather than a silent pass.
+ *
  * A `fail` carrying only minor/nit notes passes with notes; a `fail` with zero
  * findings still locks the gate so an unexplained failure cannot slip through.
+ *
+ * @param structured - validated review output (see `validateStructuredReview`).
  */
 export function resolveVerdict(structured) {
-  const findings = Array.isArray(structured?.findings) ? structured.findings : []
-  const blocking = findings.some((finding) => BLOCKING.has(finding?.severity))
-  const emptyFail = structured?.verdict === 'fail' && findings.length === 0
-  return blocking || emptyFail ? 'fail' : 'pass'
+  if (structured === null || typeof structured !== 'object' || !Array.isArray(structured.findings)) return 'fail'
+  const findings = structured.findings
+  // Unknown severities are not notes: refuse to rank them, so defense in depth
+  // never turns a malformed finding like `critical` into a pass.
+  if (findings.some((finding) => finding === null || typeof finding !== 'object' || !REVIEW_SEVERITIES.has(finding.severity))) return 'fail'
+  const blocking = findings.some((finding) => BLOCKING.has(finding.severity))
+  if (structured?.verdict === 'fail') {
+    // An empty `fail` is an unexplained failure: keep the gate shut.
+    return findings.length === 0 || blocking ? 'fail' : 'pass'
+  }
+  if (structured?.verdict !== 'pass') return 'fail'
+  return blocking ? 'fail' : 'pass'
+}
+
+/**
+ * Extract the file paths a patch touches.
+ *
+ * Used only to attribute a `write`/`edit`/`apply_patch` call to the directory
+ * it actually targets (V1.1.1-FIX-04). Both patch dialects are understood:
+ * `*** Update File:` / `*** Add File:` / `*** Delete File:` / `*** Move to:`
+ * and unified `diff --git a/… b/…` / `+++ b/…` headers. Anything else yields no
+ * paths, and the caller falls back to the workspace directory.
+ */
+export function patchFilePaths(text) {
+  const out = []
+  for (const line of String(text ?? '').split(/\r?\n/)) {
+    let match = /^\*\*\* (?:Update|Add|Delete) File:\s*(.+?)\s*$/.exec(line)
+    if (match !== null) { out.push(match[1]); continue }
+    match = /^\*\*\* Move to:\s*(.+?)\s*$/.exec(line)
+    if (match !== null) { out.push(match[1]); continue }
+    match = /^diff --git a\/.+? b\/(.+)$/.exec(line)
+    if (match !== null) { out.push(match[1]); continue }
+    match = /^\+\+\+ b\/(.+?)\s*$/.exec(line)
+    if (match !== null) out.push(match[1])
+  }
+  return out
 }
 
 /** Bound one CLI answer so a runaway plan cannot flood the conversation. */
@@ -484,7 +592,11 @@ export function renderReview(review, { round, cost, scope, adaptive }) {
     : 'agy review: PASS with notes'
   const head = review.verdict === 'pass'
     ? notes
-    : `agy review: FAIL — ${blocking.length} blocking finding(s) remain (round ${round})`
+    : review.verdict === 'stale'
+      // A pass that no longer covers what is on disk (V1.1.1-FIX-06): the gate
+      // is shut and the history says exactly that.
+      ? `agy review: STALE — the workspace changed while the review was running, so this pass does not cover the current state (round ${round})`
+      : `agy review: FAIL — ${blocking.length} blocking finding(s) remain (round ${round})`
   const body = findings.map((finding) => {
     const where = finding.file === undefined
       ? ''
@@ -493,7 +605,8 @@ export function renderReview(review, { round, cost, scope, adaptive }) {
     return `- [${finding.severity}] ${finding.problem}${where}${fix}`
   })
   const foot = [
-    review.verdict === 'pass' ? undefined : 'Fix every blocker and major, then call agy_review again.',
+    review.verdict === 'fail' ? 'Fix every blocker and major, then call agy_review again.' : undefined,
+    review.verdict === 'stale' ? 'Call agy_review again on the current state.' : undefined,
     `scope: ${scope}${adaptive === undefined ? '' : ` · adaptive: ${adaptive}`}${cost === undefined ? '' : ` · ${cost}`}`,
   ].filter(line => line !== undefined)
   return [head, review.summary, ...body, '', ...foot].join('\n')
@@ -767,6 +880,14 @@ export function apply(ctx, config = {}) {
   const gates = new Map()
 
   /**
+   * Review metadata (model, effort, ms, tokens, adaptive, preflight …) keyed by
+   * the tool-result value object the review tool returns. The middleware reads
+   * it in `settleReview`, where the final verdict is decided and recorded
+   * (V1.1.1-FIX-06), without widening the tool's output schema.
+   */
+  const reviewMetaByValue = new WeakMap()
+
+  /**
    * What this task's `.dsh-agy.json` actually did, per task root (V1-UX-03).
    *
    * The policy is only knowable where the review runs: it depends on the task's
@@ -1033,6 +1154,11 @@ export function apply(ctx, config = {}) {
     if (gate === undefined) {
       gate = {
         dirtyCwds: new Map(),
+        // V1.1.1-FIX-06: per-directory review state, keyed like `baseHeads`.
+        // `unresolved`, `findings`, `rounds` and `epoch` below are the aggregate
+        // view folded from these; the directory state is the source of truth.
+        dirs: new Map(),
+        stale: false,
         epoch: 0,
         unresolved: undefined,
         rounds: 0,
@@ -1065,40 +1191,99 @@ export function apply(ctx, config = {}) {
   }
 
   /**
+   * One directory's review state (V1.1.1-FIX-06).
+   *
+   * A task can span several checkouts and subdirectories. Its blockers, round
+   * count, cycle and epoch belong to the directory they were found in: a pass
+   * in A must not clear B's blockers, reset B's round cap, or make a concurrent
+   * edit of B invalidate A's pass.
+   * @param gate - the task gate.
+   * @param key - the normalized directory key.
+   */
+  function dirStateOf(gate, key) {
+    let state = gate.dirs.get(key)
+    if (state === undefined) {
+      state = { epoch: 0, unresolved: undefined, findings: undefined, rounds: 0, cycle: 1, stale: false }
+      gate.dirs.set(key, state)
+    }
+    return state
+  }
+
+  /** Recompute the task-level gate view from the per-directory states. */
+  function refreshGateView(gate) {
+    const aggregate = aggregateGateDirs(gate.dirs)
+    gate.unresolved = aggregate.unresolved
+    gate.findings = aggregate.findings
+    gate.rounds = aggregate.rounds
+    gate.cycle = aggregate.cycle
+    gate.stale = aggregate.stale
+  }
+
+  /**
    * Record that `cwd` now holds an unreviewed change.
    *
    * Bumping the epoch unconditionally is deliberate: a shell call that was not
    * worth fingerprinting (because the gate already knew it was dirty) is still
    * a call that could have touched a file, and a review running concurrently
    * must not be credited with having seen it.
+   *
+   * The epoch moved here is this directory's alone (V1.1.1-FIX-06): a review of
+   * another directory that is in flight stays valid. A real change also re-arms
+   * THIS directory after a stall, starting a new acceptance cycle.
    */
   function markDirty(gate, cwd, reason) {
     gate.epoch += 1
     boundedSet(gate.dirtyCwds, cwd, { epoch: gate.epoch, reason })
+    const state = dirStateOf(gate, cwd)
+    state.epoch = gate.epoch
+    // Once real work happens after hitting the round cap, re-arm the task and
+    // start a new acceptance cycle (the stall is task-level: the whole loop
+    // stopped, so the whole task re-arms).
+    if (gate.stalled) {
+      gate.stalled = false
+      for (const each of gate.dirs.values()) {
+        each.rounds = 0
+        each.cycle = (typeof each.cycle === 'number' && each.cycle >= 1 ? each.cycle : 1) + 1
+      }
+    }
     gate.nudgedTurn = undefined
     gate.accepted = undefined
+    refreshGateView(gate)
   }
 
-  /** Add one call's token accounting to the task total. */
+  /**
+   * Add one successful call's accounting to the task total (V1.1.1-FIX-07).
+   *
+   * The call counter and the token counters are separate facts. A pure-text
+   * answer carries no `usage`, and a resumed conversation may report a zero
+   * increment; both are still calls that were made, spent budget and belong in
+   * the day buckets. So `calls` always moves by one and the token fields are
+   * added only when the CLI reported them (absent counters add zero, they do
+   * not skip the call). Failed and aborted calls never reach this function.
+   *
+   * @param rootId - the task root.
+   * @param usage - `agy`'s usage payload for this call, or undefined.
+   */
   function recordSpend(rootId, usage) {
-    if (usage === undefined || usage === null) return
     const spend = spends.get(rootId) ?? { calls: 0, input: 0, output: 0, cached: 0, thinking: 0 }
     const number = value => (typeof value === 'number' && Number.isFinite(value) ? value : 0)
+    const payload = usage !== null && typeof usage === 'object' ? usage : {}
+    const tokens = {
+      input: number(payload.input_tokens),
+      output: number(payload.output_tokens),
+      cached: number(payload.cache_read_tokens ?? payload.cache_read_input_tokens ?? payload.cached_tokens),
+      thinking: number(payload.thinking_tokens),
+    }
     spend.calls += 1
-    spend.input += number(usage.input_tokens)
-    spend.output += number(usage.output_tokens)
-    spend.cached += number(usage.cache_read_tokens ?? usage.cache_read_input_tokens ?? usage.cached_tokens)
-    spend.thinking += number(usage.thinking_tokens)
+    spend.input += tokens.input
+    spend.output += tokens.output
+    spend.cached += tokens.cached
+    spend.thinking += tokens.thinking
     boundedSet(spends, rootId, spend)
     // Mirror into the durable store: its spend copy drives the restart-surviving
-    // total and the cross-session day buckets.
-    sharedRuntimeState?.recordUsage?.(rootId, {
-      calls: 1,
-      input: number(usage.input_tokens),
-      output: number(usage.output_tokens),
-      cached: number(usage.cache_read_tokens ?? usage.cache_read_input_tokens ?? usage.cached_tokens),
-      thinking: number(usage.thinking_tokens),
-    })
+    // total and the cross-session day buckets, and the same `calls: 1` keeps the
+    // soft-budget check in step with the in-memory total.
+    sharedRuntimeState?.recordUsage?.(rootId, { calls: 1, ...tokens })
   }
 
   /** One line of spend, compact enough to ride along with every answer. */
@@ -1106,6 +1291,10 @@ export function apply(ctx, config = {}) {
     const spend = spends.get(rootId)
     if (spend === undefined || spend.calls === 0) return undefined
     const scale = value => (value >= 1000 ? `${(value / 1000).toFixed(1)}k` : String(value))
+    // A CLI answer with no usage payload (or a zero increment) still counts as a
+    // call: say so without printing a misleading `0 in, 0 out` (V1.1.1-FIX-07).
+    const totalTokens = spend.input + spend.output + spend.cached + spend.thinking
+    if (totalTokens === 0) return `agy so far: ${spend.calls} call(s), no token usage reported`
     // `in` is the uncached new input; `cached` is a sibling count of cache
     // reads, so the hit rate is cached/(input+cached) and is never clamped
     // (V1-FIX-05). Clamping hid an impossible >100% instead of showing it.
@@ -1177,6 +1366,35 @@ export function apply(ctx, config = {}) {
   /** The map key one task's baseline is stored under. */
   function baselineKey(rootId, dir) {
     return `${rootId}\0${dir}`
+  }
+
+  /**
+   * The key a directory's dirtiness and baseline are recorded under.
+   *
+   * `baseHeads` has always been keyed by the repository root (`baselineDir`)
+   * while `dirtyCwds` used the directory the tool call ran in. Inside a Git
+   * repository those differed for every subdirectory edit: a review at the root
+   * could not find — let alone clear — the dirty entry a shell `workdir` or a
+   * file target had written. Both sides now go through this one function
+   * (V1.1.1-FIX-04): repository root inside Git, canonical directory otherwise.
+   */
+  async function dirtyKeyFor(dir, workspace) {
+    if (dir === undefined) return undefined
+    const root = (await baselineDir(dir)) ?? dir
+    // A nested repository is its own checkout: `baselineDir` returns the
+    // directory itself when that directory *is* the Git root, so compare with
+    // the marker rather than only with `root !== dir`.
+    if (root !== dir || findRepoRootSync(dir) !== undefined) return root
+    // Not a Git checkout: a target inside the session workspace is attributed
+    // to the canonical workspace root, so a review of the workspace clears an
+    // edit made in a subdirectory instead of stranding a dirty key that no
+    // review at the root would ever delete (V1.1.1-FIX-04 / FIX-06).
+    if (workspace !== undefined && workspace !== null) {
+      const canonicalWorkspace = await canonicalCwd(workspace)
+      const rel = relative(canonicalWorkspace, dir)
+      if (rel === '' || (!rel.startsWith('..') && !isAbsolute(rel))) return canonicalWorkspace
+    }
+    return dir
   }
 
   /**
@@ -1377,6 +1595,45 @@ export function apply(ctx, config = {}) {
   }
 
   /**
+   * The directories a file-mutating tool call can write into (V1.1.1-FIX-04).
+   *
+   * A file tool is not run in the session workspace: `write` / `edit` may name
+   * any path, including one in another checkout. Attributing that call to the
+   * workspace directory hides the edit from the gate until someone reviews the
+   * wrong tree. So the target paths are resolved and each one contributes its
+   * `dirname`. When no path can be extracted (an unrecognized argument shape)
+   * the call is attributed to the workspace conservatively rather than lost.
+   *
+   * @param args - tool arguments (object, or a raw patch string for `apply_patch`).
+   * @param fallbackDir - the directory to attribute when no path is resolvable.
+   * @param workspace - the session workspace relative paths resolve against.
+   * @returns absolute directories, possibly several for a multi-file patch.
+   */
+  function resolveFileTargetCwds(args, fallbackDir, workspace) {
+    const raws = []
+    const push = (value) => {
+      if (typeof value !== 'string') return
+      const text = value.trim()
+      if (text.length > 0) raws.push(text)
+    }
+    if (typeof args === 'string') {
+      for (const p of patchFilePaths(args)) push(p)
+    } else if (args !== null && typeof args === 'object') {
+      for (const key of ['path', 'file_path', 'filePath', 'filename', 'file', 'target_file', 'targetFile']) push(args[key])
+      for (const key of ['patch', 'input', 'diff', 'patchText']) {
+        if (typeof args[key] === 'string') {
+          for (const p of patchFilePaths(args[key])) push(p)
+        }
+      }
+    }
+    const dirs = []
+    for (const raw of raws.slice(0, 64)) {
+      dirs.push(dirname(isAbsolute(raw) ? raw : resolve(workspace, raw)))
+    }
+    return dirs.length === 0 ? [fallbackDir] : dirs
+  }
+
+  /**
    * Reject a `cwd` agy was pointed at that the session does not own.
    *
    * The comparison uses `realpath` on both sides and `path.relative` for
@@ -1450,10 +1707,23 @@ export function apply(ctx, config = {}) {
    */
   async function canonicalCwd(dir) {
     if (dir === undefined) return dir
-    try {
-      return await realpath(dir)
-    } catch {
-      return resolve(dir)
+    // A target directory may not exist yet (a write into a new subdirectory).
+    // `realpath` fails there, so resolve the nearest existing ancestor and
+    // re-append the rest: `/tmp/x/new` must still land under `/private/tmp/x`
+    // (V1.1.1-FIX-04), or the edit would be recorded under a different key
+    // than the review that clears it.
+    let current = resolve(dir)
+    const rest = []
+    for (;;) {
+      try {
+        const real = await realpath(current)
+        return rest.length === 0 ? real : join(real, ...rest.reverse())
+      } catch {
+        const parent = dirname(current)
+        if (parent === current) return resolve(dir)
+        rest.push(basename(current))
+        current = parent
+      }
     }
   }
 
@@ -1720,29 +1990,45 @@ export function apply(ctx, config = {}) {
     if (typeof baseHead === 'string') {
       provenance = 'git-failed'
       try {
-        const status = await runCommand(
-          ['git', ...GIT_QUOTEPATH, 'status', '--porcelain', '-uall', '--', '.dsh-agy.json'],
+        // The baseline commit's blob is the only authority (V1.1.1-FIX-02).
+        // `git status` + `git diff <base> -- .dsh-agy.json` both stay empty for a
+        // `.dsh-agy.json` hidden by `.gitignore`: untracked files are invisible
+        // to diff, and a path-explicit status does not report ignored ones. The
+        // agent could therefore write its own policy and have it trusted.
+        //
+        // Locate the policy inside the repository first. `git ls-tree` resolves
+        // its pathspec relative to `root`, which is exactly the directory the
+        // policy was read from, so the literal name below names this file at the
+        // baseline commit whether it sits at the top level or in a subdirectory.
+        // `ls-tree` answers both questions at once: is there an entry at the
+        // baseline, and is it a blob (not a directory or a submodule)?
+        const entry = await runCommand(
+          ['git', 'ls-tree', baseHead, '--', ':(literal).dsh-agy.json'],
           root,
           exec.signal,
-          4096,
+          8 * 1024,
         )
-        if (status.exitCode === 0 && status.stdout.trim().length === 0) {
-          const since = await runCommand(
-            ['git', ...GIT_QUOTEPATH, '--no-pager', 'diff', '--name-only', baseHead, '--', '.dsh-agy.json'],
-            root,
-            exec.signal,
-            4096,
-          )
-          if (since.exitCode === 0) {
-            trusted = since.stdout.trim().length === 0
-            provenance = trusted ? 'clean' : 'changed-since-baseline'
-          } else {
-            provenance = 'git-failed'
-          }
+        const blob = entry.exitCode === 0 ? /^\d+ blob ([0-9a-f]+)\t/.exec(entry.stdout) : null
+        if (entry.exitCode !== 0) {
+          provenance = 'git-failed'
+        } else if (blob === null) {
+          // Not in the baseline (new or gitignored) — nothing proves it predates
+          // the task, so the policy is not trusted.
+          provenance = 'not-in-baseline'
         } else {
-          // A non-zero exit is a broken probe, not a dirty file: reporting
-          // "dirty" for a failed `git status` names the wrong cause.
-          provenance = status.exitCode === 0 ? 'dirty' : 'git-failed'
+          // Byte-for-byte against the baseline blob, computed from the working
+          // tree file rather than from the index: `assume-unchanged`,
+          // `skip-worktree` or a staged copy cannot disguise different content.
+          const format = await runCommand(['git', 'rev-parse', '--show-object-format'], root, exec.signal, 4096)
+          const algorithm = format.exitCode === 0 && format.stdout.trim() === 'sha256' ? 'sha256' : 'sha1'
+          const raw = await readFile(loaded.path)
+          const digest = createHash(algorithm).update(`blob ${raw.length}\0`).update(raw).digest('hex')
+          if (digest === blob[1]) {
+            trusted = true
+            provenance = 'clean'
+          } else {
+            provenance = 'changed-since-baseline'
+          }
         }
       } catch {
         provenance = 'git-failed'
@@ -1923,6 +2209,15 @@ export function apply(ctx, config = {}) {
     gate.unresolved = undefined
     gate.findings = undefined
     gate.nudgedTurn = undefined
+    gate.stale = false
+    // Every directory's open state is accepted as-is (V1.1.1-FIX-06).
+    for (const state of gate.dirs.values()) {
+      state.unresolved = undefined
+      state.findings = undefined
+      state.rounds = 0
+      state.stale = false
+      state.cycle = (typeof state.cycle === 'number' && state.cycle >= 1 ? state.cycle : 1) + 1
+    }
     gate.dirtyCwds.clear()
     // The accepted state is the baseline now: a later review must not claim
     // "nothing changed since last time" against a round nobody will continue.
@@ -1947,10 +2242,13 @@ export function apply(ctx, config = {}) {
     const gate = gates.get(rootId)
     if (gate === undefined) return false
     gate.stalled = false
-    gate.rounds = 0
-    gate.cycle = (typeof gate.cycle === 'number' && gate.cycle >= 1 ? gate.cycle : 1) + 1
+    for (const state of gate.dirs.values()) {
+      state.rounds = 0
+      state.cycle = (typeof state.cycle === 'number' && state.cycle >= 1 ? state.cycle : 1) + 1
+    }
     gate.nudgedTurn = undefined
     gate.accepted = undefined
+    refreshGateView(gate)
     persistGate(rootId, gate)
     syncOrchestration(rootId)
     return true
@@ -2287,27 +2585,55 @@ export function apply(ctx, config = {}) {
     // unit fixtures use `args`. Accept both without dropping either shape.
     const executionArgs = execution.args ?? execution.arguments
     const callCwd = needsCwd ? await canonicalCwd(resolveCwd(executionArgs, { agent })) : undefined
-    if (isMutating && rootId !== undefined) {
-      await ensureBaseHead(rootId, callCwd, execution.signal)
+    const isShell = SHELL_TOOLS.has(execution.name)
+    // V1.1.1-FIX-04: every directory this call can leave dirty. A shell call
+    // affects its workdir (`cwd` / `workdir`, resolved by `resolveCwd`); a file
+    // tool affects the directory holding each target file, which can belong to
+    // another checkout than the session workspace. Keys are normalized exactly
+    // like `baseHeads` (repository root inside Git, canonical directory
+    // otherwise), so a review at the root clears an edit made from a
+    // subdirectory and a review from the subdirectory clears a root edit.
+    let targetKeys = []
+    const workspace = workspaceFor({ agent })
+    if (isMutating) {
+      const rawTargets = isShell
+        ? [callCwd]
+        : resolveFileTargetCwds(executionArgs, callCwd, workspace)
+      const keys = []
+      for (const dir of rawTargets) {
+        if (typeof dir !== 'string' || dir.length === 0) continue
+        const canonical = await canonicalCwd(dir)
+        const key = await dirtyKeyFor(canonical, workspace)
+        if (typeof key === 'string' && key.length > 0) keys.push(key)
+      }
+      targetKeys = [...new Set(keys.length === 0 ? [await dirtyKeyFor(callCwd, workspace)] : keys)]
+      for (const key of targetKeys) {
+        await ensureBaseHead(rootId, key, execution.signal)
+      }
     }
 
     // Sample the repository before a shell call so its effect can be measured
     // rather than assumed. Only read when the gate believes it is clean: an
     // already-dirty task does not need the answer, and the check costs three
     // git invocations.
-    const isShell = SHELL_TOOLS.has(execution.name)
-    // The epoch at the moment agy_review was entered. The diff is collected
-    // inside the tool, after this point, so any later bump is a change the
-    // review cannot have judged.
-    const reviewEpoch = execution.name === 'agy_review' && rootId !== undefined ? gateOf(rootId).epoch : undefined
     const reviewCwd = callCwd
+    // The normalized key the review's verdict covers (V1.1.1-FIX-04): the same
+    // repository-root key the dirty entries are written under.
+    const reviewKey = execution.name === 'agy_review' && callCwd !== undefined ? await dirtyKeyFor(callCwd, workspace) : undefined
+    // The epoch of THAT directory at the moment agy_review was entered
+    // (V1.1.1-FIX-06). The diff is collected inside the tool, after this point,
+    // so any later bump of this directory is a change the review cannot have
+    // judged; a change in another directory is not this review's concern.
+    const reviewEpoch = execution.name === 'agy_review' && rootId !== undefined
+      ? (gateOf(rootId).dirs.get(reviewKey)?.epoch ?? 0)
+      : undefined
     // Sample the repository before a shell call when the answer can matter: on a
     // clean task (to learn whether this call is what dirtied it) and during an
     // in-flight review (where a read-only command must not appear to change
     // anything, and a mutating one must not be credited to that review).
     const entryGate = rootId === undefined ? undefined : gateOf(rootId)
     const reviewing = entryGate !== undefined && entryGate.reviews > 0
-    const alreadyDirty = entryGate !== undefined && entryGate.dirtyCwds.has(reviewCwd)
+    const alreadyDirty = entryGate !== undefined && targetKeys.some(key => entryGate.dirtyCwds.has(key))
     let before
     if (isShell && agent !== undefined && rootId !== undefined && (!alreadyDirty || reviewing)) {
       before = await repoFingerprint(reviewCwd, execution.signal)
@@ -2347,78 +2673,44 @@ export function apply(ctx, config = {}) {
     const gate = gateOf(rootId)
 
     if (execution.name === 'agy_review' && result.isError === false) {
-      const value = result.value ?? {}
-      const findings = Array.isArray(value.findings) ? value.findings : []
-      const blocking = findings.filter((finding) => BLOCKING.has(finding.severity))
-      const reviewedCwd = callCwd
-      gate.nudgedTurn = undefined
-
-      if (value.verdict === 'pass') {
-        // A pass only covers the state the review ran against. If anything
-        // landed while it was in flight, the epoch moved and this verdict is
-        // stale — a parallel subagent edit must not ride a review that never
-        // saw it.
-        if (gate.epoch !== reviewEpoch) {
-          gate.unresolved = [{
-            severity: 'major',
-            problem: 'the workspace changed while the review was running, so the pass does not cover that change',
-          }]
-        } else {
-          gate.dirtyCwds.delete(reviewedCwd)
-          gate.unresolved = undefined
-          gate.rounds = 0
-          gate.cycle = (typeof gate.cycle === 'number' && gate.cycle >= 1 ? gate.cycle : 1) + 1
-          gate.stalled = false
-          gate.findings = undefined
-          gate.accepted = undefined
-          // The reviewed state is the new baseline: a later review in this task
-          // must judge only what lands after it.
-          if (reviewedCwd !== undefined) lastReviewedDiffs.delete(`${rootId}\0${reviewedCwd}`)
-          await advanceBase(rootId, reviewedCwd, execution.signal)
-        }
-      } else {
-        // Keep the gate shut: a fail only clears once a later review passes.
-        // This directory's dirty entry is cleared only when nothing else landed
-        // during the review; otherwise the in-flight edit is still unseen.
-        if (gate.epoch === reviewEpoch) gate.dirtyCwds.delete(reviewedCwd)
-        gate.unresolved = blocking.length > 0 ? blocking : [{ severity: 'major', problem: 'agy reported a failure without naming a finding' }]
-        gate.rounds += 1
-        gate.findings = findings
-      }
-      // The panel's gate row is this middleware's verdict, not a recomputation:
-      // a client that re-derived it from the diff would disagree the moment a
-      // subagent edited another checkout.
-      persistGate(rootId, gate)
-      syncOrchestration(rootId)
+      await settleReview(rootId, gate, reviewKey, reviewEpoch, result.value ?? {}, execution.signal)
       return result
     }
 
-    if (isMutating && result.isError === false) {
-      // Compare only when both readings exist. An unavailable reading (not a
-      // git repository, git missing) is not evidence of a change, and treating
-      // it as one would demand a review of work that never happened.
+    // V1.1.1-FIX-03: a call that reports an error may still have changed the disk.
+    // A formatter, generator or snapshot writer can write files and then exit
+    // non-zero; a file tool can fail halfway through. So a shell is measured by
+    // its fingerprint whether it reported success or failure, and a failed file
+    // tool is marked dirty conservatively.
+    if (isMutating) {
       if (isShell) {
         // Only a sampled call can be judged by its effect. `before` is absent
         // when the directory was already dirty and no review was in flight at
         // entry, when there is no agent (a subagent has its own root), or when
         // cwd could not be resolved. Those are the calls whose edit a concurrent
-        // review cannot be watching, so recording them unconditionally is safe.
+        // review cannot be watching, so recording a successful one unconditionally
+        // is safe.
         if (before !== undefined) {
           const after = await repoFingerprint(reviewCwd, execution.signal)
-          // Unchanged repository: a read-only command. Recording it would force
-          // a review of a diff that does not exist, would re-arm a stalled loop,
-          // and — when a review is in flight — would bump the epoch and make a
-          // legitimate pass look stale.
+          // Unchanged repository: a read-only command — even one that failed
+          // (`grep` exit 1, a missing file). An unavailable reading (not a git
+          // repository, git missing) is not evidence of a change either, and
+          // treating it as one would demand a review of work that never happened.
           if (after !== undefined && after === before) return result
+        } else if (result.isError === true) {
+          // No reading to compare against and the call failed: no evidence of a
+          // change, so keep the read-only-failure protection.
+          return result
         }
       }
-      markDirty(gate, reviewCwd, FILE_MUTATING_TOOLS.has(execution.name) ? 'edit' : 'shell')
-      // Once real work happens after hitting the round cap, re-arm the gate.
-      if (gate.stalled) {
-        gate.stalled = false
-        gate.rounds = 0
-        gate.cycle = (typeof gate.cycle === 'number' && gate.cycle >= 1 ? gate.cycle : 1) + 1
+      // Attribute the change to every directory the call could touch (a
+      // multi-file patch may span several), each under its normalized key.
+      for (const key of targetKeys) {
+        markDirty(gate, key, FILE_MUTATING_TOOLS.has(execution.name) ? 'edit' : 'shell')
       }
+      // Re-arming after the round cap happens in `markDirty`: the stall is
+      // task-level, so when it was stalled every directory's round count is
+      // reset and the acceptance cycle advances (V1.1.1-FIX-06).
       // An unreviewed change is exactly what a restart must not forget: without
       // this write, closing DSH right after an edit reopened the gate (V1-REL-01).
       persistGate(rootId, gate)
@@ -2426,6 +2718,122 @@ export function apply(ctx, config = {}) {
     }
     return result
   }), 'agy-mode.review-gate')
+
+  /**
+   * The one transition a finished review goes through (V1.1.1-FIX-06).
+   *
+   * Runs in the `tools/execute` middleware, after the tool returned agy's
+   * structured result. It decides whether the verdict still covers what is on
+   * disk (the directory epoch was captured before the tool ran), updates that
+   * directory's gate state, records the FINAL verdict for the panel, and patches
+   * the tool result so the caller and the history hear the same story.
+   *
+   * @param rootId - the task root.
+   * @param gate - the task gate.
+   * @param dirKey - normalized directory key the review covered.
+   * @param reviewEpoch - that directory's epoch at review entry.
+   * @param value - the tool result value (`verdict`, `findings`, `partial`, …).
+   * @param signal - abort signal for baseline capture.
+   */
+  async function settleReview(rootId, gate, dirKey, reviewEpoch, value, signal) {
+    const state = dirStateOf(gate, dirKey)
+    const meta = reviewMetaByValue.get(value) ?? {}
+    const findings = Array.isArray(value.findings) ? value.findings : []
+    const blocking = findings.filter((finding) => BLOCKING.has(finding.severity))
+    const partial = value.partial === true
+    const rawVerdict = value.verdict === 'pass' ? 'pass' : 'fail'
+    let finalVerdict = rawVerdict
+
+    gate.nudgedTurn = undefined
+
+    if (rawVerdict === 'pass') {
+      if (partial) {
+        // V1.1.1-FIX-05: a partial review (a clipped diff, omitted source or
+        // config files) cannot sign the work off. Leave the gate dirty and the
+        // baseline where it is, and tell the caller how to get a complete one.
+        // It also replaces any earlier stale marker: the gate now shows a fail.
+        state.stale = false
+        const omitted = Array.isArray(value.omittedFiles) ? value.omittedFiles.slice(0, 20) : []
+        state.unresolved = [{
+          severity: 'major',
+          problem: `agy_review only judged part of the change${omitted.length > 0 ? ` (omitted: ${omitted.join(', ')})` : ''}. Call agy_review with scope: "repo", exclude paths that do not belong in this change, or ask the user to accept the incomplete review manually.`,
+        }]
+      } else if (state.epoch !== reviewEpoch) {
+        // A pass only covers the state the review ran against. This directory
+        // changed while the review was in flight, so the pass is stale: it
+        // neither opens the gate nor counts as a review round, and history says
+        // `stale` exactly as the gate does.
+        finalVerdict = 'stale'
+        state.stale = true
+        state.unresolved = [{
+          severity: 'major',
+          problem: 'the workspace changed while the review was running, so the pass does not cover that change',
+        }]
+      } else {
+        state.unresolved = undefined
+        state.findings = undefined
+        state.rounds = 0
+        state.stale = false
+        state.cycle = (typeof state.cycle === 'number' && state.cycle >= 1 ? state.cycle : 1) + 1
+        gate.accepted = undefined
+        gate.stalled = false
+        gate.dirtyCwds.delete(dirKey)
+        // The reviewed state is the new baseline: a later review in this task
+        // must judge only what lands after it.
+        if (typeof dirKey === 'string') lastReviewedDiffs.delete(`${rootId}\0${dirKey}`)
+        await advanceBase(rootId, dirKey, signal)
+      }
+    } else {
+      // Keep the gate shut: a fail only clears once a later review passes.
+      // This directory's dirty entry is cleared only when nothing else landed
+      // during the review; otherwise the in-flight edit is still unseen.
+      if (state.epoch === reviewEpoch) gate.dirtyCwds.delete(dirKey)
+      state.unresolved = blocking.length > 0 ? blocking : [{ severity: 'major', problem: 'agy reported a failure without naming a finding' }]
+      state.rounds += 1
+      state.findings = findings
+      state.stale = false
+    }
+
+    refreshGateView(gate)
+
+    // The panel's review trail is written here, after the epoch check, so an
+    // expired pass can never enter the history as an ordinary pass.
+    sharedRuntimeState?.recordReview?.(rootId, {
+      verdict: finalVerdict,
+      notes: findings.length > 0,
+      summary: meta.summary ?? value.summary,
+      findings,
+      round: meta.round ?? value.round,
+      cycle: meta.cycle ?? value.cycle,
+      scope: meta.scope ?? value.scope,
+      model: meta.model,
+      effort: meta.effort,
+      ms: meta.ms,
+      tokens: meta.tokens,
+      preflight: meta.preflight,
+      adaptive: meta.adaptive,
+      partial: partial ? true : undefined,
+      omittedFiles: partial ? (meta.omittedFiles ?? value.omittedFiles) : undefined,
+    })
+    reviewMetaByValue.delete(value)
+
+    if (finalVerdict === 'stale') {
+      // Runtime and history tell the same story: the caller sees the stale
+      // verdict, not the pass agy emitted before the concurrent change.
+      value.verdict = 'stale'
+      value.stale = true
+      value.review = renderReview(
+        { verdict: 'stale', summary: value.summary ?? '', findings },
+        { round: value.round, cost: value.cost, scope: value.scope, adaptive: value.adaptive },
+      )
+    }
+
+    // The panel's gate row is this middleware's verdict, not a recomputation:
+    // a client that re-derived it from the diff would disagree the moment a
+    // subagent edited another checkout.
+    persistGate(rootId, gate)
+    syncOrchestration(rootId)
+  }
 
   /** Compose the steering text for one closing turn. */
   function nudgeText(gate) {
@@ -2537,6 +2945,7 @@ export function apply(ctx, config = {}) {
         stat: '',
         commits: '',
         clipped: false,
+        omittedFiles: [],
         repoIgnored,
         baseLabel: 'non-git workspace snapshot',
       }
@@ -2553,6 +2962,7 @@ export function apply(ctx, config = {}) {
       stat: snap.truncated ? `Workspace snapshot capped at ${NON_GIT_MAX_FILES} files.` : '',
       commits: '',
       clipped: collected.omitted.length > 0,
+      omittedFiles: collected.omitted,
       repoIgnored,
       baseLabel: baseSnapshot === undefined
         ? 'non-git workspace files'
@@ -2647,7 +3057,7 @@ export function apply(ctx, config = {}) {
       return true
     })
     if (body.trim().length === 0 && keptUntracked.length === 0) {
-      return { empty: true, files: [], untracked: keptUntracked, omittedUntracked: [], skippedNoise: 0, diff: '', stat: '', commits, clipped: false, repoIgnored, baseLabel }
+      return { empty: true, files: [], untracked: keptUntracked, omittedUntracked: [], skippedNoise: 0, diff: '', stat: '', commits, clipped: false, omittedFiles: [], repoIgnored, baseLabel }
     }
 
     let statText = ''
@@ -2684,6 +3094,9 @@ export function apply(ctx, config = {}) {
       stat: statText,
       commits,
       clipped: clipped.omittedFiles.length > 0 || clipped.diff !== body,
+      // Which files were actually left out (V1.1.1-FIX-05): a clipped review
+      // must be able to say what it did not read.
+      omittedFiles: clipped.omittedFiles,
       repoIgnored,
       baseLabel,
     }
@@ -3136,6 +3549,14 @@ export function apply(ctx, config = {}) {
               const hint = authHint(output.stderr)
               throw new Error(`agy returned an empty answer.${hint === undefined ? ` stderr: ${summarise(output.stderr, 2000)}` : ` ${hint}`}`)
             }
+            // V1.1.1-FIX-07: a CLI build that prints raw prose (no JSON envelope,
+            // no usage) is still a successful call. Count it and publish the
+            // spend before the cost line is read, or pure-text calls would never
+            // move `calls`, the day buckets or the soft-call limit.
+            if (rootId !== undefined) {
+              recordSpend(rootId, undefined)
+              syncOrchestration(rootId)
+            }
             finishCall({ ok: true })
             return {
               plain,
@@ -3202,26 +3623,27 @@ export function apply(ctx, config = {}) {
               ...nextWatermark === undefined ? {} : { usage: nextWatermark },
             })
           }
+          // Shape the tool's return value here rather than in a shared helper:
+          // `model`, `effort` and `costLine` are per-call, so a helper outside this
+          // closure would have to take four parameters to do the same job.
+          const answer = typeof result.response === 'string' && result.response.length > 0 ? result.response : raw
+          const plain = summarise(answer)
+          // An empty answer with no structured output is a failure the caller
+          // must see, not a success with nothing in it. Checked BEFORE spend is
+          // recorded, so a failed call is not counted (V1.1.1-FIX-07).
+          if (result.structured === undefined && plain.length === 0) {
+            const hint = authHint(output.stderr)
+            throw new Error(`agy returned no structured output and an empty answer.${hint === undefined ? '' : ` ${hint}`}`)
+          }
           if (rootId !== undefined) {
             recordSpend(rootId, accountedUsage)
             // Publish at once so the panel's "续接 N/12 轮" counts the turn that
             // just happened, and the spend it reports includes that turn.
             syncOrchestration(rootId)
           }
-          // Shape the tool's return value here rather than in a shared helper:
-          // `model`, `effort` and `costLine` are per-call, so a helper outside this
-          // closure would have to take four parameters to do the same job.
           const usage = accountedUsage === undefined ? undefined : JSON.stringify(accountedUsage)
           const cost = rootId === undefined ? undefined : costLine(rootId)
           const tokens = tokenSummary(accountedUsage)
-          const answer = typeof result.response === 'string' && result.response.length > 0 ? result.response : raw
-          const plain = summarise(answer)
-          // An empty answer with no structured output is a failure the caller
-          // must see, not a success with nothing in it.
-          if (result.structured === undefined && plain.length === 0) {
-            const hint = authHint(output.stderr)
-            throw new Error(`agy returned no structured output and an empty answer.${hint === undefined ? '' : ` ${hint}`}`)
-          }
           finishCall({
             ok: true,
             tokens,
@@ -3362,7 +3784,10 @@ export function apply(ctx, config = {}) {
     }),
     output: {
       schema: objectSchema({
-        verdict: { type: 'string', enum: ['pass', 'fail'] },
+        // `stale` (V1.1.1-FIX-06) is a pass that no longer covers the disk: the
+        // settlement replaces the raw verdict with it. `partial`/`omittedFiles`
+        // (FIX-05) say the diff was clipped and the gate stayed shut.
+        verdict: { type: 'string', enum: ['pass', 'fail', 'stale'] },
         summary: { type: 'string' },
         findings: {
           type: 'array',
@@ -3385,6 +3810,9 @@ export function apply(ctx, config = {}) {
         preflight: { type: 'string' },
         adaptive: { type: 'string' },
         cost: { type: 'string' },
+        stale: { type: 'boolean' },
+        partial: { type: 'boolean' },
+        omittedFiles: { type: 'array', items: { type: 'string' } },
       }, ['verdict', 'summary', 'findings', 'scope', 'round', 'review']),
       render: (_args, value) => text(value.preflight === undefined ? value.review : `${value.preflight}\n\n${value.review}`),
     },
@@ -3409,6 +3837,10 @@ export function apply(ctx, config = {}) {
       if (args.cwd !== undefined) args = { ...args, cwd }
       const rootId = exec.agent === undefined ? undefined : rootIdOf(exec.agent)
       const gate = rootId === undefined ? undefined : gateOf(rootId)
+      // The directory's own review state (V1.1.1-FIX-06): its round count,
+      // cycle and previous findings belong to this directory, not to the task.
+      const dirKey = rootId === undefined ? undefined : await dirtyKeyFor(cwd, workspaceFor(exec))
+      const dirState = gate === undefined || dirKey === undefined ? undefined : dirStateOf(gate, dirKey)
       // The baseline is keyed by the checkout, not by this directory
       // (V1-FIX-01), so a review of a subdirectory still sees the commits the
       // task made at the repository root.
@@ -3499,10 +3931,10 @@ export function apply(ctx, config = {}) {
         visualLines.length > 0 ? visualLines.join('\n') : undefined,
         // Incremental review: re-litigating findings already reported wastes a
         // full call. Ask about what remains instead.
-        gate?.findings !== undefined && gate.rounds > 0
+        dirState !== undefined && dirState.findings !== undefined && dirState.rounds > 0
           ? [
             'A previous review already reported these. Check each against the code above and only repeat the ones that still stand:',
-            ...gate.findings.map(finding => `  - [${finding.severity}] ${finding.problem}${finding.file === undefined ? '' : ` (${finding.file})`}`),
+            ...dirState.findings.map(finding => `  - [${finding.severity}] ${finding.problem}${finding.file === undefined ? '' : ` (${finding.file})`}`),
           ].join('\n')
           : undefined,
         '',
@@ -3547,11 +3979,11 @@ export function apply(ctx, config = {}) {
       const downweightMatchers = repoConfig === undefined ? [] : compileGlobs(repoConfig.downweightGlobs)
       // FEAT-07 needs the previous round *before* clipping, so files changed
       // since then can be kept when the budget is tight.
-      const reviewKey = rootId === undefined ? undefined : `${rootId}\0${cwd}`
+      const reviewKey = dirKey === undefined ? undefined : `${rootId}\0${dirKey}`
       const previousRound = reviewKey === undefined ? undefined : lastReviewedDiffs.get(reviewKey)
       const previousReview = previousRound !== undefined
-        && (gate?.rounds ?? 0) > 0
-        && previousRound.cycle === (gate?.cycle ?? 1)
+        && (dirState?.rounds ?? 0) > 0
+        && previousRound.cycle === (dirState?.cycle ?? 1)
         ? previousRound
         : undefined
       const collected = wanted === 'diff'
@@ -3574,6 +4006,23 @@ export function apply(ctx, config = {}) {
         throw new Error('No working-tree diff was found and no `work` description was given. Describe what changed, or set scope "repo" to let agy explore.')
       }
 
+      // V1.1.1-FIX-05: an incomplete diff cannot sign the work off. Clipping
+      // lockfiles and build artifacts is fine (they are low-signal), but a
+      // clipped source/config file, an omitted non-noise untracked file, or a
+      // truncation whose omitted path cannot even be named makes the review
+      // partial: agy judges what it was shown, yet the gate must stay shut.
+      let omittedFiles = scope === 'diff'
+        ? [...new Set([
+            ...(Array.isArray(collected.omittedFiles) ? collected.omittedFiles : []),
+            ...(Array.isArray(collected.omittedUntracked) ? collected.omittedUntracked : []),
+          ].filter(file => typeof file === 'string' && file.length > 0))]
+        : []
+      // Untracked omissions carry an annotation (`notes.txt (partial)`,
+      // `logo.png (binary)`); classify on the path itself.
+      let omittedRelevant = omittedFiles.filter(file => !LOW_PRIORITY_DIFF_RE.test(String(file).replace(/\s+\([^()]*\)$/, '')))
+      let hasOmissions = scope === 'diff' && (omittedFiles.length > 0 || collected.clipped === true)
+      let partialReview = hasOmissions && (omittedRelevant.length > 0 || omittedFiles.length === 0)
+
       // FEAT-08: opt-in adaptive routing. Only a first-round, diff-scoped,
       // unsupported-by-explicit-choice change is eligible; the tier switches,
       // the schema and the gate all still apply.
@@ -3581,7 +4030,7 @@ export function apply(ctx, config = {}) {
       const adaptiveAllowed = reviewPolicy.adaptiveReview === true
         && args.model === undefined && args.effort === undefined
         && resolvedScreenshots.length === 0 && resolvedArtifacts.length === 0
-        && (gate?.rounds ?? 0) === 0
+        && (dirState?.rounds ?? 0) === 0
         && scope === 'diff'
         && isTierEnabled(rootId, 'consult') && isTierEnabled(rootId, 'review')
       const adaptive = adaptiveAllowed
@@ -3646,6 +4095,16 @@ export function apply(ctx, config = {}) {
 
       const closing = `\n${tail}`
 
+      // V1.1.1-FIX-05: refuse a diff-scoped review that has no room for the
+      // diff. Sending the requirement and evidence with a stub in place of the
+      // change used to let agy "pass" work it never saw. The gate is untouched.
+      if (scope === 'diff') {
+        const diffRoomFor = ceiling => ceiling - promptUnits(`${baseLines.join('\n')}\n`) - promptUnits(closing) - 32
+        if (diffRoomFor(budgetCeiling) <= 128) {
+          throw new Error('agy_review refused a diff-scoped review: the requirement and evidence fill the prompt budget and leave no room for the diff. Shorten `evidence`/`work`, or call `agy_review` with scope: "repo" so agy reads the checkout itself. The quality gate is unchanged.')
+        }
+      }
+
       /**
        * Assemble the review prompt for one transport budget.
        *
@@ -3657,20 +4116,33 @@ export function apply(ctx, config = {}) {
        * that tail first.
        * @param ceiling - prompt budget in `promptUnits` for this transport.
        */
+      // V1.1.1-FIX-05: the diff can be clipped a second time here — the primary
+      // estimate is taken before the tail grows (incremental lines, notices) and
+      // the argv fallback has a smaller budget still. Remember that this prompt
+      // did not show the whole diff so the settlement treats it as partial.
+      let promptClipped = false
+      const promptOmitted = []
       const assembleReview = (ceiling) => {
         const lines = [...baseLines]
         const beforeDiff = `${lines.join('\n')}\n`
         const diffRoom = ceiling - promptUnits(beforeDiff) - promptUnits(closing) - 32
         if (scope === 'diff') {
           if (diffRoom <= 128) {
-            // The requirement, the evidence and the rubric already fill the
-            // budget. Sending a stub diff beats sending a prompt whose tail
-            // `runAgy` would have to cut, and saying so is better than letting
-            // agy believe it saw the change.
-            lines.push('', '(The change was omitted: the prompt budget is exhausted by the requirement and evidence. Judge on those, and say so rather than assuming the diff is empty.)')
+            // Only reachable when a stdin build is rebuilt for the smaller argv
+            // budget (the primary ceiling was checked before the call). Refuse
+            // rather than send the "change omitted" stub.
+            throw new Error('agy_review refused a diff-scoped review: the diff does not fit the argv prompt budget after the requirement and evidence. Shorten `evidence`/`work`, or call `agy_review` with scope: "repo". The quality gate is unchanged.')
+          }
+          const body = collected.diff.trim() || '(empty)'
+          if (promptUnits(body) > diffRoom) {
+            const cut = prioritizeAndClipDiff(body, diffRoom, promptUnits)
+            promptClipped = true
+            for (const file of cut.omittedFiles) {
+              if (typeof file === 'string' && file.length > 0 && !promptOmitted.includes(file)) promptOmitted.push(file)
+            }
+            lines.push('', '```diff', cut.diff, '```')
           } else {
-            const body = collected.diff.trim() || '(empty)'
-            lines.push('', '```diff', clipToUnits(body, diffRoom, '\n…[diff clipped to fit the prompt budget]'), '```')
+            lines.push('', '```diff', body, '```')
           }
         }
         lines.push(tail)
@@ -3691,29 +4163,79 @@ export function apply(ctx, config = {}) {
         throw new Error(`agy did not return a structured verdict. Its answer:\n${result.plain}`)
       }
 
-      const structured = result.structured
-      const findings = Array.isArray(structured.findings) ? structured.findings : []
+      // The prompt that was actually sent clipped the diff (V1.1.1-FIX-05):
+      // fold what did not fit into the partial-review verdict before the
+      // history entry and the gate settlement read it.
+      if (promptClipped) {
+        for (const file of promptOmitted) {
+          if (!omittedFiles.includes(file)) omittedFiles.push(file)
+        }
+        omittedRelevant = omittedFiles.filter(file => !LOW_PRIORITY_DIFF_RE.test(String(file).replace(/\s+\([^()]*\)$/, '')))
+        hasOmissions = true
+        partialReview = omittedRelevant.length > 0 || omittedFiles.length === 0
+      }
+
+      // V1.1.1-FIX-01: the shape is checked before any verdict is derived, so a
+      // malformed answer fails the call instead of opening the gate.
+      const structured = validateStructuredReview(result.structured)
+      const findings = structured.findings
       const verdict = resolveVerdict(structured)
-      const summary = typeof structured.summary === 'string' ? structured.summary : ''
-      const round = gate === undefined ? 1 : gate.rounds + 1
-      const cycle = gate === undefined ? 1 : (typeof gate.cycle === 'number' && gate.cycle >= 1 ? gate.cycle : 1)
+      const summary = structured.summary
+      const round = dirState === undefined ? 1 : dirState.rounds + 1
+      const cycle = dirState === undefined ? 1 : (typeof dirState.cycle === 'number' && dirState.cycle >= 1 ? dirState.cycle : 1)
       const review = { verdict, summary, findings }
 
-      // Gate state is settled by the `tools/execute` middleware, which also
-      // knows whether anything landed while this review was in flight.
-      // Clearing the dirty set here would be a decision taken from the review's
-      // own point of view, with no way to see a concurrent edit.
+      // Gate state and the panel's review trail are settled together by the
+      // `tools/execute` middleware (`settleReview`, V1.1.1-FIX-06), which knows
+      // whether this directory changed while the review was in flight. The tool
+      // only hands it the metadata it needs through `reviewMetaByValue`.
 
-      // The panel's review trail. Kept beside the gate rather than inside it:
-      // the gate is current state, this is history, and only one of the two is
-      // reset by a passing review.
-      sharedRuntimeState?.recordReview?.(rootId, {
+      // The next round in this cycle compares against exactly what this call
+      // sent; a pass clears the cycle's baseline because the accepted state is
+      // the new baseline (advanceBase already moved HEAD).
+      if (scope === 'diff' && reviewKey !== undefined) {
+        if (verdict === 'fail' || partialReview) {
+          boundedSet(lastReviewedDiffs, reviewKey, { cycle, round, files: diffFileDigests(collected.diff) })
+        }
+        else lastReviewedDiffs.delete(reviewKey)
+      }
+
+      const preflightLine = preflightSummary(preflight)
+      const guard = rootId === undefined ? undefined : guardLine(rootId)
+      const costText = [result.cost, guard].filter(Boolean).join('\n') || undefined
+      // V1.1.1-FIX-05: say plainly that the verdict does not cover the whole
+      // change. The middleware reads `partial` and refuses to open the gate.
+      const partialNote = partialReview
+        ? [
+            'PARTIAL REVIEW — not signed off: '
+              + (omittedRelevant.length > 0
+                ? `omitted ${omittedRelevant.length} file(s): ${omittedRelevant.slice(0, 20).join(', ')}${omittedRelevant.length > 20 ? ', …' : ''}`
+                : 'part of the diff was clipped'),
+            'The quality gate stays closed and the review baseline did not move. Call agy_review again with scope: "repo", exclude paths that do not belong in this change, or ask the user to accept the incomplete review manually.',
+          ].join('\n')
+        : undefined
+      const value = {
         verdict,
-        // A pass that still carries notes (minor findings) reads differently in
-        // the panel than a clean pass, exactly as `renderReview` distinguishes them.
-        notes: findings.length > 0,
         summary,
+        // Already normalized and validated by `validateStructuredReview`: no
+        // `severity ?? 'minor'` / `problem ?? ''` fallback can fabricate a
+        // readable finding out of a malformed one (V1.1.1-FIX-01).
         findings,
+        scope,
+        round,
+        review: renderReview(review, { round, cost: costText, scope, adaptive: adaptiveLabel })
+          + (partialNote === undefined ? '' : `\n\n${partialNote}`),
+        ...preflightLine === undefined ? {} : { preflight: preflightLine },
+        ...adaptiveLabel === undefined ? {} : { adaptive: adaptiveLabel },
+        ...costText === undefined ? {} : { cost: costText },
+        ...partialReview ? { partial: true, omittedFiles } : {},
+      }
+      // Hand the settlement transition what only this call knows: model,
+      // effort, duration, tokens, preflight timing and the adaptive/routing
+      // details. Keyed by the result object itself, so concurrent reviews
+      // cannot read each other's metadata.
+      reviewMetaByValue.set(value, {
+        summary,
         round,
         cycle,
         scope,
@@ -3723,38 +4245,9 @@ export function apply(ctx, config = {}) {
         tokens: result.tokens,
         preflight: preflight === undefined ? undefined : { command: preflight.command, ms: preflight.ms },
         adaptive: adaptive.eligible ? { reason: adaptive.reason, tier: 'consult', lines: adaptive.lines } : undefined,
+        omittedFiles: partialReview ? omittedFiles.slice(0, 40) : undefined,
       })
-
-      // The next round in this cycle compares against exactly what this call
-      // sent; a pass clears the cycle's baseline because the accepted state is
-      // the new baseline (advanceBase already moved HEAD).
-      if (scope === 'diff' && reviewKey !== undefined) {
-        if (verdict === 'fail') {
-          boundedSet(lastReviewedDiffs, reviewKey, { cycle, round, files: diffFileDigests(collected.diff) })
-        }
-        else lastReviewedDiffs.delete(reviewKey)
-      }
-
-      const preflightLine = preflightSummary(preflight)
-      const guard = rootId === undefined ? undefined : guardLine(rootId)
-      const costText = [result.cost, guard].filter(Boolean).join('\n') || undefined
-      return {
-        verdict,
-        summary,
-        findings: findings.map((finding) => ({
-          severity: finding.severity ?? 'minor',
-          ...finding.file === undefined ? {} : { file: finding.file },
-          ...finding.line === undefined ? {} : { line: finding.line },
-          problem: finding.problem ?? '',
-          ...finding.fix === undefined ? {} : { fix: finding.fix },
-        })),
-        scope,
-        round,
-        review: renderReview(review, { round, cost: costText, scope, adaptive: adaptiveLabel }),
-        ...preflightLine === undefined ? {} : { preflight: preflightLine },
-        ...adaptiveLabel === undefined ? {} : { adaptive: adaptiveLabel },
-        ...costText === undefined ? {} : { cost: costText },
-      }
+      return value
     },
   })
 
