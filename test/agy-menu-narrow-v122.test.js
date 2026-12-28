@@ -346,7 +346,10 @@ test('UI-12 (active): /agy is grouped into switch, scenes, tier models, subagent
     )
     assert.equal(byId('preset:frugal').label, zh.presetFrugal)
     assert.equal(byId('preset:strict').label, zh.presetStrict)
-    assert.equal(byId('preset:strict').detail, zh.cmdSceneDetail)
+    assert.equal(
+      byId('preset:strict').detail,
+      `${zh.tierPlanBadge} gemini-4-hydrogen·xhigh · ${zh.tierQuickBadge} gemini-4-hydrogen·medium · ${zh.tierReviewBadge} gemini-4-hydrogen·xhigh`,
+    )
 
     const expected = {
       plan: { model: 'gemini-4-hydrogen', effort: 'high', source: zh.cmdSourceSession },

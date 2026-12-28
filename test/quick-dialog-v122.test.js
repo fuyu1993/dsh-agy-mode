@@ -325,6 +325,18 @@ test('UI-11 scope: session save keeps the old session payload shape, global save
     assert.equal(defaultPresetsArea(view).props.disabled, true)
     assert.equal(defaultPresetsArea(view).props.value, 'standard\nptc')
 
+    // UI-25: a clean session scope has nothing to save; the save button is
+    // disabled and neither a click nor Ctrl+Enter may POST.
+    const cleanSave = buttonWithText(view, 'quickNoChanges')
+    assert.ok(cleanSave, 'a clean session dialog labels its disabled save button "No changes"')
+    assert.equal(cleanSave.props.disabled, true)
+    await cleanSave.props.onClick()
+    nodesWithClass(view, 'agy-quick-modal')[0].props.onKeyDown({ key: 'Enter', ctrlKey: true, preventDefault() {} })
+    await h.tick()
+    assert.equal(h.savedBodies.length, 0, 'a clean session scope must not write an override')
+    assert.equal(nodesWithClass(view, 'agy-quick-save-preview').length, 0, 'a clean draft renders no save preview')
+    modelInputs(view)[0].props.onChange({ target: { value: 'm-edited' } })
+    view = h.render()
     await buttonWithText(view, 'quickSave').props.onClick()
     await h.tick()
     assert.equal(h.savedBodies.length, 1)
@@ -335,7 +347,7 @@ test('UI-11 scope: session save keeps the old session payload shape, global save
     assert.equal('activation' in sessionBody, false, 'a session save must not write the global activation policy')
     assert.equal('sessionActive' in sessionBody, false, 'an unchanged active toggle must not pin the session')
     assert.deepEqual(sessionBody.tiers, {
-      plan: { model: 'm-plan', effort: 'high', enabled: true },
+      plan: { model: 'm-edited', effort: 'high', enabled: true },
       consult: { model: 'm-consult', effort: 'low', enabled: true },
       review: { model: 'm-review', effort: 'high', enabled: false },
     })
@@ -379,7 +391,11 @@ test('UI-11 scope: session save keeps the old session payload shape, global save
     assert.equal(globalBody.alsoSaveDefault, true)
     assert.deepEqual(globalBody.activation, { enabledByDefault: true, defaultPresets: 'standard\nptc\nminimal' })
     assert.equal('sessionActive' in globalBody, false)
-    assert.deepEqual(globalBody.tiers, sessionBody.tiers)
+    assert.deepEqual(globalBody.tiers, {
+      plan: { model: 'm-plan', effort: 'high', enabled: true },
+      consult: { model: 'm-consult', effort: 'low', enabled: true },
+      review: { model: 'm-review', effort: 'high', enabled: false },
+    })
 
     // Switching back to session makes the global fields read-only again.
     view = await h.open()
@@ -457,7 +473,7 @@ test('UI-11 scene cards: selecting a card previews the draft, saves the preview 
     assert.equal(textOf(preview[1]), 'tierConsult: m-consult · low → m-strict · medium')
     assert.equal(textOf(preview[2]), 'tierReview: m-review · high → m-strict · xhigh')
     assert.equal(savePreviewLines(view).length, 0, 'the draft still matches the effective tiers')
-    assert.equal(textOf(nodesWithClass(view, 'agy-quick-save-preview')[0]).includes('quickNoChanges'), true)
+    assert.equal(nodesWithClass(view, 'agy-quick-save-preview').length, 0, 'a clean draft renders no save preview')
 
     // Selecting the card only edits the draft (models and efforts), never saves.
     card.props.onClick()
@@ -470,11 +486,16 @@ test('UI-11 scene cards: selecting a card previews the draft, saves the preview 
     assert.equal(sceneCardOf(view, 'strict').props['aria-pressed'], true)
     assert.equal(dirtyOf(view) !== undefined, true, 'selecting a scene leaves an unsaved draft')
 
-    // After selection the card preview equals the draft-vs-effective preview.
+    // After selection the scene preview still shows the three changed tiers,
+    // while the save preview lists every dirty field (one line per field).
     preview = scenePreviewLines(view, 'strict')
     const draftPreview = savePreviewLines(view)
     assert.equal(preview.length, 3)
-    assert.deepEqual(draftPreview.map(textOf), preview.map(textOf), 'scene preview and save preview agree')
+    assert.equal(draftPreview.length, 6)
+    assert.deepEqual(draftPreview.map(node => node.props['data-key']), [
+      'planModel', 'planEffort', 'consultModel', 'consultEffort', 'reviewModel', 'reviewEffort',
+    ])
+    assert.equal(draftPreview.every(node => node.props['data-field'] !== undefined), true)
     assert.equal(scenePreviewLines(view, 'strict').every(node => node.props['data-tier'] !== undefined), true)
 
     await buttonWithText(view, 'quickSave').props.onClick()
@@ -487,10 +508,12 @@ test('UI-11 scene cards: selecting a card previews the draft, saves the preview 
       consult: { model: 'm-strict', effort: 'medium', enabled: true },
       review: { model: 'm-strict', effort: 'xhigh', enabled: false },
     })
-    // Every saved route shows up in the preview line for its tier.
+    // Every saved route has a preview line for its tier and field.
     for (const tier of ['plan', 'consult', 'review']) {
-      const line = preview.find(node => node.props['data-tier'] === tier)
-      assert.match(textOf(line), new RegExp(`${body.tiers[tier].model} · ${body.tiers[tier].effort}`))
+      const modelLine = draftPreview.find(node => node.props['data-key'] === `${tier}Model`)
+      const effortLine = draftPreview.find(node => node.props['data-key'] === `${tier}Effort`)
+      assert.ok(modelLine && modelLine.props['data-tier'] === tier)
+      assert.ok(effortLine && effortLine.props['data-tier'] === tier)
     }
   } finally {
     h.close()
@@ -514,7 +537,7 @@ test('UI-11 scene cards: a scene that matches the effective routes shows the loc
     assert.ok(textOf(box).includes('无改动'), `zh no-change line must render, got: ${textOf(box)}`)
     assert.equal(sceneCardOf(view, 'balanced').props['aria-pressed'], true)
     assert.equal(textOf(sceneCardOf(view, 'balanced')), '日常均衡')
-    assert.equal(textOf(nodesWithClass(view, 'agy-quick-save-preview')[0]).includes('无改动'), true)
+    assert.equal(nodesWithClass(view, 'agy-quick-save-preview').length, 0, 'a clean draft renders no save preview')
   } finally {
     h.close()
   }
@@ -536,7 +559,8 @@ test('UI-11 dirty + close: editing flags the draft; close/overlay/Escape ask fir
     assert.ok(dirtyOf(view), 'editing a field must show the unsaved indicator')
     assert.equal(textOf(dirtyOf(view)), 'quickDirty')
     assert.equal(buttonWithText(view, 'quickSave').props.disabled, false, 'Save remains enabled while dirty')
-    assert.match(textOf(nodesWithClass(view, 'agy-quick-save-preview')[0]), /m-edited/)
+    assert.equal(savePreviewLines(view).length, 1, 'one dirty field renders one preview line')
+    assert.equal(savePreviewLines(view)[0].props['data-key'], 'planModel')
 
     // × shows the inline confirmation instead of closing.
     closeButton(view).props.onClick()
@@ -656,42 +680,48 @@ test('UI-11 existing behavior: sessionActive only on change; clear override, res
     assert.match(dialogText, /overviewActivation: activeSourceSession/, 'the activation source is labeled at the top')
     assert.ok(buttonWithText(view, 'activeClearOverride'), 'the clear-override button shows when an override exists')
 
-    // Saving without touching the session switch must not send sessionActive.
-    await buttonWithText(view, 'quickSave').props.onClick()
+    // A clean session scope cannot save, so an unchanged toggle cannot be written.
+    const cleanSave = buttonWithText(view, 'quickNoChanges')
+    assert.ok(cleanSave && cleanSave.props.disabled === true)
+    await cleanSave.props.onClick()
     await h.tick()
-    assert.equal(h.savedBodies.length, 1)
-    assert.equal('sessionActive' in h.savedBodies[0], false)
+    assert.equal(h.savedBodies.length, 0, 'a clean session scope must not POST')
 
-    // Toggling the session switch off sends sessionActive:false.
-    view = await h.open()
+    // Toggling the session switch off makes the draft dirty and sends sessionActive:false.
     sessionToggle(view).props.onChange({ target: { checked: false } })
     view = h.render()
     await buttonWithText(view, 'quickSave').props.onClick()
     await h.tick()
-    assert.equal(h.savedBodies.length, 2)
-    assert.equal(h.savedBodies[1].sessionActive, false)
+    assert.equal(h.savedBodies.length, 1)
+    assert.equal(h.savedBodies[0].sessionActive, false)
 
     // Clear override writes only clearActive.
     view = await h.open()
     await buttonWithText(view, 'activeClearOverride').props.onClick()
     await h.tick()
-    assert.deepEqual(h.savedBodies[2], { sessionId: 's-v122', scope: 'session', clearActive: true })
+    assert.deepEqual(h.savedBodies[1], { sessionId: 's-v122', scope: 'session', clearActive: true })
 
-    // Reset session writes clearSession and closes.
+    // Reset session needs a second inline confirmation before clearSession.
     view = h.render()
     view = h.render()
     const reset = buttonWithText(view, 'quickResetSession')
     assert.ok(reset, 'the reset button shows in the footer when a session override exists')
     await reset.props.onClick()
     await h.tick()
-    assert.deepEqual(h.savedBodies[3], { sessionId: 's-v122', scope: 'session', clearSession: true })
+    assert.equal(h.savedBodies.length, 2, 'the first reset click only arms the confirmation')
+    view = h.render()
+    const resetConfirm = view.buttons.find(b => hasClass(b, 'agy-quick-reset-confirm-action'))
+    assert.ok(resetConfirm, 'the inline reset confirmation offers a confirm button')
+    await resetConfirm.props.onClick()
+    await h.tick()
+    assert.deepEqual(h.savedBodies[2], { sessionId: 's-v122', scope: 'session', clearSession: true })
     assert.equal(h.store.getDialog().open, false)
 
     // Refresh models still posts refreshModels:true and keeps the dialog open.
     view = await h.open()
     await buttonWithText(view, 'listModels').props.onClick()
     await h.tick()
-    assert.deepEqual(h.savedBodies[4], { sessionId: 's-v122', refreshModels: true })
+    assert.deepEqual(h.savedBodies[3], { sessionId: 's-v122', refreshModels: true })
     view = h.render()
     view = h.render()
     assert.equal(h.store.getDialog().open, true)
@@ -752,7 +782,7 @@ test('UI-11 locale and stylesheet: zh/en keys align, zh labels render, CSS uses 
     assert.equal(textOf(buttonWithText(view, '严格把关') ?? sceneCardOf(view, 'strict')), '严格把关')
     assert.ok(textOf(sceneBoxOf(view, 'strict')).includes('规划档'))
     assert.ok(textOf(sceneBoxOf(view, 'strict')).includes('→'))
-    assert.ok(textOf(nodesWithClass(view, 'agy-quick-save-preview')[0]).includes('无改动'))
+    assert.equal(nodesWithClass(view, 'agy-quick-save-preview').length, 0, 'a clean draft renders no save preview')
 
     modelInputs(view)[0].props.onChange({ target: { value: 'm-zh' } })
     view = h.render()
