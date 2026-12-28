@@ -710,7 +710,7 @@ test('UI-11 locale and stylesheet: zh/en keys align, zh labels render, CSS uses 
   const tokenMatch = stylesheet.match(/^\/\* ===== agy design tokens[\s\S]*?\n:root\{([\s\S]*?)\n\}/)
   assert.ok(tokenMatch, 'the token block opens the stylesheet')
   const block = stylesheet.slice(tokenMatch[0].length)
-    .replace(/\n\/\* ===== theme tokens[^\n]* ===== \*\/\n:root\[data-agy-theme="[^"]+"\]\{[\s\S]*?\n\}/g, '')
+  assert.equal(stylesheet.includes('data-agy-theme'), false, 'no plugin theme selectors remain')
   for (const selector of [
     '.agy-quick-foot{position:sticky',
     '.agy-quick-confirm{',

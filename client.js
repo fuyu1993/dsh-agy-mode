@@ -15,8 +15,9 @@ window.__ModuleLoader__.load({
      * imported. The visual language is Deep Blue Whale (深蓝鲸): a self-contained
      * `--agy-*` token layer carries the light / dark pairs (fog-white blue
      * surfaces, pure white cards, DeepSeek brand blue, star purple, soft blue
-     * shadows and capsule controls), and the only stylesheet is the plugin-owned
-     * one this module injects once, under its `agy-` prefix.
+     * shadows and capsule controls) and follows the host's `color-scheme`
+     * automatically. The only stylesheet is the plugin-owned one this module
+     * injects once, under its `agy-` prefix.
      */
 
     const React = require('react')
@@ -58,8 +59,8 @@ window.__ModuleLoader__.load({
     }
     /**
      * Small bilingual eyebrow. The trailing English subtitle gets its own span
-     * so Quiet Desk can set it in serif italic lowercase and Deep Current can
-     * keep the monospace uppercase code-comment treatment.
+     * so the display typography can style it independently from the Chinese
+     * label.
      */
     function Eyebrow({ text }) {
       const raw = String(text ?? '')
@@ -86,36 +87,6 @@ window.__ModuleLoader__.load({
     const ENTRY_ID = 'agy-planner-config'
     /** Locale namespace, matching what `ctx.locale.register` below declares. */
     const NS = 'agyMode'
-
-    /**
-     * Plugin themes. The default keeps the Deep Blue Whale design
-     * untouched; the other two restore the reference stylesheets' Quiet Desk
-     * and Deep Current systems. Theme ids are stable keys for persistence and
-     * for the scoped `[data-agy-theme]` rules in GLOBAL_STYLE.
-     */
-    const DEFAULT_THEME = 'deep-blue-whale'
-    const THEME_STORAGE_KEY = 'dsh-agy-mode:theme:v1'
-    const THEME_ATTRIBUTE = 'data-agy-theme'
-    const THEMES = [
-      {
-        id: DEFAULT_THEME,
-        nameKey: 'themeDeepBlueName',
-        descKey: 'themeDeepBlueDesc',
-        swatches: ['#ffffff', '#f5f7ff', '#3f5cf0', '#6f52f5'],
-      },
-      {
-        id: 'quiet-desk',
-        nameKey: 'themeQuietDeskName',
-        descKey: 'themeQuietDeskDesc',
-        swatches: ['#f2f4f2', '#ffffff', '#1f4fd8', '#1c6b55'],
-      },
-      {
-        id: 'deep-current',
-        nameKey: 'themeDeepCurrentName',
-        descKey: 'themeDeepCurrentDesc',
-        swatches: ['#0b0f13', '#111920', '#4fe0c0', '#f2b35c'],
-      },
-    ]
 
     /** Reasoning efforts `agy` accepts, in the order the CLI documents them. */
     const EFFORTS = ['none', 'low', 'medium', 'high', 'xhigh', 'max']
@@ -195,8 +166,6 @@ window.__ModuleLoader__.load({
     let snapshotHub
     /** Live config store created by `apply`, exposed for the hook-level tests. */
     let configStore
-    /** Client-only theme preference (localStorage + `data-agy-theme` on <html>). */
-    let themeStore
 
     /** Right-sidebar page identity for the orchestration panel. */
     const ORCH_TAB_ID = 'dsh-agy-mode/orchestration'
@@ -213,14 +182,6 @@ window.__ModuleLoader__.load({
       title: '反重力协同（跨模式）',
       description: '叠加在当前宿主预设之上的外部规划、评审与质量闸门层：可配置三档模型与思考强度、默认启用策略（全局或按预设）以及仓库与成本策略。保存后下一次 agy 调用即生效，不必新建任务。',
       heroEyebrow: '反重力协同 · PLUGIN',
-      themeTitle: '界面主题',
-      themeHint: '切换立即生效，只影响本插件界面；选择保存在本机浏览器中。',
-      themeDeepBlueName: '深蓝鲸',
-      themeDeepBlueDesc: '通透浅色 · 品牌蓝与星紫渐变 · 胶囊按钮',
-      themeQuietDeskName: '静默工作台',
-      themeQuietDeskDesc: '灰白纸面 · 宋体标题 · 靛蓝细线，安静克制',
-      themeDeepCurrentName: '深潜终端',
-      themeDeepCurrentDesc: '石墨黑底 · 冷青信号色 · 等宽数据，高密度暗色',
       tierPlan: '规划档',
       tierPlanHint: 'agy_consult 默认走这一档：出实现方案。',
       tierConsult: '快问档',
@@ -700,14 +661,6 @@ window.__ModuleLoader__.load({
       title: 'Antigravity collaboration (cross-mode)',
       description: 'An external planning, review and quality-gate layer on top of any host preset: configure the three tier models and reasoning effort, default activation policy (global or per preset), repo policy and cost guardrails. A save applies to the next agy call; no new task needed.',
       heroEyebrow: 'ANTIGRAVITY · PLUGIN',
-      themeTitle: 'Interface theme',
-      themeHint: 'Switches apply instantly to this plugin only; your choice is saved in this browser.',
-      themeDeepBlueName: 'Deep Blue Whale',
-      themeDeepBlueDesc: 'Airy light surfaces · brand blue and star-purple gradient · capsule controls',
-      themeQuietDeskName: 'Quiet Desk',
-      themeQuietDeskDesc: 'Quiet paper greys · serif headings · indigo hairlines, restrained and calm',
-      themeDeepCurrentName: 'Deep Current',
-      themeDeepCurrentDesc: 'Graphite dark surfaces · cold cyan signal · monospace data, dense and precise',
       tierPlan: 'Planning',
       tierPlanHint: 'The tier agy_consult uses by default, to produce an implementation plan.',
       tierConsult: 'Quick consult',
@@ -1194,120 +1147,6 @@ window.__ModuleLoader__.load({
       return useSyncExternalStore(subscribe, snapshot, snapshot)
     }
 
-    /**
-     * Normalize a theme id: any missing, non-string or unknown value falls back
-     * to the existing default theme instead of throwing or leaving the UI
-     * unstyled.
-     */
-    function normalizeThemeId(value) {
-      if (typeof value !== 'string') return DEFAULT_THEME
-      const id = value.trim()
-      return THEMES.some(theme => theme.id === id) ? id : DEFAULT_THEME
-    }
-
-    /** Read the persisted theme id, tolerating missing or broken storage. */
-    function readStoredTheme(storage, storageKey = THEME_STORAGE_KEY) {
-      try {
-        if (storage === undefined || storage === null || typeof storage.getItem !== 'function') return undefined
-        const raw = storage.getItem(storageKey)
-        return typeof raw === 'string' ? raw : undefined
-      } catch {
-        return undefined
-      }
-    }
-
-    /**
-     * Client-only theme store.
-     *
-     * Persistence lives beside the plugin's other UI-only preferences in
-     * localStorage (the settings and orchestration fold states use the same
-     * mechanism). The active theme is mirrored onto `data-agy-theme` on the
-     * document root, where every rule is scoped to `--agy-*` tokens and
-     * `.agy-*` components, so the host and other plugins are never restyled.
-     */
-    function createThemeStore(options = {}) {
-      const storageKey = options.storageKey ?? THEME_STORAGE_KEY
-      const attribute = options.attribute ?? THEME_ATTRIBUTE
-      let storage = options.storage
-      if (storage === undefined) {
-        try {
-          if (typeof window !== 'undefined' && window !== null) storage = window.localStorage
-        } catch {}
-      }
-      let doc = options.document
-      if (doc === undefined) {
-        try {
-          if (typeof document !== 'undefined') doc = document
-        } catch {}
-      }
-      const root = doc?.documentElement
-      const rawInitial = options.initial !== undefined ? options.initial : readStoredTheme(storage, storageKey)
-      let current = normalizeThemeId(rawInitial)
-      const listeners = new Set()
-      let previous
-      try {
-        previous = root?.getAttribute?.(attribute) ?? null
-      } catch {
-        previous = null
-      }
-      const mirror = value => {
-        try { root?.setAttribute?.(attribute, value) } catch {}
-      }
-      mirror(current)
-      const publish = () => {
-        for (const listener of [...listeners]) {
-          try { listener(current) } catch {}
-        }
-      }
-      const store = {
-        getTheme: () => current,
-        getSnapshot: () => current,
-        subscribe(listener) {
-          if (typeof listener !== 'function') return () => {}
-          listeners.add(listener)
-          return () => listeners.delete(listener)
-        },
-        setTheme(next) {
-          const normalized = normalizeThemeId(next)
-          if (normalized === current) return current
-          current = normalized
-          try { storage?.setItem?.(storageKey, current) } catch {}
-          mirror(current)
-          publish()
-          return current
-        },
-        /** Re-read storage after another window writes the same key. */
-        syncFromStorage() {
-          const next = normalizeThemeId(readStoredTheme(storage, storageKey))
-          if (next === current) return current
-          current = next
-          mirror(current)
-          publish()
-          return current
-        },
-        /** Restore the root attribute and drop subscribers when the plugin unloads. */
-        dispose() {
-          listeners.clear()
-          try {
-            if (previous === null) root?.removeAttribute?.(attribute)
-            else root?.setAttribute?.(attribute, previous)
-          } catch {}
-        },
-      }
-      return store
-    }
-
-    /** Subscribe a component to the active theme (the settings picker uses it). */
-    function useTheme() {
-      const subscribe = useCallback((notify) => (
-        themeStore === undefined ? () => {} : themeStore.subscribe(notify)
-      ), [])
-      const snapshot = useCallback(() => (
-        themeStore === undefined ? DEFAULT_THEME : themeStore.getTheme()
-      ), [])
-      return useSyncExternalStore(subscribe, snapshot, snapshot)
-    }
-
     /** Where the settings page remembers which groups are collapsed (client-only, UI-02). */
     const FOLD_STORAGE_KEY = 'dsh-agy-mode:settings-fold:v1'
     /** Groups that start open; the low-frequency review/diagnostics groups start folded. */
@@ -1371,72 +1210,6 @@ window.__ModuleLoader__.load({
         return h('span', { className: 'agy-field-status agy-field-status-err', 'data-kind': kind, role: 'alert' }, `⚠ ${t(labels.err)}${reason}`)
       }
       return null
-    }
-
-    /**
-     * Three-way plugin theme picker. Uses a radio group so arrow keys move
-     * between options and assistive tech hears the current selection; every
-     * click applies synchronously through the theme store before the next
-     * paint, and the choice is persisted by that store.
-     */
-    function ThemePicker({ t }) {
-      const active = useTheme()
-      const choose = (id) => {
-        themeStore?.setTheme?.(id)
-      }
-      const onKeyDown = (event, index) => {
-        let next
-        if (event?.key === 'ArrowRight' || event?.key === 'ArrowDown') next = (index + 1) % THEMES.length
-        else if (event?.key === 'ArrowLeft' || event?.key === 'ArrowUp') next = (index - 1 + THEMES.length) % THEMES.length
-        else if (event?.key === 'Home') next = 0
-        else if (event?.key === 'End') next = THEMES.length - 1
-        if (next === undefined) return
-        event.preventDefault?.()
-        choose(THEMES[next].id)
-        try {
-          const options = event.currentTarget?.parentElement?.querySelectorAll?.('[role="radio"]')
-          options?.[next]?.focus?.()
-        } catch {}
-      }
-      return h('section', { className: 'agy-theme-picker', 'data-group': 'appearance' },
-        h('div', { className: 'agy-theme-picker-head' },
-          h('div', { className: 'agy-theme-picker-copy' },
-            h('span', { className: 'agy-theme-picker-title' }, t.t('themeTitle')),
-            h('span', { className: 'agy-hint' }, t.t('themeHint')),
-          ),
-        ),
-        h('div', { className: 'agy-theme-options', role: 'radiogroup', 'aria-label': t.t('themeTitle') },
-          ...THEMES.map((theme, index) => {
-            const selected = active === theme.id
-            return h('button', {
-              key: theme.id,
-              type: 'button',
-              role: 'radio',
-              className: 'agy-theme-option',
-              'data-theme-option': theme.id,
-              'aria-checked': selected ? 'true' : 'false',
-              tabIndex: selected ? 0 : -1,
-              onClick: () => choose(theme.id),
-              onKeyDown: (event) => onKeyDown(event, index),
-            },
-              h('span', { className: 'agy-theme-option-top' },
-                h('span', { className: 'agy-theme-swatches', 'aria-hidden': 'true' },
-                  ...theme.swatches.map((color, swatchIndex) => h('span', {
-                    key: swatchIndex,
-                    className: 'agy-theme-swatch',
-                    style: { background: color },
-                  })),
-                ),
-                selected
-                  ? h('span', { className: 'agy-theme-check', 'aria-hidden': 'true' }, h(AgyIcon, { name: 'check', size: 12 }))
-                  : null,
-              ),
-              h('span', { className: 'agy-theme-option-name' }, t.t(theme.nameKey)),
-              h('span', { className: 'agy-theme-option-desc' }, t.t(theme.descKey)),
-            )
-          }),
-        ),
-      )
     }
 
     /** One collapsible settings group with an optional header action and aggregate status. */
@@ -2481,6 +2254,80 @@ window.__ModuleLoader__.load({
       )
     }
 
+    /** Computed style lookup that tolerates the test shim and absent `window`. */
+    function computedStyleOf(node) {
+      try {
+        return typeof window !== 'undefined' && window !== null && typeof window.getComputedStyle === 'function'
+          ? window.getComputedStyle(node)
+          : undefined
+      } catch {
+        return undefined
+      }
+    }
+
+    /** Nearest ancestor that actually scrolls vertically. */
+    function findVerticalScrollParent(element) {
+      let node = element?.parentElement
+      while (node && node.nodeType !== 9) {
+        const style = computedStyleOf(node)
+        const overflow = `${style?.overflowY ?? ''} ${style?.overflow ?? ''}`
+        if (/(auto|scroll|overlay)/.test(overflow)) return node
+        node = node.parentElement
+      }
+      return undefined
+    }
+
+    /**
+     * Scroll a settings group to just below the sticky contents rail.
+     *
+     * `scrollIntoView` only knows about CSS scroll margins; it cannot account
+     * for a host scroll container's padding or for a sticky rail whose meta row
+     * wraps to a second line. Calculate the target offset from the real
+     * container and rail geometry instead, then fall back to window scrolling
+     * or `scrollIntoView` when no measurable container exists.
+     */
+    function scrollSettingsSection(target, nav, reduceMotion = false) {
+      if (!target) return false
+      const behavior = reduceMotion === true ? 'auto' : 'smooth'
+      const gap = 12
+      const navRect = nav?.getBoundingClientRect?.()
+      const navHeight = Number(navRect?.height) || 0
+      const navStyle = nav === undefined || nav === null ? undefined : computedStyleOf(nav)
+      const stickyTop = /^(sticky|fixed)$/.test(String(navStyle?.position ?? ''))
+        ? (Number.parseFloat(String(navStyle?.top ?? '0')) || 0)
+        : 0
+      const reserved = navHeight + stickyTop + gap
+      const targetRect = target.getBoundingClientRect?.()
+      const container = findVerticalScrollParent(target)
+      const containerRect = container?.getBoundingClientRect?.()
+      if (container && containerRect && targetRect && typeof targetRect.top === 'number' && typeof containerRect.top === 'number') {
+        const current = Number.isFinite(container.scrollTop) ? container.scrollTop : 0
+        const top = Math.max(0, Math.round(current + targetRect.top - containerRect.top - reserved))
+        if (typeof container.scrollTo === 'function') {
+          container.scrollTo({ top, behavior })
+          return true
+        }
+        if (typeof container.scrollTop === 'number') {
+          container.scrollTop = top
+          return true
+        }
+      }
+      const view = typeof window !== 'undefined' && window !== null ? window : undefined
+      if (view && targetRect && typeof targetRect.top === 'number' && typeof view.scrollTo === 'function') {
+        const doc = typeof document !== 'undefined' && document !== null ? document : undefined
+        const root = doc?.scrollingElement ?? doc?.documentElement
+        const current = Number.isFinite(root?.scrollTop) ? root.scrollTop : (Number.isFinite(view.scrollY) ? view.scrollY : 0)
+        const top = Math.max(0, Math.round(current + targetRect.top - reserved))
+        view.scrollTo({ top, behavior })
+        return true
+      }
+      if (typeof target.scrollIntoView === 'function') {
+        target.scrollIntoView({ behavior, block: 'start' })
+        return true
+      }
+      return false
+    }
+
     /**
      * The bundle's configuration card on its Plugins page.
      *
@@ -2503,6 +2350,7 @@ window.__ModuleLoader__.load({
       if (seqRef.current === undefined) seqRef.current = {}
       const fadeRef = useRef(undefined)
       if (fadeRef.current === undefined) fadeRef.current = {}
+      const scrollCancelRef = useRef(undefined)
       useEffect(() => {
         let alive = true
         void fetchConfig().then((data) => { if (alive) setRemote(data) }, () => {})
@@ -2510,6 +2358,8 @@ window.__ModuleLoader__.load({
           alive = false
           for (const handle of Object.values(fadeRef.current ?? {})) cancelLater(handle)
           if (fadeRef.current !== undefined) fadeRef.current = {}
+          try { scrollCancelRef.current?.() } catch {}
+          scrollCancelRef.current = undefined
         }
       }, [])
 
@@ -2540,7 +2390,6 @@ window.__ModuleLoader__.load({
       if (form === undefined) {
         return h('div', { className: 'agy-card' },
           h('span', { className: 'agy-hint' }, t.t('noForm')),
-          h(ThemePicker, { t }),
         )
       }
 
@@ -2614,18 +2463,45 @@ window.__ModuleLoader__.load({
         persistFold({ ...fold, [id]: open })
       }
 
-      /** Bring one settings section into view after React commits an opened body. */
+      /**
+       * Bring one settings section into view after React commits an opened
+       * body. Two frames wait for the host's scroll container to lay out the
+       * new content before measuring the real target and sticky rail.
+       */
       const scrollToSection = (id) => {
-        later(() => {
+        try { scrollCancelRef.current?.() } catch {}
+        scrollCancelRef.current = undefined
+        const run = () => {
           try {
             if (typeof document === 'undefined' || document === null || typeof document.querySelector !== 'function') return
             const target = document.querySelector(`.agy-group[data-group="${id}"]`)
-            const reduce = typeof window !== 'undefined' && typeof window.matchMedia === 'function'
-              ? window.matchMedia('(prefers-reduced-motion: reduce)').matches === true
+            const nav = document.querySelector('.agy-settings-nav')
+            const view = typeof window !== 'undefined' ? window : undefined
+            const reduce = typeof view?.matchMedia === 'function'
+              ? view.matchMedia('(prefers-reduced-motion: reduce)').matches === true
               : false
-            target?.scrollIntoView?.({ behavior: reduce ? 'auto' : 'smooth', block: 'start' })
+            scrollSettingsSection(target, nav, reduce)
           } catch {}
-        }, 0)
+        }
+        const view = typeof window !== 'undefined' ? window : undefined
+        if (view && typeof view.requestAnimationFrame === 'function') {
+          let second
+          const first = view.requestAnimationFrame(() => {
+            second = view.requestAnimationFrame(() => {
+              scrollCancelRef.current = undefined
+              run()
+            })
+          })
+          scrollCancelRef.current = () => {
+            try { view.cancelAnimationFrame?.(first) } catch {}
+            if (second !== undefined) {
+              try { view.cancelAnimationFrame?.(second) } catch {}
+            }
+          }
+          return
+        }
+        const handle = later(run, 0)
+        scrollCancelRef.current = () => cancelLater(handle)
       }
 
       const navigateTo = (id) => {
@@ -2788,7 +2664,6 @@ window.__ModuleLoader__.load({
           onToggleAll: toggleAllGroups,
           status: navStatus,
         }),
-        h(ThemePicker, { t }),
         snapshot?.writable !== true
           ? h('div', { className: 'agy-readonly-banner', role: 'status' },
               `⚠ ${t.t('readonly')}${readonlyReason === undefined ? '' : ` ${readonlyReason}`}`)
@@ -3217,50 +3092,50 @@ window.__ModuleLoader__.load({
     /** Globally injected stylesheet: the settings card, the quick dialog and the inline tool cards. */
     const GLOBAL_STYLE = `/* ===== agy design tokens — Deep Blue Whale (深蓝鲸) · the only place with raw colour values ===== */
 :root{
---agy-bg-1:light-dark(#ffffff,#101729);
---agy-bg-2:light-dark(#f5f7ff,#0b1120);
---agy-bg-3:light-dark(#eaefff,#1b2644);
---agy-bg-muted:light-dark(#eef1fc,#141c31);
---agy-bg-brand:light-dark(#f2f5ff,#131c3a);
+--agy-bg-1:light-dark(#ffffff,#232324);
+--agy-bg-2:light-dark(#f5f6f7,#151517);
+--agy-bg-3:light-dark(#ebeef2,#2c2c2e);
+--agy-bg-muted:light-dark(#f5f6f7,#353638);
+--agy-bg-brand:light-dark(#edf3fe,#2c2c2e);
 --agy-surface-grad:linear-gradient(180deg,var(--agy-bg-1) 0%,var(--agy-bg-2) 100%);
---agy-overlay:light-dark(rgba(27,31,46,.42),rgba(2,6,18,.72));
---agy-shadow-xs:light-dark(rgba(27,31,46,.06),rgba(0,0,0,.45));
---agy-shadow-tint:light-dark(rgba(77,107,254,.10),rgba(0,0,0,.5));
---agy-shadow-hover:light-dark(rgba(77,107,254,.18),rgba(0,0,0,.6));
---agy-shadow-brand:light-dark(rgba(63,92,240,.30),rgba(63,92,240,.45));
---agy-shadow-pop:light-dark(rgba(27,31,46,.22),rgba(0,0,0,.75));
---agy-text-1:light-dark(#1b1f2e,#f3f6ff);
---agy-text-2:light-dark(#4a5268,#b9c4e0);
---agy-text-2-strong:light-dark(#3d4560,#ccd5ef);
---agy-text-3:light-dark(#5f6780,#93a0c2);
---agy-border-1:light-dark(#d9e0f5,#2c3a60);
---agy-border-2:light-dark(#e6ebfa,#1f2b4a);
---agy-border-strong:light-dark(#aab6e8,#44578a);
---agy-brand:light-dark(#3f5cf0,#9aacff);
---agy-brand-bright:light-dark(#4d6bfe,#8ea2ff);
---agy-brand-fill:light-dark(#3f5cf0,#3f5cf0);
---agy-brand-fill-hover:light-dark(#3049d6,#5068f5);
---agy-on-brand:light-dark(#ffffff,#ffffff);
---agy-brand-soft-bg:light-dark(#e9eeff,#1a2550);
---agy-brand-soft-2:light-dark(#f2f5ff,#141d38);
---agy-brand-soft-border:light-dark(#c5d0ff,#33488f);
---agy-brand-halo:light-dark(rgba(77,107,254,.18),rgba(124,150,255,.28));
---agy-success-fg:light-dark(#0a7a54,#5fd3a0);
---agy-success-bg:light-dark(#e3f6ee,#103327);
---agy-success-border:light-dark(#b9e3d1,#1d5a44);
---agy-warning-fg:light-dark(#946000,#e3b04b);
---agy-warning-bg:light-dark(#fff3da,#2a2110);
---agy-warning-border:light-dark(#eed3a0,#665127);
---agy-danger-fg:light-dark(#c0392b,#ff8d82);
---agy-danger-bg:light-dark(#fde8e6,#3a1717);
---agy-danger-border:light-dark(#f1beb8,#6d322e);
+--agy-overlay:light-dark(rgba(15,17,21,.32),rgba(0,0,0,.64));
+--agy-shadow-xs:light-dark(rgba(15,17,21,.06),rgba(0,0,0,.45));
+--agy-shadow-tint:light-dark(rgba(15,17,21,.06),rgba(0,0,0,.5));
+--agy-shadow-hover:light-dark(rgba(15,17,21,.10),rgba(0,0,0,.6));
+--agy-shadow-brand:light-dark(rgba(15,17,21,.18),rgba(0,0,0,.5));
+--agy-shadow-pop:light-dark(rgba(15,17,21,.20),rgba(0,0,0,.72));
+--agy-text-1:light-dark(#0f1115,#f9fafb);
+--agy-text-2:light-dark(#43454a,#cfd3d6);
+--agy-text-2-strong:light-dark(#353638,#e1e5ee);
+--agy-text-3:light-dark(#61666b,#adb2b8);
+--agy-border-1:light-dark(rgba(0,0,0,.14),rgba(255,255,255,.16));
+--agy-border-2:light-dark(rgba(0,0,0,.08),rgba(255,255,255,.10));
+--agy-border-strong:light-dark(rgba(0,0,0,.22),rgba(255,255,255,.24));
+--agy-brand:light-dark(#4868b2,#7aaaff);
+--agy-brand-bright:light-dark(#4176e6,#7aaaff);
+--agy-brand-fill:light-dark(#0f1115,#f9fafb);
+--agy-brand-fill-hover:light-dark(#43454a,#ebeef2);
+--agy-on-brand:light-dark(#ffffff,#0f1115);
+--agy-brand-soft-bg:light-dark(#ebeef2,#2c2c2e);
+--agy-brand-soft-2:light-dark(#f5f6f7,#353638);
+--agy-brand-soft-border:light-dark(rgba(0,0,0,.18),rgba(255,255,255,.20));
+--agy-brand-halo:light-dark(rgba(72,104,178,.12),rgba(122,170,255,.16));
+--agy-success-fg:light-dark(#15803d,#4ed17e);
+--agy-success-bg:light-dark(#e6faed,#233c2c);
+--agy-success-border:light-dark(#b7dfc7,#2f5a40);
+--agy-warning-fg:light-dark(#9a5b00,#f7ad31);
+--agy-warning-bg:light-dark(#fef5e7,#27241f);
+--agy-warning-border:light-dark(#ecd2a2,#665127);
+--agy-danger-fg:light-dark(#c62727,#f25a5a);
+--agy-danger-bg:light-dark(#fee2e2,#3a1d1d);
+--agy-danger-border:light-dark(#f1b8b8,#6b3535);
 --agy-info-fg:var(--agy-brand);
 --agy-info-bg:var(--agy-brand-soft-bg);
 --agy-info-border:var(--agy-brand-soft-border);
---agy-focus:light-dark(#3f5cf0,#9aacff);
+--agy-focus:light-dark(#4176e6,#7aaaff);
 --agy-focus-ring:2px solid var(--agy-focus);
---agy-focus-halo:light-dark(rgba(77,107,254,.22),rgba(124,150,255,.32));
---agy-gradient-brand:linear-gradient(135deg,#3f5cf0 0%,#6f52f5 100%);
+--agy-focus-halo:light-dark(rgba(65,118,230,.16),rgba(122,170,255,.22));
+--agy-gradient-brand:linear-gradient(135deg,var(--agy-brand-fill) 0%,var(--agy-brand-fill-hover) 100%);
 --agy-gradient-soft:linear-gradient(135deg,var(--agy-brand-soft-bg) 0%,var(--agy-bg-1) 100%);
 --agy-font-display:"Avenir Next","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
 --agy-font-sans:"PingFang SC","Hiragino Sans GB","Microsoft YaHei",system-ui,sans-serif;
@@ -3297,159 +3172,10 @@ window.__ModuleLoader__.load({
 --agy-dur:240ms;
 --agy-ease:cubic-bezier(.2,.8,.2,1);
 --agy-hero-surface:linear-gradient(135deg,var(--agy-bg-brand) 0%,var(--agy-bg-1) 58%,var(--agy-bg-1) 100%);
---agy-nav-surface:light-dark(rgba(255,255,255,.9),rgba(16,23,41,.92));
+--agy-nav-surface:light-dark(rgba(255,255,255,.9),rgba(35,35,36,.92));
 --agy-fs-hero:clamp(22px,2.4vw,26px);
---agy-emboss-highlight:light-dark(rgba(255,255,255,.32),rgba(255,255,255,.18));
---agy-emboss-shade:light-dark(rgba(16,25,64,.22),rgba(0,0,0,.4));
-}
-
-/* ===== theme tokens — Quiet Desk (静默工作台) · from 02-静默工作台 ===== */
-:root[data-agy-theme="quiet-desk"]{
---agy-bg-1:#ffffff;
---agy-bg-2:#f2f4f2;
---agy-bg-3:#edf1ee;
---agy-bg-muted:#f6f8f6;
---agy-bg-brand:#e9effc;
---agy-surface-grad:#ffffff;
---agy-overlay:rgba(5,9,13,0.62);
---agy-shadow-xs:rgba(23,32,29,0.04);
---agy-shadow-tint:rgba(23,32,29,0.06);
---agy-shadow-hover:rgba(23,32,29,0.08);
---agy-shadow-brand:rgba(23,32,29,0.08);
---agy-shadow-pop:rgba(23,32,29,0.2);
---agy-shadow-frame:0 1px 2px rgba(23,32,29,0.04),0 12px 32px rgba(23,32,29,0.06);
---agy-shadow-card:0 1px 2px rgba(23,32,29,0.04),0 8px 24px rgba(23,32,29,0.04);
---agy-text-1:#17201d;
---agy-text-2:#47564f;
---agy-text-2-strong:#17201d;
---agy-text-3:#5e6e67;
---agy-border-1:#b4c2bb;
---agy-border-2:#dbe2de;
---agy-border-strong:#5e6e67;
---agy-brand:#1f4fd8;
---agy-brand-bright:#1f4fd8;
---agy-brand-fill:#1f4fd8;
---agy-brand-fill-hover:#193fb4;
---agy-on-brand:#ffffff;
---agy-brand-soft-bg:#e9effc;
---agy-brand-soft-2:#edf1ee;
---agy-brand-soft-border:#1f4fd8;
---agy-brand-halo:rgba(31,79,216,0.16);
---agy-success-fg:#1c6b55;
---agy-success-bg:#e4f1ec;
---agy-success-border:#1c6b55;
---agy-warning-fg:#85560f;
---agy-warning-bg:#fbf1df;
---agy-warning-border:#85560f;
---agy-danger-fg:#b3342c;
---agy-danger-bg:#fbeceb;
---agy-danger-border:#b3342c;
---agy-info-fg:#1f4fd8;
---agy-info-bg:#e9effc;
---agy-info-border:#1f4fd8;
---agy-focus:#1f4fd8;
---agy-focus-ring:2px solid var(--agy-focus);
---agy-focus-halo:rgba(31,79,216,0.16);
---agy-gradient-brand:none;
---agy-gradient-soft:#f6f8f6;
---agy-font-display:"Songti SC","STSong","Noto Serif SC","SimSun",Georgia,serif;
---agy-font-sans:"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans CJK SC",system-ui,sans-serif;
---agy-mono:"SF Mono","Menlo","Monaco","Consolas","Liberation Mono",monospace;
---agy-font-serif-en:"Iowan Old Style",Georgia,serif;
---agy-lh-base:1.65;
---agy-radius-xs:6px;
---agy-radius-sm:6px;
---agy-radius-md:12px;
---agy-radius-lg:18px;
---agy-radius-pill:999px;
---agy-radius-btn:8px;
---agy-radius-input:var(--agy-radius-sm);
---agy-radius-card:var(--agy-radius-md);
---agy-radius-panel:var(--agy-radius-lg);
---agy-card-pad:clamp(18px,2.6vw,24px);
---agy-plugin-pad:clamp(18px,3vw,32px);
---agy-section-gap:clamp(22px,2.6vw,28px);
---agy-label-track:0.08em;
---agy-glyph-border:#b4c2bb;
---agy-hero-surface:#f4f7f4;
---agy-nav-surface:rgba(255,255,255,0.94);
---agy-fs-hero:clamp(24px,2.6vw,30px);
---agy-emboss-highlight:rgba(255,255,255,0.8);
---agy-emboss-shade:rgba(23,32,29,0.16);
-}
-
-/* ===== theme tokens — Deep Current (深潜终端) · from 01-深潜终端 ===== */
-:root[data-agy-theme="deep-current"]{
---agy-bg-1:#111920;
---agy-bg-2:#0b0f13;
---agy-bg-3:#1d2a35;
---agy-bg-muted:#16212a;
---agy-bg-brand:rgba(79,224,192,0.12);
---agy-surface-grad:#111920;
---agy-overlay:rgba(5,9,13,0.62);
---agy-shadow-xs:rgba(0,0,0,0);
---agy-shadow-tint:rgba(0,0,0,0);
---agy-shadow-hover:rgba(0,0,0,0);
---agy-shadow-brand:rgba(0,0,0,0);
---agy-shadow-pop:rgba(0,0,0,0.55);
---agy-shadow-frame:none;
---agy-shadow-card:none;
---agy-text-1:#e9f0f4;
---agy-text-2:#a6b7c2;
---agy-text-2-strong:#e9f0f4;
---agy-text-3:#7e929f;
---agy-border-1:#3b4f5e;
---agy-border-2:#24333f;
---agy-border-strong:#7e929f;
---agy-brand:#4fe0c0;
---agy-brand-bright:#4fe0c0;
---agy-brand-fill:#4fe0c0;
---agy-brand-fill-hover:#70e8cf;
---agy-on-brand:#05221b;
---agy-brand-soft-bg:rgba(79,224,192,0.12);
---agy-brand-soft-2:#1d2a35;
---agy-brand-soft-border:#4fe0c0;
---agy-brand-halo:rgba(79,224,192,0.12);
---agy-success-fg:#58d6a8;
---agy-success-bg:rgba(88,214,168,0.13);
---agy-success-border:#58d6a8;
---agy-warning-fg:#f2b35c;
---agy-warning-bg:rgba(242,179,92,0.13);
---agy-warning-border:#f2b35c;
---agy-danger-fg:#ff8a8a;
---agy-danger-bg:rgba(255,138,138,0.13);
---agy-danger-border:#ff8a8a;
---agy-info-fg:#4fe0c0;
---agy-info-bg:rgba(79,224,192,0.12);
---agy-info-border:#4fe0c0;
---agy-focus:#7debd3;
---agy-focus-ring:2px solid var(--agy-focus);
---agy-focus-halo:rgba(125,235,211,0.22);
---agy-gradient-brand:none;
---agy-gradient-soft:#16212a;
---agy-font-display:"DIN Alternate","Avenir Next","PingFang SC","Hiragino Sans GB",sans-serif;
---agy-font-sans:"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans CJK SC",system-ui,sans-serif;
---agy-mono:"SF Mono","Menlo","Monaco","Consolas","Liberation Mono",monospace;
---agy-lh-base:1.65;
---agy-radius-xs:4px;
---agy-radius-sm:4px;
---agy-radius-md:8px;
---agy-radius-lg:12px;
---agy-radius-pill:4px;
---agy-radius-btn:4px;
---agy-radius-input:var(--agy-radius-sm);
---agy-radius-card:var(--agy-radius-md);
---agy-radius-panel:var(--agy-radius-lg);
---agy-card-pad:clamp(16px,2.4vw,20px);
---agy-plugin-pad:clamp(18px,3vw,28px);
---agy-section-gap:clamp(20px,2.4vw,24px);
---agy-label-track:0.12em;
---agy-glyph-border:rgba(79,224,192,0.35);
---agy-hero-surface:#111920;
---agy-nav-surface:rgba(17,25,32,0.94);
---agy-fs-hero:clamp(22px,2.4vw,24px);
---agy-emboss-highlight:rgba(255,255,255,0.12);
---agy-emboss-shade:rgba(0,0,0,0.45);
+--agy-emboss-highlight:light-dark(rgba(255,255,255,.16),rgba(255,255,255,.35));
+--agy-emboss-shade:light-dark(rgba(0,0,0,.35),rgba(0,0,0,.18));
 }
 
 /* ===== base & shared primitives ===== */
@@ -3504,7 +3230,7 @@ window.__ModuleLoader__.load({
 
 /* overlay, modal and close button */
 .agy-overlay{position:fixed;inset:0;z-index:2147483000;display:flex;align-items:center;justify-content:center;padding:var(--agy-space-6);background:var(--agy-overlay);backdrop-filter:blur(4px);animation:agy-fade-in var(--agy-dur) var(--agy-ease) both}
-.agy-modal{position:relative;width:min(880px,100%);max-height:86vh;overflow:auto;padding:var(--agy-space-6);border:1px solid var(--agy-border-2);border-top:4px solid var(--agy-brand-bright);border-radius:var(--agy-radius-lg);background:var(--agy-bg-1);box-shadow:0 24px 64px var(--agy-shadow-pop);animation:agy-rise-in var(--agy-dur) var(--agy-ease) both}
+.agy-modal{position:relative;width:min(880px,100%);max-height:86vh;overflow:auto;padding:var(--agy-space-6);border:1px solid var(--agy-border-2);border-radius:var(--agy-radius-lg);background:var(--agy-bg-1);box-shadow:0 24px 64px var(--agy-shadow-pop);animation:agy-rise-in var(--agy-dur) var(--agy-ease) both}
 .agy-close{position:absolute;top:var(--agy-space-3);inset-inline-end:var(--agy-space-4);display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;border:none;border-radius:var(--agy-radius-pill);background:transparent;color:var(--agy-text-3);cursor:pointer;transition:background-color var(--agy-dur-fast) var(--agy-ease),color var(--agy-dur-fast) var(--agy-ease)}
 .agy-close:hover{background:var(--agy-bg-3);color:var(--agy-text-1)}
 .agy-close:focus-visible{outline:var(--agy-focus-ring);outline-offset:2px}
@@ -4060,169 +3786,6 @@ window.__ModuleLoader__.load({
 .agy-orch-call-metrics{padding-left:2px}
 }
 
-/* ===== theme picker (client-only UI preference) ===== */
-.agy-theme-picker{display:flex;flex-direction:column;gap:var(--agy-space-3);padding:var(--agy-space-4);border:1px solid var(--agy-border-2);border-radius:var(--agy-radius-card);background:var(--agy-bg-1);box-shadow:0 2px 8px var(--agy-shadow-tint)}
-.agy-theme-picker-head{display:flex;align-items:flex-start;justify-content:space-between;gap:var(--agy-space-3);flex-wrap:wrap}
-.agy-theme-picker-copy{display:flex;flex-direction:column;gap:2px;min-width:0}
-.agy-theme-picker-title{font-family:var(--agy-font-display);font-size:var(--agy-fs-lg);line-height:var(--agy-lh-tight);font-weight:700;letter-spacing:-.02em;color:var(--agy-text-1)}
-.agy-theme-options{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--agy-space-3);align-items:stretch}
-.agy-theme-option{display:flex;flex-direction:column;gap:var(--agy-space-1);min-width:0;padding:var(--agy-space-3);border:1px solid var(--agy-border-2);border-radius:var(--agy-radius-card);background:var(--agy-bg-1);color:var(--agy-text-1);font:inherit;text-align:left;cursor:pointer;transition:background-color var(--agy-dur-fast) var(--agy-ease),border-color var(--agy-dur-fast) var(--agy-ease),box-shadow var(--agy-dur-fast) var(--agy-ease)}
-.agy-theme-option:hover{border-color:var(--agy-border-strong)}
-.agy-theme-option[aria-checked="true"]{border-color:var(--agy-brand-soft-border);background:var(--agy-brand-soft-bg);box-shadow:0 0 0 3px var(--agy-brand-halo)}
-.agy-theme-option:focus-visible{outline:var(--agy-focus-ring);outline-offset:2px}
-.agy-theme-option-top{display:flex;align-items:center;justify-content:space-between;gap:var(--agy-space-2);min-width:0}
-.agy-theme-swatches{display:inline-flex;align-items:center;gap:var(--agy-space-1);flex:none}
-.agy-theme-swatch{width:14px;height:14px;border-radius:50%;border:1px solid var(--agy-border-2);flex:none}
-.agy-theme-check{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:var(--agy-radius-pill);background:var(--agy-brand-fill);color:var(--agy-on-brand);flex:none}
-.agy-theme-option-name{font-family:var(--agy-font-display);font-size:var(--agy-fs-md);line-height:var(--agy-lh-tight);font-weight:700;letter-spacing:-.02em;color:var(--agy-text-1);overflow-wrap:anywhere}
-.agy-theme-option-desc{font-size:var(--agy-fs-sm);line-height:var(--agy-lh-base);color:var(--agy-text-2);overflow-wrap:anywhere}
-@container agy-settings (max-width: 560px){
-.agy-theme-options{grid-template-columns:minmax(0,1fr)}
-}
-@media (max-width:560px){.agy-theme-options{grid-template-columns:minmax(0,1fr)}}
-
-/* ===== theme scopes: Quiet Desk (静默工作台) & Deep Current (深潜终端) ===== */
-:root[data-agy-theme="quiet-desk"] :is(.agy-card,.agy-pill,.agy-orch-pill,.agy-overlay,.agy-orch,.agy-orch-status,.agy-orch-tab-chip,.agy-tool){color-scheme:light}
-:root[data-agy-theme="deep-current"] :is(.agy-card,.agy-pill,.agy-orch-pill,.agy-overlay,.agy-orch,.agy-orch-status,.agy-orch-tab-chip,.agy-tool){color-scheme:dark}
-
-/* frames, cards and the two-layer / zero shadows from each reference */
-:root:is([data-agy-theme="quiet-desk"],[data-agy-theme="deep-current"]) .agy-card{border-color:var(--agy-border-1);background:var(--agy-surface-grad);box-shadow:var(--agy-shadow-frame)}
-:root:is([data-agy-theme="quiet-desk"],[data-agy-theme="deep-current"]) .agy-group,
-:root:is([data-agy-theme="quiet-desk"],[data-agy-theme="deep-current"]) .agy-orch-panel-sec,
-:root:is([data-agy-theme="quiet-desk"],[data-agy-theme="deep-current"]) .agy-orch-usage-card,
-:root:is([data-agy-theme="quiet-desk"],[data-agy-theme="deep-current"]) .agy-tool-body,
-:root:is([data-agy-theme="quiet-desk"],[data-agy-theme="deep-current"]) .agy-status-view,
-:root:is([data-agy-theme="quiet-desk"],[data-agy-theme="deep-current"]) .agy-summary-item,
-:root:is([data-agy-theme="quiet-desk"],[data-agy-theme="deep-current"]) .agy-theme-picker{box-shadow:var(--agy-shadow-card)}
-
-/* icons, eyebrows and display typography */
-:root[data-agy-theme="quiet-desk"] .agy-hero-icon,
-:root[data-agy-theme="quiet-desk"] .agy-quick-head-icon,
-:root[data-agy-theme="quiet-desk"] .agy-orch-empty-icon{box-sizing:border-box;border:1px solid var(--agy-border-2);background:var(--agy-bg-1);color:var(--agy-brand);box-shadow:none}
-:root[data-agy-theme="deep-current"] .agy-hero-icon,
-:root[data-agy-theme="deep-current"] .agy-quick-head-icon,
-:root[data-agy-theme="deep-current"] .agy-orch-empty-icon{box-sizing:border-box;border:1px solid var(--agy-glyph-border);background:var(--agy-brand-soft-bg);color:var(--agy-brand);box-shadow:none}
-:root[data-agy-theme="quiet-desk"] .agy-eyebrow{color:var(--agy-text-3)}
-:root[data-agy-theme="quiet-desk"] .agy-eyebrow-en{font-family:var(--agy-font-serif-en);font-style:italic;font-weight:400;letter-spacing:0.02em;text-transform:lowercase;color:var(--agy-text-2)}
-:root[data-agy-theme="deep-current"] .agy-eyebrow{color:var(--agy-brand)}
-:root[data-agy-theme="deep-current"] .agy-eyebrow::before{content:"// ";color:var(--agy-brand)}
-:root[data-agy-theme="deep-current"] .agy-eyebrow-en{font-family:var(--agy-mono);letter-spacing:var(--agy-label-track);text-transform:uppercase}
-:root:is([data-agy-theme="quiet-desk"],[data-agy-theme="deep-current"]) .agy-title,
-:root:is([data-agy-theme="quiet-desk"],[data-agy-theme="deep-current"]) .agy-quick-title,
-:root:is([data-agy-theme="quiet-desk"],[data-agy-theme="deep-current"]) .agy-orch-title,
-:root:is([data-agy-theme="quiet-desk"],[data-agy-theme="deep-current"]) .agy-group-title,
-:root:is([data-agy-theme="quiet-desk"],[data-agy-theme="deep-current"]) .agy-orch-sec-title,
-:root:is([data-agy-theme="quiet-desk"],[data-agy-theme="deep-current"]) .agy-status-title,
-:root:is([data-agy-theme="quiet-desk"],[data-agy-theme="deep-current"]) .agy-orch-empty-title,
-:root:is([data-agy-theme="quiet-desk"],[data-agy-theme="deep-current"]) .agy-quick-section-title{font-family:var(--agy-font-display)}
-:root[data-agy-theme="quiet-desk"] .agy-title,
-:root[data-agy-theme="quiet-desk"] .agy-quick-title,
-:root[data-agy-theme="quiet-desk"] .agy-orch-title,
-:root[data-agy-theme="quiet-desk"] .agy-group-title,
-:root[data-agy-theme="quiet-desk"] .agy-orch-sec-title,
-:root[data-agy-theme="quiet-desk"] .agy-status-title,
-:root[data-agy-theme="quiet-desk"] .agy-orch-empty-title,
-:root[data-agy-theme="quiet-desk"] .agy-quick-section-title{letter-spacing:-.015em}
-:root[data-agy-theme="deep-current"] .agy-title,
-:root[data-agy-theme="deep-current"] .agy-quick-title,
-:root[data-agy-theme="deep-current"] .agy-orch-title,
-:root[data-agy-theme="deep-current"] .agy-group-title,
-:root[data-agy-theme="deep-current"] .agy-orch-sec-title,
-:root[data-agy-theme="deep-current"] .agy-status-title,
-:root[data-agy-theme="deep-current"] .agy-orch-empty-title,
-:root[data-agy-theme="deep-current"] .agy-quick-section-title{letter-spacing:-.02em}
-
-/* buttons: Quiet Desk white secondary / indigo primary; Deep Current outlined secondary / cyan primary */
-:root[data-agy-theme="quiet-desk"] .agy-btn,
-:root[data-agy-theme="quiet-desk"] .agy-orch-control{background:var(--agy-bg-1);border-color:var(--agy-border-2);color:var(--agy-text-1);box-shadow:none}
-:root[data-agy-theme="quiet-desk"] .agy-btn:hover:not(:disabled),
-:root[data-agy-theme="quiet-desk"] .agy-orch-control:hover:not(:disabled){background:var(--agy-bg-muted);border-color:var(--agy-border-1);color:var(--agy-text-1);box-shadow:none;transform:none}
-:root[data-agy-theme="deep-current"] .agy-btn,
-:root[data-agy-theme="deep-current"] .agy-orch-control{background:transparent;border-color:var(--agy-border-1);color:var(--agy-text-1);box-shadow:none}
-:root[data-agy-theme="deep-current"] .agy-btn:hover:not(:disabled),
-:root[data-agy-theme="deep-current"] .agy-orch-control:hover:not(:disabled){background:var(--agy-bg-3);border-color:var(--agy-text-3);color:var(--agy-text-1);box-shadow:none;transform:none}
-:root:is([data-agy-theme="quiet-desk"],[data-agy-theme="deep-current"]) .agy-btn-ghost{background:transparent;border-color:transparent;color:var(--agy-text-2);box-shadow:none}
-:root:is([data-agy-theme="quiet-desk"],[data-agy-theme="deep-current"]) .agy-btn-ghost:hover:not(:disabled){background:var(--agy-bg-3);border-color:transparent;color:var(--agy-text-1);box-shadow:none;transform:none}
-:root:is([data-agy-theme="quiet-desk"],[data-agy-theme="deep-current"]) .agy-btn-danger{background:var(--agy-bg-1);border-color:var(--agy-danger-border);color:var(--agy-danger-fg);box-shadow:none}
-:root:is([data-agy-theme="quiet-desk"],[data-agy-theme="deep-current"]) .agy-btn-danger:hover:not(:disabled){background:var(--agy-danger-bg);border-color:var(--agy-danger-fg);color:var(--agy-danger-fg);box-shadow:none;transform:none}
-:root:is([data-agy-theme="quiet-desk"],[data-agy-theme="deep-current"]) .agy-orch-control-danger{background:transparent;border-color:var(--agy-danger-border);color:var(--agy-danger-fg)}
-:root:is([data-agy-theme="quiet-desk"],[data-agy-theme="deep-current"]) .agy-orch-control-danger:hover:not(:disabled){background:var(--agy-danger-bg);border-color:var(--agy-danger-fg);color:var(--agy-danger-fg)}
-:root:is([data-agy-theme="quiet-desk"],[data-agy-theme="deep-current"]) .agy-btn-primary{background-color:var(--agy-brand-fill);background-image:none;border-color:var(--agy-brand-fill);color:var(--agy-on-brand);box-shadow:none}
-:root:is([data-agy-theme="quiet-desk"],[data-agy-theme="deep-current"]) .agy-btn-primary:hover:not(:disabled){background-color:var(--agy-brand-fill-hover);border-color:var(--agy-brand-fill-hover);color:var(--agy-on-brand);box-shadow:none;transform:none}
-:root:is([data-agy-theme="quiet-desk"],[data-agy-theme="deep-current"]) .agy-btn-primary:active:not(:disabled){transform:none;box-shadow:none}
-/* Reference control sizing: .btn 44px / .btn--sm 40px / inputs 44px. Panel density
-   controls (.agy-orch-control, tool actions) keep their compact rows. */
-:root:is([data-agy-theme="quiet-desk"],[data-agy-theme="deep-current"]) .agy-btn,
-:root:is([data-agy-theme="quiet-desk"],[data-agy-theme="deep-current"]) .agy-btn-md{height:44px;font-size:var(--agy-fs-md)}
-:root:is([data-agy-theme="quiet-desk"],[data-agy-theme="deep-current"]) .agy-btn-sm{height:40px;padding:0 var(--agy-space-3);font-size:var(--agy-fs-base)}
-
-/* inputs: mono entry, reference border, 2px focus outline */
-:root:is([data-agy-theme="quiet-desk"],[data-agy-theme="deep-current"]) .agy-input,
-:root:is([data-agy-theme="quiet-desk"],[data-agy-theme="deep-current"]) .agy-select,
-:root:is([data-agy-theme="quiet-desk"],[data-agy-theme="deep-current"]) .agy-textarea{background:var(--agy-bg-1);border-color:var(--agy-border-1);border-radius:var(--agy-radius-input);color:var(--agy-text-1)}
-:root:is([data-agy-theme="quiet-desk"],[data-agy-theme="deep-current"]) .agy-input,
-:root:is([data-agy-theme="quiet-desk"],[data-agy-theme="deep-current"]) .agy-select{height:44px;padding:9px var(--agy-space-3);font-size:var(--agy-fs-md)}
-:root:is([data-agy-theme="quiet-desk"],[data-agy-theme="deep-current"]) .agy-textarea{font-size:var(--agy-fs-md);line-height:20px}
-:root:is([data-agy-theme="quiet-desk"],[data-agy-theme="deep-current"]) .agy-input,
-:root:is([data-agy-theme="quiet-desk"],[data-agy-theme="deep-current"]) .agy-textarea{font-family:var(--agy-mono)}
-:root:is([data-agy-theme="quiet-desk"],[data-agy-theme="deep-current"]) .agy-input:focus-visible,
-:root:is([data-agy-theme="quiet-desk"],[data-agy-theme="deep-current"]) .agy-select:focus-visible,
-:root:is([data-agy-theme="quiet-desk"],[data-agy-theme="deep-current"]) .agy-textarea:focus-visible{outline:2px solid var(--agy-focus);outline-offset:1px;border-color:var(--agy-brand);box-shadow:none}
-
-/* pills, modal and overlay */
-:root[data-agy-theme="quiet-desk"] .agy-pill,
-:root[data-agy-theme="quiet-desk"] .agy-orch-pill{background:var(--agy-bg-1);border-color:var(--agy-border-2);box-shadow:none}
-:root[data-agy-theme="quiet-desk"] .agy-pill:hover,
-:root[data-agy-theme="quiet-desk"] .agy-orch-pill:hover{background:var(--agy-bg-muted);border-color:var(--agy-border-1)}
-:root[data-agy-theme="quiet-desk"] .agy-pill-on{background:var(--agy-brand-soft-bg);border-color:var(--agy-brand-soft-border);box-shadow:none}
-:root[data-agy-theme="quiet-desk"] .agy-pill-on:hover{background:var(--agy-brand-soft-bg);border-color:var(--agy-brand-soft-border)}
-:root[data-agy-theme="quiet-desk"] .agy-pill-off{background:transparent;border-color:var(--agy-border-2);color:var(--agy-text-3);box-shadow:none}
-:root[data-agy-theme="quiet-desk"] .agy-pill-off:hover{background:var(--agy-bg-muted)}
-:root[data-agy-theme="deep-current"] .agy-pill,
-:root[data-agy-theme="deep-current"] .agy-orch-pill{background:var(--agy-bg-1);border-color:var(--agy-border-2);box-shadow:none}
-:root[data-agy-theme="deep-current"] .agy-pill:hover,
-:root[data-agy-theme="deep-current"] .agy-orch-pill:hover{background:var(--agy-bg-3);border-color:var(--agy-border-1)}
-:root[data-agy-theme="deep-current"] .agy-pill-on{background:var(--agy-brand-soft-bg);border-color:var(--agy-brand-soft-border);box-shadow:none}
-:root[data-agy-theme="deep-current"] .agy-pill-on:hover{background:var(--agy-brand-soft-bg);border-color:var(--agy-brand-fill-hover)}
-:root[data-agy-theme="deep-current"] .agy-pill-off{background:transparent;border-color:var(--agy-border-2);color:var(--agy-text-3);box-shadow:none}
-:root[data-agy-theme="deep-current"] .agy-pill-off:hover{background:var(--agy-bg-3)}
-:root:is([data-agy-theme="quiet-desk"],[data-agy-theme="deep-current"]) .agy-overlay{background:var(--agy-overlay);backdrop-filter:none}
-:root:is([data-agy-theme="quiet-desk"],[data-agy-theme="deep-current"]) .agy-modal{border:1px solid var(--agy-border-1);border-top:1px solid var(--agy-border-1);border-radius:var(--agy-radius-lg);background:var(--agy-bg-1);box-shadow:0 24px 64px var(--agy-shadow-pop)}
-:root:is([data-agy-theme="quiet-desk"],[data-agy-theme="deep-current"]) .agy-close{border-radius:var(--agy-radius-btn)}
-
-/* scene cards, sequence numbers and selection */
-:root:is([data-agy-theme="quiet-desk"],[data-agy-theme="deep-current"]) .agy-scene-card-box:hover{border-color:var(--agy-brand-soft-border);box-shadow:none}
-:root:is([data-agy-theme="quiet-desk"],[data-agy-theme="deep-current"]) .agy-scene-card-box[data-active="true"]{border-color:var(--agy-brand-soft-border);background:var(--agy-brand-soft-bg);box-shadow:none}
-:root[data-agy-theme="quiet-desk"] .agy-scene-card-label::before{font-family:var(--agy-font-display);font-style:italic;font-weight:400;letter-spacing:0;color:var(--agy-text-3);background:none;-webkit-background-clip:border-box;background-clip:border-box;-webkit-text-fill-color:currentColor}
-:root[data-agy-theme="deep-current"] .agy-scene-card-label::before{font-family:var(--agy-mono);letter-spacing:.08em;color:var(--agy-brand);background:none;-webkit-background-clip:border-box;background-clip:border-box;-webkit-text-fill-color:currentColor}
-:root[data-agy-theme="deep-current"] .agy-scene-card-check{border-radius:var(--agy-radius-xs)}
-
-/* tabs: bottom hairline, brighter selected text and the 2px / 3px indicator */
-:root:is([data-agy-theme="quiet-desk"],[data-agy-theme="deep-current"]) .agy-orch-tabs{border-bottom:1px solid var(--agy-border-2)}
-:root:is([data-agy-theme="quiet-desk"],[data-agy-theme="deep-current"]) .agy-orch-tab{position:relative;border-radius:0;background:transparent;color:var(--agy-text-2)}
-:root:is([data-agy-theme="quiet-desk"],[data-agy-theme="deep-current"]) .agy-orch-tab:hover{background:transparent;color:var(--agy-text-1)}
-:root:is([data-agy-theme="quiet-desk"],[data-agy-theme="deep-current"]) .agy-orch-tab[aria-selected="true"]{background:transparent;color:var(--agy-text-1);font-weight:700}
-:root:is([data-agy-theme="quiet-desk"],[data-agy-theme="deep-current"]) .agy-orch-tab[aria-selected="true"]::after{content:"";position:absolute;left:10px;right:10px;bottom:0;height:2px;border-radius:0;background:var(--agy-brand)}
-:root[data-agy-theme="deep-current"] .agy-orch-tab[aria-selected="true"]::after{height:3px}
-:root:is([data-agy-theme="quiet-desk"],[data-agy-theme="deep-current"]) .agy-orch-tab-badge{background:var(--agy-bg-3);color:var(--agy-text-2);font-family:var(--agy-mono);border-radius:var(--agy-radius-pill)}
-
-/* filter / selection chips: solid cyan on Deep Current, soft indigo on Quiet Desk */
-:root[data-agy-theme="deep-current"] .agy-orch-filter-chip[aria-pressed="true"],
-:root[data-agy-theme="deep-current"] .agy-chip-on{background:var(--agy-brand-fill);border-color:var(--agy-brand-fill);color:var(--agy-on-brand);font-weight:600}
-:root[data-agy-theme="quiet-desk"] .agy-orch-filter-chip[aria-pressed="true"],
-:root[data-agy-theme="quiet-desk"] .agy-chip-on{background:var(--agy-brand-soft-bg);border-color:var(--agy-brand-soft-border);color:var(--agy-text-1);font-weight:600}
-:root:is([data-agy-theme="quiet-desk"],[data-agy-theme="deep-current"]) .agy-scope-option[aria-pressed="true"]{border-color:var(--agy-brand-soft-border);background:var(--agy-brand-soft-bg);color:var(--agy-brand);box-shadow:none}
-:root:is([data-agy-theme="quiet-desk"],[data-agy-theme="deep-current"]) .agy-orch-seat[data-live="true"]{border-color:var(--agy-brand-soft-border);background:var(--agy-brand-soft-bg)}
-:root:is([data-agy-theme="quiet-desk"],[data-agy-theme="deep-current"]) .agy-theme-option[aria-checked="true"]{border-color:var(--agy-brand-soft-border);background:var(--agy-brand-soft-bg);box-shadow:none}
-
-/* metrics, progress and monospace data */
-:root[data-agy-theme="quiet-desk"] .agy-metric-value{font-family:var(--agy-font-display);letter-spacing:-.015em;color:var(--agy-text-1)}
-:root[data-agy-theme="deep-current"] .agy-metric-value{font-family:var(--agy-mono);letter-spacing:-.02em;color:var(--agy-brand)}
-:root[data-agy-theme="deep-current"] .agy-orch-usage-bit,
-:root[data-agy-theme="deep-current"] .agy-orch-sec-count,
-:root[data-agy-theme="deep-current"] .agy-doctor-summary{font-family:var(--agy-mono)}
-:root:is([data-agy-theme="quiet-desk"],[data-agy-theme="deep-current"]) .agy-orch-progressbar-fill{background:var(--agy-brand-fill)}
-
 /* ===== motion & accessibility ===== */
 @media (prefers-reduced-motion:reduce){
 [class^="agy-"],[class*=" agy-"]{animation:none!important;transition:none!important}
@@ -4258,7 +3821,7 @@ window.__ModuleLoader__.load({
 .agy-settings-nav-status[data-tone="danger"]::before{background:var(--agy-danger-fg)}
 .agy-settings-nav-status[data-tone="danger"]{color:var(--agy-danger-fg)}
 .agy-settings-nav-toggle{height:26px}
-.agy-group{scroll-margin-top:64px}
+.agy-group{scroll-margin-top:96px}
 .agy-summary-item{transition:border-color var(--agy-dur-fast) var(--agy-ease),box-shadow var(--agy-dur-fast) var(--agy-ease)}
 .agy-summary-item:hover{border-color:var(--agy-brand-soft-border);box-shadow:0 6px 16px var(--agy-shadow-tint)}
 .agy-overview-actions{display:flex;align-items:center;gap:var(--agy-space-2);flex-wrap:wrap;padding-top:var(--agy-space-1)}
@@ -4294,9 +3857,6 @@ window.__ModuleLoader__.load({
 .agy-settings-nav-item{flex:1 1 auto;justify-content:center}
 .agy-settings-nav-meta{flex:1 1 100%;justify-content:space-between}
 .agy-overview-autosave{flex:1 1 100%;margin-inline-start:0}
-.agy-theme-options{grid-template-columns:repeat(3,minmax(0,1fr))}
-.agy-theme-option{padding:var(--agy-space-2)}
-.agy-theme-option-desc{display:none}
 }
 
 /* Tactile press feedback adapted from LeiBox Tactile Push Button (community submission by 少荃). */
@@ -4352,7 +3912,7 @@ window.__ModuleLoader__.load({
 @media (forced-colors:active){
 .agy-settings-nav-item[aria-current="step"],.agy-preset-chip[data-active="true"],.agy-orch-sev-filter[aria-pressed="true"],.agy-orch-process-chip[aria-pressed="true"]{outline:2px solid Highlight;outline-offset:-1px}
 }
-/* ===== compact density: tighten type, spacing and controls without changing theme palette tokens ===== */
+/* ===== compact density: tighten type, spacing and controls without changing palette tokens ===== */
 .agy-card,.agy-overlay,.agy-pill,.agy-orch-pill,.agy-orch,.agy-orch-status,.agy-tool,.agy-orch-settings,.agy-orch-tab-chip{
 --agy-space-1:3px;
 --agy-space-2:6px;
@@ -4391,9 +3951,6 @@ window.__ModuleLoader__.load({
 .agy-summary-label{line-height:14px}
 .agy-summary-value{line-height:17px}
 .agy-overview-actions .agy-btn{height:26px}
-.agy-theme-picker{padding:var(--agy-space-3);gap:var(--agy-space-2)}
-.agy-theme-options{gap:var(--agy-space-2)}
-.agy-theme-option{padding:var(--agy-space-2) var(--agy-space-3)}
 .agy-input,.agy-select{height:30px;padding:0 var(--agy-space-2)}
 .agy-textarea{min-height:52px;padding:var(--agy-space-1) var(--agy-space-2)}
 .agy-btn,.agy-btn-md{height:28px;padding:0 var(--agy-space-3)}
@@ -4410,12 +3967,6 @@ window.__ModuleLoader__.load({
 .agy-quick-save-preview{padding:var(--agy-space-2) var(--agy-space-3)}
 .agy-quick-dirty-count{height:20px}
 .agy-quick-revert{height:24px}
-:root:is([data-agy-theme="quiet-desk"],[data-agy-theme="deep-current"]) .agy-btn,
-:root:is([data-agy-theme="quiet-desk"],[data-agy-theme="deep-current"]) .agy-btn-md{height:28px;font-size:var(--agy-fs-base)}
-:root:is([data-agy-theme="quiet-desk"],[data-agy-theme="deep-current"]) .agy-btn-sm{height:25px;padding:0 var(--agy-space-2);font-size:var(--agy-fs-sm)}
-:root:is([data-agy-theme="quiet-desk"],[data-agy-theme="deep-current"]) .agy-input,
-:root:is([data-agy-theme="quiet-desk"],[data-agy-theme="deep-current"]) .agy-select{height:30px;padding:0 var(--agy-space-2);font-size:var(--agy-fs-base)}
-:root:is([data-agy-theme="quiet-desk"],[data-agy-theme="deep-current"]) .agy-textarea{font-size:var(--agy-fs-base);line-height:17px}
 @container agy-quick (min-width: 561px){
 .agy-quick-tier{grid-template-columns:96px minmax(0,1fr) 92px;gap:var(--agy-space-2)}
 }
@@ -5217,13 +4768,12 @@ window.__ModuleLoader__.load({
         findingClipboardText, parseReviewText, repoPolicyLine, presetLabel, SCENE_PRESETS, sceneTierPayload, doctorLines,
         doctorSections, usageOver, FOLD_STORAGE_KEY, SETTINGS_GROUP_OPEN, SAVE_DEBOUNCE_MS, SAVE_NOTE_FADE_MS,
         hostPresetLabel, hostModeLabel, snapshotHasHistory, activeSourceLabel,
+        scrollSettingsSection,
         createConfigStore,
-        DEFAULT_THEME, THEMES, THEME_STORAGE_KEY, THEME_ATTRIBUTE, normalizeThemeId, createThemeStore,
         // A getter, not a snapshot: the hub is created later in `apply`'s setup
         // and this object literal is evaluated first.
         get snapshotHub() { return snapshotHub },
         get configStore() { return configStore },
-        get themeStore() { return themeStore },
       },
 
       apply(ctx) {
@@ -5232,24 +4782,6 @@ window.__ModuleLoader__.load({
 
         const form = ctx.configForms.get(ENTRY_ID)
         configStore = createConfigStore(ctx)
-
-        // Install the client-only theme before any slot renders, so the first
-        // frame already carries the persisted theme instead of flashing the
-        // default. The data attribute only scopes --agy-* rules; host styles
-        // and other plugins are untouched.
-        ctx.effect(() => {
-          themeStore = createThemeStore()
-          const onStorage = (event) => {
-            if (event?.key === THEME_STORAGE_KEY || event?.key === null) themeStore?.syncFromStorage?.()
-          }
-          const target = typeof window !== 'undefined' && window !== null ? window : undefined
-          try { target?.addEventListener?.('storage', onStorage) } catch {}
-          return () => {
-            try { target?.removeEventListener?.('storage', onStorage) } catch {}
-            themeStore?.dispose?.()
-            themeStore = undefined
-          }
-        }, 'agy-mode:theme')
 
         // The Plugins page writes volatile fields through the settings form,
         // not the HTTP config route. Refresh cached session snapshots when that

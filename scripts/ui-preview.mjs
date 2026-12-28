@@ -368,33 +368,6 @@ const configPanel = `
     <div class="agy-orch-foot"><div class="agy-orch-foot-meta">会话 7F3A2C1B</div><button type="button" class="agy-btn agy-btn-sm agy-btn-ghost agy-orch-copy-summary">${icon('copy', 12)}复制任务摘要</button></div>
   </div>`
 
-const themePicker = `
-    <section class="agy-theme-picker" data-group="appearance">
-      <div class="agy-theme-picker-head">
-        <div class="agy-theme-picker-copy">
-          <span class="agy-theme-picker-title">界面主题</span>
-          <span class="agy-hint">切换立即生效，只影响本插件界面；选择保存在本机浏览器中。</span>
-        </div>
-      </div>
-      <div class="agy-theme-options" role="radiogroup" aria-label="界面主题">
-        <button type="button" class="agy-theme-option" role="radio" data-theme-option="deep-blue-whale" aria-checked="true" tabindex="0">
-          <span class="agy-theme-option-top"><span class="agy-theme-swatches" aria-hidden="true"><span class="agy-theme-swatch" style="background:#ffffff"></span><span class="agy-theme-swatch" style="background:#f5f7ff"></span><span class="agy-theme-swatch" style="background:#3f5cf0"></span><span class="agy-theme-swatch" style="background:#6f52f5"></span></span><span class="agy-theme-check" aria-hidden="true">${icon('check', 12)}</span></span>
-          <span class="agy-theme-option-name">深蓝鲸</span>
-          <span class="agy-theme-option-desc">通透浅色 · 品牌蓝与星紫渐变 · 胶囊按钮</span>
-        </button>
-        <button type="button" class="agy-theme-option" role="radio" data-theme-option="quiet-desk" aria-checked="false" tabindex="-1">
-          <span class="agy-theme-option-top"><span class="agy-theme-swatches" aria-hidden="true"><span class="agy-theme-swatch" style="background:#f2f4f2"></span><span class="agy-theme-swatch" style="background:#ffffff"></span><span class="agy-theme-swatch" style="background:#1f4fd8"></span><span class="agy-theme-swatch" style="background:#1c6b55"></span></span></span>
-          <span class="agy-theme-option-name">静默工作台</span>
-          <span class="agy-theme-option-desc">灰白纸面 · 宋体标题 · 靛蓝细线，安静克制</span>
-        </button>
-        <button type="button" class="agy-theme-option" role="radio" data-theme-option="deep-current" aria-checked="false" tabindex="-1">
-          <span class="agy-theme-option-top"><span class="agy-theme-swatches" aria-hidden="true"><span class="agy-theme-swatch" style="background:#0b0f13"></span><span class="agy-theme-swatch" style="background:#111920"></span><span class="agy-theme-swatch" style="background:#4fe0c0"></span><span class="agy-theme-swatch" style="background:#f2b35c"></span></span></span>
-          <span class="agy-theme-option-name">深潜终端</span>
-          <span class="agy-theme-option-desc">石墨黑底 · 冷青信号色 · 等宽数据，高密度暗色</span>
-        </button>
-      </div>
-    </section>`
-
 const settingsNav = `
     <nav class="agy-settings-nav" aria-label="设置导航">
       <div class="agy-settings-nav-inner">
@@ -423,7 +396,6 @@ const settingsCard = `
       </span>
     </div>
     ${settingsNav}
-    ${themePicker}
 
     <section class="agy-group" data-group="overview" data-open="true">
       <div class="agy-group-head">
@@ -827,14 +799,6 @@ body.preview{background:var(--agy-bg-2);color:var(--agy-text-1);font-family:var(
 const previewScript = `
 (function () {
   var root = document.documentElement
-  var agyThemeButtons = document.querySelectorAll('[data-agy-theme-pick]')
-  agyThemeButtons.forEach(function (button) {
-    button.addEventListener('click', function () {
-      var id = button.getAttribute('data-agy-theme-pick')
-      root.setAttribute('data-agy-theme', id)
-      agyThemeButtons.forEach(function (other) { other.setAttribute('aria-pressed', String(other === button)) })
-    })
-  })
   var themeButtons = document.querySelectorAll('[data-theme-set]')
   themeButtons.forEach(function (button) {
     button.addEventListener('click', function () {
@@ -854,6 +818,17 @@ const previewScript = `
     })
   })
   var navItems = document.querySelectorAll('.agy-settings-nav-item')
+  var scrollSettingsGroup = function (group) {
+    var nav = document.querySelector('.agy-settings-nav')
+    var reserved = 12
+    if (nav) {
+      var style = window.getComputedStyle(nav)
+      var stickyTop = style.position === 'sticky' || style.position === 'fixed' ? (parseFloat(style.top) || 0) : 0
+      reserved += stickyTop + nav.getBoundingClientRect().height
+    }
+    var y = window.scrollY + group.getBoundingClientRect().top - reserved
+    window.scrollTo({ top: Math.max(0, y), behavior: 'smooth' })
+  }
   navItems.forEach(function (button) {
     button.addEventListener('click', function () {
       var id = button.getAttribute('data-nav')
@@ -867,7 +842,7 @@ const previewScript = `
         var body = group.querySelector('.agy-group-body')
         if (body) body.hidden = false
       }
-      group.scrollIntoView({ behavior: 'smooth', block: 'start' })
+      scrollSettingsGroup(group)
     })
   })
   var navGroups = document.querySelectorAll('.agy-group[data-group]')
@@ -901,11 +876,11 @@ const previewScript = `
 `
 
 const html = `<!doctype html>
-<html lang="zh-CN" data-agy-theme="deep-blue-whale">
+<html lang="zh-CN">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>三主题 · dsh-agy-mode UI 预览</title>
+<title>深蓝鲸 · dsh-agy-mode UI 预览</title>
 <style>
 ${agyCss}
 </style>
@@ -917,17 +892,12 @@ ${previewChrome}
 <div class="preview-bar">
   <div class="preview-bar-left">
     <span class="preview-mark" aria-hidden="true">${icon('spark', 20)}</span>
-    <span class="preview-bar-title"><strong>三主题 · dsh-agy-mode UI 预览</strong><span>Deep Blue Whale · Quiet Desk · Deep Current</span></span>
+    <span class="preview-bar-title"><strong>深蓝鲸 · dsh-agy-mode UI 预览</strong><span>DEEPSEEK BLUE · HOST LIGHT / DARK PREVIEW</span></span>
   </div>
   <div class="preview-bar-actions">
-    <div class="preview-bar-group" role="group" aria-label="插件主题">
-      <button type="button" data-agy-theme-pick="deep-blue-whale" aria-pressed="true">深蓝鲸</button>
-      <button type="button" data-agy-theme-pick="quiet-desk" aria-pressed="false">静默工作台</button>
-      <button type="button" data-agy-theme-pick="deep-current" aria-pressed="false">深潜终端</button>
-    </div>
-    <div class="preview-bar-group" role="group" aria-label="宿主明暗">
-      <button type="button" data-theme-set="light" aria-pressed="true">宿主浅色</button>
-      <button type="button" data-theme-set="dark" aria-pressed="false">宿主深色</button>
+    <div class="preview-bar-group" role="group" aria-label="模拟宿主明暗">
+      <button type="button" data-theme-set="light" aria-pressed="true">浅色 · 深蓝鲸</button>
+      <button type="button" data-theme-set="dark" aria-pressed="false">深色 · 深蓝鲸夜</button>
     </div>
     <div class="preview-bar-group" role="group" aria-label="侧栏宽度">
       <button type="button" data-width-set="380" aria-pressed="true">380</button>
@@ -941,7 +911,7 @@ ${previewChrome}
     <div class="preview-sec-head">
       <span class="agy-eyebrow">01 · CAPSULES &amp; ENTRY</span>
       <h2 class="preview-sec-title">胶囊与编排入口</h2>
-      <p class="preview-sec-desc">品牌蓝文字、浅蓝柔底与胶囊圆角；运行中、闸门待处理与会话覆盖用三色圆点叠加表达，未开启时保持安静的灰态。</p>
+      <p class="preview-sec-desc">克制的宿主蓝文字、中性柔底与胶囊圆角；运行中、闸门待处理与会话覆盖用三色圆点叠加表达，未开启时保持安静的灰态。</p>
     </div>
     <div class="preview-hostbar">
       <span class="preview-hostbar-title">会话标题栏 · Standard + agy</span>
@@ -976,7 +946,7 @@ ${previewChrome}
     <div class="preview-sec-head">
       <span class="agy-eyebrow">03 · QUICK CONFIG &amp; TOOL CARDS</span>
       <h2 class="preview-sec-title">快捷配置弹窗与对话工具卡</h2>
-      <p class="preview-sec-desc">弹窗支持 Ctrl/⌘ + Enter 保存、草稿还原与 Tab 焦点闭环；顶部 4px 品牌蓝边、渐变图标与吸附保存栏；可点击的差异行直达对应档位；工具卡用左侧语义色带与胶囊徽标表达结论。</p>
+      <p class="preview-sec-desc">弹窗支持 Ctrl/⌘ + Enter 保存、草稿还原与 Tab 焦点闭环；中性细线边框、中性渐变图标与吸附保存栏；可点击的差异行直达对应档位；工具卡用左侧语义色带与胶囊徽标表达结论。</p>
     </div>
     <div class="preview-two-col">
       <div>${quickDialog}</div>

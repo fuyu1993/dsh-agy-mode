@@ -1085,10 +1085,10 @@ function textOf(node) {
 }
 
 /** Mount the Plugins-page settings card with the stateful hooks shim. */
-function mountSettings({ form, storage, windowExtras } = {}) {
+function mountSettings({ form, storage, windowExtras, documentExtras } = {}) {
   const extraWindow = { ...(windowExtras ?? {}) }
   if (storage !== undefined) extraWindow.localStorage = storage
-  const { definition, customRequire, shim } = loadBundleWithHooks({ window: extraWindow })
+  const { definition, customRequire, shim } = loadBundleWithHooks({ window: extraWindow, document: documentExtras })
   const registered = []
   const ctx = {
     effect(fn) { fn(); return () => {} },
@@ -3768,14 +3768,14 @@ test('V1.1.1-FIX-05: the client parser marks a PARTIAL REVIEW text as partial, n
 test('QA-01 fixes: primary button uses the Deep Blue Whale brand tokens and orchestration footer strips session- prefix', () => {
   const source = readFileSync(new URL('../client.js', import.meta.url), 'utf8').replace(/\r\n?/g, '\n')
   // Deep Blue Whale: the self-contained token layer owns the palette, and the
-  // primary button consumes the semantic tokens plus the blue → purple gradient.
+  // primary button consumes the neutral host-aligned primary tokens.
   const tokenBlock = source.match(/:root\{([\s\S]*?)\n\}/)?.[1] ?? ''
-  assert.match(tokenBlock, /--agy-on-brand:light-dark\(#ffffff,#ffffff\)/, 'primary foreground is the on-brand token in both schemes')
-  assert.match(tokenBlock, /--agy-brand-fill:light-dark\(#3f5cf0,#3f5cf0\)/, 'primary fill is the DeepSeek brand blue')
+  assert.match(tokenBlock, /--agy-on-brand:light-dark\(#ffffff,#0f1115\)/, 'primary foreground flips with the host light/dark action')
+  assert.match(tokenBlock, /--agy-brand-fill:light-dark\(#0f1115,#f9fafb\)/, 'primary fill uses the host near-black / near-white action colour')
   const btnRule = source.match(/\.agy-btn-primary\{[^}]+\}/)?.[0] ?? ''
   assert.match(btnRule, /color:var\(--agy-on-brand\)/, 'primary button must not hardcode white-on-white text in dark mode')
   assert.match(btnRule, /background-color:var\(--agy-brand-fill\)/)
-  assert.match(btnRule, /background-image:var\(--agy-gradient-brand\)/, 'primary button carries the blue → purple gradient')
+  assert.match(btnRule, /background-image:var\(--agy-gradient-brand\)/, 'primary button consumes the neutral primary gradient token')
   assert.ok(!/color:\s*#fff\s*[;}]/.test(btnRule))
 
   const { definition, seedRequire } = loadBundle()
@@ -3841,17 +3841,13 @@ test('UI-01: raw colours live only in the --agy-* token block and every rule con
   const tokenMatch = css.match(/^\/\* ===== agy design tokens[\s\S]*?\n:root\{([\s\S]*?)\n\}/)
   assert.ok(tokenMatch, 'the stylesheet opens with the token block')
   const tokenBlock = tokenMatch[1]
-  // Theme token blocks are the other sanctioned homes for raw colour values;
-  // strip them before checking the component rules.
-  const themeBlockMatches = [...css.matchAll(/\/\* ===== theme tokens[^\n]* ===== \*\/\n:root\[data-agy-theme="[^"]+"\]\{([\s\S]*?)\n\}/g)]
   const rest = css.slice(tokenMatch[0].length)
-    .replace(/\n\/\* ===== theme tokens[^\n]* ===== \*\/\n:root\[data-agy-theme="[^"]+"\]\{[\s\S]*?\n\}/g, '')
+  assert.equal(css.includes('data-agy-theme'), false, 'no theme selector blocks remain')
   assert.deepEqual([...new Set(rest.match(/#[0-9a-fA-F]{3,8}\b/g) ?? [])], [], 'no raw hex colours outside the token block')
   assert.equal(/rgba?\(/.test(rest), false, 'no raw rgb()/rgba() outside the token block')
   assert.deepEqual([...new Set(rest.match(/--dsw-alias-[a-z0-9-]+/g) ?? [])], [], 'host tokens are mapped only inside the token block')
 
-  const defined = new Set([tokenBlock, ...themeBlockMatches.map(match => match[1])]
-    .flatMap(block => [...block.matchAll(/(--agy-[a-z0-9-]+)\s*:/g)].map(m => m[1])))
+  const defined = new Set([...tokenBlock.matchAll(/(--agy-[a-z0-9-]+)\s*:/g)].map(m => m[1]))
   for (const name of [
     '--agy-text-1', '--agy-text-2', '--agy-text-2-strong', '--agy-text-3',
     '--agy-bg-1', '--agy-bg-2', '--agy-bg-3', '--agy-bg-muted', '--agy-border-1', '--agy-border-2',
@@ -3921,10 +3917,13 @@ test('UI-01: light and dark fallback pairs meet WCAG AA contrast', () => {
   }
   // Primary button: foreground against its fill, in both themes.
   const fillPair = [...valueOf('--agy-brand-fill').matchAll(/light-dark\(([^,()]+),([^()]+)\)/g)].at(-1)
+  const hoverPair = [...valueOf('--agy-brand-fill-hover').matchAll(/light-dark\(([^,()]+),([^()]+)\)/g)].at(-1)
   const onPair = [...valueOf('--agy-on-brand').matchAll(/light-dark\(([^,()]+),([^()]+)\)/g)].at(-1)
-  assert.ok(fillPair !== undefined && onPair !== undefined)
+  assert.ok(fillPair !== undefined && hoverPair !== undefined && onPair !== undefined)
   assert.ok(contrastRatio(onPair[1].trim(), fillPair[1].trim()) >= 4.5, 'primary button light contrast')
   assert.ok(contrastRatio(onPair[2].trim(), fillPair[2].trim()) >= 4.5, 'primary button dark contrast')
+  assert.ok(contrastRatio(onPair[1].trim(), hoverPair[1].trim()) >= 4.5, 'primary button light gradient end contrast')
+  assert.ok(contrastRatio(onPair[2].trim(), hoverPair[2].trim()) >= 4.5, 'primary button dark gradient end contrast')
 })
 
 test('UI-01: reduced motion stops pulses and forced colours keep state readable without colour alone', () => {
@@ -5218,6 +5217,93 @@ test('UX-17 settings: contents nav, autosave status, expand/collapse all and rou
       for (const id of ['overview', 'models', 'behavior', 'review', 'diagnostics']) assert.equal(group(view, id).props['data-open'], 'false')
       const folded = JSON.parse(storage.getItem('dsh-agy-mode:settings-fold:v1'))
       assert.ok(Object.values(folded).every(value => value === false), 'expand/collapse all persists its fold state')
+    } finally {
+      shim.unmountAll()
+    }
+  })
+})
+
+test('UX-17 settings: a rail tab scrolls to its group below the measured sticky rail', async () => {
+  const state = {
+    planModel: 'p', consultModel: 'c', reviewModel: 'r',
+    planEffort: 'high', consultEffort: 'low', reviewEffort: 'high',
+  }
+  const form = {
+    getSnapshot: () => ({ value: state, writable: true }),
+    subscribe: () => () => {},
+    set: async () => {},
+  }
+  const storage = makeMemoryStorage()
+  const scrollCalls = []
+  const container = {
+    nodeType: 1,
+    overflowY: 'auto',
+    scrollTop: 500,
+    getBoundingClientRect: () => ({ top: 100, bottom: 900, height: 800 }),
+    scrollTo: (options) => { scrollCalls.push(options) },
+  }
+  const targets = {}
+  for (const id of ['overview', 'models', 'behavior', 'review', 'diagnostics']) {
+    targets[id] = {
+      nodeType: 1,
+      parentElement: container,
+      getBoundingClientRect: () => ({ top: 360, bottom: 1200, height: 840 }),
+    }
+  }
+  const nav = {
+    nodeType: 1,
+    getBoundingClientRect: () => ({ top: 100, bottom: 178, height: 78 }),
+  }
+  let reduceMotion = false
+  const frames = []
+  const extraWindow = {
+    getComputedStyle: (node) => {
+      if (node === nav) return { position: 'sticky', top: '0px', overflowY: 'visible' }
+      if (node === container) return { overflowY: 'auto' }
+      return {}
+    },
+    matchMedia: () => ({ matches: reduceMotion }),
+    requestAnimationFrame: (callback) => { frames.push(callback); return frames.length },
+    cancelAnimationFrame: (id) => { frames[id - 1] = undefined },
+  }
+  const documentExtras = {
+    querySelector: (selector) => {
+      const match = /^\.agy-group\[data-group="([^"]+)"\]$/.exec(selector)
+      if (match) return targets[match[1]]
+      if (selector === '.agy-settings-nav') return nav
+      return null
+    },
+  }
+  const flushFrames = () => {
+    while (frames.length > 0) {
+      const frame = frames.shift()
+      if (typeof frame === 'function') frame(0)
+    }
+  }
+  await withFetchStub(jsonFetch({}), async () => {
+    const { shim, render } = mountSettings({ form, storage, windowExtras: extraWindow, documentExtras })
+    try {
+      const navItems = () => collectTree(render()).buttons.filter(b => String(b.props?.className ?? '').includes('agy-settings-nav-item'))
+      const group = (tree, id) => tree.groups.find(g => g.props['data-group'] === id)
+      // Review starts folded: clicking its tab opens it, then scrolls after layout.
+      navItems().find(b => b.props['data-nav'] === 'review').props.onClick()
+      let view = collectTree(render())
+      assert.equal(group(view, 'review').props['data-open'], 'true')
+      assert.equal(navItems().find(b => b.props['data-nav'] === 'review').props['aria-current'], 'step')
+      assert.equal(scrollCalls.length, 0, 'scrolling waits for two post-commit frames')
+      flushFrames()
+      assert.equal(scrollCalls.length, 1)
+      assert.equal(scrollCalls[0].top, 670, '500 + (360 - 100) - 78 sticky rail - 12 gap')
+      assert.equal(scrollCalls[0].behavior, 'smooth')
+
+      // Reduced motion switches to auto; the measured offset stays identical.
+      reduceMotion = true
+      navItems().find(b => b.props['data-nav'] === 'diagnostics').props.onClick()
+      flushFrames()
+      assert.equal(scrollCalls.length, 2)
+      assert.equal(scrollCalls[1].top, 670)
+      assert.equal(scrollCalls[1].behavior, 'auto')
+      assert.equal(navItems().find(b => b.props['data-nav'] === 'diagnostics').props['aria-current'], 'step')
     } finally {
       shim.unmountAll()
     }

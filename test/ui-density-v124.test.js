@@ -39,9 +39,8 @@ test('v1.2.4 density: compact scope tightens type, spacing, controls and card la
     '.agy-orch-top{gap:var(--agy-space-1);margin:0 -12px;padding:10px 12px 0}',
     '.agy-orch-panel-sec{padding:var(--agy-space-3)}',
     '@container agy-settings (min-width: 561px){',
-    ':root:is([data-agy-theme="quiet-desk"],[data-agy-theme="deep-current"]) .agy-btn-sm{height:25px;',
-    ':root:is([data-agy-theme="quiet-desk"],[data-agy-theme="deep-current"]) .agy-select{height:30px;',
   ]) assert.ok(css.includes(rule), `${rule} keeps the compact geometry`)
+  assert.equal(css.includes('data-agy-theme'), false, 'compact density no longer carries theme-selector overrides')
   assert.equal(/#[0-9a-fA-F]{3,8}\b|rgba?\(|(?:linear|radial)-gradient\(/.test(density), false, 'density overrides introduce no raw colours or gradients')
 })
 

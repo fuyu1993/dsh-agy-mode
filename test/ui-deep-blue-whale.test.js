@@ -67,11 +67,16 @@ test('Deep Blue Whale: extended AA contrast pairs across light and dark palettes
     assert.ok(light >= 4.5, `${fg} on ${bg} in light is ${light.toFixed(2)}:1`)
     assert.ok(dark >= 4.5, `${fg} on ${bg} in dark is ${dark.toFixed(2)}:1`)
   }
-  // On-brand text against the primary fill (solid fallback and gradient stops).
-  const onBrand = pairOf('--agy-on-brand')[0]
-  for (const fill of [pairOf('--agy-brand-fill')[0], '#3f5cf0', '#6f52f5']) {
-    const ratio = contrastRatio(onBrand, fill)
-    assert.ok(ratio >= 4.5, `primary button text on ${fill} is ${ratio.toFixed(2)}:1`)
+  // On-brand text against both ends of the neutral primary gradient in each scheme.
+  const [onLight, onDark] = pairOf('--agy-on-brand')
+  const [fillLight, fillDark] = pairOf('--agy-brand-fill')
+  const [hoverLight, hoverDark] = pairOf('--agy-brand-fill-hover')
+  for (const [fg, bg, label] of [
+    [onLight, fillLight, 'light fill'], [onLight, hoverLight, 'light gradient end'],
+    [onDark, fillDark, 'dark fill'], [onDark, hoverDark, 'dark gradient end'],
+  ]) {
+    const ratio = contrastRatio(fg, bg)
+    assert.ok(ratio >= 4.5, `primary button text on ${label} is ${ratio.toFixed(2)}:1`)
   }
 })
 
@@ -80,10 +85,11 @@ test('Deep Blue Whale: one token block, no raw gradients, and the brand gradient
   assert.equal(/linear-gradient\(/.test(rest), false, 'component rules consume gradient tokens instead of raw gradients')
   assert.equal(/radial-gradient\(/.test(rest), false, 'no raw radial gradients outside the token block')
   assert.equal(/--dsw-alias-/.test(rest), false, 'host aliases stay out of component rules')
-  assert.match(tokenBlock, /--agy-gradient-brand:linear-gradient\(135deg,#3f5cf0 0%,#6f52f5 100%\)/)
+  assert.match(tokenBlock, /--agy-gradient-brand:linear-gradient\(135deg,var\(--agy-brand-fill\) 0%,var\(--agy-brand-fill-hover\) 100%\)/)
+  assert.equal(/#6f52f5|#3f5cf0|#4d6bfe/i.test(css), false, 'the removed blue-purple brand palette is gone')
   assert.match(tokenBlock, /--agy-surface-grad:linear-gradient\(180deg,var\(--agy-bg-1\) 0%,var\(--agy-bg-2\) 100%\)/)
 
-  // The blue → purple gradient is reserved for icons, the primary button,
+  // The neutral primary gradient is reserved for icons, the primary button,
   // scene indices, the empty-state icon and the progress bar.
   const gradientUses = rest.match(/var\(--agy-gradient-brand\)/g) ?? []
   assert.ok(gradientUses.length >= 5 && gradientUses.length <= 8, `gradient accents stay limited (${gradientUses.length} uses)`)

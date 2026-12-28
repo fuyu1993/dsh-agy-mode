@@ -8,8 +8,8 @@
 
 | LeiBox 组件 | 结果 | 原因 |
 | --- | --- | --- |
-| [Sailing Scroll Contents（帆船滚动目录）](https://leibox.pantoria.cn/docs/animations/sailing-toc) | **采纳交互模式** | 长设置页的粘性目录、滚动高亮与点击直达正对痛点；完整引擎约 201 KB 且带帆船装饰，与深蓝鲸 / 静默工作台 / 深潜终端三套主题都不合，也不适合单文件插件。本轮只在新写的 `SettingsNav` 中复用「粘性目录 + 滚动高亮 + 点击定位」模式，不复制其源码。设计参考：Emir Ayaz，<https://x.com/emirayaz/status/2113414926911881647/video/1>。 |
-| [Tactile Push Button（立体按压按钮）](https://leibox.pantoria.cn/docs/animations/tactile-push-button) | **采纳按压反馈思路** | 主按钮与场景卡的「按下内缩 + 高光 / 阴影」反馈被吸收为 token 化的 CSS 变量（`--agy-emboss-highlight` / `--agy-emboss-shade`），保留现有胶囊 / 品牌蓝 / 三主题语汇；原组件是灰色拟物按钮且无独立许可证，未复制源码。原作者：少荃（抖音：宝龙体育优品小铺）。 |
+| [Sailing Scroll Contents（帆船滚动目录）](https://leibox.pantoria.cn/docs/animations/sailing-toc) | **采纳交互模式** | 长设置页的粘性目录、滚动高亮与点击直达正对痛点；完整引擎约 201 KB 且带帆船装饰，与深蓝鲸视觉不合，也不适合单文件插件。本轮只在新写的 `SettingsNav` 中复用「粘性目录 + 滚动高亮 + 点击定位」模式，不复制其源码。设计参考：Emir Ayaz，<https://x.com/emirayaz/status/2113414926911881647/video/1>。 |
+| [Tactile Push Button（立体按压按钮）](https://leibox.pantoria.cn/docs/animations/tactile-push-button) | **采纳按压反馈思路** | 主按钮与场景卡的「按下内缩 + 高光 / 阴影」反馈被吸收为 token 化的 CSS 变量（`--agy-emboss-highlight` / `--agy-emboss-shade`），保留现有胶囊 / 宿主主操作色 / 克制蓝强调语汇；原组件是灰色拟物按钮且无独立许可证，未复制源码。原作者：少荃（抖音：宝龙体育优品小铺）。 |
 | [Elastic Panel Resize（弹性面板缩放）](https://leibox.pantoria.cn/docs/animations/elastic-panel-resize) | 不接入 | 运行时生成自带固定空白面板与硬编码灰阶颜色，无法包裹宿主真实的右侧栏内容；侧栏宽度由 DSH 宿主管理，不是插件该接管的状态。 |
 | [Reasoning Effort Slider（模型思考强度滑块）](https://leibox.pantoria.cn/docs/animations/reasoning-effort-slider) | 不接入 | 仅三档演示，依赖 GSAP、Radix Slider、Tailwind 等；插件实际支持 6 档 effort 且模型 id 可自由输入、还可带 `-high` 后缀，用三档滑块会丢功能。 |
 | [Glass Toast / Glass Dialog 等 Liquid Glass 系列](https://leibox.pantoria.cn/docs/animations/liquid-glass-toast) | 不接入 | 需要 React 19、Tailwind v4、`@ui-sdk/*` 与 WebGL 渲染层，体积与视觉风格都不匹配；本插件已有更轻的 inline 保存反馈、确认条与焦点环。 |
@@ -45,11 +45,11 @@
 - **关闭但保留历史时**：提示条新增「打开快捷配置」按钮，直接回到重新开启协同的入口。
 - **摘要复制**：页脚新增「复制任务摘要」，包含模式、运行 / 闸门、用量、待办进度与最新评审摘要；页脚仍不显示用量或成本文本，避免窄栏拥挤。
 
-### 2.4 三套主题兼容
+### 2.4 单一视觉与宿主明暗兼容
 
-- 新增的五个 token（`--agy-hero-surface`、`--agy-nav-surface`、`--agy-fs-hero`、`--agy-emboss-highlight`、`--agy-emboss-shade`）分别写入默认 `:root` 与 Quiet Desk / Deep Current 的主题 token 块。
-- 新组件规则全部只消费 `--agy-*` token；不写宿主选择器、不写裸色值 / 裸圆角 / 裸字体尺寸 / 裸渐变，`ui-deep-blue-whale.test.js`、`ui-polish-v15.test.js`、`ui-themes.test.js` 的守卫继续通过。
-- Quiet Desk 下导航、场景卡、筛选条保持纸面 / 衬线 / 靛蓝体系；Deep Current 下保持方角、无阴影、冷青等宽数据体系。
+- 新增的五个 token（`--agy-hero-surface`、`--agy-nav-surface`、`--agy-fs-hero`、`--agy-emboss-highlight`、`--agy-emboss-shade`）只写入唯一的 `:root` token 块，自适应值以 `light-dark()` 同时给出浅色 / 深色两套结果。
+- 新组件规则全部只消费 `--agy-*` token；不写宿主选择器、不写裸色值 / 裸圆角 / 裸字体尺寸 / 裸渐变，`ui-deep-blue-whale.test.js`、`ui-appearance.test.js` 与 `ui-polish-v15.test.js` 的守卫持续通过。
+- 界面只保留深蓝鲸一套视觉，不提供主题选择、主题存储或主题根属性；导航、场景卡、筛选条随宿主 `color-scheme` 一起在浅色与「深蓝鲸 · 夜」之间切换。
 
 ## 3. 代码与预览位置
 
@@ -68,9 +68,9 @@
 
 ## 4. 验证与边界
 
-- `npm test`：全量通过（初轮新增 4 个用例；v1.2.4 修订再加 2 个，共 512 项）。
+- `npm test`：全量通过；当前共 509 项。`ui-appearance.test.js` 守卫单一视觉与宿主明暗适配，新增设置页目录点击定位的滚动计算回归。
 - `npm run check:client`、`npm run check:patch`：保持通过。
-- 静态预览用本机 Chrome（Playwright Core）检查 1440×1000 桌面、380 / 320 / 280 侧栏宽度、浅色 / 宿主暗色与三套主题；未发现横向溢出或 JS 运行时错误。
+- 静态预览用本机 Chrome（Playwright Core）检查 1440×1000 桌面、380 / 320 / 280 侧栏宽度与宿主浅色 / 深色模拟；未发现横向溢出或 JS 运行时错误。
 - 未在真实 DSH 用户 profile 中安装 / 重启验证；吸顶目录受宿主滚动容器与顶部栏高度影响，真实宿主里若出现遮挡，可在宿主页面上微调 `.agy-settings-nav` 的 `top` 值，不需要动结构。
 
 ## 5. 署名
@@ -83,7 +83,7 @@
 
 ### 6.1 真实宿主截图问题的根因
 
-Quiet Desk 与 Deep Current 的末尾主题规则用 `:root:is([data-agy-theme="quiet-desk"],[data-agy-theme="deep-current"]) .agy-btn-sm{height:40px;padding:0 var(--agy-space-3);font-size:var(--agy-fs-base)}`（以及 `.agy-btn` 44px、输入框 / 下拉框 44px）覆盖控件尺寸，特异性为 `0,3,0`。场景卡初始规则 `.agy-scene-presets .agy-preset-chip` 只有 `0,2,0`，虽然写了 `height:auto` 仍被压成 40px；窄容器查询又把 `min-height:148px` 降为 0，于是三档路线 `.agy-preset-routes` 溢出按钮并与下一张卡、“读取于…”文字重叠。Chrome 静态预览默认使用深蓝鲸主题，没有触发这两条高特异性主题规则，因此预览当时看起来正常。
+在当时的临时多主题实现里，末端的主题规则会把按钮 / 输入框高度覆盖为 40 / 44px，特异性高于场景卡标题按钮，导致路线预览被压进按钮。该多主题实现现已整体移除；下面保留场景卡结构解耦与紧凑密度的原因，避免回归。
 
 ### 6.2 修复方式
 
@@ -92,11 +92,11 @@ Quiet Desk 与 Deep Current 的末尾主题规则用 `:root:is([data-agy-theme="
 - **高度兜底**：标题按钮显式声明 `height:auto!important;min-height:0!important;max-height:none!important;overflow:visible!important` 与内边距 `!important`，保证卡头内容完整；外层卡片按内容自然撑高。
 - **窄容器路线排版**：`@container agy-settings (max-width: 640px)` 下卡片单列，路线预览改为三列（规划 / 快问 / 审核各一列），一屏内同时看到三档路线且不增加纵向高度；对不支持容器查询的旧内核，额外提供 `@supports not (container-type: inline-size)` + `@media (max-width: 640px)` 的单列 / 三列回退。
 - **紧凑密度作用域**：在样式末尾追加 `.agy-card,.agy-overlay,.agy-pill,.agy-orch-pill,.agy-orch,.agy-orch-status,.agy-tool,.agy-orch-settings,.agy-orch-tab-chip{…}`，把插件作用域内的间距缩到 3/6/9/12/15/18px、字号缩到 10/10/11/12/13/14/16px、hero 字号缩到 `clamp(19px,2vw,22px)`、卡片内边距缩到 `clamp(14px,2vw,18px)`；输入框 30px、普通按钮 28px、小按钮 25px、胶囊 26px、快捷弹窗宽度 620px，编排面板内边距与 gap 同步收紧。
-- **覆盖主题固定尺寸**：追加与主题规则同等特异性的紧凑覆盖，把 Quiet Desk / Deep Current 的 `.agy-btn` / `.agy-btn-md`（44px）、`.agy-btn-sm`（40px）、`.agy-input` / `.agy-select`（44px）与 textarea 行高压回 28 / 25 / 30px；三套主题的配色、字体族、圆角、阴影 token 不变。
+- **移除主题覆盖**：多主题入口、主题 token 块及其高特异性尺寸覆盖已全部删除；紧凑密度规则直接落在插件自身的选择器上，配色、字体族、圆角、阴影 token 不变。
 - **可读性保留**：基础正文 12px、表单标签 12px、按钮 11px、元信息 10px；点击目标保持 25–30px 桌面密度，并保留原有 `focus-visible` 焦点环与键盘操作。
 
 ### 6.3 验证补充
 
-- Chrome 预览默认主题与 Quiet Desk 主题下分别检查 1024 / 600 / 430 / 360px：三张场景卡内容全部在卡片边界内，卡头底边不越过路线区顶边，无横向页面溢出。
+- Chrome 预览在宿主浅色与深色模拟下分别检查 1024 / 600 / 430 / 360px：三张场景卡内容全部在卡片边界内，卡头底边不越过路线区顶边，无横向页面溢出。
 - 额外注入 `button{height:30px!important;overflow:hidden!important}` 模拟宿主全局按钮规则，场景卡路线仍完整显示，不产生重叠。
 - 新增 `test/ui-density-v124.test.js` 两项守卫：紧凑作用域与关键尺寸覆盖存在且不带裸色 / 裸渐变；场景卡外层结构与按钮内 `height:auto!important` 保留；`UX-17 settings` 断言路线列表不再是按钮的子节点。

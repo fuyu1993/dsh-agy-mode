@@ -26,29 +26,29 @@ const tokenValue = name => {
 }
 
 test('UI-15 tokens: Deep Blue Whale palette, type scale, radii, spacing, shadows and motion', () => {
-  // Palette anchors from the style prompt: fog-white blue page, pure white
-  // surface, DeepSeek brand blue and star purple, ink and line steps.
-  assert.equal(tokenValue('--agy-bg-1'), 'light-dark(#ffffff,#101729)')
-  assert.equal(tokenValue('--agy-bg-2'), 'light-dark(#f5f7ff,#0b1120)')
-  assert.equal(tokenValue('--agy-bg-3'), 'light-dark(#eaefff,#1b2644)')
-  assert.equal(tokenValue('--agy-bg-muted'), 'light-dark(#eef1fc,#141c31)')
-  assert.equal(tokenValue('--agy-text-1'), 'light-dark(#1b1f2e,#f3f6ff)')
-  assert.equal(tokenValue('--agy-text-2'), 'light-dark(#4a5268,#b9c4e0)')
-  assert.equal(tokenValue('--agy-border-1'), 'light-dark(#d9e0f5,#2c3a60)')
-  assert.equal(tokenValue('--agy-brand'), 'light-dark(#3f5cf0,#9aacff)')
-  assert.equal(tokenValue('--agy-brand-bright'), 'light-dark(#4d6bfe,#8ea2ff)')
-  assert.equal(tokenValue('--agy-brand-fill'), 'light-dark(#3f5cf0,#3f5cf0)')
-  assert.equal(tokenValue('--agy-on-brand'), 'light-dark(#ffffff,#ffffff)')
-  assert.equal(tokenValue('--agy-brand-soft-bg'), 'light-dark(#e9eeff,#1a2550)')
-  assert.equal(tokenValue('--agy-gradient-brand'), 'linear-gradient(135deg,#3f5cf0 0%,#6f52f5 100%)')
+  // Palette anchors follow the DSH host: neutral white/grey surfaces, near-black
+  // primary actions in light, near-white in dark, and a restrained host blue.
+  assert.equal(tokenValue('--agy-bg-1'), 'light-dark(#ffffff,#232324)')
+  assert.equal(tokenValue('--agy-bg-2'), 'light-dark(#f5f6f7,#151517)')
+  assert.equal(tokenValue('--agy-bg-3'), 'light-dark(#ebeef2,#2c2c2e)')
+  assert.equal(tokenValue('--agy-bg-muted'), 'light-dark(#f5f6f7,#353638)')
+  assert.equal(tokenValue('--agy-text-1'), 'light-dark(#0f1115,#f9fafb)')
+  assert.equal(tokenValue('--agy-text-2'), 'light-dark(#43454a,#cfd3d6)')
+  assert.equal(tokenValue('--agy-border-1'), 'light-dark(rgba(0,0,0,.14),rgba(255,255,255,.16))')
+  assert.equal(tokenValue('--agy-brand'), 'light-dark(#4868b2,#7aaaff)')
+  assert.equal(tokenValue('--agy-brand-bright'), 'light-dark(#4176e6,#7aaaff)')
+  assert.equal(tokenValue('--agy-brand-fill'), 'light-dark(#0f1115,#f9fafb)')
+  assert.equal(tokenValue('--agy-on-brand'), 'light-dark(#ffffff,#0f1115)')
+  assert.equal(tokenValue('--agy-brand-soft-bg'), 'light-dark(#ebeef2,#2c2c2e)')
+  assert.equal(tokenValue('--agy-gradient-brand'), 'linear-gradient(135deg,var(--agy-brand-fill) 0%,var(--agy-brand-fill-hover) 100%)')
 
   // Semantic status colours, mapped to their soft surfaces.
-  assert.equal(tokenValue('--agy-success-fg'), 'light-dark(#0a7a54,#5fd3a0)')
-  assert.equal(tokenValue('--agy-success-bg'), 'light-dark(#e3f6ee,#103327)')
-  assert.equal(tokenValue('--agy-warning-fg'), 'light-dark(#946000,#e3b04b)')
-  assert.equal(tokenValue('--agy-warning-bg'), 'light-dark(#fff3da,#2a2110)')
-  assert.equal(tokenValue('--agy-danger-fg'), 'light-dark(#c0392b,#ff8d82)')
-  assert.equal(tokenValue('--agy-danger-bg'), 'light-dark(#fde8e6,#3a1717)')
+  assert.equal(tokenValue('--agy-success-fg'), 'light-dark(#15803d,#4ed17e)')
+  assert.equal(tokenValue('--agy-success-bg'), 'light-dark(#e6faed,#233c2c)')
+  assert.equal(tokenValue('--agy-warning-fg'), 'light-dark(#9a5b00,#f7ad31)')
+  assert.equal(tokenValue('--agy-warning-bg'), 'light-dark(#fef5e7,#27241f)')
+  assert.equal(tokenValue('--agy-danger-fg'), 'light-dark(#c62727,#f25a5a)')
+  assert.equal(tokenValue('--agy-danger-bg'), 'light-dark(#fee2e2,#3a1d1d)')
 
   // Type scale and the three font stacks from the prompt.
   for (const [name, value] of [
@@ -82,10 +82,10 @@ test('UI-15 tokens: Deep Blue Whale palette, type scale, radii, spacing, shadows
     assert.equal(tokenValue(name), value, `${name} keeps the spacing rhythm`)
   }
 
-  // Soft blue shadows, motion and info alias.
-  assert.match(tokenValue('--agy-shadow-xs'), /^light-dark\(rgba\(27,31,46,\.06\),rgba\(0,0,0,\.45\)\)$/)
-  assert.match(tokenValue('--agy-shadow-tint'), /^light-dark\(rgba\(77,107,254,\.10\),rgba\(0,0,0,\.5\)\)$/)
-  assert.match(tokenValue('--agy-shadow-pop'), /^light-dark\(rgba\(27,31,46,\.22\),rgba\(0,0,0,\.75\)\)$/)
+  // Neutral shadows, motion and info alias.
+  assert.match(tokenValue('--agy-shadow-xs'), /^light-dark\(rgba\(15,17,21,\.06\),rgba\(0,0,0,\.45\)\)$/)
+  assert.match(tokenValue('--agy-shadow-tint'), /^light-dark\(rgba\(15,17,21,\.06\),rgba\(0,0,0,\.5\)\)$/)
+  assert.match(tokenValue('--agy-shadow-pop'), /^light-dark\(rgba\(15,17,21,\.20\),rgba\(0,0,0,\.72\)\)$/)
   assert.equal(tokenValue('--agy-dur-fast'), '160ms')
   assert.equal(tokenValue('--agy-dur'), '240ms')
   assert.match(tokenValue('--agy-ease'), /^cubic-bezier\(/)
@@ -129,7 +129,8 @@ test('UI-15 design system: capsule controls, white-card surfaces and token-only 
   assert.match(css, /\.agy-quick-scope\{[^}]*border-radius:var\(--agy-radius-pill\)/)
   assert.match(css, /\.agy-scope-option\[aria-pressed="true"\]\{border-color:var\(--agy-brand-soft-border\);background:var\(--agy-bg-1\);color:var\(--agy-brand\)/)
   // Modal: light-blue line, 4px brand top edge, 18px radius and pop shadow.
-  assert.match(css, /\.agy-modal\{[^}]*border-top:4px solid var\(--agy-brand-bright\);border-radius:var\(--agy-radius-lg\);background:var\(--agy-bg-1\);box-shadow:0 24px 64px var\(--agy-shadow-pop\)/)
+  assert.match(css, /\.agy-modal\{[^}]*border:1px solid var\(--agy-border-2\);border-radius:var\(--agy-radius-lg\);background:var\(--agy-bg-1\);box-shadow:0 24px 64px var\(--agy-shadow-pop\)/)
+  assert.equal(/\.agy-modal\{[^}]*border-top:/.test(css), false, 'the modal has no coloured top strip')
   assert.match(css, /\.agy-overlay\{[^}]*background:var\(--agy-overlay\);backdrop-filter:blur\(4px\)/)
   // The scene cards use the gradient index and the selected soft-blue ring.
   assert.match(css, /\.agy-scene-card-box\[data-active="true"\]\{border-color:var\(--agy-brand-soft-border\);background:var\(--agy-brand-soft-bg\);box-shadow:0 0 0 3px var\(--agy-brand-halo\)\}/)
