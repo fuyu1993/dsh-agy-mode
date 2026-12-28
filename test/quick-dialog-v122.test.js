@@ -702,12 +702,14 @@ test('UI-11 existing behavior: sessionActive only on change; clear override, res
 
 test('UI-11 locale and stylesheet: zh/en keys align, zh labels render, CSS uses tokens + sticky footer', async () => {
   const source = readFileSync(new URL('../client.js', import.meta.url), 'utf8').replace(/\r\n?/g, '\n')
-  const marker = '/* v1.2.2 quick dialog styles (UI-11) */'
-  const next = '/* v1.2.2 command menu & narrow sidebar styles (UI-12/13) */'
-  const start = source.indexOf(marker)
-  const end = source.indexOf(next, start)
-  assert.ok(start >= 0 && end > start, 'the UI-11 stylesheet anchor must exist')
-  const block = source.slice(start + marker.length, end)
+  const cssStart = source.indexOf('const GLOBAL_STYLE = `')
+  const bodyStart = cssStart + 'const GLOBAL_STYLE = `'.length
+  const cssEnd = source.indexOf('`\n', bodyStart)
+  assert.ok(cssStart >= 0 && cssEnd > bodyStart, 'GLOBAL_STYLE must be present')
+  const stylesheet = source.slice(bodyStart, cssEnd)
+  const tokenMatch = stylesheet.match(/^\/\* ===== agy design tokens[\s\S]*?\n:root\{([\s\S]*?)\n\}/)
+  assert.ok(tokenMatch, 'the token block opens the stylesheet')
+  const block = stylesheet.slice(tokenMatch[0].length)
   for (const selector of [
     '.agy-quick-foot{position:sticky',
     '.agy-quick-confirm{',
@@ -715,11 +717,13 @@ test('UI-11 locale and stylesheet: zh/en keys align, zh labels render, CSS uses 
     '.agy-scene-card{',
     '.agy-scene-card-box{',
     '.agy-scope-option[aria-pressed="true"]{',
+    '.agy-quick-modal{width:min(680px,100%);',
+    '.agy-quick-head-copy{',
   ]) {
-    assert.ok(block.includes(selector), `${selector} must be in the UI-11 stylesheet block`)
+    assert.ok(block.includes(selector), `${selector} must be in the stylesheet`)
   }
-  assert.equal(/#[0-9a-fA-F]{3,8}\b/.test(block), false, 'no raw hex colours in the UI-11 block')
-  assert.equal(/rgba?\(/.test(block), false, 'no raw rgb()/rgba() in the UI-11 block')
+  assert.equal(/#[0-9a-fA-F]{3,8}\b/.test(block), false, 'no raw hex colours outside the token block')
+  assert.equal(/rgba?\(/.test(block), false, 'no raw rgb()/rgba() outside the token block')
   assert.equal(block.includes('--dsw-alias-'), false, 'host tokens stay in the token block')
 
   const h = createQuickDialogHarness({ translate: 'dict', locale: 'zh' })

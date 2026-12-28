@@ -893,32 +893,28 @@ function readGlobalStyle() {
 
 test('UI-13: the stylesheet declares the panel query container, base wrapping and the 480/360/280 rules', () => {
   const style = readGlobalStyle()
-  const marker = '/* v1.2.2 command menu & narrow sidebar styles (UI-12/13) */'
-  const start = style.indexOf(marker)
-  assert.ok(start >= 0, 'the UI-12/13 CSS anchor must exist')
-  const end = style.indexOf('@media (max-width:420px)', start)
-  assert.ok(end > start, 'the owned block ends before the shared media rules')
-  const owned = style.slice(start, end)
-
-  assert.match(owned, /\.agy-orch\{[^}]*container-type:inline-size/, '.agy-orch is an inline-size query container')
-  assert.match(owned, /\.agy-orch\{[^}]*container-name:agy-orch/)
-  assert.match(owned, /@container agy-orch \(max-width: 480px\)/)
-  assert.match(owned, /@container agy-orch \(max-width: 360px\)/)
-  assert.match(owned, /@container agy-orch \(max-width: 280px\)/)
+  assert.match(style, /\.agy-orch\{[^}]*container-type:inline-size/, '.agy-orch is an inline-size query container')
+  assert.match(style, /\.agy-orch\{[^}]*container-name:agy-orch/)
+  assert.match(style, /@container agy-orch \(max-width: 480px\)/)
+  assert.match(style, /@container agy-orch \(max-width: 360px\)/)
+  assert.match(style, /@container agy-orch \(max-width: 280px\)/)
 
   // Base wrapping in the owned block works on hosts without container queries.
-  assert.match(owned, /\.agy-orch-seat\{[^}]*flex-wrap:wrap/)
-  assert.match(owned, /\.agy-orch-gate-dir\{[^}]*flex-wrap:wrap/)
-  assert.match(owned, /\.agy-orch-sec-head\{[^}]*flex-wrap:wrap/)
-  assert.match(owned, /\.agy-orch-seat-model\{[^}]*flex:1 1 8em/)
+  assert.match(style, /\.agy-orch-seat\{[^}]*flex-wrap:wrap/)
+  assert.match(style, /\.agy-orch-gate-dir\{[^}]*flex-wrap:wrap/)
+  assert.match(style, /\.agy-orch-sec-head\{[^}]*flex-wrap:wrap/)
+  assert.match(style, /\.agy-orch-seat-model\{[^}]*flex:1 1 8em/)
   // Earlier base rules already wrap calls, controls and summary rows.
   assert.match(style, /\.agy-orch-call-head\{[^}]*flex-wrap:wrap/)
   assert.match(style, /\.agy-orch-call-metrics\{[^}]*flex-wrap:wrap/)
   assert.match(style, /\.agy-orch-controls\{[^}]*flex-wrap:wrap/)
   assert.match(style, /\.agy-orch-summary-row\{[^}]*flex-wrap:wrap/)
 
-  // Token discipline: the new block never writes raw colours or host aliases.
-  assert.equal(/#[0-9a-fA-F]{3,8}\b/.test(owned), false, 'no raw hex in the UI-12/13 block')
-  assert.equal(/rgba?\(/.test(owned), false, 'no raw rgb()/rgba() in the UI-12/13 block')
-  assert.equal(/--dsw-alias-/.test(owned), false, 'host tokens only live in the token block')
+  // Token discipline: rules outside the token block never write raw colours or host aliases.
+  const tokenMatch = style.match(/^\/\* ===== agy design tokens[\s\S]*?\n:root\{([\s\S]*?)\n\}/)
+  assert.ok(tokenMatch, 'the token block opens the stylesheet')
+  const rest = style.slice(tokenMatch[0].length)
+  assert.equal(/#[0-9a-fA-F]{3,8}\b/.test(rest), false, 'no raw hex outside the token block')
+  assert.equal(/rgba?\(/.test(rest), false, 'no raw rgb()/rgba() outside the token block')
+  assert.equal(/--dsw-alias-/.test(rest), false, 'host tokens only live in the token block')
 })

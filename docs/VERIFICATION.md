@@ -4,7 +4,7 @@
 
 ## 自动化测试
 
-运行 `npm test`（或 `node --test`）会执行 `test/` 下的二十一个文件，覆盖：
+运行 `npm test`（或 `node --test`）会执行 `test/` 下的二十八个文件，覆盖：
 
 - 纯函数：`reconcileEffort`、`resolveVerdict`（含 `fail` 但无问题也锁闸门）、`parsePorcelainStatus`、`prioritizeAndClipDiff`（源码优先于锁文件）、`renderReview`、`authHint`、`transientHint`、`summarise`、`boundedSet`、`promptUnits`、`clipToUnits`（按字节预算且不切断字符）、`isUntrackedNoise`。
 - 子任务守卫的全部分支，以及 `agy_routes` 在子会话与档位之间的继承。
@@ -255,6 +255,20 @@
 **未覆盖。** 数据来自 Playwright route mock（隔离宿主无模型登录，不能发起真实 agy 调用），不是真实 agy 运行结果；加载 / 错误态仍为既有 `StatusView`，未重拍新截图；280 / 360 宽是静态预览量测，真实宿主测了 675px 与 772px 宽；英文界面未重拍。
 
 **复审修复（第一轮 4 major / 2 minor）。** ① 无评审历史但 durable gate 有未解决项：`GateSection` 只在 `onReview` 存在时显示链接，否则回退渲染 `FindingRow`（有单测，无死链接）。② `.agy-orch-tabpanel` 补 `display:flex;flex-direction:column;gap:16px`；真机实测 usage→activity→调用→步骤 的间距均为 16px。③ `@container ≥720px` 的 `.agy-orch-config-grid>.agy-orch-panel-sec{padding-top:0;border-top:none}`；772px 宽真机两列 top 同为 177px、borderTop/paddingTop 为 0。④ `focusReview` 改为按 `.agy-orch-top` 实际高度手动修正根滚动容器的 `scrollTop`，并 `setSelectedRound(undefined)`；1500×400 真机：折叠评审 → 点链接 → 评审自动展开、显示最新轮次摘要、`scrollTop=303.5`（上限 397）、`review.top = topbar.bottom = 161px`（gap 0）。⑤ forced-colors 增加 `.agy-orch-progressbar-fill` / `.agy-orch-tab-live`；⑥ 结论页宽栏只在两侧都有内容时输出 `data-cols="2"`，单列时 span 全宽。UI-16/18 测试同时补了折叠后再跳转、切回最新轮次、无评审历史回退、`scrollTop` 保存 / 恢复 / 会话重置与 grid CSS 断言。
+
+### v1.2.3 — 深蓝鲸（DeepSeek Blue）UI 重构（工作区，未发布）
+
+**设计依据。** 阅读 `11-深蓝鲸-提示词.md` 与 `11-深蓝鲸.html` 的 `data-theme="deepseek"` 变量块，并结合 <https://leibox.pantoria.cn/> 的粗体大标题、胶囊按钮、克制留白与干净卡片，提炼为「深蓝鲸」设计规范：雾白浅蓝底（`#f5f7ff` / `#eef1fc`）、纯白卡片、DeepSeek 品牌蓝（`#4d6bfe`，文字用 AA 达标的 `#3f5cf0`）、星紫（`#7c5cff`）渐变、8 / 12 / 18 / 999 圆角、胶囊按钮、淡蓝投影、等宽大写眉标与 160–240ms 动效。完整规范与 token 表见 [UI-DEEP-BLUE-WHALE.md](./UI-DEEP-BLUE-WHALE.md)。
+
+**落地范围（保持功能与交互不变，只改视觉与布局）。** `client.js` 的 `GLOBAL_STYLE` 重写为自包含 `--agy-*` token 层（浅色 = 深蓝鲸，深色 = 深蓝鲸 · 夜），覆盖：插件设置页画框 / Hero / 分组 / 概览磁贴 / 三档矩阵 / 场景胶囊 / 用量与自检、`agy` 胶囊与编排入口、快捷配置弹窗（作用域分段、场景卡、吸附保存栏）、右侧栏编排面板（吸顶摘要、无下划线柔底页签、闸门 / 评审 / 计划 / 调用 / 步骤 / 席位 / 预算）、工具卡与共享状态视图。设置页 Hero、快捷弹窗头部、编排摘要新增三组中英文眉标（`heroEyebrow` / `quickEyebrow` / `orchEyebrow`）。弹窗与设置页新增容器查询，430px 弹窗 / 470px 设置卡下自动堆叠。
+
+**样式治理。** token 块之外不再出现裸十六进制色、`rgb()/rgba()`、宿主别名；`border-radius`、`box-shadow`、`font-family`、`font-size` 全部消费 token（由 `test/ui-polish-v15.test.js` 在 token 块之外断言）。`test/client-bundle.test.js` 的 QA-01 主按钮守卫改为断言自包含 `--agy-on-brand` / `--agy-brand-fill` 与 `--agy-gradient-brand`；UI-01 的明暗 AA 对比度、token 完整性、强制配色与减少动效守卫保留并通过。
+
+**自动化。** `npm test` **499 项通过**（0 失败）；`npm run check:client`、`npm run check:patch` 通过。新增 / 重写守卫集中在 `test/ui-polish-v15.test.js`（6 项：token 色板与尺度、设计系统与无硬编码、布局契约、语义色、本地化、UI-16 布局）与 `test/ui-deep-blue-whale.test.js`（3 项：扩展 AA 对比度、单一 token 块与渐变克制、设计文档与预览生成器联动）。
+
+**静态可视化验证。** 新增 `npm run preview:ui`（`scripts/ui-preview.mjs`），从 `client.js` 抽取真实 `GLOBAL_STYLE`，生成 `review/ui-preview/index.html`（`review/` 已被 `.gitignore` 忽略）。用 Tabbit 真实 Chromium（1440×1000）逐屏检查：浅色设置页、快捷弹窗 + 工具卡 + 状态视图、结论 / 过程 / 配置三页编排面板、深色主题（`color-scheme: dark`）、编排面板 380 / 320 / 280 宽度、470px 设置卡与 430px 弹窗。实测页面 `scrollWidth == clientWidth`（无横向溢出）；280px 面板三个页面均无子元素越出容器（`worstOverflow = 0`）；430px 弹窗与 470px 设置卡同样无溢出；390px 视口下预览页无横向滚动。截图存于 `review/ui-preview/shots/`（本地，不进包）。
+
+**未覆盖。** 本轮未在真实 DSH 宿主里逐屏截图（当前环境未登录模型账号，无法驱动真实 `agy_consult` / `agy_review` 与带数据的编排面板）；静态预览使用与组件同构的示例 DOM，真实组件结构由 `node --test` 的渲染树断言覆盖。宿主是否按 `color-scheme` 同步浅 / 深主题、以及真实宿主容器是否与 `.agy-card` 自带画框叠加，需要在装进 profile 后确认（步骤见 UI-DEEP-BLUE-WHALE.md 第 5.3 节）。
 
 ### 1.2.x UI 基线
 

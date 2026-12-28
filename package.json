@@ -35,7 +35,8 @@
     "release:check": "scripts/release.sh --dry-run",
     "sync:client": "node scripts/sync-client-shared.mjs",
     "check:client": "node scripts/sync-client-shared.mjs --check",
-    "check:patch": "node scripts/check-patch.mjs"
+    "check:patch": "node scripts/check-patch.mjs",
+    "preview:ui": "node scripts/ui-preview.mjs"
   },
   "exports": {
     ".": "./config.js",

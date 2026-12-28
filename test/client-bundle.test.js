@@ -3765,16 +3765,17 @@ test('V1.1.1-FIX-05: the client parser marks a PARTIAL REVIEW text as partial, n
   assert.equal(parsed.verdictKind, 'partial')
 })
 
-test('QA-01 fixes: primary button uses DSH foreground token and orchestration footer strips session- prefix', () => {
+test('QA-01 fixes: primary button uses the Deep Blue Whale brand tokens and orchestration footer strips session- prefix', () => {
   const source = readFileSync(new URL('../client.js', import.meta.url), 'utf8').replace(/\r\n?/g, '\n')
-  // UI-01 moved the host mapping into the --agy-* token block; the button rule
-  // itself now only references the semantic tokens.
+  // Deep Blue Whale: the self-contained token layer owns the palette, and the
+  // primary button consumes the semantic tokens plus the blue → purple gradient.
   const tokenBlock = source.match(/:root\{([\s\S]*?)\n\}/)?.[1] ?? ''
-  assert.match(tokenBlock, /--agy-on-brand:var\(--dsw-alias-label-primary-foreground,var\(--dsw-alias-label-primary-inverted,/, 'primary foreground maps the DSH token with a fallback')
-  assert.match(tokenBlock, /--agy-brand-fill:var\(--dsw-alias-button-primary-fill,var\(--dsw-alias-brand-primary,/, 'primary fill maps the DSH button token')
+  assert.match(tokenBlock, /--agy-on-brand:light-dark\(#ffffff,#ffffff\)/, 'primary foreground is the on-brand token in both schemes')
+  assert.match(tokenBlock, /--agy-brand-fill:light-dark\(#3f5cf0,#3f5cf0\)/, 'primary fill is the DeepSeek brand blue')
   const btnRule = source.match(/\.agy-btn-primary\{[^}]+\}/)?.[0] ?? ''
   assert.match(btnRule, /color:var\(--agy-on-brand\)/, 'primary button must not hardcode white-on-white text in dark mode')
-  assert.match(btnRule, /background:var\(--agy-brand-fill\)/)
+  assert.match(btnRule, /background-color:var\(--agy-brand-fill\)/)
+  assert.match(btnRule, /background-image:var\(--agy-gradient-brand\)/, 'primary button carries the blue → purple gradient')
   assert.ok(!/color:\s*#fff\s*[;}]/.test(btnRule))
 
   const { definition, seedRequire } = loadBundle()
