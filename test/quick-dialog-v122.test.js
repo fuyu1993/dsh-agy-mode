@@ -710,6 +710,7 @@ test('UI-11 locale and stylesheet: zh/en keys align, zh labels render, CSS uses 
   const tokenMatch = stylesheet.match(/^\/\* ===== agy design tokens[\s\S]*?\n:root\{([\s\S]*?)\n\}/)
   assert.ok(tokenMatch, 'the token block opens the stylesheet')
   const block = stylesheet.slice(tokenMatch[0].length)
+    .replace(/\n\/\* ===== theme tokens[^\n]* ===== \*\/\n:root\[data-agy-theme="[^"]+"\]\{[\s\S]*?\n\}/g, '')
   for (const selector of [
     '.agy-quick-foot{position:sticky',
     '.agy-quick-confirm{',
@@ -722,9 +723,9 @@ test('UI-11 locale and stylesheet: zh/en keys align, zh labels render, CSS uses 
   ]) {
     assert.ok(block.includes(selector), `${selector} must be in the stylesheet`)
   }
-  assert.equal(/#[0-9a-fA-F]{3,8}\b/.test(block), false, 'no raw hex colours outside the token block')
-  assert.equal(/rgba?\(/.test(block), false, 'no raw rgb()/rgba() outside the token block')
-  assert.equal(block.includes('--dsw-alias-'), false, 'host tokens stay in the token block')
+  assert.equal(/#[0-9a-fA-F]{3,8}\b/.test(block), false, 'no raw hex colours outside the token blocks')
+  assert.equal(/rgba?\(/.test(block), false, 'no raw rgb()/rgba() outside the token blocks')
+  assert.equal(block.includes('--dsw-alias-'), false, 'host tokens stay in the token blocks')
 
   const h = createQuickDialogHarness({ translate: 'dict', locale: 'zh' })
   try {
@@ -835,6 +836,52 @@ test('UI-15 quick dialog: scene routes fold until active; defaults and advanced 
     view = h.render()
     assert.equal(sceneBoxOf(view, 'strict').props['data-active'], 'true', 'selecting a scene opens its preview')
     assert.equal(hasClass(view.nodes.find(n => n.type === 'details' && hasClass(n, 'agy-quick-advanced')), 'agy-quick-advanced'), true)
+  } finally {
+    h.close()
+  }
+})
+
+test('UX-17 quick dialog: dirty count, revert, focus trap and Ctrl/⌘+Enter save', async () => {
+  const h = createQuickDialogHarness()
+  try {
+    let view = await h.open()
+    const modalOf = () => nodesWithClass(h.render(), 'agy-quick-modal')[0]
+    let focusFirst = 0
+    let prevented = false
+    modalOf().props.onKeyDown({
+      key: 'Tab',
+      shiftKey: false,
+      currentTarget: { querySelectorAll: () => [{ getAttribute: () => null, focus: () => { focusFirst += 1 } }] },
+      preventDefault: () => { prevented = true },
+    })
+    assert.equal(prevented, true, 'Tab with focus outside the modal is captured')
+    assert.equal(focusFirst, 1, 'focus moves to the first focusable control')
+    assert.equal(nodesWithClass(view, 'agy-quick-revert').length, 0, 'a clean dialog has nothing to revert')
+
+    modelInputs(view)[0].props.onChange({ target: { value: 'm-edited' } })
+    view = h.render()
+    assert.equal(textOf(nodesWithClass(view, 'agy-quick-dirty-count')[0]), 'quickDirtyCount')
+    assert.equal(nodesWithClass(view, 'agy-quick-diff-line')[0].type, 'button', 'diff lines jump to their field')
+    assert.equal(typeof nodesWithClass(view, 'agy-quick-diff-line')[0].props.onClick, 'function')
+    assert.ok(buttonWithText(view, 'quickRevertAll'), 'dirty drafts offer revert-all')
+    buttonWithText(view, 'quickRevertAll').props.onClick()
+    view = h.render()
+    assert.equal(modelInputs(view)[0].props.value, 'm-plan', 'revert restores the baseline')
+    assert.equal(dirtyOf(view), undefined, 'revert clears the dirty state')
+    assert.equal(buttonWithText(view, 'quickRevertAll'), undefined)
+    assert.equal(h.savedBodies.length, 0, 'reverting never writes')
+
+    modelInputs(view)[0].props.onChange({ target: { value: 'm-edited-2' } })
+    view = h.render()
+    prevented = false
+    nodesWithClass(view, 'agy-quick-modal')[0].props.onKeyDown({
+      key: 'Enter', ctrlKey: true, preventDefault: () => { prevented = true },
+    })
+    await h.tick()
+    assert.equal(prevented, true)
+    assert.equal(h.savedBodies.length, 1, 'Ctrl+Enter saves once')
+    assert.equal(h.savedBodies[0].tiers.plan.model, 'm-edited-2')
+    assert.equal(h.store.getDialog().open, false, 'a successful keyboard save closes the dialog')
   } finally {
     h.close()
   }

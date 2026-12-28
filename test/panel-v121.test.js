@@ -900,3 +900,122 @@ test('UI-18: the gate links to the single findings list, plan progress folds the
     second.shim.unmountAll()
   }
 })
+
+test('UX-17 review tools: search, severity filter, clear and copy-visible compose with evolution chips', async () => {
+  const copied = []
+  const previousNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+  Object.defineProperty(globalThis, 'navigator', {
+    configurable: true,
+    value: { clipboard: { writeText: async (text) => { copied.push(text) } } },
+  })
+  const { shim, render } = panelHarness({ snapshot: reviewSnapshot() })
+  const tick = () => new Promise(resolve => setImmediate(resolve))
+  try {
+    let view = collect(render())
+    view.buttons.find(b => hasClass(b, 'agy-orch-timeline-chip') && String(b.props.title ?? '').includes('still broken')).props.onClick()
+    view = collect(render())
+    const reviewOf = () => collect(render()).nodes.find(n => hasClass(n, 'agy-orch-review'))
+    const findingCount = () => nodesWithClass(collect(reviewOf()), 'agy-orch-finding-group')
+      .reduce((sum, group) => sum + nodesWithClass(collect(group), 'agy-orch-finding').length, 0)
+    const search = () => collect(render()).inputs.find(n => hasClass(n, 'agy-orch-review-search'))
+    assert.ok(search(), 'the review renders a search field')
+    assert.equal(findingCount(), 24)
+    search().props.onChange({ target: { value: 'b1' } })
+    view = collect(render())
+    assert.equal(findingCount(), 1, 'search narrows the active findings')
+    assert.match(textOf(reviewOf()), /orchReviewShowing/, 'the result count is announced')
+    search().props.onChange({ target: { value: '' } })
+    view = collect(render())
+    const severityChip = id => collect(render()).buttons.find(b => hasClass(b, 'agy-orch-sev-filter') && b.props['data-severity'] === id)
+    assert.ok(severityChip('major'))
+    severityChip('major').props.onClick()
+    view = collect(render())
+    assert.equal(findingCount(), 7, 'severity chips narrow by severity')
+    assert.deepEqual(nodesWithClass(collect(reviewOf()), 'agy-orch-finding-group').map(g => g.props['data-sev']), ['major'])
+    assert.equal(collect(render()).buttons.some(b => hasClass(b, 'agy-orch-filter-chip') && b.props['aria-pressed'] === 'true'), true, 'evolution chips stay usable beside the severity filter')
+    nodesWithClass(collect(reviewOf()), 'agy-orch-review-copyall')[0].props.onClick()
+    await tick()
+    assert.equal(copied.length, 1)
+    assert.match(copied[0], /m0/)
+    assert.equal(copied[0].includes('b0'), false, 'copy-all copies only the visible findings')
+    const clear = collect(render()).buttons.find(b => hasClass(b, 'agy-orch-review-clear'))
+    assert.ok(clear, 'active filters can be cleared in one click')
+    clear.props.onClick()
+    view = collect(render())
+    assert.equal(findingCount(), 24, 'clearing restores all findings')
+  } finally {
+    shim.unmountAll()
+    if (previousNavigator === undefined) delete globalThis.navigator
+    else Object.defineProperty(globalThis, 'navigator', previousNavigator)
+  }
+})
+
+test('UX-17 panel actions: issues-only process filter, config CTA, inactive-history CTA and summary copy', async () => {
+  const copied = []
+  const previousNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+  Object.defineProperty(globalThis, 'navigator', {
+    configurable: true,
+    value: { clipboard: { writeText: async (text) => { copied.push(text) } } },
+  })
+  const tick = () => new Promise(resolve => setImmediate(resolve))
+  const clicks = []
+  const snapshot = baseSnapshot({
+    calls: [
+      { id: 'c-done', tier: 'plan', state: 'done', ms: 100 },
+      { id: 'c-error', tier: 'review', state: 'error', error: 'boom' },
+      { id: 'c-running', tier: 'consult', state: 'running' },
+    ],
+    steps: [
+      { id: 's-done', tool: 'read', state: 'DONE' },
+      { id: 's-active', tool: 'grep', state: 'ACTIVE' },
+      { id: 's-error', tool: 'bash', state: 'ERROR' },
+    ],
+    reviewHistory: [{ cycle: 1, round: 1, verdict: 'fail', summary: 'bad', findings: [{ severity: 'major', problem: 'p' }] }],
+    usage: { calls: 3, input: 1000, output: 100, cached: 500, thinking: 0 },
+    gate: { state: 'fail', dirty: 1, cwds: ['/repo'], epoch: 2, rounds: 1, stalled: false, reviewing: 0, unresolved: [{ severity: 'major', problem: 'p' }], requireReview: true },
+  })
+  const first = panelHarness({ snapshot, options: { onOpenSettings: () => clicks.push('config') } })
+  try {
+    let view = collect(first.render())
+    const chip = id => collect(first.render()).buttons.find(b => hasClass(b, 'agy-orch-process-chip') && b.props['data-filter'] === id)
+    assert.ok(chip('all') && chip('issues'))
+    chip('issues').props.onClick()
+    view = collect(first.render())
+    assert.equal(nodesWithClass(view, 'agy-orch-call').length, 2, 'only running / failed calls stay visible')
+    assert.equal(nodesWithClass(view, 'agy-orch-step').length, 2, 'only active / failed steps stay visible')
+    chip('all').props.onClick()
+    view = collect(first.render())
+    assert.equal(nodesWithClass(view, 'agy-orch-call').length, 3)
+    const edit = collect(first.render()).buttons.find(b => hasClass(b, 'agy-orch-config-edit'))
+    assert.ok(edit, 'the config tab offers a direct quick-config CTA')
+    edit.props.onClick()
+    assert.deepEqual(clicks, ['config'])
+    const copyButton = collect(first.render()).buttons.find(b => hasClass(b, 'agy-orch-copy-summary'))
+    assert.ok(copyButton)
+    copyButton.props.onClick()
+    await tick()
+    assert.equal(copied.length, 1)
+    assert.match(copied[0], /orchTab/)
+    assert.match(copied[0], /orchUsage:/)
+    assert.match(copied[0], /bad/)
+    view = collect(first.render())
+    assert.match(textOf(view.buttons.find(b => hasClass(b, 'agy-orch-copy-summary'))), /orchSummaryCopied/)
+  } finally {
+    first.shim.unmountAll()
+  }
+  const second = panelHarness({
+    snapshot: baseSnapshot({ active: false, calls: [{ id: 'c-old', tier: 'plan', state: 'done' }] }),
+    options: { onOpenSettings: () => clicks.push('inactive') },
+  })
+  try {
+    const view = collect(second.render())
+    const open = view.buttons.find(b => hasClass(b, 'agy-orch-inactive-open'))
+    assert.ok(open, 'the inactive-history banner leads back to quick config')
+    open.props.onClick()
+    assert.deepEqual(clicks, ['config', 'inactive'])
+  } finally {
+    second.shim.unmountAll()
+    if (previousNavigator === undefined) delete globalThis.navigator
+    else Object.defineProperty(globalThis, 'navigator', previousNavigator)
+  }
+})

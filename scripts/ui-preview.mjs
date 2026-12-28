@@ -41,6 +41,10 @@ const ICONS = {
   gauge: ['M2.6 12.2a5.4 5.4 0 1 1 10.8 0', 'M8 10.2l2.6-3.2'],
   check: ['M3.2 8.4l3.1 3.1 6.5-7'],
   alert: ['M8 2.1 14 12.8H2z', 'M8 6.4v3', 'M8 11.2h.01'],
+  sliders: ['M2 4h6', 'M8 4h6', 'M2 12h3', 'M5 12h9', 'M2 8h9', 'M11 8h3'],
+  search: ['M7 12.2a5.2 5.2 0 1 0 0-10.4 5.2 5.2 0 0 0 0 10.4z', 'M10.9 10.9 14 14'],
+  copy: ['M5.5 5.5h7v8h-7z', 'M3.5 10.5v-7h7'],
+  refresh: ['M13.2 6.4A5.7 5.7 0 1 0 13 10.8', 'M13.2 2.7v3.8h-3.8'],
 }
 
 function icon(name, size = 16, className = '') {
@@ -72,6 +76,17 @@ function quickTier(tier, label, model, effort, enabled = true) {
 
 function metric(label, value, over = false) {
   return `<div class="agy-metric" data-over="${over}"><span class="agy-metric-label">${label}</span><span class="agy-metric-value">${value}</span></div>`
+}
+
+function scenePresetCard(name, id, tagline, routes, active = false) {
+  return `
+    <button type="button" class="agy-btn agy-btn-sm agy-preset-chip" data-preset="${id}" data-active="${active}" aria-pressed="${active}" title="${active ? '当前场景' : '点击应用此场景'}">
+      ${name}
+      <span class="agy-preset-tagline">${tagline}</span>
+      <span class="agy-preset-routes">
+        ${routes.map(([label, route]) => `<span class="agy-preset-route"><span class="agy-preset-route-label">${label}</span><span class="agy-preset-route-model">${route}</span></span>`).join('')}
+      </span>
+    </button>`
 }
 
 function finding(severity, sevClass, location, problem, fix) {
@@ -107,7 +122,7 @@ function panelFrame(title, body, height = 920) {
 const panelTop = (selected, live = true) => `
   <div class="agy-orch-top">
     <div class="agy-orch-summary">
-      <span class="agy-eyebrow">任务编排 · ORCHESTRATION</span>
+      <span class="agy-eyebrow"><span class="agy-eyebrow-cn">任务编排</span> · <span class="agy-eyebrow-en">ORCHESTRATION</span></span>
       <div class="agy-orch-head">
         <span class="agy-orch-live" data-live="${live}"></span>
         <span class="agy-orch-title">编排面板</span>
@@ -184,10 +199,22 @@ const conclusionPanel = `
               <span class="agy-orch-fact">gemini-4-hydrogen · high</span>
             </div>
             <div class="agy-orch-review-summary">两个阻塞项位于会话恢复路径；补齐参数校验后重新送审即可。</div>
-            <div class="agy-orch-filters">
-              <button type="button" class="agy-orch-filter-chip" aria-pressed="true">全部 2</button>
-              <button type="button" class="agy-orch-filter-chip" aria-pressed="false">新增 1</button>
-              <button type="button" class="agy-orch-filter-chip" aria-pressed="false">仍存在 1</button>
+            <div class="agy-orch-review-tools">
+              <div class="agy-orch-review-searchrow">
+                <span class="agy-orch-review-search-icon" aria-hidden="true">${icon('search', 13)}</span>
+                <input type="search" class="agy-orch-review-search" placeholder="搜索文件、问题或修复建议" aria-label="搜索文件、问题或修复建议">
+                <button type="button" class="agy-orch-copy agy-orch-review-copyall">复制当前结果</button>
+              </div>
+              <div class="agy-orch-filters">
+                <button type="button" class="agy-orch-filter-chip" aria-pressed="true">全部 2</button>
+                <button type="button" class="agy-orch-filter-chip" aria-pressed="false">新增 1</button>
+                <button type="button" class="agy-orch-filter-chip" aria-pressed="false">仍存在 1</button>
+              </div>
+              <div class="agy-orch-sev-filters" role="group" aria-label="全部级别">
+                <button type="button" class="agy-orch-sev-filter" data-severity="all" aria-pressed="true">全部级别 2</button>
+                <button type="button" class="agy-orch-sev-filter" data-severity="blocker" aria-pressed="false">阻塞 1</button>
+                <button type="button" class="agy-orch-sev-filter" data-severity="major" aria-pressed="false">严重 1</button>
+              </div>
             </div>
             <div class="agy-orch-findings">
               ${orchFinding('阻塞', 'blocker', 'src/session.js:142', '恢复会话时未校验工作区参数，可能读取越界路径。', 'new')}
@@ -227,7 +254,7 @@ const conclusionPanel = `
         </div>
       </section>
     </div>
-    <div class="agy-orch-foot"><div class="agy-orch-foot-meta">会话 7F3A2C1B</div></div>
+    <div class="agy-orch-foot"><div class="agy-orch-foot-meta">会话 7F3A2C1B</div><button type="button" class="agy-btn agy-btn-sm agy-btn-ghost agy-orch-copy-summary">${icon('copy', 12)}复制任务摘要</button></div>
   </div>`
 
 const processPanel = `
@@ -245,6 +272,13 @@ const processPanel = `
         <span class="agy-orch-activity-dot"></span>
         <span class="agy-orch-activity-label">当前活动：</span>
         <span class="agy-orch-activity-text">步骤 3 · 读取 src/session.js 并定位恢复入口</span>
+      </div>
+      <div class="agy-orch-process-bar" role="group" aria-label="过程筛选">
+        <span class="agy-orch-process-label">过程筛选</span>
+        <div class="agy-orch-process-chips">
+          <button type="button" class="agy-orch-process-chip" data-filter="all" aria-pressed="true">全部</button>
+          <button type="button" class="agy-orch-process-chip" data-filter="issues" aria-pressed="false">仅看异常 3</button>
+        </div>
       </div>
       <section class="agy-orch-sec agy-orch-panel-sec" data-sec="calls" data-open="true">
         <div class="agy-orch-sec-head">
@@ -281,13 +315,20 @@ const processPanel = `
         </div>
       </section>
     </div>
-    <div class="agy-orch-foot"><div class="agy-orch-foot-meta">会话 7F3A2C1B</div></div>
+    <div class="agy-orch-foot"><div class="agy-orch-foot-meta">会话 7F3A2C1B</div><button type="button" class="agy-btn agy-btn-sm agy-btn-ghost agy-orch-copy-summary">${icon('copy', 12)}复制任务摘要</button></div>
   </div>`
 
 const configPanel = `
   <div class="agy-orch">
     ${panelTop('config', false)}
     <div class="agy-orch-tabpanel">
+      <div class="agy-orch-config-hero">
+        <div class="agy-orch-config-hero-copy">
+          <span class="agy-orch-config-hero-title">本任务生效配置</span>
+          <span class="agy-orch-config-hero-hint">席位与预算来自本会话覆盖和全局默认；修改后下一次调用生效。</span>
+        </div>
+        <button type="button" class="agy-btn agy-btn-sm agy-btn-primary agy-orch-config-edit">打开快捷配置</button>
+      </div>
       <div class="agy-orch-config-grid">
         <section class="agy-orch-sec agy-orch-panel-sec" data-sec="seats" data-open="true">
           <div class="agy-orch-sec-head">
@@ -319,21 +360,67 @@ const configPanel = `
           </div>
         </section>
       </div>
-      <div class="agy-orch-inactive-note">本会话已关闭反重力协同；以下为历史记录，不会继续轮询。</div>
+      <div class="agy-orch-inactive-note"><span>本会话已关闭反重力协同；以下为历史记录，不会继续轮询。</span><button type="button" class="agy-btn agy-btn-sm agy-orch-inactive-open">打开快捷配置</button></div>
     </div>
-    <div class="agy-orch-foot"><div class="agy-orch-foot-meta">会话 7F3A2C1B</div></div>
+    <div class="agy-orch-foot"><div class="agy-orch-foot-meta">会话 7F3A2C1B</div><button type="button" class="agy-btn agy-btn-sm agy-btn-ghost agy-orch-copy-summary">${icon('copy', 12)}复制任务摘要</button></div>
   </div>`
+
+const themePicker = `
+    <section class="agy-theme-picker" data-group="appearance">
+      <div class="agy-theme-picker-head">
+        <div class="agy-theme-picker-copy">
+          <span class="agy-theme-picker-title">界面主题</span>
+          <span class="agy-hint">切换立即生效，只影响本插件界面；选择保存在本机浏览器中。</span>
+        </div>
+      </div>
+      <div class="agy-theme-options" role="radiogroup" aria-label="界面主题">
+        <button type="button" class="agy-theme-option" role="radio" data-theme-option="deep-blue-whale" aria-checked="true" tabindex="0">
+          <span class="agy-theme-option-top"><span class="agy-theme-swatches" aria-hidden="true"><span class="agy-theme-swatch" style="background:#ffffff"></span><span class="agy-theme-swatch" style="background:#f5f7ff"></span><span class="agy-theme-swatch" style="background:#3f5cf0"></span><span class="agy-theme-swatch" style="background:#6f52f5"></span></span><span class="agy-theme-check" aria-hidden="true">${icon('check', 12)}</span></span>
+          <span class="agy-theme-option-name">深蓝鲸</span>
+          <span class="agy-theme-option-desc">通透浅色 · 品牌蓝与星紫渐变 · 胶囊按钮</span>
+        </button>
+        <button type="button" class="agy-theme-option" role="radio" data-theme-option="quiet-desk" aria-checked="false" tabindex="-1">
+          <span class="agy-theme-option-top"><span class="agy-theme-swatches" aria-hidden="true"><span class="agy-theme-swatch" style="background:#f2f4f2"></span><span class="agy-theme-swatch" style="background:#ffffff"></span><span class="agy-theme-swatch" style="background:#1f4fd8"></span><span class="agy-theme-swatch" style="background:#1c6b55"></span></span></span>
+          <span class="agy-theme-option-name">静默工作台</span>
+          <span class="agy-theme-option-desc">灰白纸面 · 宋体标题 · 靛蓝细线，安静克制</span>
+        </button>
+        <button type="button" class="agy-theme-option" role="radio" data-theme-option="deep-current" aria-checked="false" tabindex="-1">
+          <span class="agy-theme-option-top"><span class="agy-theme-swatches" aria-hidden="true"><span class="agy-theme-swatch" style="background:#0b0f13"></span><span class="agy-theme-swatch" style="background:#111920"></span><span class="agy-theme-swatch" style="background:#4fe0c0"></span><span class="agy-theme-swatch" style="background:#f2b35c"></span></span></span>
+          <span class="agy-theme-option-name">深潜终端</span>
+          <span class="agy-theme-option-desc">石墨黑底 · 冷青信号色 · 等宽数据，高密度暗色</span>
+        </button>
+      </div>
+    </section>`
+
+const settingsNav = `
+    <nav class="agy-settings-nav" aria-label="设置导航">
+      <div class="agy-settings-nav-inner">
+        <div class="agy-settings-nav-rail">
+          <button type="button" class="agy-settings-nav-item" data-nav="overview" aria-current="step">${icon('gauge', 12)}<span>状态概览</span></button>
+          <button type="button" class="agy-settings-nav-item" data-nav="models">${icon('spark', 12)}<span>模型与场景</span></button>
+          <button type="button" class="agy-settings-nav-item" data-nav="behavior">${icon('sliders', 12)}<span>协同行为</span></button>
+          <button type="button" class="agy-settings-nav-item" data-nav="review">${icon('shield', 12)}<span>评审与安全</span></button>
+          <button type="button" class="agy-settings-nav-item" data-nav="diagnostics">${icon('activity', 12)}<span>诊断</span></button>
+        </div>
+        <div class="agy-settings-nav-meta">
+          <span class="agy-settings-nav-status" data-tone="ok" title="更改自动保存，下一次 agy 调用生效">已自动保存</span>
+          <button type="button" class="agy-btn agy-btn-sm agy-btn-ghost agy-settings-nav-toggle">收起全部</button>
+        </div>
+      </div>
+    </nav>`
 
 const settingsCard = `
   <div class="agy-card">
     <div class="agy-head agy-hero">
       <span class="agy-hero-icon" aria-hidden="true">${icon('spark', 22)}</span>
       <span class="agy-hero-copy">
-        <span class="agy-eyebrow">反重力协同 · PLUGIN</span>
+        <span class="agy-eyebrow"><span class="agy-eyebrow-cn">反重力协同</span> · <span class="agy-eyebrow-en">PLUGIN</span></span>
         <span class="agy-title">反重力协同（跨模式）</span>
         <span class="agy-desc">叠加在当前宿主预设之上的外部规划、评审与质量闸门层：可配置三档模型与思考强度、默认启用策略以及仓库与成本策略。</span>
       </span>
     </div>
+    ${settingsNav}
+    ${themePicker}
 
     <section class="agy-group" data-group="overview" data-open="true">
       <div class="agy-group-head">
@@ -357,6 +444,11 @@ const settingsCard = `
             <span class="agy-summary-label">${icon('gauge', 14)}今日用量</span>
             <span class="agy-summary-value">12 次调用 · 48.6k tokens · 缓存命中 67%</span>
           </div>
+        </div>
+        <div class="agy-overview-actions">
+          <button type="button" class="agy-btn agy-btn-sm agy-overview-action" data-action="doctor">${icon('shield', 13)}运行自检</button>
+          <button type="button" class="agy-btn agy-btn-sm agy-overview-action" data-action="stats">${icon('refresh', 13)}刷新用量</button>
+          <span class="agy-hint agy-overview-autosave">更改自动保存，下一次 agy 调用生效</span>
         </div>
       </div>
     </section>
@@ -384,12 +476,12 @@ const settingsCard = `
         <div class="agy-tier">
           <div class="agy-row">
             <span class="agy-row-label">一键场景</span>
-            <span class="agy-hint">只改三档模型与思考强度，不改开关。</span>
+            <span class="agy-hint">点击场景卡片一次写入三档路线；只改模型与强度，不改开关。</span>
           </div>
-          <div class="agy-actions">
-            <button type="button" class="agy-btn agy-btn-sm agy-preset-chip">快速省钱</button>
-            <button type="button" class="agy-btn agy-btn-sm agy-preset-chip">日常均衡</button>
-            <button type="button" class="agy-btn agy-btn-sm agy-preset-chip">严格把关</button>
+          <div class="agy-scene-presets" role="group" aria-label="一键场景">
+            ${scenePresetCard('快速省钱', 'frugal', '更省的模型组合', [['规划', 'flash · medium'], ['快问', 'flash · none'], ['审核', 'flash · medium']])}
+            ${scenePresetCard('日常均衡', 'balanced', '日常的均衡组合', [['规划', 'hydrogen · high'], ['快问', 'flash · low'], ['审核', 'hydrogen · high']], true)}
+            ${scenePresetCard('严格把关', 'strict', '更强的评审把关', [['规划', 'hydrogen · xhigh'], ['快问', 'hydrogen · medium'], ['审核', 'hydrogen · xhigh']])}
           </div>
         </div>
       </div>
@@ -503,7 +595,7 @@ const quickDialog = `
       <span class="agy-quick-dialog-head">
         <span class="agy-quick-head-icon" aria-hidden="true">${icon('spark', 15)}</span>
         <span class="agy-quick-head-copy">
-          <span class="agy-eyebrow">快捷配置 · QUICK CONFIG</span>
+          <span class="agy-eyebrow"><span class="agy-eyebrow-cn">快捷配置</span> · <span class="agy-eyebrow-en">QUICK CONFIG</span></span>
           <span class="agy-quick-title">反重力快捷配置</span>
         </span>
       </span>
@@ -545,7 +637,7 @@ const quickDialog = `
     </div>
     <div class="agy-quick-save-preview">
       <span class="agy-hint">保存将改动的档位路线</span>
-      <span class="agy-quick-diff-line">快问档: gemini-4-hydrogen · high → gemini-3.8-flash · low</span>
+      <button type="button" class="agy-quick-diff-line" data-tier="consult">快问档: gemini-4-hydrogen · high → gemini-3.8-flash · low</button>
     </div>
     <div class="agy-quick-sec">
       <span class="agy-quick-section-title">三档路线</span>
@@ -575,8 +667,15 @@ const quickDialog = `
       <span class="agy-hint agy-quick-repo-policy-text">仓库策略：.dsh-agy.json 已生效</span>
     </div>
     <div class="agy-quick-foot">
-      <div class="agy-quick-foot-info"><span class="agy-quick-dirty" role="status">未保存的修改</span></div>
-      <div class="agy-actions"><button type="button" class="agy-btn agy-btn-primary">保存</button></div>
+      <div class="agy-quick-foot-info">
+        <span class="agy-quick-dirty" role="status">未保存的修改</span>
+        <span class="agy-quick-dirty-count">2 项改动</span>
+        <button type="button" class="agy-btn agy-btn-sm agy-quick-revert">还原更改</button>
+      </div>
+      <div class="agy-actions agy-quick-foot-actions">
+        <span class="agy-quick-shortcut">Ctrl/⌘ + Enter 保存</span>
+        <button type="button" class="agy-btn agy-btn-primary">保存</button>
+      </div>
     </div>
   </div>`
 
@@ -708,6 +807,7 @@ body.preview{background:var(--agy-bg-2);color:var(--agy-text-1);font-family:var(
 .preview-hostbar-title{font-family:var(--agy-font-display);font-size:15px;font-weight:700;letter-spacing:-.01em}
 .preview-hostbar-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .preview-settings{max-width:1000px}
+.preview-settings .agy-settings-nav{top:66px}
 .preview-two-col{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,.95fr);gap:24px;align-items:start}
 .preview-stack{display:flex;flex-direction:column;gap:16px;min-width:0}
 .preview-panel-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:20px;align-items:start}
@@ -724,6 +824,14 @@ body.preview{background:var(--agy-bg-2);color:var(--agy-text-1);font-family:var(
 const previewScript = `
 (function () {
   var root = document.documentElement
+  var agyThemeButtons = document.querySelectorAll('[data-agy-theme-pick]')
+  agyThemeButtons.forEach(function (button) {
+    button.addEventListener('click', function () {
+      var id = button.getAttribute('data-agy-theme-pick')
+      root.setAttribute('data-agy-theme', id)
+      agyThemeButtons.forEach(function (other) { other.setAttribute('aria-pressed', String(other === button)) })
+    })
+  })
   var themeButtons = document.querySelectorAll('[data-theme-set]')
   themeButtons.forEach(function (button) {
     button.addEventListener('click', function () {
@@ -742,15 +850,59 @@ const previewScript = `
       widthButtons.forEach(function (other) { other.setAttribute('aria-pressed', String(other === button)) })
     })
   })
+  var navItems = document.querySelectorAll('.agy-settings-nav-item')
+  navItems.forEach(function (button) {
+    button.addEventListener('click', function () {
+      var id = button.getAttribute('data-nav')
+      navItems.forEach(function (other) { other.removeAttribute('aria-current'); if (other === button) other.setAttribute('aria-current', 'step') })
+      var group = document.querySelector('.agy-group[data-group="' + id + '"]')
+      if (!group) return
+      if (group.getAttribute('data-open') === 'false') {
+        group.setAttribute('data-open', 'true')
+        var toggle = group.querySelector('.agy-group-toggle')
+        if (toggle) toggle.setAttribute('aria-expanded', 'true')
+        var body = group.querySelector('.agy-group-body')
+        if (body) body.hidden = false
+      }
+      group.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    })
+  })
+  var navGroups = document.querySelectorAll('.agy-group[data-group]')
+  navGroups.forEach(function (group) {
+    var toggle = group.querySelector('.agy-group-toggle')
+    if (!toggle) return
+    toggle.addEventListener('click', function () {
+      var open = group.getAttribute('data-open') !== 'false'
+      group.setAttribute('data-open', String(!open))
+      toggle.setAttribute('aria-expanded', String(!open))
+      var body = group.querySelector('.agy-group-body')
+      if (body) body.hidden = open
+    })
+  })
+  var navAll = document.querySelector('.agy-settings-nav-toggle')
+  if (navAll) {
+    var expanded = true
+    navAll.addEventListener('click', function () {
+      expanded = !expanded
+      navGroups.forEach(function (group) {
+        group.setAttribute('data-open', String(expanded))
+        var toggle = group.querySelector('.agy-group-toggle')
+        if (toggle) toggle.setAttribute('aria-expanded', String(expanded))
+        var body = group.querySelector('.agy-group-body')
+        if (body) body.hidden = !expanded
+      })
+      navAll.textContent = expanded ? '收起全部' : '展开全部'
+    })
+  }
 })()
 `
 
 const html = `<!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-agy-theme="deep-blue-whale">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>深蓝鲸 · dsh-agy-mode UI 预览</title>
+<title>三主题 · dsh-agy-mode UI 预览</title>
 <style>
 ${agyCss}
 </style>
@@ -762,12 +914,17 @@ ${previewChrome}
 <div class="preview-bar">
   <div class="preview-bar-left">
     <span class="preview-mark" aria-hidden="true">${icon('spark', 20)}</span>
-    <span class="preview-bar-title"><strong>深蓝鲸 · dsh-agy-mode UI 预览</strong><span>DeepSeek Blue · Static Style Preview</span></span>
+    <span class="preview-bar-title"><strong>三主题 · dsh-agy-mode UI 预览</strong><span>Deep Blue Whale · Quiet Desk · Deep Current</span></span>
   </div>
   <div class="preview-bar-actions">
-    <div class="preview-bar-group" role="group" aria-label="主题">
-      <button type="button" data-theme-set="light" aria-pressed="true">浅色 · 深蓝鲸</button>
-      <button type="button" data-theme-set="dark" aria-pressed="false">深色 · 深蓝鲸夜</button>
+    <div class="preview-bar-group" role="group" aria-label="插件主题">
+      <button type="button" data-agy-theme-pick="deep-blue-whale" aria-pressed="true">深蓝鲸</button>
+      <button type="button" data-agy-theme-pick="quiet-desk" aria-pressed="false">静默工作台</button>
+      <button type="button" data-agy-theme-pick="deep-current" aria-pressed="false">深潜终端</button>
+    </div>
+    <div class="preview-bar-group" role="group" aria-label="宿主明暗">
+      <button type="button" data-theme-set="light" aria-pressed="true">宿主浅色</button>
+      <button type="button" data-theme-set="dark" aria-pressed="false">宿主深色</button>
     </div>
     <div class="preview-bar-group" role="group" aria-label="侧栏宽度">
       <button type="button" data-width-set="380" aria-pressed="true">380</button>
@@ -807,7 +964,7 @@ ${previewChrome}
     <div class="preview-sec-head">
       <span class="agy-eyebrow">02 · PLUGINS PAGE</span>
       <h2 class="preview-sec-title">插件设置页</h2>
-      <p class="preview-sec-desc">白底浅蓝细线画框 + 淡蓝大柔影；蓝紫渐变图标、等宽大写眉标、700 字重标题；状态磁贴、三档矩阵、场景胶囊与用量卡片统一到同一套 token。</p>
+      <p class="preview-sec-desc">Hero 色带 + 吸顶设置导航（滚动定位、自动保存状态、展开 / 收起全部）+ 可操作状态磁贴；场景升级为三张路线预览卡片，三档矩阵与用量卡片统一到同一套 token。</p>
     </div>
     <div class="preview-settings">${settingsCard}</div>
   </section>
@@ -816,7 +973,7 @@ ${previewChrome}
     <div class="preview-sec-head">
       <span class="agy-eyebrow">03 · QUICK CONFIG &amp; TOOL CARDS</span>
       <h2 class="preview-sec-title">快捷配置弹窗与对话工具卡</h2>
-      <p class="preview-sec-desc">弹窗顶部 4px 品牌蓝边、渐变图标与吸附保存栏；场景卡片带蓝紫渐变序号与浅蓝选中光环；工具卡用左侧语义色带与胶囊徽标表达结论。</p>
+      <p class="preview-sec-desc">弹窗支持 Ctrl/⌘ + Enter 保存、草稿还原与 Tab 焦点闭环；顶部 4px 品牌蓝边、渐变图标与吸附保存栏；可点击的差异行直达对应档位；工具卡用左侧语义色带与胶囊徽标表达结论。</p>
     </div>
     <div class="preview-two-col">
       <div>${quickDialog}</div>
@@ -832,7 +989,7 @@ ${previewChrome}
     <div class="preview-sec-head">
       <span class="agy-eyebrow">04 · ORCHESTRATION PANEL</span>
       <h2 class="preview-sec-title">编排面板：结论 / 过程 / 配置</h2>
-      <p class="preview-sec-desc">浅蓝雾白底 + 白色卡片；吸顶摘要条、无下划线的柔底页签、渐变进度条与三档语义闸门；顶部宽度按钮可切换 380 / 320 / 280 检查窄栏布局。</p>
+      <p class="preview-sec-desc">结论页新增评审搜索、严重度筛选、筛选结果复制与一键复制任务摘要；过程页支持“仅看异常”；配置页增加生效配置引导；顶部宽度按钮可切换 380 / 320 / 280 检查窄栏布局。</p>
     </div>
     <div class="preview-panel-grid">
       ${panelFrame('Conclusion · 结论', conclusionPanel)}

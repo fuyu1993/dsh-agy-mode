@@ -3841,12 +3841,17 @@ test('UI-01: raw colours live only in the --agy-* token block and every rule con
   const tokenMatch = css.match(/^\/\* ===== agy design tokens[\s\S]*?\n:root\{([\s\S]*?)\n\}/)
   assert.ok(tokenMatch, 'the stylesheet opens with the token block')
   const tokenBlock = tokenMatch[1]
+  // Theme token blocks are the other sanctioned homes for raw colour values;
+  // strip them before checking the component rules.
+  const themeBlockMatches = [...css.matchAll(/\/\* ===== theme tokens[^\n]* ===== \*\/\n:root\[data-agy-theme="[^"]+"\]\{([\s\S]*?)\n\}/g)]
   const rest = css.slice(tokenMatch[0].length)
+    .replace(/\n\/\* ===== theme tokens[^\n]* ===== \*\/\n:root\[data-agy-theme="[^"]+"\]\{[\s\S]*?\n\}/g, '')
   assert.deepEqual([...new Set(rest.match(/#[0-9a-fA-F]{3,8}\b/g) ?? [])], [], 'no raw hex colours outside the token block')
   assert.equal(/rgba?\(/.test(rest), false, 'no raw rgb()/rgba() outside the token block')
   assert.deepEqual([...new Set(rest.match(/--dsw-alias-[a-z0-9-]+/g) ?? [])], [], 'host tokens are mapped only inside the token block')
 
-  const defined = new Set([...tokenBlock.matchAll(/(--agy-[a-z0-9-]+)\s*:/g)].map(m => m[1]))
+  const defined = new Set([tokenBlock, ...themeBlockMatches.map(match => match[1])]
+    .flatMap(block => [...block.matchAll(/(--agy-[a-z0-9-]+)\s*:/g)].map(m => m[1])))
   for (const name of [
     '--agy-text-1', '--agy-text-2', '--agy-text-2-strong', '--agy-text-3',
     '--agy-bg-1', '--agy-bg-2', '--agy-bg-3', '--agy-bg-muted', '--agy-border-1', '--agy-border-2',
@@ -5131,4 +5136,80 @@ test('UI-15 tool cards: the verdict tone drives the header strip; review is not 
   } finally {
     harness.shim.unmountAll()
   }
+})
+
+test('UX-17 settings: contents nav, autosave status, expand/collapse all and route-aware scene cards', async () => {
+  const state = {
+    planModel: 'gemini-4-hydrogen', consultModel: 'gemini-3.8-flash', reviewModel: 'gemini-4-hydrogen',
+    planEffort: 'high', consultEffort: 'low', reviewEffort: 'high',
+  }
+  const form = {
+    getSnapshot: () => ({ value: state, writable: true }),
+    subscribe: () => () => {},
+    set: async () => {},
+  }
+  const storage = makeMemoryStorage()
+  await withFetchStub(jsonFetch({}), async () => {
+    const { shim, render } = mountSettings({ form, storage })
+    try {
+      let view = collectTree(render())
+      const navItems = () => collectTree(render()).buttons.filter(b => String(b.props?.className ?? '').includes('agy-settings-nav-item'))
+      const group = (tree, id) => tree.groups.find(g => g.props['data-group'] === id)
+      assert.deepEqual(navItems().map(b => b.props['data-nav']), ['overview', 'models', 'behavior', 'review', 'diagnostics'])
+      assert.equal(navItems()[0].props['aria-current'], 'step')
+      const rich = []
+      const walk = (n) => {
+        if (n === null || n === undefined || typeof n !== 'object') return
+        if (Array.isArray(n)) { n.forEach(walk); return }
+        if (typeof n.type === 'function') { walk(n.type({ ...n.props })); return }
+        rich.push(n)
+        walk(n.children)
+      }
+      walk(render())
+      const byClass = name => rich.filter(n => typeof n.props?.className === 'string' && n.props.className.split(' ').includes(name))
+      assert.match(textOf(byClass('agy-settings-nav-status')[0]), /settingsSaved/)
+      assert.equal(byClass('agy-overview-action').length, 2, 'overview offers run-check and refresh-usage actions')
+      const cards = byClass('agy-preset-chip')
+      assert.equal(cards.length, 3)
+      assert.equal(byClass('agy-preset-route').length, 9, 'each scene card previews all three routes')
+      const balanced = cards.find(card => card.props['data-preset'] === 'balanced')
+      assert.equal(balanced.props['data-active'], 'true', 'the saved routes light up their scene card')
+      assert.equal(balanced.props['aria-pressed'], true)
+      assert.equal(cards.find(card => card.props['data-preset'] === 'strict').props['data-active'], 'false')
+
+      // Clicking a heading opens its closed group and marks the rail entry active.
+      navItems().find(b => b.props['data-nav'] === 'diagnostics').props.onClick()
+      view = collectTree(render())
+      assert.equal(group(view, 'diagnostics').props['data-open'], 'true')
+      assert.equal(JSON.parse(storage.getItem('dsh-agy-mode:settings-fold:v1')).diagnostics, true)
+      assert.equal(navItems().find(b => b.props['data-nav'] === 'diagnostics').props['aria-current'], 'step')
+
+      // Not every group is open yet → the meta action expands all; a second click collapses all.
+      const navToggle = () => {
+        const list = []
+        const collectButtons = (n) => {
+          if (n === null || n === undefined || typeof n !== 'object') return
+          if (Array.isArray(n)) { n.forEach(collectButtons); return }
+          if (typeof n.type === 'function') { collectButtons(n.type({ ...n.props })); return }
+          if (n.type === 'button' && String(n.props?.className ?? '').includes('agy-settings-nav-toggle')) list.push(n)
+          collectButtons(n.children)
+        }
+        collectButtons(render())
+        return list[0]
+      }
+      assert.equal(textOf(navToggle()), 'settingsExpandAll')
+      navToggle().props.onClick()
+      view = collectTree(render())
+      for (const id of ['overview', 'models', 'behavior', 'review', 'diagnostics']) assert.equal(group(view, id).props['data-open'], 'true')
+      assert.equal(textOf(navToggle()), 'settingsCollapseAll')
+      assert.ok(navItems().some(b => b.props['aria-current'] === 'step'), 'collapsing all keeps a rail selection')
+      navToggle().props.onClick()
+      view = collectTree(render())
+      for (const id of ['overview', 'models', 'behavior', 'review', 'diagnostics']) assert.equal(group(view, id).props['data-open'], 'false')
+      const folded = JSON.parse(storage.getItem('dsh-agy-mode:settings-fold:v1'))
+      assert.ok(Object.values(folded).every(value => value === false), 'expand/collapse all persists its fold state')
+    } finally {
+      shim.unmountAll()
+    }
+  })
 })
