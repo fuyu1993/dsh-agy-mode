@@ -550,7 +550,7 @@ error: invalid model selection (--model "gemini-3.8-flash-low" --effort "high")
 - 未登录的 CLI 在 stderr 打印 `not logged into Antigravity`，插件把它映射成登录提示，而不是返回 CLI 产生的空答案。
 - `--json-schema` 会连同 `response` 一起给出 `structured_output`。
 
-## 2026-12-28 单视觉清理与宿主明暗适配
+### v1.2.4 — 单视觉清理、宿主明暗适配与 LeiBox 首轮 UX（✅ 已发布）
 
 - **范围**：移除插件内全部主题选择、主题存储、主题根属性、主题语言包、两套额外主题（Quiet Desk / Deep Current）的 token 与组件覆盖，以及预览页的主题切换样例；只保留「深蓝鲸」一套视觉。明暗由宿主 `color-scheme` 驱动，自适应 token 在唯一的 `:root` 块中以 `light-dark()` 同时提供浅色与深色值。
 - **自动化**：`npm test` **509 项通过**（0 失败）；`npm run check:client` 与 `npm run check:patch` 通过。新增 `test/ui-appearance.test.js` 覆盖：唯一 token 块且无主题基础设施、全部自适应 token 均有 `light-dark()` 双值、预览只模拟宿主明暗且无插件主题入口、旧主题文档已移除。
@@ -558,6 +558,7 @@ error: invalid model selection (--model "gemini-3.8-flash-low" --effort "high")
 - **浏览器复核**：用 Tabbit 真实 Chromium 打开 `review/ui-preview/index.html`，切换「浅色 · 深蓝鲸 / 深色 · 深蓝鲸夜」并检查胶囊、设置页、快捷配置弹窗、工具卡、状态视图与三页编排面板。`color-scheme` 在 light / dark 之间切换后页面背景为 `rgb(245,246,247)` / `rgb(21,21,23)`，插件 token 同步切换；主按钮计算样式为浅色 `rgb(15,17,21)` 填充 + 白字、深色近白填充 + 深字，蓝紫渐变已消失。页面不存在 `agy-theme-*` 控件、`data-agy-theme` 根属性或主题 radiogroup；`scrollWidth == clientWidth`，无横向溢出与 JS 运行时错误。
 - **细节优化**：快捷配置弹窗去掉顶部 4px 蓝边，`.agy-modal` 统一为 1px 中性边框（浏览器计算 `borderTopWidth:1px`、`borderTopColor:rgba(0,0,0,.08)`）。设置页吸顶目录点击后等待两帧完成分组展开，再按真实滚动容器、吸顶栏高度与 `position:sticky` 的 `top` 计算偏移；新增 `UX-17 settings: a rail tab scrolls to its group below the measured sticky rail` 覆盖展开、滚动目标、`smooth/auto` 与吸顶高度计算。预览页依次点击目录项，滚动稳定后目标分组标题停在吸顶栏下方 12px。
 - **边界**：本轮是在静态预览中模拟宿主明暗，未安装到真实 DSH 用户 profile 复核宿主切换瞬间；真实宿主内的最终明暗联动仍需在桌面端确认。
+- **发布**：2026-12-28 版本号升为 `1.2.4`，通过发布脚本推送到 npm 与 GitHub（tag、Release、`origin/main` 与 npm `gitHead` 指向同一提交）。`npm test` **509 项通过**，覆盖率 **97.41% 行 / 85.01% 分支 / 92.42% 函数**，`npm run check:client` 与 `npm run check:patch` 通过。
 
 ## 未验证
 
