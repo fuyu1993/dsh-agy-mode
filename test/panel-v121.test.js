@@ -891,11 +891,11 @@ test('UI-18: the gate links to the single findings list, plan progress folds the
     assert.ok(empty, 'an empty task keeps the empty state')
     assert.ok(textOf(empty).includes('orchEmpty'))
     assert.ok(textOf(empty).includes('orchEmptyHint'))
-    const action = collect(empty).buttons.find(b => hasClass(b, 'agy-btn'))
-    assert.ok(action, 'the empty state offers an action when the host can open quick config')
-    assert.equal(textOf(action), 'orchEmptyAction')
-    action.props.onClick()
-    assert.equal(clicks, 1)
+    // UI-26: the config tab keeps the single main edit CTA; the empty state no
+    // longer repeats a second generic "open quick config" button.
+    const emptyButtons = collect(empty).buttons.filter(b => hasClass(b, 'agy-btn'))
+    assert.equal(emptyButtons.length, 0, 'the empty state keeps only its guidance, not a duplicate CTA')
+    assert.equal(clicks, 0)
   } finally {
     second.shim.unmountAll()
   }
@@ -1017,5 +1017,191 @@ test('UX-17 panel actions: issues-only process filter, config CTA, inactive-hist
     second.shim.unmountAll()
     if (previousNavigator === undefined) delete globalThis.navigator
     else Object.defineProperty(globalThis, 'navigator', previousNavigator)
+  }
+})
+
+// --- v1.2.5 UI-24 / UI-26: fix suggestions, resolved fold, copy reset, focus tier and tool actions ---
+
+test('UI-24: findings render fix suggestions, resolved items fold by default, and copy feedback resets', async () => {
+  const copied = []
+  const previousNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+  Object.defineProperty(globalThis, 'navigator', {
+    configurable: true,
+    value: { clipboard: { writeText: async (text) => { copied.push(text) } } },
+  })
+  const tick = () => new Promise(resolve => setImmediate(resolve))
+  const wait = ms => new Promise(resolve => setTimeout(resolve, ms))
+  const snapshot = baseSnapshot({
+    reviewHistory: [{
+      cycle: 1,
+      round: 1,
+      verdict: 'fail',
+      summary: 'needs fixes',
+      findings: [
+        { severity: 'major', problem: 'Missing guard', file: 'src/a.js', line: 12, fix: 'Add an explicit null check before reading the value.' },
+        { severity: 'minor', problem: 'Typo in label', file: 'src/b.js', fix: 'Rename teh to the.' },
+      ],
+      resolvedFindings: [{ severity: 'minor', problem: 'Old typo', file: 'src/c.js', fix: 'Use the corrected name.' }],
+    }],
+  })
+  const harness = panelHarness({ snapshot })
+  try {
+    let view = collect(harness.render())
+    const finding = view.nodes.find(n => hasClass(n, 'agy-orch-finding') && textOf(n).includes('Missing guard'))
+    assert.ok(finding, 'the finding row renders')
+    assert.match(textOf(finding), /Add an explicit null check before reading the value\./)
+    assert.ok(nodesWithClass(collect(finding), 'agy-orch-finding-fix').length === 1, 'the fix block sits inside the finding row')
+
+    // Search hits a word that only exists in the fix text and keeps the fix visible.
+    const search = () => collect(harness.render()).inputs.find(n => hasClass(n, 'agy-orch-review-search'))
+    search().props.onChange({ target: { value: 'explicit null check' } })
+    view = collect(harness.render())
+    const review = view.nodes.find(n => hasClass(n, 'agy-orch-review'))
+    assert.match(textOf(review), /Missing guard/)
+    assert.match(textOf(review), /Add an explicit null check/)
+    assert.equal(textOf(review).includes('Typo in label'), false, 'the other finding is filtered out')
+
+    // Copying a finding flips the label, then resets automatically after 1800ms.
+    const findingCopy = () => collect(harness.render()).nodes.find(n => hasClass(n, 'agy-orch-finding') && textOf(n).includes('Missing guard'))
+    const copyBtn = collect(findingCopy()).buttons.find(b => hasClass(b, 'agy-orch-copy'))
+    copyBtn.props.onClick()
+    await tick()
+    assert.equal(copied.length, 1)
+    assert.match(copied[0], /src\/a\.js:12/)
+    assert.match(copied[0], /Add an explicit null check/)
+    view = collect(harness.render())
+    assert.match(textOf(view.nodes.find(n => hasClass(n, 'agy-orch-finding'))), /orchCopied/)
+    await wait(1900)
+    view = collect(harness.render())
+    assert.equal(textOf(view.nodes.find(n => hasClass(n, 'agy-orch-finding'))).includes('orchCopied'), false, 'the copied label resets after 1800ms')
+
+    // Copy-all and fix-prompt both use the shared feedback hook and reset on filter change.
+    search().props.onChange({ target: { value: '' } })
+    view = collect(harness.render())
+    const copyAll = () => collect(harness.render()).buttons.find(b => hasClass(b, 'agy-orch-review-copyall'))
+    copyAll().props.onClick()
+    await tick()
+    assert.equal(copied.length, 2)
+    view = collect(harness.render())
+    assert.match(textOf(copyAll()), /orchAllCopied/)
+    const severity = collect(harness.render()).buttons.find(b => hasClass(b, 'agy-orch-sev-filter') && b.props['data-severity'] === 'major')
+    severity.props.onClick()
+    view = collect(harness.render())
+    assert.match(textOf(copyAll()), /orchCopyAllFindings/, 'changing a filter resets the copied label immediately')
+
+    const fixPrompt = () => collect(harness.render()).buttons.find(b => hasClass(b, 'agy-orch-review-copyfix'))
+    assert.ok(fixPrompt(), 'the review toolbar offers copy as fix instructions')
+    fixPrompt().props.onClick()
+    await tick()
+    assert.equal(copied.length, 3)
+    assert.match(copied[2], /# orchFixPromptTitle/)
+    assert.match(copied[2], /src\/a\.js:12/)
+    assert.match(copied[2], /Missing guard/)
+    assert.match(copied[2], /orchFixPromptFix: Add an explicit null check before reading the value\./)
+    view = collect(harness.render())
+    assert.match(textOf(fixPrompt()), /orchFixPromptCopied/)
+
+    // Resolved findings live inside a default-collapsed success card.
+    const resolved = view.nodes.find(n => hasClass(n, 'agy-orch-resolved'))
+    assert.ok(resolved && resolved.type === 'details', 'resolved findings fold in a native details card')
+    assert.equal(resolved.props.open, undefined, 'the resolved card starts collapsed')
+    assert.match(textOf(resolved), /orchResolved \(1\)/)
+    const resolvedRow = collect(resolved).nodes.find(n => hasClass(n, 'agy-orch-finding-resolved'))
+    assert.ok(resolvedRow, 'resolved rows carry the completion state')
+    assert.equal(resolvedRow.props['data-resolved'], 'true')
+    assert.ok(nodesWithClass(collect(resolvedRow), 'agy-orch-resolved-mark').length === 1)
+  } finally {
+    harness.shim.unmountAll()
+    if (previousNavigator === undefined) delete globalThis.navigator
+    else Object.defineProperty(globalThis, 'navigator', previousNavigator)
+  }
+})
+
+test('UI-26: seats focus their tier, the config page keeps one main CTA, and the running tool card opens the panel', async () => {
+  const opened = []
+  const snapshot = baseSnapshot({
+    reviewHistory: [{
+      cycle: 1,
+      round: 1,
+      verdict: 'fail',
+      findings: [{ severity: 'major', problem: 'Bad state', file: 'src/a.js', line: 4, fix: 'Reset the state.' }],
+    }],
+  })
+  const calls = []
+  const harness = panelHarness({
+    snapshot,
+    services: { sidebarRight: { openTab() { opened.push(['openTab']) }, openTabIn(sid, kind) { opened.push([sid, kind]) } } },
+    options: { onOpenSettings: (tier) => calls.push(tier) },
+  })
+  try {
+    let view = collect(harness.render())
+    // Config tab: exactly one generic main edit CTA.
+    const configTab = collect(view.nodes.find(n => n.props?.id === 'agy-orch-panel-config'))
+    const editButtons = configTab.buttons.filter(b => hasClass(b, 'agy-orch-config-edit'))
+    assert.equal(editButtons.length, 1, 'the config page keeps a single main edit entry')
+    editButtons[0].props.onClick()
+    assert.deepEqual(calls, [undefined], 'the main edit entry opens without a tier focus')
+    // Seat rows hand their tier to openDialog (focusTier linkage).
+    const seats = collect(view.nodes.find(n => n.props?.id === 'agy-orch-panel-config')).buttons.filter(b => hasClass(b, 'agy-orch-seat'))
+    assert.equal(seats.length, 3)
+    const reviewSeat = seats.find(b => b.props['data-tier'] === 'review')
+    reviewSeat.props.onClick()
+    assert.deepEqual(calls.slice(-1), ['review'], 'clicking the review seat forwards focusTier=review')
+
+    // Running tool card: sidebarReady is true, so "看编排" renders beside abort and calls openPanel.
+    const entry = harness.registered.find(item => item.name === 'tool.call.toolview' && item.key === 'agy_consult')
+    assert.ok(entry, 'the consult tool view is registered')
+    const renderTool = (key, props) => {
+      const target = harness.registered.find(item => item.name === 'tool.call.toolview' && item.key === key)
+      const element = target.component(props)
+      harness.shim.begin()
+      return element.type({ ...element.props })
+    }
+    const running = renderTool('agy_consult', {
+      sessionId: 'session-panel-v121',
+      block: { args: { text: () => undefined } },
+      useDisclosure: () => ({ expanded: false, toggle: () => {} }),
+    })
+    const runningView = collect(running)
+    const openPanelBtn = runningView.buttons.find(b => hasClass(b, 'agy-tool-open-panel'))
+    assert.ok(openPanelBtn, 'the running card offers the open-panel action when a sidebar exists')
+    openPanelBtn.props.onClick()
+    assert.deepEqual(opened.at(-1), ['session-panel-v121', 'agy-mode/orchestration'])
+
+    // Settled non-error review with structured findings folds raw output by default and copies it.
+    const raw = [
+      'agy review: FAIL — 1 finding remaining (round 1)',
+      'Bad state.',
+      '- [major] Bad state (src/a.js:4)',
+      '  fix: Reset the state.',
+      '',
+      'scope: diff · agy so far: 1 call(s)',
+    ].join('\n')
+    const copied = []
+    const previousNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+    Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { clipboard: { writeText: async (text) => { copied.push(text) } } } })
+    try {
+      const settled = renderTool('agy_review', {
+        sessionId: 'session-panel-v121',
+        block: { kind: 'tool-result', isError: false, call: { name: 'agy_review', argsRaw: JSON.stringify({ requirements: 'check' }) }, content: [{ type: 'text', text: raw }] },
+        useDisclosure: () => ({ expanded: true, toggle: () => {} }),
+      })
+      const settledView = collect(settled)
+      const details = settledView.nodes.find(n => n.type === 'details' && hasClass(n, 'agy-tool-raw'))
+      assert.ok(details, 'structured review raw output is folded in details')
+      assert.equal(details.props.open, undefined, 'raw output is collapsed by default')
+      assert.match(textOf(details), /scope: diff/)
+      const copyOutput = settledView.buttons.find(b => hasClass(b, 'agy-tool-copy'))
+      assert.ok(copyOutput, 'the tool card offers a copy output action')
+      copyOutput.props.onClick()
+      await new Promise(resolve => setImmediate(resolve))
+      assert.equal(copied.length, 1)
+      assert.equal(copied[0], raw)
+    } finally {
+      if (previousNavigator === undefined) delete globalThis.navigator
+      else Object.defineProperty(globalThis, 'navigator', previousNavigator)
+    }
+  } finally {
+    harness.shim.unmountAll()
   }
 })

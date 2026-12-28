@@ -560,6 +560,15 @@ error: invalid model selection (--model "gemini-3.8-flash-low" --effort "high")
 - **边界**：本轮是在静态预览中模拟宿主明暗，未安装到真实 DSH 用户 profile 复核宿主切换瞬间；真实宿主内的最终明暗联动仍需在桌面端确认。
 - **发布**：2026-12-28 版本号升为 `1.2.4`，通过发布脚本推送到 npm 与 GitHub（tag、Release、`origin/main` 与 npm `gitHead` 指向同一提交）。`npm test` **509 项通过**，覆盖率 **97.41% 行 / 85.01% 分支 / 92.42% 函数**，`npm run check:client` 与 `npm run check:patch` 通过。
 
+### v1.2.5 — 操作逻辑收口、评审修复闭环与高频提效（开发完成，未发布）
+
+- **范围**：`UI-24` ~ `UI-27`。评审 finding 补齐修复建议与已解决折叠、统一复制反馈 1800ms 自动复位与筛选/源数据变化复位、「复制为修复指令」结构化 Markdown；快捷配置弹窗无改动防误写、完整字段级变更预览、共享可搜索 `ModelCombobox`（含清空）、模型后缀强度锁定、作用域徽标与全局编辑入口、重置本会话覆盖与编排重置会话/轮次内联二次确认、`focusTier` 定位高亮；编排空态 CTA 去重、运行态工具卡「看编排」直达、非错误结构化 `agy_review` 原始输出默认折叠与工具卡复制输出；设置页 `PolicyFields` 四张子卡与联动禁用、`allowRepoPreflight` 警示、概览三磁贴下钻与状态着色、`SettingsNav` 设置过滤（`/` 聚焦、即时展开高亮、无匹配提示）、`DoctorReport` 异常筛选与命令复制、`UsageGrid` 与过程页用量卡软上限/缓存命中率进度条、`/agy` 场景激活态与紧凑路线摘要、档位模型当前与常用置顶。
+- **自动化**：`npm test` **527 项通过**（0 失败；新增 `test/v125-quick-dialog.test.js` 10 项、`test/v125-settings-menu.test.js` 6 项、`test/panel-v121.test.js` +2 项，并同步 `quick-dialog-v122` / `agy-menu-narrow-v122` 受影响断言）；`npm run test:coverage` **97.36% 行 / 84.96% 分支 / 92.42% 函数**（门槛 90 / 80 / 85 通过）；`npm run check:client` 与 `npm run check:patch` 通过；`npm run preview:ui` 生成静态预览（175.6 KB）。全部 29 个配置项 `form.set` 字段名由既有 UI-02 回归继续守卫；新增交互均为本地状态，不新增 HTTP 请求或后台轮询。
+- **静态渲染复核**：用真实 `GLOBAL_STYLE` 构建 `review/v1.2.5-qa/`（gitignore，不进包）并以本机 Google Chrome headless 渲染，截图 `light-1200.png`、`dark-1200.png`（1200×1700）覆盖修复建议/已解决卡、快捷弹窗共享 Combobox 与后缀锁定/完整变更预览/重置确认、设置过滤与策略子卡、概览着色磁贴、用量条、过程页确认条、运行态工具卡「看编排」与折叠原始输出/复制输出；1200px 明暗双态检查 `overflow=false scrollWidth=1200 clientWidth=1200`。
+- **评审结论**：`agy_review` 首轮 FAIL（3 major / 4 minor）→ 全部修复并补回归 → 第二轮 `scope: repo` **PASS**，无遗留缺陷。
+- **评审修复（agy_review round 1）**：修复 `ModelCombobox` 内 Escape 冒泡关闭弹窗/触发放弃确认、Ctrl/⌘+Enter 同时选中选项并保存的键盘冲突（并给 document keydown 加 `defaultPrevented` 守卫）；修复 `PolicyFields` 标题占网格列导致四卡错位（`.agy-policy-grid>.agy-row-label{grid-column:1/-1}`）；修复设置过滤框在紧凑密度下左右图标重叠与原生 search 清除按钮重复；同时处理 effort 徽章窄列省略、只读态联动提示误报、长修复建议随条目折叠、其余设置字段过滤高亮。新增键盘与布局守卫回归（测试总数 527）。
+- **未覆盖**：未安装进真实 DSH 宿主会话逐项点击（真实剪贴板、真实 `agy` 调用、宿主窄侧栏内的 `focusTier` 滚动定位、明暗宿主切换瞬间），这些由 hooks shim 渲染/交互回归与静态预览覆盖；390px 静态样本受预览页外层容器影响不作为真实宿主窄屏结论，真实宿主窄屏仍待 UI-29 / UI-31 真机基线补齐。
+
 ## 未验证
 
 - ~~一次完整的真实对话：用户作答 → `agy_consult` 出方案 → DSH 实现 → `agy_review` → 修复 → 汇报，由真实模型驱动而非测试替身。~~（已于 v1.1.2 QA-02 在 DSH `0.4.0-alpha.1` + `agy 1.6.4` 实机完成，见上节「1.1.2 真机基线」）

@@ -244,7 +244,7 @@ window.__ModuleLoader__.load({
       quickScopeSession: '本会话',
       quickScopeGlobal: '全局默认',
       quickAlsoDefault: '同时存为全局默认',
-      quickResetSession: '恢复全局默认',
+      quickResetSession: '重置本会话覆盖',
       presetFrugal: '快速省钱',
       presetBalanced: '日常均衡',
       presetStrict: '严格把关',
@@ -254,6 +254,11 @@ window.__ModuleLoader__.load({
       presetTitle: '一键场景',
       presetHint: '只改三档模型与强度，不动开关；保存时按当前作用域生效。',
       settingsNavLabel: '设置导航',
+      settingsFilterPlaceholder: '筛选设置…（按 / 聚焦）',
+      settingsFilterLabel: '筛选设置',
+      settingsFilterClear: '清除筛选',
+      settingsFilterCount: '{count} 项匹配',
+      settingsFilterEmpty: '没有匹配的设置项',
       settingsAutosave: '更改自动保存，下一次 agy 调用生效',
       settingsSavingCount: '正在保存…',
       settingsSaved: '已自动保存',
@@ -303,6 +308,14 @@ window.__ModuleLoader__.load({
       serverStatusUnknown: '状态未知',
       doctorNotObserved: '尚未观测（跑一次 agy 调用后记录）',
       strategyTitle: '评审与成本策略',
+      policyTrustTitle: '仓库信任与命令',
+      policyCliTitle: 'CLI 沙箱与工作区',
+      policyAdaptiveTitle: '自适应快审',
+      policyCostTitle: '成本护栏',
+      policyRepoPreflightBadge: '需谨慎',
+      policyRepoPreflightWarn: '安全提示：开启后，未被本次改动修改的仓库 .dsh-agy.json 可以指定在评审前自动执行的终端命令。只对可信仓库开启。',
+      policyUnlimited: '不限制',
+      policyLinkedHint: '需先开启「{label}」',
       repoConfigAllow: '读取仓库 .dsh-agy.json',
       repoConfigDisabled: '已停用',
       doctorRepoStatus: '生效状态',
@@ -339,6 +352,8 @@ window.__ModuleLoader__.load({
       toolInterruptHint: '发送新消息可随时打断',
       toolAbort: '中止',
       toolAborting: '中止中…',
+      toolOpenPanel: '看编排',
+      toolCopyOutput: '复制输出',
       toolPass: '通过',
       toolPassNotes: '通过 · 有备注',
       toolFail: '未通过',
@@ -375,7 +390,7 @@ window.__ModuleLoader__.load({
       orchInactiveHistory: '反重力协同已在本会话关闭；以下仅展示历史编排记录。',
       orchNoSession: '没有会话：请先打开一个任务。',
       orchSeats: '席位',
-      orchSeatsHint: '点击任一席位打开快捷配置',
+      orchSeatsHint: '点击席位定位并编辑对应档位',
       orchGate: '质量闸门',
       orchPlan: 'agy 计划',
       orchNoPlan: 'agy 还没给出计划。',
@@ -419,12 +434,21 @@ window.__ModuleLoader__.load({
       orchResetConversation: '重置 agy 会话',
       orchAcceptStalled: '接受现状放行',
       orchResetRounds: '重置轮次继续修复',
+      orchResetConversationConfirm: '确认重置本会话的 agy 续接会话？下一轮将冷启动。',
+      orchResetRoundsConfirm: '确认重置轮次并继续修复？闸门将重新计轮。',
+      orchConfirmReset: '确认重置',
       orchAcceptReason: '放行原因（可选）',
       orchControlFailed: '操作失败',
       orchBusy: '处理中…',
       orchCopy: '复制',
       orchCopyFinding: '复制问题与修复建议',
       orchCopied: '已复制',
+      orchCopyFixPrompt: '复制为修复指令',
+      orchFixPromptCopied: '修复指令已复制',
+      orchFixPromptTitle: '请修复以下评审问题',
+      orchFixPromptProblem: '问题',
+      orchFixPromptFix: '修复建议',
+      orchFixPromptOutro: '修复后请说明改动并重新运行评审。',
       orchReviewPass: '通过',
       orchReviewNotes: '通过 · 有备注',
       orchReviewFail: '未通过',
@@ -432,7 +456,7 @@ window.__ModuleLoader__.load({
       orchReviewPartial: '部分评审',
       orchFindingNew: '新增',
       orchFindingPersisted: '仍存在',
-      orchResolved: '已消除',
+      orchResolved: '已解决',
       orchPlanVersion: 'v{version}',
       orchReviewCycle: '第 {cycle} 轮 · 第 {round} 次评审',
       orchReviewCycleShort: '第{cycle}轮·第{round}次',
@@ -564,7 +588,7 @@ window.__ModuleLoader__.load({
       quickScopeTitle: '保存作用域',
       quickScopeHint: '「本会话」只写当前会话的覆盖；「全局默认」影响所有跟随默认的会话。',
       quickScopeBlankHint: '空白会话还没有会话级配置，只能保存为全局默认。',
-      quickSaveChanges: '保存将改动的档位路线',
+      quickSaveChanges: '保存将改动以下设置',
       quickNoChanges: '无改动',
       quickDirty: '未保存的修改',
       quickDiscardConfirm: '有未保存的修改，确定关闭？',
@@ -578,6 +602,16 @@ window.__ModuleLoader__.load({
       quickDirtyCount: '{count} 项改动',
       quickRevertAll: '还原更改',
       quickShortcutSave: 'Ctrl/⌘ + Enter 保存',
+      quickChangeLine: '{label}：{from} → {to}',
+      quickValueOn: '开启',
+      quickValueOff: '关闭',
+      quickValueEmpty: '（空）',
+      quickGlobalBadge: '全局生效',
+      quickSwitchGlobal: '切到全局作用域编辑',
+      quickResetConfirm: '将清除本会话的全部模型与预算覆盖，确定重置？',
+      quickResetConfirmAction: '确认重置',
+      effortFromModel: '由模型名决定',
+      modelClear: '清空模型输入',
       // v1.2.2 command/narrow keys (UI-12/13)
       cmdGroupSwitch: '开关',
       cmdGroupScenes: '场景',
@@ -647,6 +681,9 @@ window.__ModuleLoader__.load({
       doctorAdviceRepoConfig: '仓库里没有可用的 .dsh-agy.json；需要时在仓库根目录创建。',
       doctorCopyRaw: '复制原始报告',
       doctorCopied: '已复制',
+      doctorIssuesOnly: '仅看提醒与异常',
+      doctorNoIssues: '没有提醒或异常',
+      doctorCopyCommand: '复制命令',
       doctorDone: '已完成',
       statsRefreshing: '刷新中…',
       statsRefreshed: '已刷新',
@@ -723,7 +760,7 @@ window.__ModuleLoader__.load({
       quickScopeSession: 'This session',
       quickScopeGlobal: 'Global defaults',
       quickAlsoDefault: 'Also save as global default',
-      quickResetSession: 'Reset to defaults',
+      quickResetSession: 'Reset session overrides',
       presetFrugal: 'Fast & frugal',
       presetBalanced: 'Balanced',
       presetStrict: 'Strict',
@@ -733,6 +770,11 @@ window.__ModuleLoader__.load({
       presetTitle: 'Scenes',
       presetHint: 'Changes the three tier routes only, in the scope you save.',
       settingsNavLabel: 'Settings sections',
+      settingsFilterPlaceholder: 'Filter settings… (/ to focus)',
+      settingsFilterLabel: 'Filter settings',
+      settingsFilterClear: 'Clear filter',
+      settingsFilterCount: '{count} matches',
+      settingsFilterEmpty: 'No matching settings',
       settingsAutosave: 'Changes save automatically for the next agy call',
       settingsSavingCount: 'Saving…',
       settingsSaved: 'All changes saved',
@@ -782,6 +824,14 @@ window.__ModuleLoader__.load({
       serverStatusUnknown: 'unknown',
       doctorNotObserved: 'not observed yet (recorded by the next agy call)',
       strategyTitle: 'Review & cost policy',
+      policyTrustTitle: 'Repository trust & commands',
+      policyCliTitle: 'CLI sandbox & workspace',
+      policyAdaptiveTitle: 'Adaptive fast review',
+      policyCostTitle: 'Cost guardrails',
+      policyRepoPreflightBadge: 'Use with care',
+      policyRepoPreflightWarn: 'Security note: when enabled, a repository .dsh-agy.json untouched by the current diff may specify a terminal command that runs automatically before review. Enable only for trusted repositories.',
+      policyUnlimited: 'No limit',
+      policyLinkedHint: 'Enable “{label}” first',
       repoConfigAllow: 'Read repo .dsh-agy.json',
       repoConfigDisabled: 'disabled',
       doctorRepoStatus: 'status',
@@ -818,6 +868,8 @@ window.__ModuleLoader__.load({
       toolInterruptHint: 'send a message to interrupt',
       toolAbort: 'Stop',
       toolAborting: 'Stopping…',
+      toolOpenPanel: 'Open panel',
+      toolCopyOutput: 'Copy output',
       toolPass: 'PASS',
       toolPassNotes: 'PASS · notes',
       toolFail: 'FAIL',
@@ -854,7 +906,7 @@ window.__ModuleLoader__.load({
       orchInactiveHistory: 'Antigravity collaboration is off for this session; showing its historical orchestration record only.',
       orchNoSession: 'No session yet: open a task first.',
       orchSeats: 'Seats',
-      orchSeatsHint: 'Click a seat to open quick config',
+      orchSeatsHint: 'Click a seat to edit that tier',
       orchGate: 'Quality gate',
       orchPlan: 'agy plan',
       orchNoPlan: 'agy has not produced a plan yet.',
@@ -898,12 +950,21 @@ window.__ModuleLoader__.load({
       orchResetConversation: 'Reset agy conversation',
       orchAcceptStalled: 'Accept as-is',
       orchResetRounds: 'Reset rounds and continue',
+      orchResetConversationConfirm: 'Reset the agy conversation for this session? The next call starts cold.',
+      orchResetRoundsConfirm: 'Reset the review rounds and continue fixing? The gate starts counting again.',
+      orchConfirmReset: 'Confirm reset',
       orchAcceptReason: 'Reason (optional)',
       orchControlFailed: 'Action failed',
       orchBusy: 'working…',
       orchCopy: 'Copy',
       orchCopyFinding: 'Copy problem and fix',
       orchCopied: 'Copied',
+      orchCopyFixPrompt: 'Copy as fix instructions',
+      orchFixPromptCopied: 'Fix instructions copied',
+      orchFixPromptTitle: 'Please fix these review findings',
+      orchFixPromptProblem: 'Problem',
+      orchFixPromptFix: 'Suggested fix',
+      orchFixPromptOutro: 'After fixing, describe the changes and rerun the review.',
       orchReviewPass: 'PASS',
       orchReviewNotes: 'PASS · notes',
       orchReviewFail: 'FAIL',
@@ -1043,7 +1104,7 @@ window.__ModuleLoader__.load({
       quickScopeTitle: 'Save scope',
       quickScopeHint: '“This session” writes only this session’s override; “Global defaults” affects every session that follows the defaults.',
       quickScopeBlankHint: 'A blank session has no session-level config yet, so it can only save global defaults.',
-      quickSaveChanges: 'Tier route changes on save',
+      quickSaveChanges: 'Settings changed on save',
       quickNoChanges: 'No changes',
       quickDirty: 'Unsaved changes',
       quickDiscardConfirm: 'You have unsaved changes. Close anyway?',
@@ -1057,6 +1118,16 @@ window.__ModuleLoader__.load({
       quickDirtyCount: '{count} changed',
       quickRevertAll: 'Revert',
       quickShortcutSave: 'Ctrl/⌘ + Enter to save',
+      quickChangeLine: '{label}: {from} → {to}',
+      quickValueOn: 'On',
+      quickValueOff: 'Off',
+      quickValueEmpty: '(empty)',
+      quickGlobalBadge: 'Applies globally',
+      quickSwitchGlobal: 'Switch to global scope to edit',
+      quickResetConfirm: 'This clears all model and budget overrides for this session. Reset?',
+      quickResetConfirmAction: 'Confirm reset',
+      effortFromModel: 'Set by model name',
+      modelClear: 'Clear model input',
       // v1.2.2 command/narrow keys (UI-12/13)
       cmdGroupSwitch: 'Switch',
       cmdGroupScenes: 'Scenes',
@@ -1126,6 +1197,9 @@ window.__ModuleLoader__.load({
       doctorAdviceRepoConfig: 'No usable .dsh-agy.json in this repo; add one at the repo root if needed.',
       doctorCopyRaw: 'Copy raw report',
       doctorCopied: 'Copied',
+      doctorIssuesOnly: 'Warnings & failures only',
+      doctorNoIssues: 'No warnings or failures',
+      doctorCopyCommand: 'Copy command',
       doctorDone: 'done',
       statsRefreshing: 'Refreshing…',
       statsRefreshed: 'Refreshed',
@@ -1213,11 +1287,13 @@ window.__ModuleLoader__.load({
     }
 
     /** One collapsible settings group with an optional header action and aggregate status. */
-    function SettingsGroup({ id, title, hint, open, onToggle, actions, status, t, children }) {
+    function SettingsGroup({ id, title, hint, open, onToggle, actions, status, t, children, hidden, highlighted }) {
       return h('section', {
-        className: 'agy-group',
+        className: highlighted === true ? 'agy-group agy-filter-hit' : 'agy-group',
         'data-group': id,
         'data-open': open ? 'true' : 'false',
+        hidden: hidden === true ? true : undefined,
+        'data-filtered': hidden === true ? 'out' : undefined,
       },
         h('div', { className: 'agy-group-head' },
           h('button', {
@@ -1293,7 +1369,8 @@ window.__ModuleLoader__.load({
      * bundled — this plugin is a single-file browser module with no bundler,
      * and a 200 KB decorative scene would not fit the settings page.
      */
-    function SettingsNav({ t, active, onSelect, allOpen, onToggleAll, status }) {
+    function SettingsNav({ t, active, onSelect, allOpen, onToggleAll, status, filterQuery, onFilterChange, onFilterClear, filterInputRef, matchCount, disabled }) {
+      const query = typeof filterQuery === 'string' ? filterQuery : ''
       return h('nav', { className: 'agy-settings-nav', 'aria-label': t('settingsNavLabel') },
         h('div', { className: 'agy-settings-nav-inner' },
           h('div', { className: 'agy-settings-nav-rail' },
@@ -1310,6 +1387,42 @@ window.__ModuleLoader__.load({
             )),
           ),
           h('div', { className: 'agy-settings-nav-meta' },
+            h('div', { className: 'agy-settings-filter-wrap', key: 'filter' }, [
+              h('span', { className: 'agy-settings-filter-icon', key: 'icon', 'aria-hidden': 'true' },
+                h(AgyIcon, { name: 'search', size: 12 })),
+              h('input', {
+                key: 'input',
+                ref: filterInputRef,
+                type: 'search',
+                className: 'agy-settings-filter',
+                value: query,
+                placeholder: t('settingsFilterPlaceholder'),
+                'aria-label': t('settingsFilterLabel'),
+                disabled: disabled === true,
+                spellCheck: false,
+                autoComplete: 'off',
+                onChange: (event) => onFilterChange?.(String(event?.target?.value ?? '')),
+                onKeyDown: (event) => {
+                  if (event?.key !== 'Escape') return
+                  event.preventDefault?.()
+                  onFilterClear?.()
+                },
+              }),
+              query.length > 0
+                ? h('button', {
+                    key: 'clear',
+                    type: 'button',
+                    className: 'agy-settings-filter-clear',
+                    'aria-label': t('settingsFilterClear'),
+                    title: t('settingsFilterClear'),
+                    onClick: () => onFilterClear?.(),
+                  }, h(AgyIcon, { name: 'close', size: 12 }))
+                : null,
+            ]),
+            query.length > 0
+              ? h('span', { className: 'agy-settings-filter-count', key: 'count', role: 'status' },
+                  fillTemplate(t('settingsFilterCount'), { count: typeof matchCount === 'number' ? matchCount : 0 }))
+              : null,
             h('span', {
               className: 'agy-settings-nav-status',
               'data-tone': status?.tone ?? 'ok',
@@ -1368,7 +1481,7 @@ window.__ModuleLoader__.load({
      * outside [min, max] is flagged locally and never sent. A failed write
      * clears the draft so the box shows the value that is actually in effect.
      */
-    function NumberInput({ id, field, label, value, min, max, fallback, writable, save, status, t, hint }) {
+    function NumberInput({ id, field, label, value, min, max, fallback, writable, save, status, t, hint, highlight }) {
       const current = typeof value === 'number' && Number.isFinite(value) ? Math.trunc(value) : fallback
       const [draft, setDraft] = useState(undefined)
       const debounce = useDebouncedScheduler()
@@ -1409,7 +1522,7 @@ window.__ModuleLoader__.load({
         }
       }
 
-      return h('div', { className: 'agy-field' },
+      return h('div', { className: highlight === true ? 'agy-field agy-filter-hit' : 'agy-field' },
         h('div', { className: 'agy-field-row' },
           h('label', { className: 'agy-hint', htmlFor: id }, label),
           h(FieldStatus, { t, state: status }),
@@ -1447,7 +1560,7 @@ window.__ModuleLoader__.load({
     }
 
     /** A debounced single-line input or textarea (UI-03). */
-    function TextInputField({ id, field, label, value, writable, save, status, t, placeholder, multiline, rows, hint, trim, className }) {
+    function TextInputField({ id, field, label, value, writable, save, status, t, placeholder, multiline, rows, hint, trim, className, highlight }) {
       const current = typeof value === 'string' ? value : ''
       const [draft, setDraft] = useState(undefined)
       const debounce = useDebouncedScheduler()
@@ -1497,7 +1610,7 @@ window.__ModuleLoader__.load({
           event.currentTarget.blur()
         }
       }
-      return h('div', { className: 'agy-field' },
+      return h('div', { className: highlight === true ? 'agy-field agy-filter-hit' : 'agy-field' },
         h('div', { className: 'agy-field-row' },
           h('label', { className: 'agy-hint', htmlFor: id }, label),
           h(FieldStatus, { t, state: status }),
@@ -1510,58 +1623,204 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * One tier: the enable switch, a searchable inline model picker and the
-     * effort select (UI-02).
+     * Shared searchable model combobox (UI-25).
      *
-     * The model box stays a free-text combobox: `agy models` answers per
-     * account and CLI version, so a closed list would reject an id the CLI
-     * accepts. Focusing it opens the catalog; typing filters it; ArrowUp /
-     * ArrowDown move the active option, Enter selects it, Escape closes it.
-     * Leaving the box commits a typed id. A selection is one `form.set`.
+     * Extracted from TierFields so the settings matrix and the quick dialog use
+     * the same keyboard, filtering and clear behaviour. The model box stays a
+     * free-text combobox: `agy models` answers per account and CLI version, so
+     * a closed list would reject an id the CLI accepts. Focusing opens the
+     * catalog; typing filters it; ArrowUp / ArrowDown move the active option,
+     * Enter selects it (or commits free text through `onCommit`), Escape closes
+     * it, and the clear button empties the field in one click.
+     */
+    function ModelCombobox({
+      id, ariaLabel, value, selectedValue, catalog, disabled, placeholder, t,
+      fieldId, listId, optionIdPrefix, allowClear, onChange, onCommit,
+    }) {
+      const [open, setOpen] = useState(false)
+      const [active, setActive] = useState(-1)
+      const [typed, setTyped] = useState(false)
+      const inputRef = useRef(undefined)
+      const list = Array.isArray(catalog) ? catalog : []
+      const current = typeof value === 'string' ? value : ''
+      const selected = typeof selectedValue === 'string' ? selectedValue : current
+      const query = typed === true ? current.trim().toLowerCase() : ''
+      const options = query.length === 0
+        ? list
+        : list.filter(model => typeof model === 'string' && model.toLowerCase().includes(query))
+      const optionId = index => `${optionIdPrefix ?? id}-${index}`
+      const close = () => {
+        setOpen(false)
+        setActive(-1)
+        setTyped(false)
+      }
+      const choose = (model) => {
+        close()
+        onChange?.(model, { source: 'select', commit: true })
+      }
+      const commit = () => {
+        close()
+        if (typeof onCommit === 'function') onCommit(current)
+      }
+      return h('div', { className: 'agy-model-picker' }, [
+        h('div', { className: 'agy-model-input-row', key: 'row' }, [
+          h('input', {
+            key: 'input',
+            id,
+            ref: inputRef,
+            className: 'agy-input',
+            type: 'text',
+            role: 'combobox',
+            'aria-label': ariaLabel,
+            'aria-expanded': open ? 'true' : 'false',
+            'aria-controls': `${listId}-list`,
+            'aria-autocomplete': 'list',
+            'aria-activedescendant': open && typeof active === 'number' && active >= 0 && options[active] !== undefined
+              ? optionId(active)
+              : undefined,
+            spellCheck: false,
+            autoComplete: 'off',
+            disabled: disabled === true,
+            placeholder,
+            value: current,
+            ...(fieldId === undefined ? {} : { 'data-agy-field': fieldId }),
+            onChange: (event) => {
+              const next = String(event?.target?.value ?? '')
+              setTyped(true)
+              setOpen(true)
+              setActive(-1)
+              onChange?.(next, { source: 'input' })
+            },
+            onFocus: () => {
+              setTyped(false)
+              if (list.length > 0) setOpen(true)
+            },
+            onBlur: () => {
+              if (typeof onCommit === 'function') commit()
+              else close()
+            },
+            onKeyDown: (event) => {
+              if (event.key === 'ArrowDown') {
+                event.preventDefault()
+                setOpen(true)
+                if (options.length > 0) {
+                  const at = typeof active === 'number' ? active : -1
+                  setActive(Math.min(at + 1, options.length - 1))
+                }
+                return
+              }
+              if (event.key === 'ArrowUp') {
+                event.preventDefault()
+                setOpen(true)
+                if (options.length > 0) {
+                  const at = typeof active === 'number' && active >= 0 ? active : 0
+                  setActive(Math.max(at - 1, 0))
+                }
+                return
+              }
+              if (event.key === 'Enter') {
+                // Ctrl/⌘+Enter is the dialog's save shortcut: leave it to the
+                // modal handler instead of selecting an option first.
+                if (event.ctrlKey === true || event.metaKey === true) return
+                event.preventDefault()
+                if (open && typeof active === 'number' && active >= 0 && options[active] !== undefined) {
+                  choose(options[active])
+                } else {
+                  commit()
+                }
+                return
+              }
+              if (event.key === 'Escape' && open) {
+                event.preventDefault()
+                event.stopPropagation?.()
+                event.nativeEvent?.stopImmediatePropagation?.()
+                close()
+              }
+            },
+          }),
+          allowClear === true && current.length > 0 && disabled !== true
+            ? h('button', {
+                key: 'clear',
+                type: 'button',
+                className: 'agy-model-clear',
+                'aria-label': t('modelClear'),
+                title: t('modelClear'),
+                onMouseDown: (event) => event.preventDefault(),
+                onClick: () => {
+                  close()
+                  onChange?.('', { source: 'clear', commit: true })
+                  try { inputRef.current?.focus?.() } catch {}
+                },
+              }, h(AgyIcon, { name: 'close', size: 12 }))
+            : null,
+        ]),
+        open && list.length > 0
+          ? h('div', { className: 'agy-model-list', role: 'listbox', id: `${listId}-list`, key: 'list', 'aria-label': t('modelPickerListLabel') },
+              options.length === 0
+                ? h('div', { className: 'agy-model-empty' }, t('modelsNoMatch'))
+                : options.map((model, index) => h('div', {
+                    key: model,
+                    id: optionId(index),
+                    role: 'option',
+                    className: 'agy-model-option',
+                    'aria-selected': model === selected ? 'true' : 'false',
+                    'data-active': index === active ? 'true' : 'false',
+                    // Keep focus in the combobox so a click lands as a selection
+                    // instead of blurring the input first.
+                    onMouseDown: (event) => event.preventDefault(),
+                    onClick: () => choose(model),
+                  }, model)))
+          : null,
+      ])
+    }
+
+    /**
+     * One tier: the enable switch, a searchable inline model picker and the
+     * effort select (UI-02 / UI-25).
+     *
+     * The model picker is the shared ModelCombobox. When the model id ends with
+     * an effort suffix (`-high` etc.) the effort select is locked and an inline
+     * badge explains that the model name decides the effort.
      */
     function TierFields({ tier, t, value, catalog, writable, save, statuses }) {
       const [draft, setDraft] = useState(undefined)
-      const [open, setOpen] = useState(false)
-      const [active, setActive] = useState(-1)
       const current = value?.[`${tier.id}Model`]
       const saved = typeof current === 'string' ? current : ''
       const shown = draft ?? saved
       const effortValue = value?.[`${tier.id}Effort`]
       const enabled = value?.[`${tier.id}Enabled`] !== false
       const editable = writable && enabled
+      const suffixLocked = modelEffortSuffix(shown) !== undefined
+      const effortEditable = editable && !suffixLocked
       const field = `${tier.id}Model`
       const effortField = `${tier.id}Effort`
       const enabledField = `${tier.id}Enabled`
       const listId = `agy-models-${tier.id}`
-      const optionId = index => `agy-model-${tier.id}-${index}`
-      const typed = draft !== undefined && draft.trim() !== saved
-      const query = typed ? draft.trim().toLowerCase() : ''
-      const options = query.length === 0 ? catalog : catalog.filter(id => id.toLowerCase().includes(query))
-
-      const close = () => {
-        setOpen(false)
-        setActive(-1)
-      }
 
       const choose = (id) => {
         setDraft(undefined)
-        close()
         if (id === saved) return
         void save(field, id)
       }
 
-      const commit = async () => {
-        if (draft === undefined) {
-          close()
-          return
-        }
-        const next = draft.trim()
+      const commit = async (raw) => {
+        if (raw === undefined) return
+        const next = String(raw).trim()
         setDraft(undefined)
-        close()
         if (next === saved) return
         // On success the snapshot carries `next`; on failure the cleared draft
         // shows the saved value again (UI-03 rollback).
         await save(field, next)
+      }
+
+      const handleChange = (next, meta) => {
+        if (meta?.commit === true) {
+          if (meta.source === 'select') choose(next)
+          else if (meta.source === 'clear') choose('')
+          else void commit(next)
+          return
+        }
+        setDraft(next)
       }
 
       const rowStatuses = [
@@ -1585,100 +1844,38 @@ window.__ModuleLoader__.load({
           ),
           h('div', { className: 'agy-field agy-tier-model-field' },
             h('label', { className: 'agy-sr-only', htmlFor: `agy-${tier.id}-model` }, `${t(tier.labelKey)} ${t('model')}`),
-            h('div', { className: 'agy-model-picker' },
-              h('input', {
-                id: `agy-${tier.id}-model`,
-                className: 'agy-input',
-                type: 'text',
-                role: 'combobox',
-                'aria-expanded': open ? 'true' : 'false',
-                'aria-controls': `${listId}-list`,
-                'aria-autocomplete': 'list',
-                'aria-activedescendant': open && typeof active === 'number' && active >= 0 && options[active] !== undefined
-                  ? optionId(active)
-                  : undefined,
-                spellCheck: false,
-                autoComplete: 'off',
-                disabled: !editable,
-                placeholder: t('modelPlaceholder'),
-                value: shown,
-                onChange: (event) => {
-                  setDraft(event.target.value)
-                  setOpen(true)
-                  setActive(-1)
-                },
-                onFocus: () => { if (catalog.length > 0) setOpen(true) },
-                onBlur: () => {
-                  close()
-                  if (draft !== undefined) void commit()
-                  else setDraft(undefined)
-                },
-                onKeyDown: (event) => {
-                  if (event.key === 'ArrowDown') {
-                    event.preventDefault()
-                    setOpen(true)
-                    if (options.length > 0) {
-                      const at = typeof active === 'number' ? active : -1
-                      setActive(Math.min(at + 1, options.length - 1))
-                    }
-                    return
-                  }
-                  if (event.key === 'ArrowUp') {
-                    event.preventDefault()
-                    setOpen(true)
-                    if (options.length > 0) {
-                      const at = typeof active === 'number' && active >= 0 ? active : 0
-                      setActive(Math.max(at - 1, 0))
-                    }
-                    return
-                  }
-                  if (event.key === 'Enter') {
-                    event.preventDefault()
-                    if (open && typeof active === 'number' && active >= 0 && options[active] !== undefined) {
-                      choose(options[active])
-                    } else {
-                      void commit()
-                    }
-                    return
-                  }
-                  if (event.key === 'Escape' && open) {
-                    event.preventDefault()
-                    close()
-                  }
-                },
-              }),
-              open && catalog.length > 0
-                ? h('div', { className: 'agy-model-list', role: 'listbox', id: `${listId}-list`, 'aria-label': t('modelPickerListLabel') },
-                    options.length === 0
-                      ? h('div', { className: 'agy-model-empty' }, t('modelsNoMatch'))
-                      : options.map((id, index) => h('div', {
-                          key: id,
-                          id: optionId(index),
-                          role: 'option',
-                          className: 'agy-model-option',
-                          'aria-selected': id === saved ? 'true' : 'false',
-                          'data-active': index === active ? 'true' : 'false',
-                          // Keep focus in the combobox so a click lands as a selection
-                          // instead of blurring the input first.
-                          onMouseDown: (event) => event.preventDefault(),
-                          onClick: () => choose(id),
-                        }, id)),
-                  )
-                : null,
-            ),
+            h(ModelCombobox, {
+              id: `agy-${tier.id}-model`,
+              ariaLabel: `${t(tier.labelKey)} ${t('model')}`,
+              value: shown,
+              selectedValue: saved,
+              catalog,
+              disabled: !editable,
+              placeholder: t('modelPlaceholder'),
+              t,
+              listId,
+              optionIdPrefix: `agy-model-${tier.id}`,
+              allowClear: true,
+              onChange: handleChange,
+              onCommit: (next) => { if (draft !== undefined) void commit(next) },
+            }),
           ),
           h('div', { className: 'agy-field agy-tier-effort-field' },
             h('label', { className: 'agy-sr-only', htmlFor: `agy-${tier.id}-effort` }, `${t(tier.labelKey)} ${t('effort')}`),
             h('select', {
               id: `agy-${tier.id}-effort`,
               className: 'agy-select',
-              disabled: !editable,
+              disabled: !effortEditable,
+              'data-effort-locked': suffixLocked ? 'true' : undefined,
               value: typeof effortValue === 'string' ? effortValue : '',
               onChange: (event) => { void save(effortField, event.target.value) },
             },
               h('option', { value: '' }, t('effortDefault')),
               ...EFFORTS.map(level => h('option', { key: level, value: level }, level)),
             ),
+            suffixLocked
+              ? h('span', { className: 'agy-effort-lock', key: 'effort-lock', title: t('effortFromModel') }, t('effortFromModel'))
+              : null,
           ),
         ),
         rowStatuses.length === 0
@@ -1699,7 +1896,8 @@ window.__ModuleLoader__.load({
      * The command is a shell line and is stored trimmed; the timeout is bounded
      * to 5–3600 seconds so a typo cannot park a review for a day.
      */
-    function PreflightFields({ t, value, writable, save, statuses }) {
+    function PreflightFields({ t, value, writable, save, statuses, matches }) {
+      const match = text => (typeof matches === 'function' ? matches(text) === true : false)
       return h('div', { className: 'agy-tier' },
         h('div', { className: 'agy-row' },
           h('span', { className: 'agy-row-label' }, t('preflightTitle')),
@@ -1717,6 +1915,7 @@ window.__ModuleLoader__.load({
             status: statuses?.preflightCommand,
             t,
             trim: true,
+            highlight: match(`${t('preflightTitle')} ${t('preflightHint')} ${t('preflightCommand')} ${t('preflightPlaceholder')} ${t('preflightNote')}`),
           }),
           h(NumberInput, {
             id: 'agy-preflight-timeout',
@@ -1730,6 +1929,7 @@ window.__ModuleLoader__.load({
             save,
             status: statuses?.preflightTimeoutSeconds,
             t,
+            highlight: match(`${t('preflightTitle')} ${t('preflightHint')} ${t('preflightTimeout')}`),
           }),
         ),
         h('span', { className: 'agy-hint' }, t('preflightNote')),
@@ -1737,7 +1937,8 @@ window.__ModuleLoader__.load({
     }
 
     /** Cross-mode activation defaults on the Plugins page (ARCH-06). */
-    function ActivationFields({ t, value, writable, save, statuses }) {
+    function ActivationFields({ t, value, writable, save, statuses, matches }) {
+      const match = text => (typeof matches === 'function' ? matches(text) === true : false)
       const enabledByDefault = value?.enabledByDefault === true
       const currentPresets = typeof value?.defaultPresets === 'string' ? value.defaultPresets : ''
       return h('div', { className: 'agy-tier' },
@@ -1745,7 +1946,7 @@ window.__ModuleLoader__.load({
           h('span', { className: 'agy-row-label' }, t('activationTitle')),
           h('span', { className: 'agy-hint' }, t('activationHint')),
         ),
-        h('label', { className: 'agy-check' },
+        h('label', { className: match(`${t('activationTitle')} ${t('activationHint')} ${t('activationGlobal')}`) ? 'agy-check agy-filter-hit' : 'agy-check' },
           h('input', {
             id: 'agy-activation-global',
             type: 'checkbox',
@@ -1769,19 +1970,21 @@ window.__ModuleLoader__.load({
           save,
           status: statuses?.defaultPresets,
           t,
+          highlight: match(t('activationPresets')),
         }),
       )
     }
 
     /** Default delegation budget on the Plugins page (UI-02 group 3). */
-    function DelegationFields({ t, value, writable, save, statuses }) {
+    function DelegationFields({ t, value, writable, save, statuses, matches }) {
+      const match = text => (typeof matches === 'function' ? matches(text) === true : false)
       const allowSubagents = value?.defaultAllowSubagents !== false
       return h('div', { className: 'agy-tier' },
         h('div', { className: 'agy-row' },
           h('span', { className: 'agy-row-label' }, t('delegationTitle')),
           h('span', { className: 'agy-hint' }, t('delegationDesc')),
         ),
-        h('label', { className: 'agy-check' },
+        h('label', { className: match(`${t('delegationTitle')} ${t('delegationDesc')} ${t('allowSubagents')}`) ? 'agy-check agy-filter-hit' : 'agy-check' },
           h('input', {
             id: 'agy-default-allow-subagents',
             type: 'checkbox',
@@ -1805,6 +2008,7 @@ window.__ModuleLoader__.load({
             save,
             status: statuses?.defaultMaxChildren,
             t,
+            highlight: match(`${t('delegationTitle')} ${t('delegationDesc')} ${t('maxChildren')}`),
           }),
           h(NumberInput, {
             id: 'agy-default-depth',
@@ -1818,18 +2022,20 @@ window.__ModuleLoader__.load({
             save,
             status: statuses?.defaultMaxDepth,
             t,
+            highlight: match(`${t('delegationTitle')} ${t('delegationDesc')} ${t('maxDepth')}`),
           }),
         ),
       )
     }
 
     /** Startup & interruption switches on the Plugins page (UI-02 group 3). */
-    function BehaviorFields({ t, value, writable, save, statuses }) {
+    function BehaviorFields({ t, value, writable, save, statuses, matches }) {
+      const match = text => (typeof matches === 'function' ? matches(text) === true : false)
       const skipStartup = value?.skipStartupQuestions !== false
       const interruptOnMsg = value?.interruptOnUserMessage !== false
       return h('div', { className: 'agy-tier' },
         h('span', { className: 'agy-row-label' }, t('behaviorTitle')),
-        h('label', { className: 'agy-check' },
+        h('label', { className: match(`${t('behaviorTitle')} ${t('skipStartup')} ${t('skipStartupHint')}`) ? 'agy-check agy-filter-hit' : 'agy-check' },
           h('input', {
             id: 'agy-default-skip-startup',
             type: 'checkbox',
@@ -1841,7 +2047,7 @@ window.__ModuleLoader__.load({
           h(FieldStatus, { t, state: statuses?.skipStartupQuestions }),
         ),
         h('span', { className: 'agy-hint' }, t('skipStartupHint')),
-        h('label', { className: 'agy-check' },
+        h('label', { className: match(`${t('behaviorTitle')} ${t('interruptOnMsg')} ${t('interruptOnMsgHint')}`) ? 'agy-check agy-filter-hit' : 'agy-check' },
           h('input', {
             id: 'agy-default-interrupt',
             type: 'checkbox',
@@ -1863,99 +2069,149 @@ window.__ModuleLoader__.load({
      * are policy, not model routes, and the Host row's schema is the source of
      * their defaults.
      */
-    function PolicyFields({ t, value, writable, save, statuses }) {
+    function PolicyFields({ t, value, writable, save, statuses, matches }) {
+      const match = (text) => (typeof matches === 'function' ? matches(text) === true : false)
       // Schema defaults matter here: an unset `allowRepoPreflight` is false, not
       // "anything but false", or the checkbox would claim a trust the schema did
       // not grant and the first click would turn the policy off.
-      const check = (field, label, defaultChecked) => h('label', { className: 'agy-check', key: field },
-        h('input', {
-          id: `agy-policy-${field}`,
-          type: 'checkbox',
-          checked: typeof value?.[field] === 'boolean' ? value[field] : defaultChecked,
-          disabled: !writable,
-          onChange: (event) => { void save(field, event.target.checked) },
-        }),
-        h('span', null, label),
-        h(FieldStatus, { t, state: statuses?.[field] }),
-      )
-      return h('div', { className: 'agy-tier' },
-        h('span', { className: 'agy-row-label' }, t('strategyTitle')),
-        check('allowRepoConfig', t('repoConfigAllow'), true),
-        check('allowRepoPreflight', t('repoPreflightAllow'), false),
-        check('disableSlashCommands', t('cliDisableSlash'), true),
-        check('passAllowedRootsToCli', t('cliPassRoots'), true),
-        h(TextInputField, {
-          id: 'agy-policy-allowedRoots',
-          field: 'allowedRoots',
-          label: t('cliAllowedRoots'),
-          value: typeof value?.allowedRoots === 'string' ? value.allowedRoots : '',
-          multiline: true,
-          rows: 2,
-          writable,
-          save,
-          status: statuses?.allowedRoots,
-          t,
-        }),
-        check('adaptiveReview', t('adaptiveReview'), false),
-        // Separate from the docs switch: a few changed lines in an auth check
-        // is not a low-risk change (V1-FIX-02).
-        check('adaptiveTinyCode', t('adaptiveTinyCode'), false),
-        h('div', { className: 'agy-grid-2' },
-          h(NumberInput, {
-            id: 'agy-policy-adaptiveMaxLines',
-            field: 'adaptiveMaxLines',
-            label: t('adaptiveMaxLines'),
-            value: value?.adaptiveMaxLines,
-            min: 5,
-            max: 200,
-            fallback: 30,
-            writable,
-            save,
-            status: statuses?.adaptiveMaxLines,
-            t,
+      const check = (field, label, defaultChecked, options = {}) => {
+        const hit = match([label, options.extraText].filter(Boolean).join(' '))
+        const control = h('label', { className: hit ? 'agy-check agy-filter-hit' : 'agy-check', key: field },
+          h('input', {
+            id: `agy-policy-${field}`,
+            type: 'checkbox',
+            checked: typeof value?.[field] === 'boolean' ? value[field] : defaultChecked,
+            disabled: !writable,
+            onChange: (event) => { void save(field, event.target.checked) },
           }),
-          h(NumberInput, {
-            id: 'agy-policy-adaptiveDocsMaxLines',
-            field: 'adaptiveDocsMaxLines',
-            label: t('adaptiveDocsMaxLines'),
-            value: value?.adaptiveDocsMaxLines,
-            min: 10,
-            max: 20000,
-            fallback: 400,
-            writable,
-            save,
-            status: statuses?.adaptiveDocsMaxLines,
-            t,
+          h('span', null, label),
+          options.badge === undefined
+            ? null
+            : h('span', { className: 'agy-policy-badge', key: 'badge' }, options.badge),
+          h(FieldStatus, { t, state: statuses?.[field] }),
+        )
+        if (options.note === undefined) return control
+        return h('div', { className: 'agy-policy-check-block', key: field }, [
+          control,
+          h('span', { className: 'agy-policy-warn', key: 'note' }, options.note),
+        ])
+      }
+      const passRoots = value?.passAllowedRootsToCli !== false
+      const rootsWritable = writable && passRoots
+      const rootsHint = passRoots ? undefined : fillTemplate(t('policyLinkedHint'), { label: t('cliPassRoots') })
+      const adaptiveOn = value?.adaptiveReview === true
+      const adaptiveWritable = writable && adaptiveOn
+      const adaptiveHint = adaptiveOn ? undefined : fillTemplate(t('policyLinkedHint'), { label: t('adaptiveReview') })
+      const callLimit = typeof value?.softCallLimit === 'number' ? value.softCallLimit : 0
+      const tokenLimit = typeof value?.softTokenLimit === 'number' ? value.softTokenLimit : 0
+      const card = (id, titleKey, children) => h('section', {
+        className: 'agy-policy-card',
+        'data-policy-card': id,
+        key: id,
+      }, [
+        h('span', { className: 'agy-policy-card-title', key: 'title' }, t(titleKey)),
+        ...children,
+      ])
+      return h('div', { className: 'agy-policy-grid' },
+        h('span', { className: 'agy-row-label', key: 'title' }, t('strategyTitle')),
+        card('trust', 'policyTrustTitle', [
+          check('allowRepoConfig', t('repoConfigAllow'), true),
+          check('allowRepoPreflight', t('repoPreflightAllow'), false, {
+            badge: t('policyRepoPreflightBadge'),
+            note: t('policyRepoPreflightWarn'),
+            extraText: `${t('policyRepoPreflightBadge')} ${t('policyRepoPreflightWarn')}`,
           }),
-        ),
-        h('div', { className: 'agy-grid-2' },
-          h(NumberInput, {
-            id: 'agy-policy-softCallLimit',
-            field: 'softCallLimit',
-            label: t('softCallLimit'),
-            value: value?.softCallLimit,
-            min: 0,
-            max: 500,
-            fallback: 0,
-            writable,
+        ]),
+        card('cli', 'policyCliTitle', [
+          check('disableSlashCommands', t('cliDisableSlash'), true),
+          check('passAllowedRootsToCli', t('cliPassRoots'), true),
+          h(TextInputField, {
+            id: 'agy-policy-allowedRoots',
+            field: 'allowedRoots',
+            label: t('cliAllowedRoots'),
+            value: typeof value?.allowedRoots === 'string' ? value.allowedRoots : '',
+            multiline: true,
+            rows: 2,
+            writable: rootsWritable,
             save,
-            status: statuses?.softCallLimit,
+            status: statuses?.allowedRoots,
             t,
+            hint: rootsHint,
+            highlight: match(`${t('cliAllowedRoots')} ${rootsHint ?? ''}`),
           }),
-          h(NumberInput, {
-            id: 'agy-policy-softTokenLimit',
-            field: 'softTokenLimit',
-            label: t('softTokenLimit'),
-            value: value?.softTokenLimit,
-            min: 0,
-            max: 50_000_000,
-            fallback: 0,
-            writable,
-            save,
-            status: statuses?.softTokenLimit,
-            t,
-          }),
-        ),
+        ]),
+        card('adaptive', 'policyAdaptiveTitle', [
+          check('adaptiveReview', t('adaptiveReview'), false),
+          // Separate from the docs switch: a few changed lines in an auth check
+          // is not a low-risk change (V1-FIX-02).
+          check('adaptiveTinyCode', t('adaptiveTinyCode'), false),
+          h('div', { className: 'agy-grid-2', key: 'thresholds' },
+            h(NumberInput, {
+              id: 'agy-policy-adaptiveMaxLines',
+              field: 'adaptiveMaxLines',
+              label: t('adaptiveMaxLines'),
+              value: value?.adaptiveMaxLines,
+              min: 5,
+              max: 200,
+              fallback: 30,
+              writable: adaptiveWritable,
+              save,
+              status: statuses?.adaptiveMaxLines,
+              t,
+              hint: adaptiveHint,
+              highlight: match(`${t('adaptiveMaxLines')} ${adaptiveHint ?? ''}`),
+            }),
+            h(NumberInput, {
+              id: 'agy-policy-adaptiveDocsMaxLines',
+              field: 'adaptiveDocsMaxLines',
+              label: t('adaptiveDocsMaxLines'),
+              value: value?.adaptiveDocsMaxLines,
+              min: 10,
+              max: 20000,
+              fallback: 400,
+              writable: adaptiveWritable,
+              save,
+              status: statuses?.adaptiveDocsMaxLines,
+              t,
+              hint: adaptiveHint,
+              highlight: match(`${t('adaptiveDocsMaxLines')} ${adaptiveHint ?? ''}`),
+            }),
+          ),
+        ]),
+        card('cost', 'policyCostTitle', [
+          h('div', { className: 'agy-grid-2', key: 'limits' },
+            h(NumberInput, {
+              id: 'agy-policy-softCallLimit',
+              field: 'softCallLimit',
+              label: t('softCallLimit'),
+              value: value?.softCallLimit,
+              min: 0,
+              max: 500,
+              fallback: 0,
+              writable,
+              save,
+              status: statuses?.softCallLimit,
+              t,
+              hint: callLimit === 0 ? t('policyUnlimited') : undefined,
+              highlight: match(`${t('softCallLimit')} ${callLimit === 0 ? t('policyUnlimited') : ''}`),
+            }),
+            h(NumberInput, {
+              id: 'agy-policy-softTokenLimit',
+              field: 'softTokenLimit',
+              label: t('softTokenLimit'),
+              value: value?.softTokenLimit,
+              min: 0,
+              max: 50_000_000,
+              fallback: 0,
+              writable,
+              save,
+              status: statuses?.softTokenLimit,
+              t,
+              hint: tokenLimit === 0 ? t('policyUnlimited') : undefined,
+              highlight: match(`${t('softTokenLimit')} ${tokenLimit === 0 ? t('policyUnlimited') : ''}`),
+            }),
+          ),
+        ]),
       )
     }
 
@@ -1980,6 +2236,89 @@ window.__ModuleLoader__.load({
      * soft limit (0 means "no limit", the same rule the cost guard uses). The
      * cached share is a percentage, not a budget, so it never marks.
      */
+    /**
+     * Soft-limit consumption bars plus a cache-hit bar (UI-27).
+     *
+     * Shared by the settings UsageGrid and the orchestration process usage
+     * card: callers pass plain numbers and the same `{ softCallLimit,
+     * softTokenLimit }` shape the cost guard reads. A zero limit renders the
+     * "no limit" wording instead of an empty bar; the cache bar always renders
+     * because it is a ratio, not a budget.
+     */
+    function UsageBars({ calls, tokens, cachePct, limits, t, context, className, tokenLabel }) {
+      const lookup = typeof t === 'function' ? t : (key => key)
+      const callValue = typeof calls === 'number' && Number.isFinite(calls) ? calls : 0
+      const tokenValue = typeof tokens === 'number' && Number.isFinite(tokens) ? tokens : 0
+      const callLimit = typeof limits?.softCallLimit === 'number' && Number.isFinite(limits.softCallLimit)
+        ? Math.max(0, limits.softCallLimit)
+        : 0
+      const tokenLimit = typeof limits?.softTokenLimit === 'number' && Number.isFinite(limits.softTokenLimit)
+        ? Math.max(0, limits.softTokenLimit)
+        : 0
+      const cacheValue = typeof cachePct === 'number' && Number.isFinite(cachePct) ? Math.max(0, cachePct) : 0
+      const bar = (key, label, used, limit, displayUsed, displayLimit) => {
+        if (!(limit > 0)) {
+          return h('div', {
+            className: 'agy-usage-bar-row',
+            key,
+            'data-usage-metric': key,
+            'data-unlimited': 'true',
+          }, h('span', { className: 'agy-usage-bar-label', key: 'label' }, `${label} · ${lookup('policyUnlimited')}`))
+        }
+        const ratio = used / limit
+        const pct = Math.max(0, Math.round(ratio * 100))
+        const clamped = Math.max(0, Math.min(100, pct))
+        return h('div', { className: 'agy-usage-bar-row', key, 'data-usage-metric': key }, [
+          h('div', { className: 'agy-usage-bar-head', key: 'head' }, [
+            h('span', { className: 'agy-usage-bar-label', key: 'label' }, `${label} ${displayUsed}/${displayLimit}`),
+            h('span', { className: 'agy-usage-bar-pct', key: 'pct' }, `${pct}%`),
+          ]),
+          h('div', {
+            key: 'bar',
+            className: 'agy-usage-bar',
+            role: 'progressbar',
+            'aria-label': label,
+            'aria-valuemin': 0,
+            'aria-valuemax': 100,
+            'aria-valuenow': clamped,
+            'data-tone': usageBarTone(ratio),
+          }, h('span', { className: 'agy-usage-bar-fill', key: 'fill', style: { width: `${clamped}%` } })),
+        ])
+      }
+      const cacheClamped = Math.max(0, Math.min(100, Math.round(cacheValue)))
+      const cacheBar = h('div', { className: 'agy-usage-bar-row', key: 'cache', 'data-usage-metric': 'cache' }, [
+        h('div', { className: 'agy-usage-bar-head', key: 'head' }, [
+          h('span', { className: 'agy-usage-bar-label', key: 'label' }, lookup('statsCached')),
+          h('span', { className: 'agy-usage-bar-pct', key: 'pct' }, `${Math.round(cacheValue)}%`),
+        ]),
+        h('div', {
+          key: 'bar',
+          className: 'agy-usage-bar',
+          role: 'progressbar',
+          'aria-label': lookup('statsCached'),
+          'aria-valuemin': 0,
+          'aria-valuemax': 100,
+          'aria-valuenow': cacheClamped,
+          'data-tone': 'info',
+        }, h('span', { className: 'agy-usage-bar-fill', key: 'fill', style: { width: `${cacheClamped}%` } })),
+      ])
+      return h('div', {
+        className: className === undefined ? 'agy-usage-bars' : `agy-usage-bars ${className}`,
+        ...(context === undefined ? {} : { 'data-usage-context': context }),
+      }, [
+        bar('calls', lookup('statsCallsLabel'), callValue, callLimit, formatCount(callValue), formatCount(callLimit)),
+        bar(
+          'tokens',
+          typeof tokenLabel === 'string' && tokenLabel.length > 0 ? tokenLabel : lookup('orchTokens'),
+          tokenValue,
+          tokenLimit,
+          formatCount(tokenValue),
+          formatCount(tokenLimit),
+        ),
+        cacheBar,
+      ])
+    }
+
     function UsageGrid({ stats, limits, t }) {
       if (stats === undefined || stats === null) {
         return h('span', { className: 'agy-hint' }, t('statsEmpty'))
@@ -2009,6 +2348,17 @@ window.__ModuleLoader__.load({
             metric('thinking', t('statsThinking'), formatCount(bucket.thinking ?? 0), over.tokens),
             metric('cache', t('statsCached'), `${typeof bucket.cacheHitPct === 'number' ? bucket.cacheHitPct : 0}%`, false),
           ),
+          h(UsageBars, {
+            key: 'bars',
+            calls: typeof bucket.calls === 'number' ? bucket.calls : 0,
+            tokens: (typeof bucket.input === 'number' ? bucket.input : 0)
+              + (typeof bucket.output === 'number' ? bucket.output : 0)
+              + (typeof bucket.thinking === 'number' ? bucket.thinking : 0),
+            cachePct: typeof bucket.cacheHitPct === 'number' ? bucket.cacheHitPct : 0,
+            limits,
+            t,
+            context: id,
+          }),
         )
       })
       return h('div', { className: 'agy-usage' },
@@ -2211,9 +2561,18 @@ window.__ModuleLoader__.load({
      */
     function DoctorReport({ report, t }) {
       const lookup = typeof t === 'function' ? t : (key => key)
-      const [copied, setCopied] = useState(false)
-      // A fresh report (another click) must not keep the old "copied" label.
-      useEffect(() => { setCopied(false) }, [report])
+      const { copied, markCopied, reset: resetCopied } = useCopyFeedback()
+      const { copied: copiedCommandFeedback, markCopied: markCommandCopied, reset: resetCommandCopied } = useCopyFeedback()
+      const [issuesOnly, setIssuesOnly] = useState(false)
+      const [copiedCommand, setCopiedCommand] = useState(undefined)
+      // A fresh report (another click) must not keep the old "copied" label or
+      // the previous report's issues-only filter.
+      useEffect(() => {
+        resetCopied()
+        resetCommandCopied()
+        setCopiedCommand(undefined)
+        setIssuesOnly(false)
+      }, [report])
       const groups = doctorSections(report, lookup)
       if (groups.length === 0) {
         return h('pre', { className: 'agy-tool-pre' }, doctorLines(report, lookup).join('\n'))
@@ -2224,6 +2583,12 @@ window.__ModuleLoader__.load({
           if (counts[item.status] !== undefined) counts[item.status] += 1
         }
       }
+      const issueCount = counts.warn + counts.fail
+      const visibleGroups = issuesOnly === true
+        ? groups
+            .map(group => ({ ...group, items: group.items.filter(item => item.status !== 'ok') }))
+            .filter(group => group.items.length > 0)
+        : groups
       const copy = () => {
         const clipboard = typeof navigator !== 'undefined' ? navigator?.clipboard : undefined
         if (clipboard === undefined || typeof clipboard.writeText !== 'function') return
@@ -2233,25 +2598,66 @@ window.__ModuleLoader__.load({
         } catch {
           return
         }
-        void Promise.resolve(clipboard.writeText(payload)).then(() => setCopied(true), () => {})
+        void Promise.resolve(clipboard.writeText(payload)).then(() => markCopied(), () => {})
       }
-      return h('div', { className: 'agy-doctor' },
-        h('div', { className: 'agy-doctor-toolbar' },
-          h('span', { className: 'agy-doctor-summary' }, `✓ ${counts.ok} · ⚠ ${counts.warn} · ✗ ${counts.fail}`),
-          h('button', { type: 'button', className: 'agy-btn agy-btn-sm agy-btn-ghost', onClick: copy },
-            copied === true ? lookup('doctorCopied') : lookup('doctorCopyRaw')),
-        ),
-        ...groups.map(group => h('div', { key: group.id, className: 'agy-doctor-group', 'data-group': group.id },
-          h('span', { className: 'agy-doctor-group-title' }, group.title),
-          ...group.items.map(item => h('div', { key: item.id, className: 'agy-doctor-item', 'data-status': item.status },
-            h('span', { className: 'agy-doctor-glyph' }, item.status === 'ok' ? '✓' : (item.status === 'warn' ? '⚠' : '✗')),
-            h('div', { className: 'agy-doctor-item-body' },
-              h('span', { className: 'agy-doctor-item-label' }, `${item.label}: ${item.detail}`),
-              item.advice === undefined ? null : h('span', { className: 'agy-doctor-advice' }, item.advice),
-            ),
-          )),
-        )),
-      )
+      const copyCommand = (command) => {
+        const clipboard = typeof navigator !== 'undefined' ? navigator?.clipboard : undefined
+        if (clipboard === undefined || typeof clipboard.writeText !== 'function' || typeof command !== 'string' || command.length === 0) return
+        void Promise.resolve(clipboard.writeText(command)).then(() => {
+          setCopiedCommand(command)
+          markCommandCopied()
+        }, () => {})
+      }
+      return h('div', { className: 'agy-doctor' }, [
+        h('div', { className: 'agy-doctor-toolbar', key: 'toolbar' }, [
+          h('span', { className: 'agy-doctor-summary', key: 'summary' }, `✓ ${counts.ok} · ⚠ ${counts.warn} · ✗ ${counts.fail}`),
+          h('button', {
+            type: 'button',
+            key: 'filter',
+            className: issuesOnly === true ? 'agy-doctor-filter agy-doctor-filter-on' : 'agy-doctor-filter',
+            'aria-pressed': issuesOnly === true ? 'true' : 'false',
+            onClick: () => setIssuesOnly(value => value !== true),
+          }, `${lookup('doctorIssuesOnly')} ${issueCount}`),
+          h('button', {
+            type: 'button',
+            key: 'copy',
+            className: 'agy-btn agy-btn-sm agy-btn-ghost',
+            onClick: copy,
+          }, copied === true ? lookup('doctorCopied') : lookup('doctorCopyRaw')),
+        ]),
+        issuesOnly === true && visibleGroups.length === 0
+          ? h('div', { className: 'agy-doctor-empty agy-hint', key: 'empty', role: 'status' }, lookup('doctorNoIssues'))
+          : null,
+        ...visibleGroups.map(group => h('div', { key: group.id, className: 'agy-doctor-group', 'data-group': group.id }, [
+          h('span', { className: 'agy-doctor-group-title', key: 'title' }, group.title),
+          ...group.items.map((item) => {
+            const command = item.advice === undefined ? undefined : doctorAdviceCommand(item.advice)
+            return h('div', { key: item.id, className: 'agy-doctor-item', 'data-status': item.status }, [
+              h('span', { className: 'agy-doctor-glyph', key: 'glyph' }, item.status === 'ok' ? '✓' : (item.status === 'warn' ? '⚠' : '✗')),
+              h('div', { className: 'agy-doctor-item-body', key: 'body' }, [
+                h('span', { className: 'agy-doctor-item-label', key: 'label' }, `${item.label}: ${item.detail}`),
+                item.advice === undefined
+                  ? null
+                  : h('div', { className: 'agy-doctor-advice-row', key: 'advice' }, [
+                      h('span', { className: 'agy-doctor-advice', key: 'text' }, item.advice),
+                      command === undefined
+                        ? null
+                        : h('button', {
+                            type: 'button',
+                            className: 'agy-orch-copy agy-doctor-copy-cmd',
+                            key: 'cmd',
+                            title: `${lookup('doctorCopyCommand')}: ${command}`,
+                            'data-command': command,
+                            onClick: () => copyCommand(command),
+                          }, copiedCommandFeedback === true && copiedCommand === command
+                            ? lookup('doctorCopied')
+                            : lookup('doctorCopyCommand')),
+                    ]),
+              ]),
+            ])
+          }),
+        ])),
+      ])
     }
 
     /** Computed style lookup that tolerates the test shim and absent `window`. */
@@ -2346,6 +2752,8 @@ window.__ModuleLoader__.load({
       const [fieldState, setFieldState] = useState({})
       const [foldState, setFoldState] = useState(readFoldState)
       const [navActive, setNavActive] = useState('overview')
+      const [filterQuery, setFilterQuery] = useState('')
+      const filterInputRef = useRef(undefined)
       const seqRef = useRef(undefined)
       if (seqRef.current === undefined) seqRef.current = {}
       const fadeRef = useRef(undefined)
@@ -2361,6 +2769,23 @@ window.__ModuleLoader__.load({
           try { scrollCancelRef.current?.() } catch {}
           scrollCancelRef.current = undefined
         }
+      }, [])
+
+      // UI-27: '/' jumps to the settings filter unless the user is already
+      // typing in a control; Escape in the filter clears it (handled on the
+      // input itself). No extra requests are involved.
+      useEffect(() => {
+        if (typeof document === 'undefined' || document === null || typeof document.addEventListener !== 'function') return undefined
+        const onKey = (event) => {
+          if (event?.key !== '/' || event.metaKey === true || event.ctrlKey === true || event.altKey === true) return
+          const target = event.target
+          const tag = typeof target?.tagName === 'string' ? target.tagName.toLowerCase() : ''
+          if (tag === 'input' || tag === 'textarea' || tag === 'select' || target?.isContentEditable === true) return
+          event.preventDefault?.()
+          try { filterInputRef.current?.focus?.() } catch {}
+        }
+        document.addEventListener('keydown', onKey)
+        return () => document.removeEventListener?.('keydown', onKey)
       }, [])
 
       // Scroll-spy for the sticky settings rail. IntersectionObserver works
@@ -2468,13 +2893,15 @@ window.__ModuleLoader__.load({
        * body. Two frames wait for the host's scroll container to lay out the
        * new content before measuring the real target and sticky rail.
        */
-      const scrollToSection = (id) => {
+      const scrollToSection = (id, targetSelector) => {
         try { scrollCancelRef.current?.() } catch {}
         scrollCancelRef.current = undefined
         const run = () => {
           try {
             if (typeof document === 'undefined' || document === null || typeof document.querySelector !== 'function') return
-            const target = document.querySelector(`.agy-group[data-group="${id}"]`)
+            const target = typeof targetSelector === 'string' && targetSelector.length > 0
+              ? document.querySelector(targetSelector)
+              : document.querySelector(`.agy-group[data-group="${id}"]`)
             const nav = document.querySelector('.agy-settings-nav')
             const view = typeof window !== 'undefined' ? window : undefined
             const reduce = typeof view?.matchMedia === 'function'
@@ -2504,10 +2931,10 @@ window.__ModuleLoader__.load({
         scrollCancelRef.current = () => cancelLater(handle)
       }
 
-      const navigateTo = (id) => {
+      const navigateTo = (id, targetSelector) => {
         setNavActive(id)
         setGroupOpen(id, true)
-        scrollToSection(id)
+        scrollToSection(id, targetSelector)
       }
 
       const toggleGroup = (id) => {
@@ -2589,12 +3016,15 @@ window.__ModuleLoader__.load({
         : `${remote.active === true ? t.t('overviewActiveOn') : t.t('overviewActiveOff')}${typeof remote.activeSource === 'string' && remote.activeSource.length > 0 ? ` · ${activeSourceLabel(remote.activeSource, t.t)}` : ''}`
 
       let doctorSummary = t.t('overviewDoctorNone')
+      let doctorTone = 'muted'
       if (doctor !== undefined) {
         const groups = doctorSections(doctor, t.t)
         if (groups.length === 0) {
-          doctorSummary = typeof doctor.error === 'string' && doctor.error.length > 0
+          const failed = typeof doctor.error === 'string' && doctor.error.length > 0
+          doctorSummary = failed
             ? `${t.t('doctorFailed')}: ${doctor.error}`
             : t.t('doctorTitle')
+          doctorTone = failed ? 'danger' : 'muted'
         } else {
           const counts = { ok: 0, warn: 0, fail: 0 }
           for (const group of groups) {
@@ -2603,6 +3033,7 @@ window.__ModuleLoader__.load({
             }
           }
           doctorSummary = fillTemplate(t.t('overviewDoctorSummary'), counts)
+          doctorTone = counts.fail > 0 ? 'danger' : (counts.warn > 0 ? 'warning' : 'success')
         }
       }
 
@@ -2614,6 +3045,35 @@ window.__ModuleLoader__.load({
             tokens: formatCount((today.input ?? 0) + (today.output ?? 0) + (today.thinking ?? 0)),
             hit: typeof today.cacheHitPct === 'number' ? today.cacheHitPct : 0,
           })
+      const todayOver = today === undefined
+        ? { calls: false, tokens: false }
+        : usageOver(today, { softCallLimit: value.softCallLimit, softTokenLimit: value.softTokenLimit })
+      const usageTone = todayOver.calls || todayOver.tokens ? 'warning' : 'muted'
+      const activationTone = remote === undefined ? 'muted' : (remote.active === true ? 'ok' : 'muted')
+
+      // UI-27 settings filter: match group titles/hints plus every field label
+      // and hint rendered in that group, all from the existing dictionaries.
+      const filterText = (typeof filterQuery === 'string' ? filterQuery : '').trim().toLowerCase()
+      const filterActive = filterText.length > 0
+      const matchesText = (text) => filterActive && String(text ?? '').toLowerCase().includes(filterText)
+      const groupSearchKeys = {
+        overview: ['groupOverview', 'groupOverviewHint', 'overviewActivation', 'overviewDoctor', 'overviewUsage', 'overviewActiveOn', 'overviewActiveOff', 'overviewUnknown', 'overviewDoctorNone', 'overviewDoctorSummary', 'overviewUsageSummary', 'statsEmpty'],
+        models: ['groupModels', 'groupModelsHint', 'matrixTier', 'model', 'effort', 'tierPlan', 'tierConsult', 'tierReview', 'tierPlanHint', 'tierConsultHint', 'tierReviewHint', 'modelPlaceholder', 'effortDefault', 'modelHint', 'modelPickerHint', 'listModels', 'presetTitle', 'presetHint', 'presetFrugal', 'presetBalanced', 'presetStrict', 'presetTaglineFrugal', 'presetTaglineBalanced', 'presetTaglineStrict', 'settingsSceneApply', 'settingsSceneActive', 'catalogAt', 'modelsEmpty'],
+        behavior: ['groupBehavior', 'groupBehaviorHint', 'activationTitle', 'activationHint', 'activationGlobal', 'activationPresets', 'delegationTitle', 'delegationDesc', 'allowSubagents', 'maxChildren', 'maxDepth', 'behaviorTitle', 'skipStartup', 'skipStartupHint', 'interruptOnMsg', 'interruptOnMsgHint', 'behaviorGlobalHint'],
+        review: ['groupReview', 'groupReviewHint', 'preflightTitle', 'preflightHint', 'preflightCommand', 'preflightPlaceholder', 'preflightTimeout', 'preflightNote', 'strategyTitle', 'policyTrustTitle', 'policyCliTitle', 'policyAdaptiveTitle', 'policyCostTitle', 'policyRepoPreflightBadge', 'policyRepoPreflightWarn', 'policyUnlimited', 'policyLinkedHint', 'repoConfigAllow', 'repoPreflightAllow', 'cliDisableSlash', 'cliPassRoots', 'cliAllowedRoots', 'adaptiveReview', 'adaptiveTinyCode', 'adaptiveMaxLines', 'adaptiveDocsMaxLines', 'softCallLimit', 'softTokenLimit'],
+        diagnostics: ['groupDiagnostics', 'groupDiagnosticsHint', 'doctorTitle', 'doctorHint', 'doctorRun', 'doctorRunning', 'statsTitle', 'statsHint', 'statsRefresh', 'statsRefreshing', 'statsToday', 'statsWeek', 'statsCached', 'statsInput', 'statsOutput', 'statsThinking'],
+      }
+      const groupMatches = {}
+      for (const section of SETTINGS_SECTIONS) {
+        const keys = groupSearchKeys[section.id] ?? [section.labelKey]
+        const haystack = [section.labelKey, ...keys].map(key => t.t(key)).join(' ').toLowerCase()
+        groupMatches[section.id] = !filterActive || haystack.includes(filterText)
+      }
+      const matchedGroupCount = SETTINGS_SECTIONS.filter(section => groupMatches[section.id]).length
+      const groupExpanded = (id) => (filterActive ? groupMatches[id] === true : groupOpen(id))
+      const groupHidden = (id) => filterActive && groupMatches[id] !== true
+      const groupHighlighted = (id) => filterActive && groupMatches[id] === true
+      const clearFilter = () => setFilterQuery('')
 
       const readonlyReason = snapshot?.writable !== true
         ? (typeof snapshot?.reason === 'string' && snapshot.reason.length > 0
@@ -2622,7 +3082,15 @@ window.__ModuleLoader__.load({
         : undefined
 
       const summaryIcons = { activation: 'activity', doctor: 'shield', usage: 'gauge' }
-      const summaryItem = (key, label, text) => h('div', { className: 'agy-summary-item', key, 'data-summary': key },
+      const summaryItem = (key, label, text, tone, onClick) => h('button', {
+        type: 'button',
+        className: matchesText(`${label} ${text}`) ? 'agy-summary-item agy-filter-hit' : 'agy-summary-item',
+        key,
+        'data-summary': key,
+        'data-tone': tone ?? 'muted',
+        title: text,
+        onClick,
+      },
         h('span', { className: 'agy-summary-label' },
           h(AgyIcon, { name: summaryIcons[key] ?? 'spark', size: 14 }),
           label,
@@ -2663,10 +3131,19 @@ window.__ModuleLoader__.load({
           allOpen: allGroupsOpen,
           onToggleAll: toggleAllGroups,
           status: navStatus,
+          filterQuery,
+          onFilterChange: setFilterQuery,
+          onFilterClear: clearFilter,
+          filterInputRef,
+          matchCount: matchedGroupCount,
+          disabled: snapshot?.writable !== true,
         }),
         snapshot?.writable !== true
           ? h('div', { className: 'agy-readonly-banner', role: 'status' },
               `⚠ ${t.t('readonly')}${readonlyReason === undefined ? '' : ` ${readonlyReason}`}`)
+          : null,
+        filterActive && matchedGroupCount === 0
+          ? h('div', { className: 'agy-filter-empty agy-hint', role: 'status', key: 'filter-empty' }, t.t('settingsFilterEmpty'))
           : null,
 
         // 1 — overview: activation source, check summary, today's usage.
@@ -2674,14 +3151,16 @@ window.__ModuleLoader__.load({
           id: 'overview',
           title: t.t('groupOverview'),
           hint: t.t('groupOverviewHint'),
-          open: fold.overview ?? SETTINGS_GROUP_OPEN.overview,
+          open: groupExpanded('overview'),
           onToggle: toggleGroup,
+          hidden: groupHidden('overview'),
+          highlighted: groupHighlighted('overview'),
           t: t.t,
           children: [
           h('div', { className: 'agy-group-summary' },
-            summaryItem('activation', t.t('overviewActivation'), overviewActivation),
-            summaryItem('doctor', t.t('overviewDoctor'), doctorSummary),
-            summaryItem('usage', t.t('overviewUsage'), overviewUsage),
+            summaryItem('activation', t.t('overviewActivation'), overviewActivation, activationTone, () => navigateTo('behavior')),
+            summaryItem('doctor', t.t('overviewDoctor'), doctorSummary, doctorTone, () => navigateTo('diagnostics')),
+            summaryItem('usage', t.t('overviewUsage'), overviewUsage, usageTone, () => navigateTo('diagnostics', '#agy-stats-card')),
           ),
           h('div', { className: 'agy-overview-actions' },
             h('button', {
@@ -2708,8 +3187,10 @@ window.__ModuleLoader__.load({
           id: 'models',
           title: t.t('groupModels'),
           hint: catalog.length === 0 ? t.t('modelsEmpty') : t.t('groupModelsHint'),
-          open: fold.models ?? SETTINGS_GROUP_OPEN.models,
+          open: groupExpanded('models'),
           onToggle: toggleGroup,
+          hidden: groupHidden('models'),
+          highlighted: groupHighlighted('models'),
           status: groupStatus([...tierFields, 'scene', 'models']),
           actions: h('button', {
             type: 'button',
@@ -2719,7 +3200,7 @@ window.__ModuleLoader__.load({
           }, t.t('listModels')),
           t: t.t,
           children: [
-          h('div', { className: 'agy-matrix' },
+          h('div', { className: matchesText([t.t('matrixTier'), t.t('model'), t.t('effort'), ...TIERS.map(tier => `${t.t(tier.labelKey)} ${t.t(tier.hintKey)}`)].join(' ')) ? 'agy-matrix agy-filter-hit' : 'agy-matrix' },
             h('div', { className: 'agy-matrix-head', 'aria-hidden': 'true' },
               h('span', null, t.t('matrixTier')),
               h('span', null, t.t('model')),
@@ -2755,7 +3236,7 @@ window.__ModuleLoader__.load({
                 const routes = presetRouteRows(preset, t.t)
                 return h('article', {
                   key: preset.id,
-                  className: 'agy-preset-card',
+                  className: matchesText(`${presetLabel(preset.id, t.t)} ${t.t(presetTaglineKey(preset.id))} ${t.t('presetTitle')}`) ? 'agy-preset-card agy-filter-hit' : 'agy-preset-card',
                   'data-preset': preset.id,
                   'data-active': active ? 'true' : 'false',
                   'data-disabled': writable ? 'false' : 'true',
@@ -2808,14 +3289,16 @@ window.__ModuleLoader__.load({
           id: 'behavior',
           title: t.t('groupBehavior'),
           hint: t.t('groupBehaviorHint'),
-          open: fold.behavior ?? SETTINGS_GROUP_OPEN.behavior,
+          open: groupExpanded('behavior'),
           onToggle: toggleGroup,
+          hidden: groupHidden('behavior'),
+          highlighted: groupHighlighted('behavior'),
           status: groupStatus(['enabledByDefault', 'defaultPresets', 'defaultAllowSubagents', 'defaultMaxChildren', 'defaultMaxDepth', 'skipStartupQuestions', 'interruptOnUserMessage']),
           t: t.t,
           children: [
-          h(ActivationFields, { t: t.t, value, writable, save, statuses }),
-          h(DelegationFields, { t: t.t, value, writable, save, statuses }),
-          h(BehaviorFields, { t: t.t, value, writable, save, statuses }),
+          h(ActivationFields, { t: t.t, value, writable, save, statuses, matches: matchesText }),
+          h(DelegationFields, { t: t.t, value, writable, save, statuses, matches: matchesText }),
+          h(BehaviorFields, { t: t.t, value, writable, save, statuses, matches: matchesText }),
           ],
         }),
 
@@ -2824,13 +3307,15 @@ window.__ModuleLoader__.load({
           id: 'review',
           title: t.t('groupReview'),
           hint: t.t('groupReviewHint'),
-          open: fold.review ?? SETTINGS_GROUP_OPEN.review,
+          open: groupExpanded('review'),
           onToggle: toggleGroup,
+          hidden: groupHidden('review'),
+          highlighted: groupHighlighted('review'),
           status: groupStatus(reviewFields),
           t: t.t,
           children: [
-          h(PreflightFields, { t: t.t, value, writable, save, statuses }),
-          h(PolicyFields, { t: t.t, value, writable, save, statuses }),
+          h(PreflightFields, { t: t.t, value, writable, save, statuses, matches: matchesText }),
+          h(PolicyFields, { t: t.t, value, writable, save, statuses, matches: matchesText }),
           ],
         }),
 
@@ -2839,12 +3324,14 @@ window.__ModuleLoader__.load({
           id: 'diagnostics',
           title: t.t('groupDiagnostics'),
           hint: t.t('groupDiagnosticsHint'),
-          open: fold.diagnostics ?? SETTINGS_GROUP_OPEN.diagnostics,
+          open: groupExpanded('diagnostics'),
           onToggle: toggleGroup,
+          hidden: groupHidden('diagnostics'),
+          highlighted: groupHighlighted('diagnostics'),
           status: groupStatus(['doctor', 'stats']),
           t: t.t,
           children: [
-          h('div', { className: 'agy-tier' },
+          h('div', { className: matchesText(`${t.t('doctorTitle')} ${t.t('doctorHint')}`) ? 'agy-tier agy-filter-hit' : 'agy-tier' },
             h('div', { className: 'agy-row' },
               h('span', { className: 'agy-row-label' }, t.t('doctorTitle')),
               h('span', { className: 'agy-hint' }, t.t('doctorHint')),
@@ -2860,7 +3347,10 @@ window.__ModuleLoader__.load({
             ),
             doctor === undefined ? null : h(DoctorReport, { report: doctor, t: t.t }),
           ),
-          h('div', { className: 'agy-tier' },
+          h('div', {
+            id: 'agy-stats-card',
+            className: matchesText(`${t.t('statsTitle')} ${t.t('statsHint')}`) ? 'agy-tier agy-filter-hit' : 'agy-tier',
+          },
             h('div', { className: 'agy-row' },
               h('span', { className: 'agy-row-label' }, t.t('statsTitle')),
               h('span', { className: 'agy-hint' }, t.t('statsHint')),
@@ -3912,6 +4402,98 @@ window.__ModuleLoader__.load({
 @media (forced-colors:active){
 .agy-settings-nav-item[aria-current="step"],.agy-preset-chip[data-active="true"],.agy-orch-sev-filter[aria-pressed="true"],.agy-orch-process-chip[aria-pressed="true"]{outline:2px solid Highlight;outline-offset:-1px}
 }
+/* ===== v1.2.5: review fix loop, resolved card, tool actions and copy feedback ===== */
+.agy-orch-finding-fix{display:flex;flex-direction:column;gap:2px;margin-top:var(--agy-space-1);padding-top:var(--agy-space-1);border-top:1px dashed var(--agy-border-2);color:var(--agy-text-2);font-size:var(--agy-fs-xs);line-height:16px;overflow-wrap:anywhere}
+.agy-orch-finding-fix-label{font-weight:700;color:var(--agy-success-fg)}
+.agy-orch-finding-fix-clamped{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.agy-orch-finding-resolved{border-color:var(--agy-success-border);background:color-mix(in srgb,var(--agy-success-bg) 55%,var(--agy-bg-1))}
+.agy-orch-resolved{display:flex;flex-direction:column;gap:var(--agy-space-2);padding:var(--agy-space-2);border:1px solid var(--agy-success-border);border-radius:var(--agy-radius-md);background:color-mix(in srgb,var(--agy-success-bg) 42%,var(--agy-bg-1))}
+.agy-orch-resolved-summary{display:flex;align-items:center;gap:var(--agy-space-2);cursor:pointer;font-size:var(--agy-fs-sm);font-weight:700;color:var(--agy-success-fg);list-style:none}
+.agy-orch-resolved-summary::-webkit-details-marker{display:none}
+.agy-orch-resolved-chev{display:inline-flex;transition:transform var(--agy-dur-fast) var(--agy-ease)}
+.agy-orch-resolved[open] .agy-orch-resolved-chev{transform:rotate(90deg)}
+.agy-orch-resolved-summary:focus-visible{outline:var(--agy-focus-ring);outline-offset:2px;border-radius:var(--agy-radius-xs)}
+.agy-orch-resolved-check{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:50%;background:var(--agy-success-bg);color:var(--agy-success-fg);border:1px solid var(--agy-success-border)}
+.agy-orch-resolved-body{display:flex;flex-direction:column;gap:var(--agy-space-2)}
+.agy-orch-resolved-mark{display:inline-flex;align-items:center;justify-content:center;flex:none;width:18px;height:18px;border-radius:50%;background:var(--agy-success-bg);color:var(--agy-success-fg);border:1px solid var(--agy-success-border)}
+.agy-orch-review-copyfix{height:26px;padding:0 var(--agy-space-2);border:1px solid var(--agy-border-1);border-radius:var(--agy-radius-pill);font-size:var(--agy-fs-2xs);color:var(--agy-brand)}
+.agy-orch-review-copyfix:hover:not(:disabled){border-color:var(--agy-brand-soft-border);background:var(--agy-bg-1);color:var(--agy-brand)}
+.agy-tool-head-actions{display:inline-flex;align-items:center;gap:var(--agy-space-1);margin-left:auto;flex:none}
+.agy-tool-head-actions .agy-tool-abort{margin-left:0}
+.agy-tool-open-panel{display:inline-flex;align-items:center;justify-content:center;gap:var(--agy-space-1);height:28px;padding:0 var(--agy-space-3);border:1px solid var(--agy-border-1);border-radius:var(--agy-radius-btn);background:var(--agy-bg-1);color:var(--agy-brand);font-family:inherit;font-size:var(--agy-fs-sm);font-weight:600;line-height:1.2;cursor:pointer;white-space:nowrap;transition:background-color var(--agy-dur-fast) var(--agy-ease),border-color var(--agy-dur-fast) var(--agy-ease),color var(--agy-dur-fast) var(--agy-ease)}
+.agy-tool-open-panel:hover:not(:disabled){background:var(--agy-brand-soft-2);border-color:var(--agy-brand-soft-border);color:var(--agy-brand)}
+.agy-tool-open-panel:focus-visible{outline:var(--agy-focus-ring);outline-offset:2px}
+.agy-tool-open-panel:disabled{opacity:.55;cursor:not-allowed}
+.agy-tool-actions{display:flex;justify-content:flex-end}
+.agy-tool-copy{height:24px;padding:0 var(--agy-space-2);font-size:var(--agy-fs-2xs);color:var(--agy-text-2)}
+.agy-tool-copy:hover:not(:disabled){color:var(--agy-brand)}
+/* ===== v1.2.5: shared combobox, policy cards, settings filter, doctor filter and usage bars ===== */
+.agy-model-input-row{display:flex;align-items:center;gap:var(--agy-space-1);position:relative;min-width:0}
+.agy-model-input-row .agy-input{flex:1 1 auto;min-width:0;padding-inline-end:28px}
+.agy-model-clear{position:absolute;inset-inline-end:4px;top:50%;transform:translateY(-50%);display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;padding:0;border:1px solid transparent;border-radius:var(--agy-radius-pill);background:transparent;color:var(--agy-text-3);cursor:pointer;transition:background-color var(--agy-dur-fast) var(--agy-ease),color var(--agy-dur-fast) var(--agy-ease)}
+.agy-model-clear:hover{background:var(--agy-bg-3);color:var(--agy-text-1)}
+.agy-model-clear:focus-visible{outline:var(--agy-focus-ring);outline-offset:1px}
+.agy-effort-lock{display:inline-block;max-width:100%;height:18px;line-height:16px;padding:0 var(--agy-space-2);border:1px solid var(--agy-info-border);border-radius:var(--agy-radius-pill);background:var(--agy-info-bg);color:var(--agy-info-fg);font-size:var(--agy-fs-2xs);font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;vertical-align:middle}
+.agy-tier-effort-field,.agy-quick-effort-field{display:flex;flex-direction:column;gap:var(--agy-space-1);min-width:0}
+.agy-quick-tier[data-focused="true"]{outline:2px solid var(--agy-brand);outline-offset:2px;border-radius:var(--agy-radius-sm);background:var(--agy-brand-soft-bg)}
+.agy-quick-sec-head{display:flex;align-items:center;justify-content:space-between;gap:var(--agy-space-2);flex-wrap:wrap}
+.agy-scope-badge{display:inline-flex;align-items:center;height:18px;padding:0 var(--agy-space-2);border:1px solid var(--agy-info-border);border-radius:var(--agy-radius-pill);background:var(--agy-info-bg);color:var(--agy-info-fg);font-size:var(--agy-fs-2xs);font-weight:600;white-space:nowrap}
+.agy-quick-foot-danger{display:flex;align-items:center;justify-content:flex-start;gap:var(--agy-space-2);flex-wrap:wrap;padding-top:var(--agy-space-1);border-top:1px solid var(--agy-border-2)}
+.agy-quick-reset{height:24px}
+.agy-quick-switch-global{align-self:flex-start;height:24px;padding:0 var(--agy-space-2);font-size:var(--agy-fs-2xs)}
+.agy-orch-confirm{flex-basis:100%;display:flex;align-items:center;gap:var(--agy-space-2);flex-wrap:wrap;padding:var(--agy-space-2);border:1px solid var(--agy-danger-border);border-radius:var(--agy-radius-md);background:var(--agy-danger-bg)}
+.agy-orch-confirm-text{flex:1 1 200px;color:var(--agy-danger-fg);font-size:var(--agy-fs-xs);line-height:16px}
+.agy-policy-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:var(--agy-space-3)}
+.agy-policy-grid>.agy-row-label{grid-column:1/-1}
+.agy-policy-card{display:flex;flex-direction:column;gap:var(--agy-space-2);padding:var(--agy-space-3);border:1px solid var(--agy-border-2);border-radius:var(--agy-radius-md);background:var(--agy-bg-1);min-width:0}
+.agy-policy-card-title{font-size:var(--agy-fs-sm);font-weight:700;color:var(--agy-text-1)}
+.agy-policy-badge{display:inline-flex;align-items:center;padding:1px var(--agy-space-2);border:1px solid var(--agy-warning-border);border-radius:var(--agy-radius-pill);background:var(--agy-warning-bg);color:var(--agy-warning-fg);font-size:var(--agy-fs-2xs);font-weight:700;white-space:nowrap}
+.agy-policy-warn{font-size:var(--agy-fs-xs);line-height:16px;color:var(--agy-warning-fg);overflow-wrap:anywhere}
+.agy-policy-check-block{display:flex;flex-direction:column;gap:2px;min-width:0}
+.agy-settings-filter-wrap{position:relative;display:flex;align-items:center;gap:var(--agy-space-1);min-width:150px;flex:1 1 180px;max-width:280px}
+.agy-settings-filter-icon{position:absolute;left:var(--agy-space-2);display:inline-flex;color:var(--agy-text-3);pointer-events:none}
+.agy-settings-filter{width:100%;height:26px;padding:0 26px 0 24px;border:1px solid var(--agy-border-1);border-radius:var(--agy-radius-pill);background:var(--agy-bg-1);color:var(--agy-text-1);font-family:inherit;font-size:var(--agy-fs-xs)}
+.agy-settings-filter::-webkit-search-cancel-button{-webkit-appearance:none;display:none}
+.agy-settings-filter::-webkit-search-decoration{display:none}
+.agy-settings-filter:focus-visible{outline:none;border-color:var(--agy-brand-bright);box-shadow:0 0 0 3px var(--agy-focus-halo)}
+.agy-settings-filter-clear{position:absolute;right:var(--agy-space-1);display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;padding:0;border:none;border-radius:50%;background:transparent;color:var(--agy-text-3);cursor:pointer}
+.agy-settings-filter-clear:hover{background:var(--agy-bg-3);color:var(--agy-text-1)}
+.agy-settings-filter-clear:focus-visible{outline:var(--agy-focus-ring);outline-offset:1px}
+.agy-settings-filter-count{font-size:var(--agy-fs-2xs);color:var(--agy-text-3);white-space:nowrap}
+.agy-filter-empty{padding:var(--agy-space-3);border:1px dashed var(--agy-border-2);border-radius:var(--agy-radius-md);text-align:center}
+.agy-group[hidden]{display:none}
+.agy-group.agy-filter-hit{border-color:var(--agy-brand-soft-border)}
+.agy-field.agy-filter-hit,.agy-check.agy-filter-hit{padding:var(--agy-space-1);border-radius:var(--agy-radius-xs);background:color-mix(in srgb,var(--agy-brand-soft-bg) 60%,var(--agy-bg-1));box-shadow:inset 2px 0 0 var(--agy-brand)}
+.agy-doctor-filter{display:inline-flex;align-items:center;height:25px;padding:0 var(--agy-space-2);border:1px solid var(--agy-border-1);border-radius:var(--agy-radius-pill);background:var(--agy-bg-1);color:var(--agy-text-2);font-family:inherit;font-size:var(--agy-fs-2xs);font-weight:600;white-space:nowrap;cursor:pointer}
+.agy-doctor-filter:hover{border-color:var(--agy-border-strong);color:var(--agy-text-1)}
+.agy-doctor-filter[aria-pressed="true"]{border-color:var(--agy-warning-border);background:var(--agy-warning-bg);color:var(--agy-warning-fg)}
+.agy-doctor-filter:focus-visible{outline:var(--agy-focus-ring);outline-offset:1px}
+.agy-doctor-advice-row{display:flex;align-items:flex-start;gap:var(--agy-space-2);flex-wrap:wrap}
+.agy-doctor-copy-cmd{height:22px;padding:0 var(--agy-space-2);border:1px solid var(--agy-border-1);border-radius:var(--agy-radius-pill);font-size:var(--agy-fs-2xs);color:var(--agy-text-2)}
+.agy-doctor-copy-cmd:hover:not(:disabled){border-color:var(--agy-brand-soft-border);color:var(--agy-brand)}
+.agy-usage-bars{display:flex;flex-direction:column;gap:var(--agy-space-2);margin-top:var(--agy-space-2)}
+.agy-usage-bar-row{display:flex;flex-direction:column;gap:2px;min-width:0}
+.agy-usage-bar-head{display:flex;align-items:center;justify-content:space-between;gap:var(--agy-space-2);font-size:var(--agy-fs-2xs);color:var(--agy-text-3)}
+.agy-usage-bar-label{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.agy-usage-bar-pct{font-family:var(--agy-mono);font-variant-numeric:tabular-nums;white-space:nowrap}
+.agy-usage-bar{height:6px;border-radius:var(--agy-radius-pill);background:var(--agy-bg-3);overflow:hidden}
+.agy-usage-bar-fill{display:block;height:100%;border-radius:inherit;background:var(--agy-brand-bright)}
+.agy-usage-bar[data-tone="warn"] .agy-usage-bar-fill,.agy-usage-bar[data-tone="over"] .agy-usage-bar-fill{background:var(--agy-warning-fg)}
+.agy-usage-bar[data-tone="info"] .agy-usage-bar-fill{background:var(--agy-brand)}
+/* ===== v1.2.5: clickable overview tiles, doctor filter state and process usage bars ===== */
+.agy-summary-item{appearance:none;font:inherit;color:inherit;text-align:left;cursor:pointer;transition:border-color var(--agy-dur-fast) var(--agy-ease),box-shadow var(--agy-dur-fast) var(--agy-ease),background-color var(--agy-dur-fast) var(--agy-ease)}
+.agy-summary-item:hover{border-color:var(--agy-brand-soft-border);box-shadow:0 6px 16px var(--agy-shadow-tint)}
+.agy-summary-item:focus-visible{outline:var(--agy-focus-ring);outline-offset:2px}
+.agy-summary-item[data-tone="ok"]{border-color:var(--agy-success-border)}
+.agy-summary-item[data-tone="ok"] .agy-summary-value{color:var(--agy-success-fg)}
+.agy-summary-item[data-tone="warning"]{border-color:var(--agy-warning-border);background:color-mix(in srgb,var(--agy-warning-bg) 55%,var(--agy-bg-1))}
+.agy-summary-item[data-tone="warning"] .agy-summary-value{color:var(--agy-warning-fg)}
+.agy-summary-item[data-tone="danger"]{border-color:var(--agy-danger-border);background:color-mix(in srgb,var(--agy-danger-bg) 55%,var(--agy-bg-1))}
+.agy-summary-item[data-tone="danger"] .agy-summary-value{color:var(--agy-danger-fg)}
+.agy-summary-item[data-tone="success"]{border-color:var(--agy-success-border)}
+.agy-summary-item[data-tone="success"] .agy-summary-value{color:var(--agy-success-fg)}
+.agy-doctor-filter-on{border-color:var(--agy-warning-border);background:var(--agy-warning-bg);color:var(--agy-warning-fg)}
+.agy-orch-usage-bars{flex:1 1 100%;margin-top:var(--agy-space-1)}
 /* ===== compact density: tighten type, spacing and controls without changing palette tokens ===== */
 .agy-card,.agy-overlay,.agy-pill,.agy-orch-pill,.agy-orch,.agy-orch-status,.agy-tool,.agy-orch-settings,.agy-orch-tab-chip{
 --agy-space-1:3px;
@@ -3955,6 +4537,7 @@ window.__ModuleLoader__.load({
 .agy-textarea{min-height:52px;padding:var(--agy-space-1) var(--agy-space-2)}
 .agy-btn,.agy-btn-md{height:28px;padding:0 var(--agy-space-3)}
 .agy-btn-sm,.agy-orch-control,.agy-tool-abort,.agy-orch-copy{height:25px;padding:0 var(--agy-space-2)}
+.agy-tool-open-panel{height:25px;padding:0 var(--agy-space-2)}
 .agy-pill,.agy-orch-pill{height:26px;padding:0 var(--agy-space-2)}
 .agy-close{width:28px;height:28px;top:var(--agy-space-2);inset-inline-end:var(--agy-space-3)}
 .agy-title,.agy-quick-title{font-size:var(--agy-fs-lg)}
@@ -4070,6 +4653,137 @@ window.__ModuleLoader__.load({
       const head = Math.ceil(keep / 2)
       const tail = keep - head
       return `${value.slice(0, head)}…${value.slice(value.length - tail)}`
+    }
+
+    /** How long a copied button reports success before it resets itself. */
+    const COPY_FEEDBACK_MS = 1800
+
+    /**
+     * Shared clipboard feedback (UI-24): mark copied, then reset after 1800ms.
+     * Every copy control uses this hook so none of them sticks on "copied"
+     * forever, and callers reset it immediately when their source changes.
+     */
+    function useCopyFeedback(duration = COPY_FEEDBACK_MS) {
+      const [copied, setCopied] = useState(false)
+      const timerRef = useRef(undefined)
+      const cancel = () => {
+        if (timerRef.current !== undefined) {
+          cancelLater(timerRef.current)
+          timerRef.current = undefined
+        }
+      }
+      useEffect(() => () => cancel(), [])
+      const markCopied = useCallback(() => {
+        setCopied(true)
+        cancel()
+        timerRef.current = later(() => {
+          timerRef.current = undefined
+          setCopied(false)
+        }, duration)
+      }, [duration])
+      const reset = useCallback(() => {
+        cancel()
+        setCopied(false)
+      }, [])
+      return { copied, markCopied, reset }
+    }
+
+    /** The effort suffix baked into a model id, e.g. `-high` (UI-25). */
+    function modelEffortSuffix(model) {
+      if (typeof model !== 'string') return undefined
+      const match = /-(none|low|medium|high|xhigh|max)$/.exec(model.trim())
+      return match === null ? undefined : match[1]
+    }
+
+    /** Structured Markdown fix instructions for the visible findings (UI-24). */
+    function fixPromptMarkdown(findings, dict) {
+      const lookup = key => (typeof dict === 'function' ? dict(key) : key)
+      const list = Array.isArray(findings) ? findings.filter(finding => finding !== null && typeof finding === 'object') : []
+      if (list.length === 0) return ''
+      const lines = [`# ${lookup('orchFixPromptTitle')}`, '']
+      list.forEach((finding, index) => {
+        const severity = typeof finding.severity === 'string' && finding.severity.length > 0 ? finding.severity : 'major'
+        const location = typeof finding.file === 'string' && finding.file.length > 0
+          ? `${finding.file}${typeof finding.line === 'number' ? `:${finding.line}` : ''}`
+          : ''
+        lines.push(`${index + 1}. **[${severityLabel(severity, lookup)}]${location.length > 0 ? ` ${location}` : ''}**`)
+        const problem = typeof finding.problem === 'string' ? finding.problem.trim() : ''
+        if (problem.length > 0) lines.push(`   - ${lookup('orchFixPromptProblem')}: ${problem}`)
+        const fix = typeof finding.fix === 'string' ? finding.fix.trim() : ''
+        if (fix.length > 0) lines.push(`   - ${lookup('orchFixPromptFix')}: ${fix}`)
+        lines.push('')
+      })
+      lines.push(lookup('orchFixPromptOutro'))
+      return lines.join('\n')
+    }
+
+    /**
+     * Extract a copyable terminal command from a doctor advice line (UI-27).
+     * Backtick spans win; otherwise a known CLI binary plus its ASCII arguments
+     * is taken, stopping cleanly at CJK punctuation or prose.
+     */
+    function doctorAdviceCommand(text) {
+      if (typeof text !== 'string' || text.length === 0) return undefined
+      const binary = '(?:agy|npm|pnpm|npx|node|git|brew|python3?|pip3?)'
+      const backtick = /\`([^\`]+)\`/g
+      let match
+      while ((match = backtick.exec(text)) !== null) {
+        const span = match[1].trim()
+        if (new RegExp(`^(?:${binary}|[A-Za-z0-9_./-]+)\\s+--?[A-Za-z0-9-]`).test(span) || new RegExp(`^${binary}(?:\\s|$)`).test(span)) return span
+      }
+      const command = new RegExp(`\\b${binary}(?:\\s+(?:--?[A-Za-z0-9][\\w-]*|[A-Za-z0-9_./:=@+-]+))*`).exec(text)
+      if (command === null) return undefined
+      return command[0].trim()
+    }
+
+    /** Compact route summary for a scene row in the /agy menu (UI-27). */
+    function compactSceneSummary(preset, dict) {
+      const lookup = key => (typeof dict === 'function' ? dict(key) : key)
+      const badgeKeys = { plan: 'tierPlanBadge', consult: 'tierQuickBadge', review: 'tierReviewBadge' }
+      return TIERS.map(tier => {
+        const route = preset?.tiers?.[tier.id] ?? {}
+        const model = typeof route.model === 'string' && route.model.length > 0 ? route.model : '—'
+        const effort = typeof route.effort === 'string' && route.effort.length > 0 ? route.effort : lookup('effortDefault')
+        return `${lookup(badgeKeys[tier.id])} ${model}·${effort}`
+      }).join(' · ')
+    }
+
+    /** Whether a scene's declared tier routes match the effective tiers (UI-27). */
+    function presetMatchesTiers(preset, tiers) {
+      if (preset === null || typeof preset !== 'object' || tiers === null || typeof tiers !== 'object') return false
+      return TIERS.every(tier => {
+        const route = preset.tiers?.[tier.id]
+        if (route === null || route === undefined || typeof route !== 'object') return true
+        const actual = tiers[tier.id] ?? {}
+        return (route.model === undefined || route.model === actual.model)
+          && (route.effort === undefined || route.effort === actual.effort)
+      })
+    }
+
+    /** Current model first, then models used by scenes, then the rest of the catalog. */
+    function orderTierCatalog(catalog, currentModel, presets) {
+      const ids = Array.isArray(catalog) ? catalog.filter(id => typeof id === 'string' && id.length > 0) : []
+      const out = []
+      const seen = new Set()
+      const push = id => {
+        if (typeof id !== 'string' || id.length === 0 || seen.has(id) || !ids.includes(id)) return
+        seen.add(id)
+        out.push(id)
+      }
+      push(currentModel)
+      for (const preset of Array.isArray(presets) ? presets : []) {
+        for (const tier of TIERS) push(preset?.tiers?.[tier.id]?.model)
+      }
+      for (const id of ids) push(id)
+      return out
+    }
+
+    /** Ratio tone for a soft-limit or cache bar: ok / warn (>=70%) / over (>=100%). */
+    function usageBarTone(ratio) {
+      if (typeof ratio !== 'number' || !Number.isFinite(ratio)) return 'ok'
+      if (ratio >= 1) return 'over'
+      if (ratio >= 0.7) return 'warn'
+      return 'ok'
     }
 
     /** Display label for a finding severity (data attributes stay English). */
@@ -4539,7 +5253,7 @@ window.__ModuleLoader__.load({
           cache.delete(oldest)
         }
       }
-      let dialogState = { open: false, sessionId: undefined, hostId: undefined }
+      let dialogState = { open: false, sessionId: undefined, hostId: undefined, focusTier: undefined }
       /** Host ids currently mounted, so the dialog can be handed to one that is. */
       const mountedHosts = new Set()
       let sidebarReady = false
@@ -4682,14 +5396,19 @@ window.__ModuleLoader__.load({
           }
           return () => { mountedHosts.delete(hostId) }
         },
-        openDialog(sessionId, hostId) {
-          dialogState = { open: true, sessionId, hostId: hostId ?? pickDialogHost(mountedHosts, sessionId) }
+        openDialog(sessionId, hostId, focusTier) {
+          dialogState = {
+            open: true,
+            sessionId,
+            hostId: hostId ?? pickDialogHost(mountedHosts, sessionId),
+            focusTier: typeof focusTier === 'string' && focusTier.length > 0 ? focusTier : undefined,
+          }
           void load(sessionId, true)
           notify()
         },
         closeDialog() {
           if (!dialogState.open) return
-          dialogState = { open: false, sessionId: undefined, hostId: undefined }
+          dialogState = { open: false, sessionId: undefined, hostId: undefined, focusTier: undefined }
           // A doctor result belongs to the visit that produced it; the next
           // quick-config open must not show a stale diagnosis.
           doctorState = { loading: false, report: undefined, error: undefined }
@@ -4767,6 +5486,8 @@ window.__ModuleLoader__.load({
         classifyToolError, toolResultMetrics, toolSeverityCounts,
         findingClipboardText, parseReviewText, repoPolicyLine, presetLabel, SCENE_PRESETS, sceneTierPayload, doctorLines,
         doctorSections, usageOver, FOLD_STORAGE_KEY, SETTINGS_GROUP_OPEN, SAVE_DEBOUNCE_MS, SAVE_NOTE_FADE_MS,
+        modelEffortSuffix, fixPromptMarkdown, doctorAdviceCommand, compactSceneSummary, presetMatchesTiers,
+        orderTierCatalog, usageBarTone, useCopyFeedback, COPY_FEEDBACK_MS,
         hostPresetLabel, hostModeLabel, snapshotHasHistory, activeSourceLabel,
         scrollSettingsSection,
         createConfigStore,
@@ -5002,6 +5723,7 @@ window.__ModuleLoader__.load({
           const [baseline, setBaseline] = useState(undefined)
           const [scope, setScope] = useState(sessionScopeAvailable ? 'session' : 'global')
           const [confirmClose, setConfirmClose] = useState(false)
+          const [confirmReset, setConfirmReset] = useState(false)
           const [saving, setSaving] = useState(false)
           const [err, setErr] = useState(undefined)
           const modalRef = useRef(undefined)
@@ -5027,6 +5749,7 @@ window.__ModuleLoader__.load({
               setDraft(undefined)
               setBaseline(undefined)
               setConfirmClose(false)
+              setConfirmReset(false)
               setErr(undefined)
               return
             }
@@ -5056,6 +5779,7 @@ window.__ModuleLoader__.load({
             setBaseline(next)
             setScope(sessionScopeAvailable ? 'session' : 'global')
             setConfirmClose(false)
+            setConfirmReset(false)
             setErr(undefined)
           }, [isOwner, state?.rootId, state?.isBlank, effectiveKey, activationKey])
 
@@ -5065,19 +5789,26 @@ window.__ModuleLoader__.load({
           useEffect(() => {
             if (!isOwner) return undefined
             const onKey = (event) => {
+              if (event.defaultPrevented === true) return
               if (event.key !== 'Escape') return
+              if (confirmReset) { setConfirmReset(false); return }
               if (confirmClose && dirty) { setConfirmClose(false); return }
               if (dirty) { setConfirmClose(true); return }
               configStore.closeDialog()
             }
             document.addEventListener('keydown', onKey)
             return () => document.removeEventListener('keydown', onKey)
-          }, [isOwner, dirty, confirmClose])
+          }, [isOwner, dirty, confirmClose, confirmReset])
           // A confirmation only makes sense while the draft is still dirty:
           // undoing the edit dismisses it instead of leaving it armed.
           useEffect(() => {
             if (!dirty) setConfirmClose(false)
           }, [dirty])
+          // A reset confirmation belongs to one session's override; switching
+          // sessions or clearing the override disarms it.
+          useEffect(() => {
+            setConfirmReset(false)
+          }, [isOwner, dialog.sessionId, state?.rootId, state?.session?.hasRoutes, state?.session?.hasBudget])
           // Move focus into the modal once a draft exists and hand it back when
           // the dialog closes. Keyboard users no longer land behind the overlay.
           useEffect(() => {
@@ -5094,6 +5825,26 @@ window.__ModuleLoader__.load({
               } catch {}
             }
           }, [isOwner, dialog.sessionId, draft !== undefined])
+          // UI-26: a seat click passes focusTier through openDialog; focus and
+          // scroll to that tier's model input after the modal has mounted.
+          useEffect(() => {
+            if (!isOwner || draft === undefined) return undefined
+            const focusTier = dialog.focusTier
+            if (typeof focusTier !== 'string' || !TIERS.some(tier => tier.id === focusTier)) return undefined
+            const handle = later(() => {
+              try {
+                const root = modalRef.current
+                if (root === undefined || root === null || typeof root.querySelector !== 'function') return
+                const input = root.querySelector(`[data-agy-field="${focusTier}-model"]`)
+                if (input === null || input === undefined) return
+                const details = typeof input.closest === 'function' ? input.closest('details') : undefined
+                if (details !== undefined && details !== null) details.open = true
+                input.scrollIntoView?.({ block: 'center' })
+                input.focus?.()
+              } catch {}
+            }, 0)
+            return () => cancelLater(handle)
+          }, [isOwner, dialog.sessionId, dialog.focusTier, draft !== undefined])
 
           if (!isOwner || state === undefined || draft === undefined) return null
           const policyLine = repoPolicyLine(state.session?.repoPolicy, t)
@@ -5105,11 +5856,14 @@ window.__ModuleLoader__.load({
           const presets = Array.isArray(state.presets) ? state.presets : []
           const activationSource = activeSourceLabel(state.activeSource, t)
           const requestClose = () => {
-            if (dirty) setConfirmClose(true)
-            else configStore.closeDialog()
+            if (dirty) {
+              setConfirmReset(false)
+              setConfirmClose(true)
+            } else configStore.closeDialog()
           }
           const chooseScope = (next) => {
             if (next === 'session' && !isSessionScope) return
+            setConfirmReset(false)
             if (next === 'session' && writeScope === 'global' && baseline !== undefined) {
               // Global activation policy is not part of a session save; leaving
               // global scope drops those edits instead of keeping a disabled
@@ -5165,7 +5919,67 @@ window.__ModuleLoader__.load({
             }
             return lines
           }
-          const draftChanges = tierChanges(draft)
+          const formatDraftValue = (key, value) => {
+            if (typeof value === 'boolean') return value ? t('quickValueOn') : t('quickValueOff')
+            if (typeof value === 'number') return String(value)
+            const text = String(value ?? '')
+            if (text.length === 0) return t('quickValueEmpty')
+            if (key === 'defaultPresets') {
+              const lines = text.split(/\r?\n/).map(line => line.trim()).filter(Boolean)
+              return lines.length === 0 ? t('quickValueEmpty') : lines.join(', ')
+            }
+            return text
+          }
+          const changeLabel = (key) => {
+            if (key === 'active') return t('activeSessionOn')
+            if (key === 'enabledByDefault') return t('activationGlobal')
+            if (key === 'defaultPresets') return t('activationPresets')
+            if (key === 'allow') return t('allowSubagents')
+            if (key === 'maxChildren') return t('maxChildren')
+            if (key === 'maxDepth') return t('maxDepth')
+            if (key === 'skipStartupQuestions') return t('skipStartup')
+            if (key === 'interruptOnUserMessage') return t('interruptOnMsg')
+            for (const tier of TIERS) {
+              if (key === `${tier.id}Enabled`) return `${t(tier.labelKey)} ${t('tierEnabledLabel')}`
+              if (key === `${tier.id}Model`) return `${t(tier.labelKey)} ${t('model')}`
+              if (key === `${tier.id}Effort`) return `${t(tier.labelKey)} ${t('effort')}`
+            }
+            return key
+          }
+          const fieldIdFor = (key) => {
+            if (key === 'active') return 'active'
+            if (key === 'enabledByDefault') return 'activation-enabledByDefault'
+            if (key === 'defaultPresets') return 'activation-defaultPresets'
+            if (key === 'allow') return 'delegation-allow'
+            if (key === 'maxChildren') return 'delegation-maxChildren'
+            if (key === 'maxDepth') return 'delegation-maxDepth'
+            if (key === 'skipStartupQuestions') return 'behavior-skipStartup'
+            if (key === 'interruptOnUserMessage') return 'behavior-interrupt'
+            for (const tier of TIERS) {
+              if (key === `${tier.id}Enabled`) return `${tier.id}-enabled`
+              if (key === `${tier.id}Model`) return `${tier.id}-model`
+              if (key === `${tier.id}Effort`) return `${tier.id}-effort`
+            }
+            return key
+          }
+          const tierIdFor = (key) => {
+            for (const tier of TIERS) {
+              if (key === `${tier.id}Enabled` || key === `${tier.id}Model` || key === `${tier.id}Effort`) return tier.id
+            }
+            return undefined
+          }
+          // UI-25: one preview line per dirty field, so the list and the
+          // "N changes" counter can never disagree.
+          const draftChanges = dirtyKeys.map(key => ({
+            id: fieldIdFor(key),
+            key,
+            tierId: tierIdFor(key),
+            text: fillTemplate(t('quickChangeLine'), {
+              label: changeLabel(key),
+              from: formatDraftValue(key, baseline?.[key]),
+              to: formatDraftValue(key, draft?.[key]),
+            }),
+          }))
           const presetPreview = (preset) => tierChanges(applyPresetToDraft(preset, draft))
           const presetActive = (preset) => {
             const next = applyPresetToDraft(preset, draft)
@@ -5174,7 +5988,11 @@ window.__ModuleLoader__.load({
           }
 
           const onSave = async () => {
+            // UI-25: a clean session-scope save would write an unnecessary
+            // session override; block it in the handler as well as the button.
+            if (saving || (writeScope === 'session' && !dirty)) return
             setConfirmClose(false)
+            setConfirmReset(false)
             setSaving(true)
             setErr(undefined)
             try {
@@ -5251,13 +6069,23 @@ window.__ModuleLoader__.load({
             setConfirmClose(false)
           }
 
-          const focusTierField = (tierId) => {
+          const focusDraftField = (fieldId) => {
             try {
               const root = modalRef.current
               if (root === undefined || root === null || typeof root.querySelector !== 'function') return
-              const input = root.querySelector(`[data-agy-field="${tierId}-model"]`)
-              input?.scrollIntoView?.({ block: 'center' })
-              input?.focus?.()
+              const target = root.querySelector(`[data-agy-field="${fieldId}"]`)
+              if (target === null || target === undefined) return
+              let details = typeof target.closest === 'function' ? target.closest('details') : undefined
+              if (details === undefined || details === null) {
+                let node = target.parentElement
+                while (node !== null && node !== undefined) {
+                  if (String(node.tagName ?? '').toLowerCase() === 'details') { details = node; break }
+                  node = node.parentElement
+                }
+              }
+              if (details !== undefined && details !== null) details.open = true
+              target.scrollIntoView?.({ block: 'center' })
+              target.focus?.()
             } catch {}
           }
 
@@ -5265,7 +6093,7 @@ window.__ModuleLoader__.load({
             if (event === undefined || event === null) return
             if (event.key === 'Enter' && (event.metaKey === true || event.ctrlKey === true)) {
               event.preventDefault?.()
-              if (!saving) void onSave()
+              if (!saving && !(writeScope === 'session' && !dirty)) void onSave()
               return
             }
             if (event.key !== 'Tab') return
@@ -5347,6 +6175,7 @@ window.__ModuleLoader__.load({
                         h('input', {
                           type: 'checkbox',
                           className: 'agy-activation-session',
+                          'data-agy-field': 'active',
                           checked: draft.active === true,
                           onChange: (event) => setDraft(prev => ({ ...prev, active: event.target.checked })),
                         }),
@@ -5382,10 +6211,19 @@ window.__ModuleLoader__.load({
                     hint: draft.enabledByDefault === true ? t('quickGlobalOn') : t('quickGlobalOff'),
                     children: [
                     h('span', { className: 'agy-hint', key: 'hint' }, t('activationHint')),
+                    writeScope === 'session'
+                      ? h('button', {
+                          type: 'button',
+                          className: 'agy-btn agy-btn-sm agy-quick-switch-global',
+                          key: 'switch-global',
+                          onClick: () => chooseScope('global'),
+                        }, t('quickSwitchGlobal'))
+                      : null,
                     h('label', { className: 'agy-check', key: 'toggle' },
                       h('input', {
                         type: 'checkbox',
                         className: 'agy-activation-global',
+                        'data-agy-field': 'activation-enabledByDefault',
                         checked: draft.enabledByDefault === true,
                         disabled: !globalEditable,
                         onChange: (event) => setDraft(prev => ({ ...prev, enabledByDefault: event.target.checked })),
@@ -5396,6 +6234,7 @@ window.__ModuleLoader__.load({
                       h('span', { className: 'agy-hint' }, t('activationPresets')),
                       h('textarea', {
                         className: 'agy-textarea',
+                        'data-agy-field': 'activation-defaultPresets',
                         rows: 2,
                         disabled: !globalEditable,
                         placeholder: 'standard\nptc',
@@ -5466,59 +6305,75 @@ window.__ModuleLoader__.load({
                         }),
                       ),
                     ),
-                h('div', { className: 'agy-quick-save-preview', key: 'save-preview' },
-                  h('span', { className: 'agy-hint' }, t('quickSaveChanges')),
-                  draftChanges.length === 0
-                    ? h('span', { className: 'agy-hint agy-scene-preview-none' }, t('quickNoChanges'))
-                    : draftChanges.map(change => h('button', {
-                        key: change.id,
+                draftChanges.length === 0
+                  ? null
+                  : h('div', { className: 'agy-quick-save-preview', key: 'save-preview' },
+                      h('span', { className: 'agy-hint' }, t('quickSaveChanges')),
+                      draftChanges.map(change => h('button', {
+                        key: change.key,
                         type: 'button',
                         className: 'agy-quick-diff-line',
-                        'data-tier': change.id,
-                        title: t('quickRoutesTitle'),
-                        onClick: () => focusTierField(change.id),
+                        'data-field': change.id,
+                        'data-key': change.key,
+                        ...(change.tierId === undefined ? {} : { 'data-tier': change.tierId }),
+                        title: t('quickSaveChanges'),
+                        onClick: () => focusDraftField(change.id),
                       }, change.text)),
-                ),
+                    ),
                 h('div', { className: 'agy-quick-sec' },
                   h('span', { className: 'agy-quick-section-title' }, t('quickRoutesTitle')),
                   ...TIERS.map(tier => {
-                    const listId = `agy-quick-models-${tier.id}`
                     const tierOn = draft[`${tier.id}Enabled`] !== false
-                    return h('div', { key: tier.id, className: 'agy-quick-tier' },
+                    const tierModel = draft[`${tier.id}Model`] ?? ''
+                    const suffixLocked = modelEffortSuffix(tierModel) !== undefined
+                    return h('div', {
+                      key: tier.id,
+                      className: 'agy-quick-tier',
+                      'data-tier': tier.id,
+                      'data-focused': dialog.focusTier === tier.id ? 'true' : 'false',
+                    },
                       h('label', { className: 'agy-quick-tier-label' },
                         h('input', {
                           type: 'checkbox',
                           className: 'agy-tier-toggle',
+                          'data-agy-field': `${tier.id}-enabled`,
                           checked: tierOn,
                           onChange: (event) => setDraft(prev => ({ ...prev, [`${tier.id}Enabled`]: event.target.checked })),
                         }),
                         h('span', { className: 'agy-row-label' }, t(tier.labelKey)),
                       ),
-                      h('div', null,
-                        h('input', {
-                          className: 'agy-input',
-                          type: 'text',
-                          'data-agy-field': `${tier.id}-model`,
-                          list: catalog.length > 0 ? listId : undefined,
-                          disabled: !tierOn,
-                          placeholder: t('modelPlaceholder'),
-                          value: draft[`${tier.id}Model`],
-                          onChange: (event) => setDraft(prev => ({ ...prev, [`${tier.id}Model`]: event.target.value })),
-                        }),
-                        catalog.length > 0
-                          ? h('datalist', { id: listId }, ...catalog.map(id => h('option', { key: id, value: id })))
-                          : null,
-                      ),
-                      h('select', {
-                        className: 'agy-select',
-                        'data-agy-field': `${tier.id}-effort`,
+                      h(ModelCombobox, {
+                        id: `agy-quick-${tier.id}-model`,
+                        ariaLabel: `${t(tier.labelKey)} ${t('model')}`,
+                        value: tierModel,
+                        selectedValue: tierModel,
+                        catalog,
                         disabled: !tierOn,
-                        value: draft[`${tier.id}Effort`],
-                        onChange: (event) => setDraft(prev => ({ ...prev, [`${tier.id}Effort`]: event.target.value })),
-                      },
-                        h('option', { value: '' }, t('effortDefault')),
-                        ...EFFORTS.map(level => h('option', { key: level, value: level }, level)),
-                      ),
+                        placeholder: t('modelPlaceholder'),
+                        t,
+                        fieldId: `${tier.id}-model`,
+                        listId: `agy-quick-models-${tier.id}`,
+                        optionIdPrefix: `agy-quick-model-${tier.id}`,
+                        allowClear: true,
+                        onChange: (next) => setDraft(prev => ({ ...prev, [`${tier.id}Model`]: next })),
+                      }),
+                      h('div', { className: 'agy-quick-effort-field', key: 'effort' }, [
+                        h('select', {
+                          key: 'select',
+                          className: 'agy-select',
+                          'data-agy-field': `${tier.id}-effort`,
+                          'data-effort-locked': suffixLocked ? 'true' : undefined,
+                          disabled: !tierOn || suffixLocked,
+                          value: draft[`${tier.id}Effort`],
+                          onChange: (event) => setDraft(prev => ({ ...prev, [`${tier.id}Effort`]: event.target.value })),
+                        },
+                          h('option', { value: '' }, t('effortDefault')),
+                          ...EFFORTS.map(level => h('option', { key: level, value: level }, level)),
+                        ),
+                        suffixLocked
+                          ? h('span', { className: 'agy-effort-lock', key: 'lock', title: t('effortFromModel') }, t('effortFromModel'))
+                          : null,
+                      ]),
                     )
                   }),
                   h('div', { className: 'agy-actions' },
@@ -5535,6 +6390,7 @@ window.__ModuleLoader__.load({
                   h('label', { className: 'agy-check' },
                     h('input', {
                       type: 'checkbox',
+                      'data-agy-field': 'delegation-allow',
                       checked: draft.allow,
                       onChange: (event) => setDraft(prev => ({ ...prev, allow: event.target.checked })),
                     }),
@@ -5546,6 +6402,7 @@ window.__ModuleLoader__.load({
                       h('input', {
                         className: 'agy-input',
                         type: 'number',
+                        'data-agy-field': 'delegation-maxChildren',
                         min: 0,
                         max: 16,
                         disabled: !draft.allow,
@@ -5561,6 +6418,7 @@ window.__ModuleLoader__.load({
                       h('input', {
                         className: 'agy-input',
                         type: 'number',
+                        'data-agy-field': 'delegation-maxDepth',
                         min: 0,
                         max: 8,
                         disabled: !draft.allow,
@@ -5574,9 +6432,14 @@ window.__ModuleLoader__.load({
                   ),
                 ),
                 h('div', { className: 'agy-quick-sec', key: 'behavior' },
+                  h('div', { className: 'agy-quick-sec-head', key: 'head' }, [
+                    h('span', { className: 'agy-row-label', key: 'title' }, t('behaviorTitle')),
+                    h('span', { className: 'agy-scope-badge', key: 'badge', title: t('behaviorGlobalHint') }, t('quickGlobalBadge')),
+                  ]),
                   h('label', { className: 'agy-check' },
                     h('input', {
                       type: 'checkbox',
+                      'data-agy-field': 'behavior-skipStartup',
                       checked: draft.skipStartupQuestions,
                       onChange: (event) => setDraft(prev => ({ ...prev, skipStartupQuestions: event.target.checked })),
                     }),
@@ -5585,6 +6448,7 @@ window.__ModuleLoader__.load({
                   h('label', { className: 'agy-check' },
                     h('input', {
                       type: 'checkbox',
+                      'data-agy-field': 'behavior-interrupt',
                       checked: draft.interruptOnUserMessage,
                       onChange: (event) => setDraft(prev => ({ ...prev, interruptOnUserMessage: event.target.checked })),
                     }),
@@ -5621,6 +6485,25 @@ window.__ModuleLoader__.load({
                         ),
                       )
                     : null,
+                  confirmReset && hasOverride
+                    ? h('div', { className: 'agy-quick-confirm agy-quick-reset-confirm', role: 'group', 'aria-labelledby': 'agy-quick-reset-confirm-text', key: 'reset-confirm' },
+                        h('span', { className: 'agy-quick-confirm-text', id: 'agy-quick-reset-confirm-text', role: 'alert' }, t('quickResetConfirm')),
+                        h('div', { className: 'agy-actions' },
+                          h('button', {
+                            type: 'button',
+                            className: 'agy-btn agy-quick-reset-cancel',
+                            disabled: saving,
+                            onClick: () => setConfirmReset(false),
+                          }, t('orchCancel')),
+                          h('button', {
+                            type: 'button',
+                            className: 'agy-btn agy-btn-danger agy-quick-reset-confirm-action',
+                            disabled: saving,
+                            onClick: () => { setConfirmReset(false); void onReset() },
+                          }, t('quickResetConfirmAction')),
+                        ),
+                      )
+                    : null,
                   h('div', { className: 'agy-quick-foot-info' },
                     dirty
                       ? h('span', { className: 'agy-quick-dirty', role: 'status' }, t('quickDirty'))
@@ -5636,20 +6519,27 @@ window.__ModuleLoader__.load({
                           onClick: revertDraft,
                         }, t('quickRevertAll'))
                       : null,
-                    hasOverride
-                      ? h('button', { type: 'button', className: 'agy-btn', disabled: saving, onClick: onReset }, t('quickResetSession'))
-                      : null,
                   ),
+                  hasOverride
+                    ? h('div', { className: 'agy-quick-foot-danger', key: 'danger' },
+                        h('button', {
+                          type: 'button',
+                          className: 'agy-btn agy-btn-sm agy-btn-danger agy-quick-reset',
+                          disabled: saving,
+                          onClick: () => { setConfirmClose(false); setConfirmReset(true) },
+                        }, t('quickResetSession')),
+                      )
+                    : null,
                   h('div', { className: 'agy-actions agy-quick-foot-actions' },
                     h('span', { className: 'agy-quick-shortcut', title: t('quickShortcutSave') }, t('quickShortcutSave')),
                     h('button', {
                       type: 'button',
-                      className: 'agy-btn agy-btn-primary',
-                      disabled: saving,
-                      title: t('quickShortcutSave'),
+                      className: 'agy-btn agy-btn-primary agy-quick-save',
+                      disabled: saving || (writeScope === 'session' && !dirty),
+                      title: writeScope === 'session' && !dirty ? t('quickNoChanges') : t('quickShortcutSave'),
                       'aria-keyshortcuts': 'Control+Enter Meta+Enter',
                       onClick: onSave,
-                    }, saving ? t('saving') : t('quickSave')),
+                    }, saving ? t('saving') : (writeScope === 'session' && !dirty ? t('quickNoChanges') : t('quickSave'))),
                   ),
                 ),
               ),
@@ -5674,6 +6564,9 @@ window.__ModuleLoader__.load({
           // keep a poll alive, and the request goes through the Host's revision
           // cache when the panel is polling too.
           const live = useOrchestrationSnapshot(running ? sessionId : undefined, running)
+          const { copied: outputCopied, markCopied: markOutputCopied, reset: resetOutputCopied } = useCopyFeedback()
+          const rawOut = parseToolResultText(block)
+          useEffect(() => { resetOutputCopied() }, [rawOut, block?.kind, block?.isError])
 
           const parsedArgs = (() => {
             if (!done) {
@@ -5729,6 +6622,7 @@ window.__ModuleLoader__.load({
             if (secs >= 15 && abortState === 'idle') metaParts.push(t('toolInterruptHint'))
             const activityText = formatActivity(live?.snapshot?.live?.activity, key => t(key))
             const canAbort = typeof sessionId === 'string' && sessionId.length > 0
+            const canOpenPanel = configStore.sidebarReady() === true
             return h('div', { className: 'agy-tool' },
               h('div', { className: 'agy-tool-head agy-tool-head-static agy-tool-head-stack', role: 'status', 'data-tone': 'brand' },
                 h('span', { className: 'agy-tool-live-dot', 'aria-hidden': true }),
@@ -5736,15 +6630,27 @@ window.__ModuleLoader__.load({
                 h('span', { className: 'agy-tool-title' }, toolName),
                 h('span', { className: 'agy-tool-meta' }, metaParts.filter(Boolean).join(' · ')),
                 h('span', { className: 'agy-tool-timer' }, duration(Math.max(1000, elapsedMs))),
-                h('button', {
-                  type: 'button',
-                  className: 'agy-tool-abort',
-                  // No session id means no route to POST to: hide the control
-                  // rather than offer a button that silently does nothing.
-                  hidden: !canAbort,
-                  disabled: !canAbort || abortState !== 'idle',
-                  onClick: () => { void abortCall() },
-                }, abortState === 'idle' ? t('toolAbort') : t('toolAborting')),
+                h('span', { className: 'agy-tool-head-actions', key: 'actions' }, [
+                  canOpenPanel
+                    ? h('button', {
+                        type: 'button',
+                        className: 'agy-tool-open-panel',
+                        key: 'panel',
+                        title: t('toolOpenPanel'),
+                        onClick: () => { configStore.openPanel(sessionId) },
+                      }, t('toolOpenPanel'))
+                    : null,
+                  h('button', {
+                    type: 'button',
+                    className: 'agy-tool-abort',
+                    key: 'abort',
+                    // No session id means no route to POST to: hide the control
+                    // rather than offer a button that silently does nothing.
+                    hidden: !canAbort,
+                    disabled: !canAbort || abortState !== 'idle',
+                    onClick: () => { void abortCall() },
+                  }, abortState === 'idle' ? t('toolAbort') : t('toolAborting')),
+                ]),
               ),
               activityText.length === 0
                 ? null
@@ -5757,7 +6663,6 @@ window.__ModuleLoader__.load({
             )
           }
 
-          const rawOut = parseToolResultText(block)
           const isError = block?.isError === true || block?.kind === 'error'
           const isReview = toolName === 'agy_review' && !isError
           const parsedReview = isReview ? parseReviewText(rawOut) : undefined
@@ -5806,6 +6711,12 @@ window.__ModuleLoader__.load({
             // ellipsis clips the prompt, never the duration / token facts.
             return [parsedArgs.model, ...facts, firstPrompt].filter(Boolean).join(' · ')
           })()
+
+          const copyOutput = () => {
+            const clipboard = typeof navigator !== 'undefined' ? navigator?.clipboard : undefined
+            if (clipboard === undefined || typeof clipboard.writeText !== 'function' || rawOut.length === 0) return
+            void Promise.resolve(clipboard.writeText(rawOut)).then(() => markOutputCopied(), () => {})
+          }
 
           const headTone = isError
             ? 'danger'
@@ -5865,9 +6776,20 @@ window.__ModuleLoader__.load({
                     h('pre', { className: 'agy-tool-pre' }, String(parsedArgs.prompt)),
                   )
                   : null,
-                isError
-                  // UI-08: raw stderr/output stays available for copy and
-                  // inspection, folded behind a native details toggle.
+                rawOut.length === 0
+                  ? null
+                  : h('div', { className: 'agy-tool-actions', key: 'actions' },
+                      h('button', {
+                        type: 'button',
+                        className: 'agy-orch-copy agy-tool-copy',
+                        title: t('toolCopyOutput'),
+                        onClick: copyOutput,
+                      }, outputCopied === true ? t('orchCopied') : t('toolCopyOutput')),
+                    ),
+                isError || (parsedReview !== undefined && parsedReview.findings.length > 0)
+                  // UI-08 / UI-26: raw stderr/output and a structured review's
+                  // full output stay available for copy and inspection, folded
+                  // behind a native details toggle.
                   ? (rawOut
                     ? h('details', { className: 'agy-tool-raw' },
                       h('summary', { className: 'agy-tool-raw-toggle' }, t('toolRawOutput')),
@@ -6103,16 +7025,16 @@ window.__ModuleLoader__.load({
          * toggle; a file:line becomes a button only when the host exposes an
          * opener, otherwise it stays plain text and the copy action is unchanged.
          */
-        function FindingRow({ finding }) {
-          const [copied, setCopied] = useState(false)
+        function FindingRow({ finding, resolved }) {
+          const { copied, markCopied, reset: resetCopied } = useCopyFeedback()
           const [expanded, setExpanded] = useState(false)
           // The same row index can be reused for a different finding (another
           // review round), and a stale "copied"/"expanded" there would claim the
           // new text was copied or opened when it never was.
           useEffect(() => {
-            setCopied(false)
+            resetCopied()
             setExpanded(false)
-          }, [finding?.problem, finding?.file, finding?.line])
+          }, [finding?.problem, finding?.file, finding?.line, finding?.fix, finding?.severity, resolved])
           const severity = typeof finding?.severity === 'string' && finding.severity.length > 0
             ? finding.severity
             : 'major'
@@ -6120,7 +7042,8 @@ window.__ModuleLoader__.load({
             ? `${finding.file}${typeof finding.line === 'number' ? `:${finding.line}` : ''}`
             : undefined
           const problem = typeof finding?.problem === 'string' ? finding.problem : ''
-          const long = problem.length > 140 || problem.includes('\n')
+          const fix = typeof finding?.fix === 'string' ? finding.fix : ''
+          const long = problem.length > 140 || problem.includes('\n') || fix.length > 140 || fix.includes('\n')
           const openable = location !== undefined && canOpenFindingFile(finding)
           const copy = () => {
             // A host without the async clipboard API (an old webview, a test
@@ -6130,12 +7053,19 @@ window.__ModuleLoader__.load({
             const payload = findingClipboardText(finding)
             if (payload.length === 0) return
             void Promise.resolve(clipboard.writeText(payload)).then(
-              () => setCopied(true),
+              () => markCopied(),
               () => {},
             )
           }
-          return h('div', { className: 'agy-orch-finding', 'data-sev': severity }, [
+          return h('div', {
+            className: resolved === true ? 'agy-orch-finding agy-orch-finding-resolved' : 'agy-orch-finding',
+            'data-sev': severity,
+            ...(resolved === true ? { 'data-resolved': 'true' } : {}),
+          }, [
             h('span', { className: 'agy-orch-sev', key: 'sev', 'data-sev': severity }, severityLabel(severity, key => t(key))),
+            resolved === true
+              ? h('span', { className: 'agy-orch-resolved-mark', key: 'resolved', title: t('orchResolved'), 'aria-hidden': 'true' }, h(AgyIcon, { name: 'check', size: 11 }))
+              : null,
             finding?.evolution === 'new' || finding?.evolution === 'persisted'
               ? h('span', {
                   className: 'agy-orch-evolution',
@@ -6158,6 +7088,15 @@ window.__ModuleLoader__.load({
                     : h('span', { className: 'agy-orch-finding-loc', key: 'loc' }, `${location} `),
                 h('span', { key: 'p' }, problem),
               ]),
+              fix.length === 0
+                ? null
+                : h('div', { className: 'agy-orch-finding-fix', key: 'fix' }, [
+                    h('span', { className: 'agy-orch-finding-fix-label', key: 'label' }, t('toolFixLabel')),
+                    h('span', {
+                      className: `agy-orch-finding-fix-text${long && expanded !== true ? ' agy-orch-finding-fix-clamped' : ''}`,
+                      key: 'text',
+                    }, fix),
+                  ]),
               long
                 ? h('button', {
                     type: 'button',
@@ -6203,7 +7142,7 @@ window.__ModuleLoader__.load({
             'data-enabled': enabled,
             title: [enabled ? undefined : t('orchSeatDisabled'), model, effort, lastText === undefined ? undefined : `${t('orchLastUsed')} ${lastText}`]
               .filter(Boolean).join(' · '),
-            onClick: onOpen,
+            onClick: () => onOpen?.(tier),
           }, [
             h('span', { className: 'agy-orch-seat-label', key: 'label' }, label),
             h('span', { className: 'agy-orch-seat-model', key: 'model', title: model }, modelText),
@@ -6339,15 +7278,28 @@ window.__ModuleLoader__.load({
         function GateControls({ gate, live, conversation, onAction, busy, error, sessionId }) {
           const [reason, setReason] = useState('')
           const [confirming, setConfirming] = useState(false)
+          const [confirmResetAction, setConfirmResetAction] = useState(undefined)
           // Leaving the stalled state must never leave a stale confirmation armed.
-          useEffect(() => { if (gate?.state !== 'stalled') setConfirming(false) }, [gate?.state])
+          useEffect(() => {
+            if (gate?.state !== 'stalled') {
+              setConfirming(false)
+              setConfirmResetAction(current => (current === 'reset-rounds' ? undefined : current))
+            }
+          }, [gate?.state])
           // A reason and an armed confirmation belong to the task and the gate
           // epoch they were typed for; never carry them into another session or
           // a later change that reopened the gate (review round 1).
           useEffect(() => {
             setReason('')
             setConfirming(false)
+            setConfirmResetAction(undefined)
           }, [sessionId, gate?.epoch])
+          // A conversation reset confirmation belongs to a visible conversation.
+          useEffect(() => {
+            if (conversation?.turns === undefined) {
+              setConfirmResetAction(current => (current === 'reset-conversation' ? undefined : current))
+            }
+          }, [conversation?.turns])
           if (typeof onAction !== 'function') return null
           const running = live?.status === 'running'
           const stalled = gate?.state === 'stalled'
@@ -6365,12 +7317,33 @@ window.__ModuleLoader__.load({
             disabled,
             onClick: () => onAction(action, extra),
           }, label)
+          const confirmableControl = (key, label, action) => h('button', {
+            type: 'button',
+            className: 'agy-orch-control',
+            key,
+            disabled,
+            'aria-expanded': confirmResetAction === action ? 'true' : 'false',
+            onClick: () => {
+              if (disabled) return
+              // First click only arms the inline confirmation; a second path
+              // through the confirmation bar actually posts the action.
+              if (confirmResetAction !== action) {
+                setConfirming(false)
+                setConfirmResetAction(action)
+              }
+            },
+          }, label)
+          const resetConfirmText = confirmResetAction === 'reset-conversation'
+            ? t('orchResetConversationConfirm')
+            : confirmResetAction === 'reset-rounds'
+              ? t('orchResetRoundsConfirm')
+              : undefined
           return h('div', { className: 'agy-orch-controls' }, [
             hasConversation
               ? h('span', { className: 'agy-orch-fact', key: 'conv' },
                   `${t('orchConversation')} ${formatCount(turns)}/${formatCount(maxTurns)}`)
               : null,
-            hasConversation ? control('reset-conv', t('orchResetConversation'), 'reset-conversation') : null,
+            hasConversation ? confirmableControl('reset-conv', t('orchResetConversation'), 'reset-conversation') : null,
             running ? control('interrupt', t('orchInterrupt'), 'interrupt') : null,
             stalled
               ? h('input', {
@@ -6401,6 +7374,7 @@ window.__ModuleLoader__.load({
                   onClick: () => {
                     if (!canAccept) return
                     if (confirming !== true) {
+                      setConfirmResetAction(undefined)
                       setConfirming(true)
                       return
                     }
@@ -6421,7 +7395,32 @@ window.__ModuleLoader__.load({
             stalled && confirming === true
               ? h('span', { className: 'agy-orch-sub', key: 'confirm-hint' }, t('orchAcceptConfirmHint'))
               : null,
-            stalled ? control('reset-rounds', t('orchResetRounds'), 'reset-rounds') : null,
+            stalled ? confirmableControl('reset-rounds', t('orchResetRounds'), 'reset-rounds') : null,
+            resetConfirmText === undefined
+              ? null
+              : h('div', { className: 'agy-orch-confirm', role: 'group', 'aria-label': t('orchConfirmReset'), key: 'reset-confirm' }, [
+                  h('span', { className: 'agy-orch-sub agy-orch-confirm-text', key: 'text', role: 'alert' }, resetConfirmText),
+                  h('button', {
+                    type: 'button',
+                    className: 'agy-orch-control agy-orch-control-danger',
+                    key: 'confirm',
+                    disabled,
+                    'data-confirm-action': confirmResetAction,
+                    onClick: () => {
+                      if (disabled) return
+                      const action = confirmResetAction
+                      setConfirmResetAction(undefined)
+                      if (action === 'reset-conversation' || action === 'reset-rounds') onAction(action)
+                    },
+                  }, t('orchConfirmReset')),
+                  h('button', {
+                    type: 'button',
+                    className: 'agy-orch-control',
+                    key: 'cancel',
+                    disabled,
+                    onClick: () => setConfirmResetAction(undefined),
+                  }, t('orchCancel')),
+                ]),
             busy === true ? h('span', { className: 'agy-orch-sub', key: 'busy', role: 'status' }, t('orchBusy')) : null,
             typeof error === 'string' && error.length > 0
               ? h('span', { className: 'agy-orch-control-error', key: 'error', role: 'alert' }, `${t('orchControlFailed')}: ${error}`)
@@ -6438,7 +7437,8 @@ window.__ModuleLoader__.load({
           const [filter, setFilter] = useState('all')
           const [severity, setSeverity] = useState('all')
           const [query, setQuery] = useState('')
-          const [copiedAll, setCopiedAll] = useState(false)
+          const { copied: copiedAll, markCopied: markAllCopied, reset: resetCopiedAll } = useCopyFeedback()
+          const { copied: copiedFixPrompt, markCopied: markFixPromptCopied, reset: resetFixPromptCopied } = useCopyFeedback()
           const list = Array.isArray(history) ? history : []
           const index = typeof selected === 'number' ? selected : list.length - 1
           // A filter belongs to the round it was chosen in: switching rounds or
@@ -6448,11 +7448,23 @@ window.__ModuleLoader__.load({
             setFilter('all')
             setSeverity('all')
             setQuery('')
-            setCopiedAll(false)
+            resetCopiedAll()
+            resetFixPromptCopied()
           }, [index, sessionId])
           const active = list[index]
+          const findings = Array.isArray(active?.findings) ? active.findings : []
+          const resolvedList = Array.isArray(active?.resolvedFindings) ? active.resolvedFindings : []
+          const sourceKey = active === undefined || active === null
+            ? ''
+            : findings.map(finding => findingClipboardText(finding)).join('\n') + '|' + resolvedList.length
+          // UI-24: a copied state belongs to the exact filter/source it was
+          // copied from; any change clears it immediately instead of showing a
+          // stale "copied" label for different results.
+          useEffect(() => {
+            resetCopiedAll()
+            resetFixPromptCopied()
+          }, [filter, severity, query, index, sessionId, sourceKey])
           if (active === undefined || active === null) return null
-          const findings = Array.isArray(active.findings) ? active.findings : []
           const severityOrder = ['blocker', 'major', 'minor', 'nit']
           const severityOf = (finding) => (
             typeof finding?.severity === 'string' && severityOrder.includes(finding.severity)
@@ -6514,7 +7526,17 @@ window.__ModuleLoader__.load({
             const payload = visible.map(finding => findingClipboardText(finding)).filter(Boolean).join('\n\n')
             if (payload.length === 0) return
             void Promise.resolve(clipboard.writeText(payload)).then(
-              () => setCopiedAll(true),
+              () => markAllCopied(),
+              () => {},
+            )
+          }
+          const copyFixPrompt = () => {
+            const clipboard = typeof navigator !== 'undefined' && navigator !== null ? navigator.clipboard : undefined
+            if (clipboard === undefined || typeof clipboard.writeText !== 'function' || visible.length === 0) return
+            const payload = fixPromptMarkdown(visible, key => t(key))
+            if (payload.length === 0) return
+            void Promise.resolve(clipboard.writeText(payload)).then(
+              () => markFixPromptCopied(),
               () => {},
             )
           }
@@ -6550,6 +7572,13 @@ window.__ModuleLoader__.load({
                         title: t('orchCopyAllFindings'),
                         onClick: copyVisibleFindings,
                       }, copiedAll === true ? t('orchAllCopied') : t('orchCopyAllFindings')),
+                      h('button', {
+                        type: 'button',
+                        className: 'agy-orch-copy agy-orch-review-copyfix',
+                        disabled: visible.length === 0,
+                        title: t('orchCopyFixPrompt'),
+                        onClick: copyFixPrompt,
+                      }, copiedFixPrompt === true ? t('orchFixPromptCopied') : t('orchCopyFixPrompt')),
                     ]),
                     hasEvolution
                       ? h('div', { className: 'agy-orch-filters', key: 'filters' }, filters.map(chip => h('button', {
@@ -6608,14 +7637,22 @@ window.__ModuleLoader__.load({
                         })),
                       ]))),
                 ]),
-            Array.isArray(active.resolvedFindings) && active.resolvedFindings.length > 0
-              ? h('div', { key: 'resolved' }, [
-                  h('div', { className: 'agy-orch-sub', key: 'title' },
-                    `${t('orchResolved')} (${active.resolvedFindings.length})`),
-                  ...active.resolvedFindings.map((finding, resolvedIndex) => h(FindingRow, {
-                    key: `r${resolvedIndex}`,
-                    finding,
-                  })),
+            resolvedList.length > 0
+              ? h('details', { className: 'agy-orch-resolved', key: 'resolved' }, [
+                  h('summary', { className: 'agy-orch-resolved-summary', key: 'summary' }, [
+                    h('span', { className: 'agy-orch-resolved-chev', key: 'chev', 'aria-hidden': 'true' },
+                      h(AgyIcon, { name: 'chevron', size: 12 })),
+                    h('span', { className: 'agy-orch-resolved-check', key: 'check', 'aria-hidden': 'true' },
+                      h(AgyIcon, { name: 'check', size: 12 })),
+                    h('span', { className: 'agy-orch-resolved-title', key: 'title' },
+                      `${t('orchResolved')} (${resolvedList.length})`),
+                  ]),
+                  h('div', { className: 'agy-orch-resolved-body', key: 'body' },
+                    ...resolvedList.map((finding, resolvedIndex) => h(FindingRow, {
+                      key: `r${resolvedIndex}`,
+                      finding,
+                      resolved: true,
+                    }))),
                 ])
               : null,
             list.length > 1
@@ -6896,7 +7933,7 @@ window.__ModuleLoader__.load({
          * whole rendering testable from a fixture and keeps the polling hook the
          * only stateful part.
          */
-        function OrchestrationPanelView({ snapshot, now, onOpenSettings, reviewIndex, onAction, actionBusy, actionError }) {
+        function OrchestrationPanelView({ snapshot, now, onOpenSettings, limits, reviewIndex, onAction, actionBusy, actionError }) {
           const seats = Array.isArray(snapshot?.seats) ? snapshot.seats : []
           const steps = Array.isArray(snapshot?.steps) ? snapshot.steps : []
           const calls = Array.isArray(snapshot?.calls) ? snapshot.calls : []
@@ -6911,7 +7948,7 @@ window.__ModuleLoader__.load({
           const [showAllCalls, setShowAllCalls] = useState(false)
           const [showAllSteps, setShowAllSteps] = useState(false)
           const [processIssuesOnly, setProcessIssuesOnly] = useState(false)
-          const [summaryCopied, setSummaryCopied] = useState(false)
+          const { copied: summaryCopied, markCopied: markSummaryCopied, reset: resetSummaryCopied } = useCopyFeedback()
           const rootRef = useRef(undefined)
           const tabScrollRef = useRef(undefined)
           if (tabScrollRef.current === undefined) tabScrollRef.current = {}
@@ -6923,7 +7960,7 @@ window.__ModuleLoader__.load({
             setShowAllCalls(false)
             setShowAllSteps(false)
             setProcessIssuesOnly(false)
-            setSummaryCopied(false)
+            resetSummaryCopied()
             tabScrollRef.current = {}
             if (rootRef.current !== undefined && rootRef.current !== null) rootRef.current.scrollTop = 0
           }, [snapshot?.sessionId])
@@ -7050,10 +8087,23 @@ window.__ModuleLoader__.load({
               ]),
             ]
             void Promise.resolve(clipboard.writeText(summaryLines.join('\n'))).then(
-              () => setSummaryCopied(true),
+              () => markSummaryCopied(),
               () => {},
             )
           }
+          const summaryKey = JSON.stringify([
+            snapshot?.sessionId,
+            snapshot?.turn,
+            live,
+            gateLine,
+            usageBits,
+            completedTodos,
+            todos.length,
+            latestReview?.verdict,
+            latestReview?.summary,
+          ])
+          // UI-24: a summary copy belongs to the snapshot it was copied from.
+          useEffect(() => { resetSummaryCopied() }, [summaryKey])
           const focusReview = () => {
             if (!isOpen('review')) {
               const nextFold = { ...fold, review: true }
@@ -7224,7 +8274,7 @@ window.__ModuleLoader__.load({
               h('div', { className: 'agy-orch-seats', key: 'rows' }, seats.map(seat => h(SeatRow, {
                 key: seat?.tier ?? 'seat',
                 seat,
-                onOpen: onOpenSettings,
+                onOpen: (focusTier) => { if (typeof onOpenSettings === 'function') onOpenSettings(focusTier) },
               }))),
             ],
           })
@@ -7266,14 +8316,6 @@ window.__ModuleLoader__.load({
                   h('div', { className: 'agy-orch-empty-title', key: 'title' }, t('orchEmpty')),
                   h('div', { className: 'agy-orch-sub', key: 'hint' }, t('orchEmptyHint')),
                 ]),
-                typeof onOpenSettings === 'function'
-                  ? h('button', {
-                      type: 'button',
-                      className: 'agy-btn agy-btn-sm',
-                      key: 'action',
-                      onClick: onOpenSettings,
-                    }, t('orchEmptyAction'))
-                  : null,
               ])
             : null
           const conclusionHasMain = gateSection !== null || reviewSection !== null
@@ -7312,7 +8354,7 @@ window.__ModuleLoader__.load({
                   type: 'button',
                   className: 'agy-btn agy-btn-sm agy-btn-primary agy-orch-config-edit',
                   key: 'edit',
-                  onClick: onOpenSettings,
+                  onClick: () => onOpenSettings(),
                 }, t('orchConfigEdit')),
               ])
             : null
@@ -7383,7 +8425,7 @@ window.__ModuleLoader__.load({
                         type: 'button',
                         className: 'agy-btn agy-btn-sm agy-orch-inactive-open',
                         key: 'open',
-                        onClick: onOpenSettings,
+                        onClick: () => onOpenSettings(),
                       }, t('orchInactiveEnable'))
                     : null,
                 ])
@@ -7411,6 +8453,24 @@ window.__ModuleLoader__.load({
                 : h('div', { className: 'agy-orch-usage-card', key: 'usage' }, [
                     h('span', { className: 'agy-orch-usage-title', key: 'title' }, t('orchUsage')),
                     ...usageBits.map((bit, bitIndex) => h('span', { className: 'agy-orch-usage-bit', key: `b${bitIndex}` }, bit)),
+                    h(UsageBars, {
+                      key: 'bars',
+                      className: 'agy-orch-usage-bars',
+                      context: 'process',
+                      calls: typeof usage.calls === 'number' ? usage.calls : 0,
+                      tokens: (typeof usage.input === 'number' ? usage.input : 0)
+                        + (typeof usage.output === 'number' ? usage.output : 0)
+                        + (typeof usage.thinking === 'number' ? usage.thinking : 0),
+                      cachePct: (() => {
+                        if (typeof usage.cacheHitPct === 'number' && Number.isFinite(usage.cacheHitPct)) return usage.cacheHitPct
+                        const cached = typeof usage.cached === 'number' ? usage.cached : 0
+                        const input = typeof usage.input === 'number' ? usage.input : 0
+                        return input + cached > 0 ? Math.round((cached / (input + cached)) * 100) : 0
+                      })(),
+                      limits,
+                      t,
+                      tokenLabel: t('orchTokens'),
+                    }),
                   ]),
               activityText.length === 0
                 ? null
@@ -8009,7 +9069,8 @@ window.__ModuleLoader__.load({
             h(OrchestrationPanelView, {
               snapshot,
               now,
-              onOpenSettings: () => store.openDialog(sessionId, hostId),
+              onOpenSettings: (focusTier) => store.openDialog(sessionId, hostId, focusTier),
+              limits: configState?.defaults?.guardrails,
               onAction: runAction,
               actionBusy: actionState?.busy === true,
               actionError: typeof actionState?.error === 'string' ? actionState.error : undefined,
@@ -8101,6 +9162,7 @@ window.__ModuleLoader__.load({
                 snapshot,
                 now: Date.now(),
                 onOpenSettings: options?.onOpenSettings,
+                limits: options?.limits,
                 reviewIndex: options?.reviewIndex,
                 onAction: options?.onAction,
                 actionBusy: options?.actionBusy,
@@ -8310,12 +9372,15 @@ window.__ModuleLoader__.load({
                 // Inactive groups state the reason once above the rows instead
                 // of repeating it on every option.
                 const inactiveGroupLabel = (label) => active ? label : `${label} · ${inactiveReason}`
+                const effectiveTiers = st?.effective?.tiers ?? {}
                 for (const preset of Array.isArray(st?.presets) ? st.presets : []) {
+                  const matched = presetMatchesTiers(preset, effectiveTiers)
                   rows.push({
                     id: `preset:${preset.id}`,
                     label: presetLabel(preset.id, t),
-                    detail: t('cmdSceneDetail'),
+                    detail: compactSceneSummary(preset, t),
                     group: { name: 'scenes', label: inactiveGroupLabel(t('cmdGroupScenes')) },
+                    ...matched ? { active: true } : {},
                   })
                 }
                 for (const tier of ['plan', 'consult', 'review']) {
@@ -8331,7 +9396,7 @@ window.__ModuleLoader__.load({
                   const groupLabel = active
                     ? fillTemplate(t('cmdGroupTier'), { tier: t(labelKey), ...values })
                     : `${t(labelKey)} · ${inactiveReason}`
-                  for (const id of catalog) {
+                  for (const id of orderTierCatalog(catalog, current.model, st?.presets)) {
                     rows.push({
                       id: `${tier}:${id}`,
                       label: id,
