@@ -64,10 +64,11 @@
 | `test/client-bundle.test.js` · `UX-17 settings` | 目录、状态、展开 / 收起、场景匹配测试 |
 | `test/quick-dialog-v122.test.js` · `UX-17 quick dialog` | 草稿计数 / 还原、焦点闭环、`Ctrl+Enter` 保存测试 |
 | `test/panel-v121.test.js` · `UX-17 review tools` / `panel actions` | 搜索 / 分级 / 复制 / 过滤 / CTA / 摘要复制测试 |
+| `test/ui-density-v124.test.js` | 紧凑密度作用域与场景卡双层结构的样式守卫 |
 
 ## 4. 验证与边界
 
-- `npm test`：全量通过（本轮新增 4 个用例，共 510 项）。
+- `npm test`：全量通过（初轮新增 4 个用例；v1.2.4 修订再加 2 个，共 512 项）。
 - `npm run check:client`、`npm run check:patch`：保持通过。
 - 静态预览用本机 Chrome（Playwright Core）检查 1440×1000 桌面、380 / 320 / 280 侧栏宽度、浅色 / 宿主暗色与三套主题；未发现横向溢出或 JS 运行时错误。
 - 未在真实 DSH 用户 profile 中安装 / 重启验证；吸顶目录受宿主滚动容器与顶部栏高度影响，真实宿主里若出现遮挡，可在宿主页面上微调 `.agy-settings-nav` 的 `top` 值，不需要动结构。
@@ -77,3 +78,25 @@
 - Sailing Scroll Contents：LeiBox 组件，设计参考 Emir Ayaz；本轮参考其滚动目录交互，源码未复制。
 - Tactile Push Button：LeiBox 社区投稿，作者少荃；本轮参考其按压反馈思路，CSS 由本项目按 token 体系重写，源码未复制。
 - 预览与目录来源：<https://leibox.pantoria.cn>。
+
+## 6. v1.2.4 修订：缩小一档与场景卡布局修复
+
+### 6.1 真实宿主截图问题的根因
+
+Quiet Desk 与 Deep Current 的末尾主题规则用 `:root:is([data-agy-theme="quiet-desk"],[data-agy-theme="deep-current"]) .agy-btn-sm{height:40px;padding:0 var(--agy-space-3);font-size:var(--agy-fs-base)}`（以及 `.agy-btn` 44px、输入框 / 下拉框 44px）覆盖控件尺寸，特异性为 `0,3,0`。场景卡初始规则 `.agy-scene-presets .agy-preset-chip` 只有 `0,2,0`，虽然写了 `height:auto` 仍被压成 40px；窄容器查询又把 `min-height:148px` 降为 0，于是三档路线 `.agy-preset-routes` 溢出按钮并与下一张卡、“读取于…”文字重叠。Chrome 静态预览默认使用深蓝鲸主题，没有触发这两条高特异性主题规则，因此预览当时看起来正常。
+
+### 6.2 修复方式
+
+- **结构解耦**：场景卡改为语义化 `article.agy-preset-card`，可选标题只放在内部 `button.agy-preset-chip` 中，三档路线预览 `.agy-preset-routes` 成为按钮的兄弟节点、卡片自身的内容；即使宿主或主题限制按钮高度，路线也处于正常文档流，不可能溢出或重叠。
+- **整卡可点**：标题按钮不再借用 `agy-btn` / `agy-btn-sm` 等定高按钮类，改用 `::before` 透明覆盖层铺满整张卡片；点击任意区域都触发按钮，焦点环落在卡片上（`:has(:focus-visible)`），路线通过 `aria-describedby` 与按钮关联。
+- **高度兜底**：标题按钮显式声明 `height:auto!important;min-height:0!important;max-height:none!important;overflow:visible!important` 与内边距 `!important`，保证卡头内容完整；外层卡片按内容自然撑高。
+- **窄容器路线排版**：`@container agy-settings (max-width: 640px)` 下卡片单列，路线预览改为三列（规划 / 快问 / 审核各一列），一屏内同时看到三档路线且不增加纵向高度；对不支持容器查询的旧内核，额外提供 `@supports not (container-type: inline-size)` + `@media (max-width: 640px)` 的单列 / 三列回退。
+- **紧凑密度作用域**：在样式末尾追加 `.agy-card,.agy-overlay,.agy-pill,.agy-orch-pill,.agy-orch,.agy-orch-status,.agy-tool,.agy-orch-settings,.agy-orch-tab-chip{…}`，把插件作用域内的间距缩到 3/6/9/12/15/18px、字号缩到 10/10/11/12/13/14/16px、hero 字号缩到 `clamp(19px,2vw,22px)`、卡片内边距缩到 `clamp(14px,2vw,18px)`；输入框 30px、普通按钮 28px、小按钮 25px、胶囊 26px、快捷弹窗宽度 620px，编排面板内边距与 gap 同步收紧。
+- **覆盖主题固定尺寸**：追加与主题规则同等特异性的紧凑覆盖，把 Quiet Desk / Deep Current 的 `.agy-btn` / `.agy-btn-md`（44px）、`.agy-btn-sm`（40px）、`.agy-input` / `.agy-select`（44px）与 textarea 行高压回 28 / 25 / 30px；三套主题的配色、字体族、圆角、阴影 token 不变。
+- **可读性保留**：基础正文 12px、表单标签 12px、按钮 11px、元信息 10px；点击目标保持 25–30px 桌面密度，并保留原有 `focus-visible` 焦点环与键盘操作。
+
+### 6.3 验证补充
+
+- Chrome 预览默认主题与 Quiet Desk 主题下分别检查 1024 / 600 / 430 / 360px：三张场景卡内容全部在卡片边界内，卡头底边不越过路线区顶边，无横向页面溢出。
+- 额外注入 `button{height:30px!important;overflow:hidden!important}` 模拟宿主全局按钮规则，场景卡路线仍完整显示，不产生重叠。
+- 新增 `test/ui-density-v124.test.js` 两项守卫：紧凑作用域与关键尺寸覆盖存在且不带裸色 / 裸渐变；场景卡外层结构与按钮内 `height:auto!important` 保留；`UX-17 settings` 断言路线列表不再是按钮的子节点。

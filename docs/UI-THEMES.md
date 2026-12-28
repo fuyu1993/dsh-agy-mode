@@ -26,6 +26,8 @@
 | `--agy-emboss-highlight` | 白色高光 | `rgba(255,255,255,0.8)` | `rgba(255,255,255,0.12)` |
 | `--agy-emboss-shade` | 深蓝内阴影 | `rgba(23,32,29,0.16)` | `rgba(0,0,0,0.45)` |
 
+> v1.2.4 追加了「紧凑密度作用域」：在 `.agy-card`、`.agy-overlay`、`.agy-orch`、`.agy-tool`、胶囊等插件根节点上重新声明 `--agy-space-*`、`--agy-fs-*`、`--agy-card-pad` 与 `--agy-section-gap`，并追加与主题规则同等特异性的控件高度覆盖。它只收紧字号、间距与控件尺寸，不改变三套主题在 `:root` 上定义的配色、字体族、圆角与阴影；Quiet Desk / Deep Current 的 40 / 44px 固定按钮、输入框高度被压回 25 / 28 / 30px，避免它们在设置页和弹窗里比默认主题大出一档。
+
 ### 1.1 静默工作台 Quiet Desk
 
 - 配色严格取自参考 `:root[data-theme="quiet"]`：`--bg:#f2f4f2`、`--bg-2:#e9edea`、`--surface:#ffffff`、`--surface-2:#f6f8f6`、`--surface-3:#edf1ee`、`--ink:#17201d`、`--ink-2:#47564f`、`--ink-3:#5e6e67`、`--line:#dbe2de`、`--line-strong:#b4c2bb`、`--accent:#1f4fd8`、`--accent-hover:#193fb4`、`--accent-2:#1c6b55`、`--ok:#1c6b55`、`--warn:#85560f`、`--danger:#b3342c`。info / 选中态复用 `--accent-soft:#e9effc`，成功 / 警告 / 危险柔底分别为 `#e4f1ec` / `#fbf1df` / `#fbeceb`。

@@ -5171,10 +5171,20 @@ test('UX-17 settings: contents nav, autosave status, expand/collapse all and rou
       assert.equal(byClass('agy-overview-action').length, 2, 'overview offers run-check and refresh-usage actions')
       const cards = byClass('agy-preset-chip')
       assert.equal(cards.length, 3)
+      assert.equal(byClass('agy-preset-card').length, 3, 'each scene has an outer layout card')
+      assert.equal(rich.filter(n => n.type === 'article' && typeof n.props?.className === 'string' && n.props.className.includes('agy-preset-card')).length, 3, 'scene cards use article semantics')
+      assert.equal(cards.some(card => String(card.props.className).includes('agy-btn')), false, 'scene triggers no longer borrow fixed-height button classes')
+      assert.equal(byClass('agy-preset-routes').length, 3, 'route previews are card-level siblings')
       assert.equal(byClass('agy-preset-route').length, 9, 'each scene card previews all three routes')
       const balanced = cards.find(card => card.props['data-preset'] === 'balanced')
       assert.equal(balanced.props['data-active'], 'true', 'the saved routes light up their scene card')
       assert.equal(balanced.props['aria-pressed'], true)
+      assert.equal(balanced.props['aria-describedby'], 'agy-preset-routes-balanced')
+      assert.equal(
+        balanced.children.some(child => child?.props?.className === 'agy-preset-routes'),
+        false,
+        'the route list must not live inside the button, so a host button height rule cannot clip it',
+      )
       assert.equal(cards.find(card => card.props['data-preset'] === 'strict').props['data-active'], 'false')
 
       // Clicking a heading opens its closed group and marks the rail entry active.

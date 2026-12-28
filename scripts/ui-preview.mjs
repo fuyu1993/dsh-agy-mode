@@ -80,13 +80,16 @@ function metric(label, value, over = false) {
 
 function scenePresetCard(name, id, tagline, routes, active = false) {
   return `
-    <button type="button" class="agy-btn agy-btn-sm agy-preset-chip" data-preset="${id}" data-active="${active}" aria-pressed="${active}" title="${active ? '当前场景' : '点击应用此场景'}">
-      ${name}
-      <span class="agy-preset-tagline">${tagline}</span>
-      <span class="agy-preset-routes">
+    <article class="agy-preset-card" data-preset="${id}" data-active="${active}" data-disabled="false">
+      <button type="button" class="agy-preset-chip" data-preset="${id}" data-active="${active}" aria-pressed="${active}" aria-describedby="agy-preset-routes-${id}" title="${active ? '当前场景' : '点击应用此场景'}">
+        ${name}
+        <span class="agy-preset-tagline">${tagline}</span>
+        <span class="agy-preset-check" data-checked="${active}" aria-hidden="true">${active ? icon('check', 11) : ''}</span>
+      </button>
+      <div class="agy-preset-routes" id="agy-preset-routes-${id}">
         ${routes.map(([label, route]) => `<span class="agy-preset-route"><span class="agy-preset-route-label">${label}</span><span class="agy-preset-route-model">${route}</span></span>`).join('')}
-      </span>
-    </button>`
+      </div>
+    </article>`
 }
 
 function finding(severity, sevClass, location, problem, fix) {
