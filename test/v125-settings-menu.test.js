@@ -510,5 +510,43 @@ test('UI-27 layout guards: policy heading spans the grid, filter clears both ico
   assert.match(source, /\.agy-settings-filter\{[^}]*padding:0 26px 0 24px/, 'filter padding clears the search and clear icons')
   assert.ok(source.includes('.agy-settings-filter::-webkit-search-cancel-button{-webkit-appearance:none;display:none}'), 'native search cancel is hidden')
   assert.match(source, /\.agy-effort-lock\{[^}]*max-width:100%[^}]*text-overflow:ellipsis/, 'the effort badge cannot overflow its narrow column')
-  assert.ok(source.includes('.agy-orch-finding-fix-clamped{'), 'long finding fixes clamp with the row toggle')
+ assert.ok(source.includes('.agy-orch-finding-fix-clamped{'), 'long finding fixes clamp with the row toggle')
+})
+
+test('UI-30: high-frequency settings switches use role=switch and the 6-level effort control keeps select + segments in sync', async () => {
+  const state = {
+    ...policyState(),
+    planEffort: 'high',
+    consultEffort: 'low',
+    reviewEffort: 'high',
+    enabledByDefault: false,
+    defaultAllowSubagents: true,
+    skipStartupQuestions: true,
+    interruptOnUserMessage: true,
+  }
+  const h = await mountSettings({ state })
+  try {
+    let view = h.render()
+    for (const id of ['agy-default-allow-subagents', 'agy-activation-global', 'agy-policy-adaptiveReview', 'agy-plan-enabled']) {
+      const input = byId(view, id)
+      assert.ok(input, `${id} must render`)
+      assert.equal(input.props.role, 'switch', `${id} is a capsule switch`)
+    }
+    assert.ok(nodesWithClass(view, 'agy-switch').length >= 8, 'settings switches share the capsule switch class')
+    const segments = nodesWithClass(view, 'agy-effort-segments')
+    assert.equal(segments.length, 3, 'one segmented effort bar per tier')
+    assert.equal(nodesWithClass(view, 'agy-effort-segment').length, 21, 'default + six efforts per tier')
+    assert.equal(byId(view, 'agy-plan-effort').props.disabled, false, 'the native select fallback stays in the DOM')
+    const planBar = segments[0]
+    const planLow = collect(planBar).buttons.find(button => button.props['data-effort-option'] === 'low')
+    assert.ok(planLow)
+    planLow.props.onClick()
+    await flush(2)
+    assert.deepEqual(h.writes.at(-1), ['planEffort', 'low'], 'a segment click writes the same field as the select')
+    view = h.render()
+    assert.equal(nodesWithClass(collect(nodesWithClass(view, 'agy-effort-segments')[0]), 'agy-effort-segment').find(button => button.props['data-effort-option'] === 'low').props['aria-pressed'], 'true')
+    assert.ok(nodesWithClass(view, 'agy-accordion-inner').length > 0, 'open settings groups use the grid-rows accordion wrapper')
+  } finally {
+    h.close()
+  }
 })

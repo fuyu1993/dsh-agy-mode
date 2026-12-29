@@ -1,6 +1,6 @@
 # LeiBox 驱动的插件 UI / UX 重构说明
 
-> 目标：在不引入构建链、不增加运行时 npm 依赖、不破坏现有 506 项回归的前提下，重构 `dsh-agy-mode` 的设置页、快捷配置弹窗与编排面板，显著减少“找设置、猜后果、逐条翻问题”的操作成本。
+> 目标：在不引入构建链、不增加运行时 npm 依赖、不破坏现有 538 项回归的前提下，重构 `dsh-agy-mode` 的设置页、快捷配置弹窗与编排面板，显著减少“找设置、猜后果、逐条翻问题”的操作成本。
 
 ## 1. LeiBox 检索与取舍
 
@@ -100,3 +100,40 @@
 - Chrome 预览在宿主浅色与深色模拟下分别检查 1024 / 600 / 430 / 360px：三张场景卡内容全部在卡片边界内，卡头底边不越过路线区顶边，无横向页面溢出。
 - 额外注入 `button{height:30px!important;overflow:hidden!important}` 模拟宿主全局按钮规则，场景卡路线仍完整显示，不产生重叠。
 - 新增 `test/ui-density-v124.test.js` 两项守卫：紧凑作用域与关键尺寸覆盖存在且不带裸色 / 裸渐变；场景卡外层结构与按钮内 `height:auto!important` 保留；`UX-17 settings` 断言路线列表不再是按钮的子节点。
+
+## 7. v1.2.6 修订：轻浮层、窄栏叠放、微流光与控件精修
+
+### 7.1 本轮 LeiBox 检索与取舍（2026-12-28）
+
+再次读取 <https://leibox.pantoria.cn> 实时目录，针对「标题栏状态轻浮层」「窄侧栏多标签元信息」「运行态边框反馈」三项补充检索，并遵守单文件、零新增运行时依赖与 `--agy-*` token 边界：
+
+| LeiBox 组件 | 结果 | 原因 / 署名 |
+| --- | --- | --- |
+| [Avatar Status Picker（状态选择轻浮层）](https://leibox.pantoria.cn/docs/animations/status-picker) | **采纳交互模式** | 胶囊点击后先展开轻浮层，状态图例、总开关、场景切换与底部快捷入口分层收纳，支持方向键、Home / End、Esc 与外部点击关闭；仅复刻轻浮层与键盘交互，不复制素材或源码。设计参考：Nitish Khagwal。 |
+| [Stacked Metadata Tags（叠放元数据标签）](https://leibox.pantoria.cn/docs/animations/stacked-metadata) | **采纳交互模式** | 280–360px 窄编排侧栏下，席位 / 调用 / 评审标签默认向左叠放，把宽度让给标题、文件名与正文；悬停、键盘聚焦或轻触平滑展开，Esc 收起；宽栏保持平铺。仅复刻排版与展开交互，不复制源码。设计参考：Gabriel。 |
+| [Border Beam（边框流光）](https://leibox.pantoria.cn/docs/animations/border-beam) | **采纳视觉模式** | 编排活动条与执行中席位使用纯 CSS `conic-gradient` + `mask` 的克制宿主蓝微流光描边；token 化后放入唯一 `:root` token 块，不引入 `border-beam` / `@base-ui/react` / `lucide-react`。上游参考：Jakub Antalik / Libraries.dev（MIT）。 |
+| [Galaxy Effort Slider](https://leibox.pantoria.cn/docs/animations/galaxy-effort-slider) | 不接入 | 脑形粒子过重且依赖 3D / GSAP 运行时，与深蓝鲸克制风格及 6 档 effort 语义不合。 |
+| [Dot Status](https://leibox.pantoria.cn/docs/animations/dot-status) | 不接入 | emoji 图集许可与气质不符，已有状态圆点 / 图例足够表达三色语义。 |
+| [Fluid Tooltip](https://leibox.pantoria.cn/docs/animations/fluid-tooltip) | 不接入 | 依赖 `gsap`，标题栏与编排面板已有原生 title / aria-label 组合。 |
+
+### 7.2 实现范围
+
+- **UI-28 胶囊轻浮层**：`QuickConfigPill` 开启态点击先打开 280px 轻浮层（`role="dialog"`）：三色状态图例（会话覆盖 / 运行中 / 闸门待处理）、本会话协同开关（`role="switch"`，关闭即收起浮层）、三场景切换（复用 `sceneTierPayload`，只写模型 / 强度，不重开已关闭档位）、「完整快捷配置…」与「打开编排面板」直达；支持方向键 / Home / End 遍历、Esc 关闭并归还焦点、外部点击关闭，并在浏览器提供几何信息时按视口左右边界 clamp，避免首页 hero 与会话 header 边缘溢出。关闭态胶囊仍是一键开启的灰态按钮，开启成功后显示 1.5s 内联「已开启」反馈；轻浮层只被动读取共享快照通道，不新增轮询。
+- **UI-29 窄栏叠放与吸顶收缩**：新增 `MetaStack` 与席位元数据叠放组，窄容器 `@container agy-orch (max-width: 360px)` 下通过负向 margin 让标签叠放，hover / focus / 点击展开，Esc 收起；评审「演进 + 严重度」筛选合并进可横向滚动的 `.agy-orch-filterbar`，搜索框内嵌清除按钮并隐藏原生 search 取消控件；编排根节点监听自身 `scrollTop > 36`，吸顶头切换为「运行点 + 闸门胶囊 + 3 页签」单行模式；`StepRow` 最终按用户反馈改为扁平分割线列表：步骤区去掉卡片画框、左侧彩色状态徽章与胶囊角色徽标，`agy` / `DSH` 仅保留中性等宽文字，行间以 1px 细线分隔。
+- **UI-30 微流光与控件精修**：聊天流运行中工具卡与审核结果卡共用同一套普通卡片样式，仅保留小绿点闪动，`思考中` 保留在 meta 行，活动 / 步骤行在卡片下方独立显示（不覆盖步骤数）；共享 `ModelCombobox` 候选项列表通过 portal 挂到最近 `aria-modal` 容器或 body，并以 fixed 几何悬浮（不占文档流），纯函数 `modelListPosition` 负责视口 clamp、bottom 锚定上翻与可用高度上限，列表可接住滚动条焦点并在输入行滚出视口时关闭；编排活动条与 live 席位使用 token 化微流光 `--agy-beam` / `--agy-beam-mask`，`prefers-reduced-motion` 与 `forced-colors` 下退回静态描边；高频开关升级为原生 checkbox + `role="switch"` 的深蓝鲸胶囊拨动样式（保留既有 id、`data-agy-field` 与 `onChange` 契约）；设置分组与编排小节增加 `grid-template-rows: 0fr → 1fr` 展开动画（折叠时不渲染 body，保持原 DOM / 测试语义）；作用域分段与三页签补滑动高亮指示器；宽容器下思考强度升级为「默认 + 6 档」胶囊分段条，窄容器自动回退原生 `<select>`，并与 UI-25 的模型后缀锁定态联动。
+- **UI-31 预览与基线**：`scripts/ui-preview.mjs` 同步覆盖 v1.2.5 ~ v1.2.6 的新形态（轻浮层、共享 Combobox、后缀锁定、拆组策略卡、胶囊开关、6 档强度条、折叠已解决卡、修复建议、用量条、窄栏叠放、步骤扁平分割线列表、运行中工具卡、紧凑吸顶头与手风琴容器），并新增 `test/ui-v126.test.js` 守卫预览与本文档。
+- **步骤区精简**：步骤区使用 `.agy-orch-panel-plain` 去掉外层卡片（透明底、无边框 / 圆角 / 阴影），标题箭头与计数回到中性色；步骤行不再渲染左侧圆点徽章或胶囊角色，状态改由工具名 / 计时的语义色和 `.agy-sr-only` 文本表达；失败步骤仍可点击或用键盘展开错误详情。
+
+### 7.3 验证与边界
+
+- `npm test`：全量通过（v1.2.6 新增 `test/ui-v126.test.js` 的样式 / 预览 / 文档守卫，并扩充胶囊、编排、设置与弹窗回归）。
+- `npm run check:client`、`npm run check:patch`：通过。
+- 本机 Google Chrome headless 对生成预览做明暗双态 × 280 / 320 / 380 / 1024px 检查：三张编排面板无横向溢出，页面 `scrollWidth == clientWidth`，无控制台错误或未处理异常；完整记录见 `docs/VERIFICATION.md`。
+- **未覆盖**：未在真实 DSH 桌面宿主里逐项点击轻浮层 / 开关 / 分段条与宿主窄侧栏，真实宿主截图与明暗切换瞬间仍留待发布前真机复核；本轮以 hooks shim 渲染交互回归、真实样式表静态预览与全量自动化作为替代。
+
+### 7.4 署名补充
+
+- Avatar Status Picker：LeiBox 组件，设计参考 Nitish Khagwal；本轮只吸收轻浮层展开与键盘方向键交互，未复制素材 / 源码。
+- Stacked Metadata Tags：LeiBox 组件，设计参考 Gabriel；本轮只吸收窄行标签叠放 / 展开收起交互，未复制源码。
+- Border Beam：LeiBox 组件，上游参考 Jakub Antalik / Libraries.dev（MIT）；本项目用 `--agy-*` token 与纯 CSS mask 重写，不引入上游依赖。
+- 检索来源：<https://leibox.pantoria.cn>。

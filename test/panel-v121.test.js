@@ -220,6 +220,9 @@ test('UI-05: the panel shows a sticky summary header and orders sections conclus
     // checklist share one "plan & progress" section in the conclusion tab.
     const sections = nodesWithClass(view, 'agy-orch-panel-sec')
     assert.deepEqual(sections.map(n => n.props['data-sec']), ['gate', 'review', 'plan', 'calls', 'steps', 'seats', 'budget'])
+    assert.equal(sections.find(n => n.props['data-sec'] === 'steps').props['data-variant'], 'plain', 'the steps section drops the card frame')
+    assert.equal(sections.find(n => n.props['data-sec'] === 'steps').props.className.includes('agy-orch-panel-plain'), true)
+    assert.equal(sections.filter(n => n.props['data-variant'] === 'plain').length, 1, 'only the steps list is flat')
     // Counts are part of the section headers.
     const sectionText = id => textOf(sections.find(n => n.props['data-sec'] === id))
     assert.match(sectionText('gate'), /orchGateUnresolved 2/)
@@ -1201,6 +1204,100 @@ test('UI-26: seats focus their tier, the config page keeps one main CTA, and the
       if (previousNavigator === undefined) delete globalThis.navigator
       else Object.defineProperty(globalThis, 'navigator', previousNavigator)
     }
+  } finally {
+    harness.shim.unmountAll()
+  }
+})
+
+test('UI-29/30: compact sticky top follows scroll, filter bar wraps, metadata stacks toggle and step roles render', () => {
+  const opened = []
+  const snapshot = baseSnapshot({
+    live: { status: 'running', activity: { kind: 'step', index: 1 } },
+    seats: [
+      { tier: 'plan', model: 'gemini-4-hydrogen', effort: 'high', enabled: true, live: true, modelSource: 'session' },
+      { tier: 'consult', model: 'gemini-3.8-flash', effort: 'low', enabled: true, modelSource: 'default' },
+      { tier: 'review', model: 'gemini-4-neon-high', effort: 'high', enabled: true, modelSource: 'cli' },
+    ],
+    calls: [{
+      id: 'call-1', tier: 'review', state: 'done', model: 'gemini-4-neon-high', effort: 'high', ms: 1200,
+      tokens: { input: 100, output: 20, cached: 40 },
+    }],
+    steps: [
+      { id: 'step-1', seat: 'planner', tool: 'read_file', brief: 'src/a.js', state: 'DONE', startedAt: 1, endedAt: 2 },
+      { id: 'step-2', tool: 'bash', brief: 'npm test', state: 'ERROR', startedAt: 1, endedAt: 2, detail: '1 failed' },
+    ],
+    reviewHistory: [{
+      cycle: 1, round: 1, verdict: 'fail', summary: 'needs work',
+      findings: [
+        { severity: 'blocker', problem: 'Missing guard', file: 'src/a.js', line: 3, fix: 'Validate input', evolution: 'new' },
+        { severity: 'major', problem: 'Slow path', file: 'src/b.js', line: 8, fix: 'Cache result', evolution: 'persisted' },
+      ],
+      resolvedFindings: [{ severity: 'nit', problem: 'Typo', evolution: 'new' }],
+    }],
+    gate: {
+      state: 'fail', dirty: 1, cwds: ['/repo'], epoch: 2, rounds: 1, stalled: false, reviewing: 0,
+      unresolved: [{ severity: 'blocker', problem: 'Missing guard' }], requireReview: true,
+    },
+  })
+  const harness = panelHarness({ snapshot, options: { onOpenSettings: tier => opened.push(tier) } })
+  try {
+    let view = collect(harness.render())
+    const root = () => view.nodes.find(node => hasClass(node, 'agy-orch'))
+    const top = () => nodesWithClass(collect(harness.render()), 'agy-orch-top')[0]
+    assert.ok(typeof root().props.onScroll === 'function', 'the panel root listens to its own scroll')
+    assert.equal(top().props['data-compact'], 'false')
+    root().props.onScroll({ currentTarget: { scrollTop: 80 } })
+    view = collect(harness.render())
+    assert.equal(top().props['data-compact'], 'true', 'scrolling past 36px compacts the sticky header')
+    assert.equal(nodesWithClass(view, 'agy-orch-compactstatus').length, 1)
+    root().props.onScroll({ currentTarget: { scrollTop: 4 } })
+    view = collect(harness.render())
+    assert.equal(top().props['data-compact'], 'false', 'scrolling back to the top restores the full summary')
+
+    assert.equal(nodesWithClass(view, 'agy-orch-filterbar').length, 1, 'evolution and severity chips share one scrollable bar')
+    const search = view.inputs.find(node => hasClass(node, 'agy-orch-review-search'))
+    assert.ok(search)
+    search.props.onChange({ target: { value: 'Missing' } })
+    view = collect(harness.render())
+    assert.equal(nodesWithClass(view, 'agy-orch-review-searchwrap').length, 1, 'search icon/input/clear share a wrapper')
+    const clear = view.buttons.find(button => hasClass(button, 'agy-orch-review-search-clear'))
+    assert.ok(clear, 'a non-empty search gets an inline clear button')
+    clear.props.onClick()
+    view = collect(harness.render())
+    assert.equal(view.buttons.some(button => hasClass(button, 'agy-orch-review-search-clear')), false)
+    assert.equal(view.inputs.find(node => hasClass(node, 'agy-orch-review-search')).props.value, '')
+
+    const meta = nodesWithClass(view, 'agy-orch-finding-meta')[0]
+    assert.ok(meta, 'finding tags are wrapped in a metadata stack')
+    assert.equal(meta.props['data-open'], 'false')
+    meta.props.onClick({ stopPropagation() {} })
+    view = collect(harness.render())
+    assert.equal(nodesWithClass(view, 'agy-orch-finding-meta')[0].props['data-open'], 'true', 'tap / click expands the stack')
+    nodesWithClass(view, 'agy-orch-finding-meta')[0].props.onKeyDown({ key: 'Escape', preventDefault() {}, stopPropagation() {} })
+    view = collect(harness.render())
+    assert.equal(nodesWithClass(view, 'agy-orch-finding-meta')[0].props['data-open'], 'false', 'Escape collapses the stack')
+
+    const roles = nodesWithClass(view, 'agy-orch-step-role')
+    assert.deepEqual(roles.map(node => node.props['data-role']), ['planner', 'executor'])
+    assert.deepEqual(roles.map(node => textOf(node).trim()), ['orchRolePlanner', 'orchRoleExecutor'])
+    assert.equal(nodesWithClass(view, 'agy-orch-step-dot').length, 0, 'step rows carry no leading colour badge')
+    assert.deepEqual(nodesWithClass(view, 'agy-orch-step').map((row) => {
+      const state = nodesWithClass(collect(row), 'agy-sr-only')[0]
+      return state === undefined ? undefined : textOf(state).trim()
+    }), ['orchStepDone', 'orchStepError'], 'step state stays available to assistive tech without a visible badge')
+    assert.equal(nodesWithClass(view, 'agy-orch-seat-meta').length, 3, 'every seat carries a stacked tag group')
+    assert.equal(nodesWithClass(view, 'agy-orch-call-metrics').some(node => hasClass(node, 'agy-meta-stack')), true)
+    const seat = nodesWithClass(view, 'agy-orch-seat')[0]
+    seat.props.onClick({
+      target: { closest: selector => (selector === '.agy-orch-seat-meta' ? {} : null) },
+      currentTarget: { closest: () => null },
+      stopPropagation() {},
+    })
+    view = collect(harness.render())
+    assert.equal(nodesWithClass(view, 'agy-orch-seat-meta')[0].props['data-open'], 'true')
+    assert.deepEqual(opened, [], 'expanding seat metadata does not open the quick-config dialog')
+    assert.equal(nodesWithClass(view, 'agy-orch-activity')[0].props['data-live'], 'true')
+    assert.ok(nodesWithClass(view, 'agy-accordion-inner').length > 0, 'panel sections render inside the grid-rows accordion wrapper')
   } finally {
     harness.shim.unmountAll()
   }

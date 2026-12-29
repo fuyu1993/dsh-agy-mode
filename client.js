@@ -692,6 +692,20 @@ window.__ModuleLoader__.load({
       modelsRefreshed: '已读取',
       modelsFailed: '读取失败',
       doctorAdviceSharedServerOn: '已显式附着共享本地 server；请确认它是可信的本地进程。',
+      // v1.2.6 capsule popover, metadata stacks and role badges (UI-28 / UI-29)
+      pillPopoverLabel: '反重力协同状态与快捷操作',
+      pillLegendTitle: '状态图例',
+      pillSessionSwitch: '本会话协同',
+      pillOpenQuick: '完整快捷配置…',
+      pillOpenPanel: '打开编排面板',
+      pillOpenPanelUnavailable: '当前宿主没有可用的右侧编排面板',
+      pillEnabling: '开启中…',
+      pillEnabledFeedback: '已开启',
+      pillPopoverHint: '↑↓ 切换 · Esc 关闭',
+      effortSegmentDefault: '默认',
+      metaStackLabel: '状态标签（聚焦或点击展开，Esc 收起）',
+      orchRolePlanner: 'agy',
+      orchRoleExecutor: 'DSH',
     }
 
     const en = {
@@ -1208,6 +1222,20 @@ window.__ModuleLoader__.load({
       modelsRefreshed: 'Read',
       modelsFailed: 'Read failed',
       doctorAdviceSharedServerOn: 'An explicit shared local server is attached; make sure it is a trusted local process.',
+      // v1.2.6 capsule popover, metadata stacks and role badges (UI-28 / UI-29)
+      pillPopoverLabel: 'Antigravity collaboration status and quick actions',
+      pillLegendTitle: 'Status legend',
+      pillSessionSwitch: 'This session collaboration',
+      pillOpenQuick: 'Full quick config…',
+      pillOpenPanel: 'Open orchestration',
+      pillOpenPanelUnavailable: 'This host has no right-sidebar orchestration panel',
+      pillEnabling: 'Enabling…',
+      pillEnabledFeedback: 'Enabled',
+      pillPopoverHint: '↑↓ navigate · Esc close',
+      effortSegmentDefault: 'Auto',
+      metaStackLabel: 'Status tags (focus or click to expand, Esc to collapse)',
+      orchRolePlanner: 'agy',
+      orchRoleExecutor: 'DSH',
     }
 
 
@@ -1313,7 +1341,12 @@ window.__ModuleLoader__.load({
             ? null
             : h('div', { className: 'agy-group-actions' }, actions),
         ),
-        open ? h('div', { className: 'agy-group-body', id: `agy-group-${id}` }, children) : null,
+        open
+          ? h('div', {
+              className: 'agy-group-body agy-accordion-body',
+              id: `agy-group-${id}`,
+            }, h('div', { className: 'agy-accordion-inner' }, children))
+          : null,
       )
     }
 
@@ -1640,10 +1673,14 @@ window.__ModuleLoader__.load({
       const [open, setOpen] = useState(false)
       const [active, setActive] = useState(-1)
       const [typed, setTyped] = useState(false)
+      const [listStyle, setListStyle] = useState(undefined)
       const inputRef = useRef(undefined)
+      const rowRef = useRef(undefined)
+      const listRef = useRef(undefined)
       const list = Array.isArray(catalog) ? catalog : []
       const current = typeof value === 'string' ? value : ''
       const selected = typeof selectedValue === 'string' ? selectedValue : current
+      const isOpen = open && disabled !== true && list.length > 0
       const query = typed === true ? current.trim().toLowerCase() : ''
       const options = query.length === 0
         ? list
@@ -1653,6 +1690,7 @@ window.__ModuleLoader__.load({
         setOpen(false)
         setActive(-1)
         setTyped(false)
+        setListStyle(undefined)
       }
       const choose = (model) => {
         close()
@@ -1662,8 +1700,139 @@ window.__ModuleLoader__.load({
         close()
         if (typeof onCommit === 'function') onCommit(current)
       }
+      const focusInList = (node) => {
+        const listNode = listRef.current
+        if (!listNode || !node) return false
+        return node === listNode || (typeof listNode.contains === 'function' && listNode.contains(node))
+      }
+      const focusInInput = (node) => {
+        const input = inputRef.current
+        if (!input || !node) return false
+        return node === input || (typeof input.contains === 'function' && input.contains(node))
+      }
+      const blurCommit = (event) => {
+        const next = event?.relatedTarget
+        const active = typeof document !== 'undefined' && document !== null ? document.activeElement : undefined
+        if (focusInList(next) || focusInInput(next)) return
+        if (focusInList(active)) return
+        if (typeof onCommit === 'function') commit()
+        else close()
+      }
+      // Keep the options list floating above the layout. In a real browser it
+      // is portalled into the closest aria-modal dialog (or body) with fixed
+      // geometry, so neither a settings group's overflow clipping nor a modal's
+      // scroll box can push or cut it while the dialog's accessibility tree
+      // still owns the listbox.
+      useEffect(() => {
+        if (!isOpen) {
+          setListStyle(undefined)
+          return undefined
+        }
+        const win = typeof window !== 'undefined' && window !== null ? window : undefined
+        const place = () => {
+          const row = rowRef.current
+          if (row === undefined || row === null || typeof row.getBoundingClientRect !== 'function'
+            || win === undefined || typeof win.innerWidth !== 'number' || typeof win.innerHeight !== 'number') return
+          try {
+            const rect = row.getBoundingClientRect()
+            if (rect.bottom <= 0 || rect.top >= win.innerHeight || rect.right <= 0 || rect.left >= win.innerWidth) {
+              close()
+              return
+            }
+            const clip = typeof findVerticalScrollParent === 'function' ? findVerticalScrollParent(row) : undefined
+            if (clip && clip !== row && typeof clip.getBoundingClientRect === 'function') {
+              const bounds = clip.getBoundingClientRect()
+              if (rect.bottom <= bounds.top || rect.top >= bounds.bottom
+                || rect.right <= bounds.left || rect.left >= bounds.right) {
+                close()
+                return
+              }
+            }
+            const next = modelListPosition(rect, { width: win.innerWidth, height: win.innerHeight })
+            setListStyle(previous => previous
+              && previous.top === next.top && previous.bottom === next.bottom
+              && previous.left === next.left && previous.width === next.width
+              && previous.maxHeight === next.maxHeight
+              ? previous
+              : next)
+          } catch {}
+        }
+        const onScroll = (event) => {
+          if (event?.target === listRef.current) return
+          place()
+        }
+        place()
+        win?.addEventListener?.('resize', place)
+        win?.addEventListener?.('scroll', onScroll, true)
+        return () => {
+          win?.removeEventListener?.('resize', place)
+          win?.removeEventListener?.('scroll', onScroll, true)
+        }
+      }, [isOpen])
+      const modalHost = rowRef.current !== undefined && rowRef.current !== null
+        && typeof rowRef.current.closest === 'function'
+        ? rowRef.current.closest('[aria-modal="true"]')
+        : undefined
+      const portalHost = modalHost ?? (typeof document !== 'undefined' && document !== null ? document.body : undefined)
+      let ReactDOM
+      try { ReactDOM = require('react-dom') } catch {}
+      const canPortal = rowRef.current !== undefined && rowRef.current !== null
+        && typeof rowRef.current.getBoundingClientRect === 'function'
+        && typeof window !== 'undefined' && window !== null
+        && typeof window.innerWidth === 'number' && typeof window.innerHeight === 'number'
+        && portalHost !== undefined && portalHost !== null
+        && ReactDOM !== undefined && ReactDOM !== null
+        && typeof ReactDOM.createPortal === 'function'
+      const listProps = {
+            className: 'agy-model-list agy-model-list-floating',
+            role: 'listbox',
+            id: `${listId}-list`,
+            key: 'list',
+            'aria-label': t('modelPickerListLabel'),
+            ref: listRef,
+            tabIndex: -1,
+            onBlur: blurCommit,
+            onKeyDown: (event) => {
+              if (event.key !== 'Escape') return
+              event.preventDefault()
+              event.stopPropagation?.()
+              event.nativeEvent?.stopImmediatePropagation?.()
+              try { inputRef.current?.focus?.() } catch {}
+              close()
+            },
+      }
+      const listChildren =
+            options.length === 0
+              ? h('div', { className: 'agy-model-empty' }, t('modelsNoMatch'))
+              : options.map((model, index) => h('div', {
+                  key: model,
+                  id: optionId(index),
+                  role: 'option',
+                  className: 'agy-model-option',
+                  'aria-selected': model === selected ? 'true' : 'false',
+                  'data-active': index === active ? 'true' : 'false',
+                  // Keep focus in the combobox so a click lands as a selection
+                  // instead of blurring the input first.
+                  onMouseDown: (event) => event.preventDefault(),
+                  onClick: () => choose(model),
+                }, model))
+      let floatingList = null
+      if (isOpen) {
+        let portaled = null
+        if (canPortal) {
+          try {
+            portaled = ReactDOM.createPortal(h('div', {
+              ...listProps,
+              style: listStyle ?? { position: 'fixed', visibility: 'hidden', minWidth: 0 },
+            }, listChildren), portalHost)
+          } catch { portaled = null }
+        }
+        floatingList = portaled !== null && portaled !== undefined
+          ? portaled
+          : h('div', { ...listProps, style: listStyle }, listChildren)
+      }
       return h('div', { className: 'agy-model-picker' }, [
-        h('div', { className: 'agy-model-input-row', key: 'row' }, [
+        h('div', { className: 'agy-model-input-row', key: 'row', ref: rowRef }, [
           h('input', {
             key: 'input',
             id,
@@ -1672,10 +1841,10 @@ window.__ModuleLoader__.load({
             type: 'text',
             role: 'combobox',
             'aria-label': ariaLabel,
-            'aria-expanded': open ? 'true' : 'false',
-            'aria-controls': `${listId}-list`,
+            'aria-expanded': isOpen ? 'true' : 'false',
+            'aria-controls': isOpen ? `${listId}-list` : undefined,
             'aria-autocomplete': 'list',
-            'aria-activedescendant': open && typeof active === 'number' && active >= 0 && options[active] !== undefined
+            'aria-activedescendant': isOpen && typeof active === 'number' && active >= 0 && options[active] !== undefined
               ? optionId(active)
               : undefined,
             spellCheck: false,
@@ -1687,7 +1856,7 @@ window.__ModuleLoader__.load({
             onChange: (event) => {
               const next = String(event?.target?.value ?? '')
               setTyped(true)
-              setOpen(true)
+              if (list.length > 0) setOpen(true)
               setActive(-1)
               onChange?.(next, { source: 'input' })
             },
@@ -1695,12 +1864,10 @@ window.__ModuleLoader__.load({
               setTyped(false)
               if (list.length > 0) setOpen(true)
             },
-            onBlur: () => {
-              if (typeof onCommit === 'function') commit()
-              else close()
-            },
+            onBlur: blurCommit,
             onKeyDown: (event) => {
               if (event.key === 'ArrowDown') {
+                if (list.length === 0) return
                 event.preventDefault()
                 setOpen(true)
                 if (options.length > 0) {
@@ -1710,6 +1877,7 @@ window.__ModuleLoader__.load({
                 return
               }
               if (event.key === 'ArrowUp') {
+                if (list.length === 0) return
                 event.preventDefault()
                 setOpen(true)
                 if (options.length > 0) {
@@ -1723,14 +1891,14 @@ window.__ModuleLoader__.load({
                 // modal handler instead of selecting an option first.
                 if (event.ctrlKey === true || event.metaKey === true) return
                 event.preventDefault()
-                if (open && typeof active === 'number' && active >= 0 && options[active] !== undefined) {
+                if (isOpen && typeof active === 'number' && active >= 0 && options[active] !== undefined) {
                   choose(options[active])
                 } else {
                   commit()
                 }
                 return
               }
-              if (event.key === 'Escape' && open) {
+              if (event.key === 'Escape' && isOpen) {
                 event.preventDefault()
                 event.stopPropagation?.()
                 event.nativeEvent?.stopImmediatePropagation?.()
@@ -1754,23 +1922,7 @@ window.__ModuleLoader__.load({
               }, h(AgyIcon, { name: 'close', size: 12 }))
             : null,
         ]),
-        open && list.length > 0
-          ? h('div', { className: 'agy-model-list', role: 'listbox', id: `${listId}-list`, key: 'list', 'aria-label': t('modelPickerListLabel') },
-              options.length === 0
-                ? h('div', { className: 'agy-model-empty' }, t('modelsNoMatch'))
-                : options.map((model, index) => h('div', {
-                    key: model,
-                    id: optionId(index),
-                    role: 'option',
-                    className: 'agy-model-option',
-                    'aria-selected': model === selected ? 'true' : 'false',
-                    'data-active': index === active ? 'true' : 'false',
-                    // Keep focus in the combobox so a click lands as a selection
-                    // instead of blurring the input first.
-                    onMouseDown: (event) => event.preventDefault(),
-                    onClick: () => choose(model),
-                  }, model)))
-          : null,
+        floatingList,
       ])
     }
 
@@ -1782,6 +1934,58 @@ window.__ModuleLoader__.load({
      * an effort suffix (`-high` etc.) the effort select is locked and an inline
      * badge explains that the model name decides the effort.
      */
+    /**
+     * UI-30: 6-level reasoning-effort control. Wide containers render a compact
+     * segmented capsule bar; narrow containers show the native select. Both
+     * share the exact same value and disabled/locked contract as before.
+     */
+    function EffortControl({ id, fieldId, ariaLabel, value, disabled, locked, t, onChange }) {
+      const current = typeof value === 'string' ? value : ''
+      const options = [
+        {
+          value: '',
+          label: t('effortSegmentDefault'),
+          selectLabel: t('effortDefault'),
+          title: t('effortDefault'),
+        },
+        ...EFFORTS.map(level => ({ value: level, label: level })),
+      ]
+      return h('div', {
+        className: 'agy-effort-control',
+        'data-locked': locked === true ? 'true' : undefined,
+      }, [
+        h('div', {
+          className: 'agy-effort-segments',
+          role: 'group',
+          'aria-label': ariaLabel,
+          key: 'segments',
+        }, options.map(option => h('button', {
+          key: option.value || 'default',
+          type: 'button',
+          className: 'agy-effort-segment',
+          'data-effort-option': option.value || 'default',
+          'aria-pressed': current === option.value ? 'true' : 'false',
+          disabled: disabled === true || locked === true,
+          ...(option.title === undefined ? {} : { title: option.title }),
+          onClick: () => onChange?.(option.value),
+        }, option.label))),
+        h('select', {
+          key: 'select',
+          id,
+          className: 'agy-select agy-effort-select',
+          'aria-label': ariaLabel,
+          ...(fieldId === undefined ? {} : { 'data-agy-field': fieldId }),
+          'data-effort-locked': locked === true ? 'true' : undefined,
+          disabled: disabled === true || locked === true,
+          value: current,
+          onChange: (event) => onChange?.(String(event?.target?.value ?? '')),
+        }, options.map(option => h('option', {
+          key: option.value || 'default',
+          value: option.value,
+        }, option.selectLabel ?? option.label))),
+      ])
+    }
+
     function TierFields({ tier, t, value, catalog, writable, save, statuses }) {
       const [draft, setDraft] = useState(undefined)
       const current = value?.[`${tier.id}Model`]
@@ -1831,10 +2035,11 @@ window.__ModuleLoader__.load({
 
       return h('div', { className: 'agy-tier agy-tier-row', 'data-tier': tier.id, 'data-enabled': enabled ? 'true' : 'false' },
         h('div', { className: 'agy-tier-line' },
-          h('label', { className: 'agy-tier-enable', title: t(tier.hintKey) },
+          h('label', { className: 'agy-tier-enable agy-switch', title: t(tier.hintKey) },
             h('input', {
               id: `agy-${tier.id}-enabled`,
               type: 'checkbox',
+              role: 'switch',
               checked: enabled,
               disabled: !writable,
               onChange: (event) => { void save(enabledField, event.target.checked) },
@@ -1862,17 +2067,15 @@ window.__ModuleLoader__.load({
           ),
           h('div', { className: 'agy-field agy-tier-effort-field' },
             h('label', { className: 'agy-sr-only', htmlFor: `agy-${tier.id}-effort` }, `${t(tier.labelKey)} ${t('effort')}`),
-            h('select', {
+            h(EffortControl, {
               id: `agy-${tier.id}-effort`,
-              className: 'agy-select',
-              disabled: !effortEditable,
-              'data-effort-locked': suffixLocked ? 'true' : undefined,
+              ariaLabel: `${t(tier.labelKey)} ${t('effort')}`,
               value: typeof effortValue === 'string' ? effortValue : '',
-              onChange: (event) => { void save(effortField, event.target.value) },
-            },
-              h('option', { value: '' }, t('effortDefault')),
-              ...EFFORTS.map(level => h('option', { key: level, value: level }, level)),
-            ),
+              disabled: !editable,
+              locked: suffixLocked,
+              t,
+              onChange: (next) => { void save(effortField, next) },
+            }),
             suffixLocked
               ? h('span', { className: 'agy-effort-lock', key: 'effort-lock', title: t('effortFromModel') }, t('effortFromModel'))
               : null,
@@ -1946,10 +2149,11 @@ window.__ModuleLoader__.load({
           h('span', { className: 'agy-row-label' }, t('activationTitle')),
           h('span', { className: 'agy-hint' }, t('activationHint')),
         ),
-        h('label', { className: match(`${t('activationTitle')} ${t('activationHint')} ${t('activationGlobal')}`) ? 'agy-check agy-filter-hit' : 'agy-check' },
+        h('label', { className: match(`${t('activationTitle')} ${t('activationHint')} ${t('activationGlobal')}`) ? 'agy-check agy-switch agy-filter-hit' : 'agy-check agy-switch' },
           h('input', {
             id: 'agy-activation-global',
             type: 'checkbox',
+            role: 'switch',
             className: 'agy-activation-global',
             checked: enabledByDefault,
             disabled: !writable,
@@ -1984,10 +2188,11 @@ window.__ModuleLoader__.load({
           h('span', { className: 'agy-row-label' }, t('delegationTitle')),
           h('span', { className: 'agy-hint' }, t('delegationDesc')),
         ),
-        h('label', { className: match(`${t('delegationTitle')} ${t('delegationDesc')} ${t('allowSubagents')}`) ? 'agy-check agy-filter-hit' : 'agy-check' },
+        h('label', { className: match(`${t('delegationTitle')} ${t('delegationDesc')} ${t('allowSubagents')}`) ? 'agy-check agy-switch agy-filter-hit' : 'agy-check agy-switch' },
           h('input', {
             id: 'agy-default-allow-subagents',
             type: 'checkbox',
+            role: 'switch',
             checked: allowSubagents,
             disabled: !writable,
             onChange: (event) => { void save('defaultAllowSubagents', event.target.checked) },
@@ -2035,10 +2240,11 @@ window.__ModuleLoader__.load({
       const interruptOnMsg = value?.interruptOnUserMessage !== false
       return h('div', { className: 'agy-tier' },
         h('span', { className: 'agy-row-label' }, t('behaviorTitle')),
-        h('label', { className: match(`${t('behaviorTitle')} ${t('skipStartup')} ${t('skipStartupHint')}`) ? 'agy-check agy-filter-hit' : 'agy-check' },
+        h('label', { className: match(`${t('behaviorTitle')} ${t('skipStartup')} ${t('skipStartupHint')}`) ? 'agy-check agy-switch agy-filter-hit' : 'agy-check agy-switch' },
           h('input', {
             id: 'agy-default-skip-startup',
             type: 'checkbox',
+            role: 'switch',
             checked: skipStartup,
             disabled: !writable,
             onChange: (event) => { void save('skipStartupQuestions', event.target.checked) },
@@ -2047,10 +2253,11 @@ window.__ModuleLoader__.load({
           h(FieldStatus, { t, state: statuses?.skipStartupQuestions }),
         ),
         h('span', { className: 'agy-hint' }, t('skipStartupHint')),
-        h('label', { className: match(`${t('behaviorTitle')} ${t('interruptOnMsg')} ${t('interruptOnMsgHint')}`) ? 'agy-check agy-filter-hit' : 'agy-check' },
+        h('label', { className: match(`${t('behaviorTitle')} ${t('interruptOnMsg')} ${t('interruptOnMsgHint')}`) ? 'agy-check agy-switch agy-filter-hit' : 'agy-check agy-switch' },
           h('input', {
             id: 'agy-default-interrupt',
             type: 'checkbox',
+            role: 'switch',
             checked: interruptOnMsg,
             disabled: !writable,
             onChange: (event) => { void save('interruptOnUserMessage', event.target.checked) },
@@ -2076,10 +2283,11 @@ window.__ModuleLoader__.load({
       // not grant and the first click would turn the policy off.
       const check = (field, label, defaultChecked, options = {}) => {
         const hit = match([label, options.extraText].filter(Boolean).join(' '))
-        const control = h('label', { className: hit ? 'agy-check agy-filter-hit' : 'agy-check', key: field },
+        const control = h('label', { className: hit ? 'agy-check agy-switch agy-filter-hit' : 'agy-check agy-switch', key: field },
           h('input', {
             id: `agy-policy-${field}`,
             type: 'checkbox',
+            role: 'switch',
             checked: typeof value?.[field] === 'boolean' ? value[field] : defaultChecked,
             disabled: !writable,
             onChange: (event) => { void save(field, event.target.checked) },
@@ -3666,6 +3874,8 @@ window.__ModuleLoader__.load({
 --agy-fs-hero:clamp(22px,2.4vw,26px);
 --agy-emboss-highlight:light-dark(rgba(255,255,255,.16),rgba(255,255,255,.35));
 --agy-emboss-shade:light-dark(rgba(0,0,0,.35),rgba(0,0,0,.18));
+--agy-beam:conic-gradient(from var(--agy-beam-angle,0deg),transparent 0deg 55%,var(--agy-brand-bright) 72%,transparent 88% 360deg);
+--agy-beam-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);
 }
 
 /* ===== base & shared primitives ===== */
@@ -3848,7 +4058,8 @@ window.__ModuleLoader__.load({
 .agy-field-error{font-size:var(--agy-fs-sm);line-height:18px;color:var(--agy-danger-fg)}
 .agy-field-row{display:flex;align-items:center;gap:var(--agy-space-2);flex-wrap:wrap}
 .agy-model-picker{position:relative;display:flex;flex-direction:column;gap:var(--agy-space-1)}
-.agy-model-list{display:flex;flex-direction:column;max-height:168px;overflow:auto;padding:var(--agy-space-1);border:1px solid var(--agy-border-1);border-radius:var(--agy-radius-sm);background:var(--agy-bg-1);box-shadow:0 8px 24px var(--agy-shadow-tint)}
+.agy-model-list{display:flex;flex-direction:column;box-sizing:border-box;max-height:168px;overflow:auto;padding:var(--agy-space-1);border:1px solid var(--agy-border-1);border-radius:var(--agy-radius-sm);background:var(--agy-bg-1);box-shadow:0 8px 24px var(--agy-shadow-tint);font-family:var(--agy-font-sans)}
+.agy-model-list-floating{position:absolute;top:calc(100% + var(--agy-space-1));inset-inline-start:0;min-width:100%;z-index:30}
 .agy-model-option{display:block;width:100%;box-sizing:border-box;padding:var(--agy-space-1) var(--agy-space-3);border:none;border-radius:var(--agy-radius-xs);background:transparent;color:var(--agy-text-1);font-family:var(--agy-mono);font-size:var(--agy-fs-sm);line-height:18px;text-align:left;cursor:pointer;transition:background-color var(--agy-dur-fast) var(--agy-ease)}
 .agy-model-option:hover,.agy-model-option[data-active="true"]{background:var(--agy-bg-3)}
 .agy-model-option[aria-selected="true"]{color:var(--agy-brand);font-weight:700}
@@ -4042,7 +4253,7 @@ window.__ModuleLoader__.load({
 .agy-orch-call-tier{flex:none;font-weight:700;font-size:var(--agy-fs-2xs);letter-spacing:.04em;text-transform:uppercase;color:var(--agy-text-2)}
 .agy-orch-call-tier[data-tier="plan"],.agy-orch-call-tier[data-tier="review"]{color:var(--agy-info-fg)}
 .agy-orch-call-model{flex:1 1 8em;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--agy-mono);font-size:var(--agy-fs-xs);color:var(--agy-text-3);overflow-wrap:anywhere}
-.agy-orch-call-head:focus-visible,.agy-orch-step:focus-visible{outline:var(--agy-focus-ring);outline-offset:1px}
+.agy-orch-call-head:focus-visible{outline:var(--agy-focus-ring);outline-offset:1px}
 .agy-orch-call-ms,.agy-orch-call-tokens{flex:none;font-family:var(--agy-mono);font-size:var(--agy-fs-2xs);font-variant-numeric:tabular-nums;color:var(--agy-text-3)}
 .agy-orch-call-state{flex:none;width:12px;text-align:center;font-size:var(--agy-fs-xs)}
 .agy-orch-call-state[data-state="error"]{color:var(--agy-danger-fg)}
@@ -4056,19 +4267,20 @@ window.__ModuleLoader__.load({
 .agy-orch-todo[data-state="completed"] .agy-orch-todo-glyph{color:var(--agy-success-fg)}
 .agy-orch-todo[data-state="completed"] .agy-orch-todo-text{color:var(--agy-text-3);text-decoration:line-through}
 .agy-orch-todo-text{flex:1 1 auto;min-width:0;word-break:break-word}
-.agy-orch-steps{display:flex;flex-direction:column;gap:2px}
-.agy-orch-step{display:flex;align-items:center;flex-wrap:wrap;gap:var(--agy-space-1) var(--agy-space-2);padding:3px var(--agy-space-2);border-radius:var(--agy-radius-xs);font-size:var(--agy-fs-sm)}
-.agy-orch-step:hover{background:var(--agy-bg-2)}
-.agy-orch-step[data-seat="planner"]{background:var(--agy-bg-brand)}
-.agy-orch-step-dot{flex:none;width:12px;text-align:center;font-size:var(--agy-fs-xs)}
-.agy-orch-step[data-state="DONE"] .agy-orch-step-dot{color:var(--agy-success-fg)}
-.agy-orch-step[data-state="ACTIVE"] .agy-orch-step-dot{color:var(--agy-brand);animation:agy-pulse 1.4s ease-in-out infinite}
-.agy-orch-step[data-state="ERROR"] .agy-orch-step-dot{color:var(--agy-danger-fg)}
-.agy-orch-step[data-state="CANCELED"] .agy-orch-step-dot{color:var(--agy-text-3)}
-.agy-orch-step-tool{flex:none;max-width:96px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--agy-mono);font-weight:700;font-size:var(--agy-fs-xs)}
+.agy-orch-steps{display:flex;flex-direction:column}
+.agy-orch-step{display:flex;align-items:center;flex-wrap:wrap;gap:var(--agy-space-1) var(--agy-space-2);min-width:0;padding:var(--agy-space-2) 0;font-size:var(--agy-fs-sm)}
+.agy-orch-step+.agy-orch-step{border-top:1px solid var(--agy-border-2)}
+.agy-orch-step[role="button"]{cursor:pointer}
+.agy-orch-step[role="button"]:hover .agy-orch-step-brief,.agy-orch-step[role="button"]:focus-visible .agy-orch-step-brief{color:var(--agy-text-1)}
+.agy-orch-step-role{flex:none;min-width:24px;font-family:var(--agy-mono);font-size:var(--agy-fs-2xs);font-weight:600;line-height:16px;letter-spacing:.02em;color:var(--agy-text-3)}
+.agy-orch-step-tool{flex:none;max-width:96px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--agy-mono);font-weight:700;font-size:var(--agy-fs-xs);color:var(--agy-text-1)}
 .agy-orch-step-brief{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--agy-text-2);font-size:var(--agy-fs-xs)}
 .agy-orch-step-ms{flex:none;font-family:var(--agy-mono);font-size:var(--agy-fs-2xs);font-variant-numeric:tabular-nums;color:var(--agy-text-3)}
-.agy-orch-step-detail{flex-basis:100%;padding:var(--agy-space-1) var(--agy-space-2) var(--agy-space-1) 18px;font-size:var(--agy-fs-xs);line-height:15px;color:var(--agy-danger-fg);word-break:break-word}
+.agy-orch-step[data-state="ACTIVE"] .agy-orch-step-tool,.agy-orch-step[data-state="ACTIVE"] .agy-orch-step-ms{color:var(--agy-brand)}
+.agy-orch-step[data-state="ERROR"] .agy-orch-step-tool{color:var(--agy-danger-fg)}
+.agy-orch-step[data-state="CANCELED"] .agy-orch-step-tool,.agy-orch-step[data-state="CANCELED"] .agy-orch-step-brief,.agy-orch-step[data-state="CANCELED"] .agy-orch-step-ms{color:var(--agy-text-3)}
+.agy-orch-step-detail{flex-basis:100%;padding:0 0 var(--agy-space-1);font-size:var(--agy-fs-xs);line-height:16px;color:var(--agy-danger-fg);word-break:break-word}
+.agy-orch-step:focus-visible{outline:var(--agy-focus-ring);outline-offset:-1px}
 .agy-orch-empty{display:flex;flex-direction:column;gap:var(--agy-space-3);align-items:flex-start;padding:var(--agy-space-4);border:1px dashed var(--agy-border-1);border-radius:var(--agy-radius-md);background:var(--agy-bg-1);font-size:var(--agy-fs-sm);color:var(--agy-text-2)}
 .agy-orch-empty-icon{display:inline-flex;align-items:center;justify-content:center;width:38px;height:38px;border:none;border-radius:var(--agy-radius-md);background:var(--agy-gradient-brand);color:var(--agy-on-brand);box-shadow:0 8px 18px var(--agy-shadow-brand)}
 .agy-orch-empty-copy{display:flex;flex-direction:column;gap:2px;min-width:0}
@@ -4495,7 +4707,7 @@ window.__ModuleLoader__.load({
 .agy-doctor-filter-on{border-color:var(--agy-warning-border);background:var(--agy-warning-bg);color:var(--agy-warning-fg)}
 .agy-orch-usage-bars{flex:1 1 100%;margin-top:var(--agy-space-1)}
 /* ===== compact density: tighten type, spacing and controls without changing palette tokens ===== */
-.agy-card,.agy-overlay,.agy-pill,.agy-orch-pill,.agy-orch,.agy-orch-status,.agy-tool,.agy-orch-settings,.agy-orch-tab-chip{
+.agy-card,.agy-overlay,.agy-pill,.agy-orch-pill,.agy-orch,.agy-orch-status,.agy-tool,.agy-orch-settings,.agy-orch-tab-chip,.agy-model-list{
 --agy-space-1:3px;
 --agy-space-2:6px;
 --agy-space-3:9px;
@@ -4579,6 +4791,146 @@ window.__ModuleLoader__.load({
 .agy-preset-route-model{width:100%}
 }
 }
+
+/* ===== v1.2.6: capsule popover, stacked metadata, compact top and flat step list ===== */
+.agy-pill-wrap{position:relative;display:inline-flex;align-items:center;max-width:100%}
+.agy-pill-flash{display:inline-flex;align-items:center;height:18px;padding:0 var(--agy-space-2);border:1px solid var(--agy-success-border);border-radius:var(--agy-radius-pill);background:var(--agy-success-bg);color:var(--agy-success-fg);font-size:var(--agy-fs-2xs);font-weight:700;white-space:nowrap}
+.agy-pill-popover{position:absolute;top:calc(100% + var(--agy-space-2));inset-inline-start:0;z-index:2147482000;display:flex;flex-direction:column;gap:var(--agy-space-3);width:280px;max-width:calc(100vw - 16px);box-sizing:border-box;padding:var(--agy-space-3);border:1px solid var(--agy-border-2);border-radius:var(--agy-radius-md);background:var(--agy-bg-1);box-shadow:0 18px 44px var(--agy-shadow-pop);color:var(--agy-text-1);font-family:var(--agy-font-sans);font-size:var(--agy-fs-sm);line-height:var(--agy-lh-base);animation:agy-rise-in var(--agy-dur) var(--agy-ease) both}
+.agy-pill-wrap[data-placement="header"]>.agy-pill-popover{inset-inline-start:auto;inset-inline-end:0}
+.agy-pill-popover:focus{outline:none}
+.agy-pill-pop-head{display:flex;align-items:baseline;justify-content:space-between;gap:var(--agy-space-2);min-width:0}
+.agy-pill-pop-title{font-weight:700;color:var(--agy-text-1);min-width:0;overflow-wrap:anywhere}
+.agy-pill-pop-hint{font-size:var(--agy-fs-2xs);color:var(--agy-text-3);white-space:nowrap}
+.agy-pill-legend{display:flex;align-items:center;gap:var(--agy-space-1) var(--agy-space-2);flex-wrap:wrap;font-size:var(--agy-fs-xs);color:var(--agy-text-2)}
+.agy-pill-legend-item{display:inline-flex;align-items:center;gap:var(--agy-space-1);padding:1px var(--agy-space-2);border:1px solid var(--agy-border-2);border-radius:var(--agy-radius-pill);opacity:.55}
+.agy-pill-legend-item[data-on="true"]{opacity:1;border-color:var(--agy-brand-soft-border);background:var(--agy-brand-soft-bg);color:var(--agy-text-1)}
+.agy-pill-legend-item[data-kind="override"] .agy-pill-dot{background:var(--agy-brand-bright)}
+.agy-pill-legend-item[data-kind="live"] .agy-pill-dot{background:var(--agy-success-fg)}
+.agy-pill-legend-item[data-kind="gate"] .agy-pill-dot{background:var(--agy-warning-fg)}
+.agy-pill-switch{justify-content:space-between;width:100%}
+.agy-pill-scenes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--agy-space-2)}
+.agy-pill-scene{display:inline-flex;align-items:center;justify-content:center;min-width:0;height:28px;padding:0 var(--agy-space-2);border:1px solid var(--agy-border-1);border-radius:var(--agy-radius-pill);background:var(--agy-bg-1);color:var(--agy-text-2);font:inherit;font-family:var(--agy-font-sans);font-size:var(--agy-fs-xs);font-weight:600;line-height:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer;transition:background-color var(--agy-dur-fast) var(--agy-ease),border-color var(--agy-dur-fast) var(--agy-ease),color var(--agy-dur-fast) var(--agy-ease)}
+.agy-pill-scene:hover:not(:disabled){border-color:var(--agy-border-strong);color:var(--agy-text-1);background:var(--agy-bg-2)}
+.agy-pill-scene[aria-pressed="true"]{border-color:var(--agy-brand-soft-border);background:var(--agy-brand-soft-bg);color:var(--agy-brand)}
+.agy-pill-scene:disabled{opacity:.55;cursor:not-allowed}
+.agy-pill-scene:focus-visible{outline:var(--agy-focus-ring);outline-offset:1px}
+.agy-pill-pop-actions{display:flex;flex-direction:column;gap:var(--agy-space-1);padding-top:var(--agy-space-1);border-top:1px solid var(--agy-border-2)}
+.agy-pill-action{display:inline-flex;align-items:center;justify-content:flex-start;height:28px;padding:0 var(--agy-space-2);border:1px solid transparent;border-radius:var(--agy-radius-xs);background:transparent;color:var(--agy-text-2);font:inherit;font-family:var(--agy-font-sans);font-size:var(--agy-fs-sm);font-weight:600;text-align:left;cursor:pointer;transition:background-color var(--agy-dur-fast) var(--agy-ease),border-color var(--agy-dur-fast) var(--agy-ease),color var(--agy-dur-fast) var(--agy-ease)}
+.agy-pill-action:hover:not(:disabled){border-color:var(--agy-brand-soft-border);background:var(--agy-bg-2);color:var(--agy-text-1)}
+.agy-pill-action-primary{color:var(--agy-brand)}
+.agy-pill-action:disabled{opacity:.5;cursor:not-allowed}
+.agy-pill-action:focus-visible{outline:var(--agy-focus-ring);outline-offset:1px}
+
+.agy-meta-stack{display:inline-flex;align-items:center;justify-content:flex-end;gap:var(--agy-space-1);min-width:0;max-width:100%}
+.agy-meta-stack>*{transition:margin-inline-start var(--agy-dur) var(--agy-ease)}
+.agy-orch-finding-meta{flex:none;align-self:flex-start;max-width:100%}
+.agy-orch-seat-meta{flex:0 0 auto}
+.agy-orch-call-metrics.agy-meta-stack{display:flex;flex-wrap:wrap;flex:1 1 auto;justify-content:flex-start}
+.agy-orch-call-metrics .agy-orch-call-tokens{display:inline-flex;align-items:center;padding:1px var(--agy-space-2);border:1px solid var(--agy-border-1);border-radius:var(--agy-radius-pill);background:var(--agy-bg-1)}
+.agy-orch-evolution[data-evolution="persisted"]{background:var(--agy-bg-1)}
+.agy-meta-stack:focus-visible{outline:var(--agy-focus-ring);outline-offset:2px;border-radius:var(--agy-radius-xs)}
+@container agy-orch (max-width: 360px){
+.agy-meta-stack:not(.agy-orch-seat-meta):not([data-open="true"]):not(:hover):not(:focus-within):not(:focus)>*+*{margin-inline-start:calc(var(--agy-space-2) * -1)}
+.agy-orch-seat-meta .agy-orch-src{padding:1px var(--agy-space-1);border-radius:var(--agy-radius-pill);background:var(--agy-bg-1)}
+.agy-orch-seat:not(:hover):not(:focus-visible):not(:focus-within) .agy-orch-seat-meta:not([data-open="true"])>*+*{margin-inline-start:calc(var(--agy-space-2) * -1)}
+.agy-orch-seat:hover .agy-orch-seat-meta>*+*,.agy-orch-seat:focus-visible .agy-orch-seat-meta>*+*,.agy-orch-seat:focus-within .agy-orch-seat-meta>*+*,.agy-orch-seat-meta[data-open="true"]>*+*{margin-inline-start:0}
+}
+
+.agy-orch-compactstatus{display:none;align-items:center;gap:var(--agy-space-2);min-width:0;flex:0 1 auto;max-width:42%}
+.agy-orch-top[data-compact="true"]{flex-direction:row;align-items:center;gap:var(--agy-space-2);padding-top:var(--agy-space-1);padding-bottom:var(--agy-space-1)}
+.agy-orch-top[data-compact="true"] .agy-orch-summary{display:none}
+.agy-orch-top[data-compact="true"] .agy-orch-compactstatus{display:inline-flex}
+.agy-orch-top[data-compact="true"] .agy-orch-tabs{flex:1 1 auto;min-width:0}
+.agy-orch-top[data-compact="true"] .agy-orch-tab{height:28px}
+.agy-orch-compactstatus .agy-orch-summary-gate{display:inline-block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+.agy-orch-filterbar{display:flex;align-items:center;gap:var(--agy-space-2);flex-wrap:nowrap;min-width:0;overflow-x:auto;scrollbar-width:none;padding-bottom:1px}
+.agy-orch-filterbar::-webkit-scrollbar{display:none}
+.agy-orch-filterbar .agy-orch-filters,.agy-orch-filterbar .agy-orch-sev-filters{flex:0 0 auto;flex-wrap:nowrap}
+.agy-orch-review-searchwrap{position:relative;display:flex;align-items:center;flex:1 1 150px;min-width:0}
+.agy-orch-review-searchwrap .agy-orch-review-search-icon{position:absolute;left:var(--agy-space-2);z-index:1;margin:0;pointer-events:none}
+.agy-orch-review-searchwrap .agy-orch-review-search{flex:1 1 auto;width:100%;padding-inline-start:26px;padding-inline-end:28px}
+.agy-orch-review-search::-webkit-search-cancel-button,.agy-orch-review-search::-webkit-search-decoration{-webkit-appearance:none;display:none}
+.agy-orch-review-search-clear{position:absolute;inset-inline-end:4px;display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;padding:0;border:1px solid transparent;border-radius:50%;background:transparent;color:var(--agy-text-3);cursor:pointer;transition:background-color var(--agy-dur-fast) var(--agy-ease),color var(--agy-dur-fast) var(--agy-ease)}
+.agy-orch-review-search-clear:hover{background:var(--agy-bg-3);color:var(--agy-text-1)}
+.agy-orch-review-search-clear:focus-visible{outline:var(--agy-focus-ring);outline-offset:1px}
+
+/* Steps are a flat hairline list: no section card, no leading colour badge or pill. */
+.agy-orch-panel-plain{padding:0;border:0;border-radius:0;background:transparent;box-shadow:none}
+.agy-orch-panel-plain .agy-orch-sec-toggle{padding:var(--agy-space-1) 0}
+.agy-orch-panel-plain .agy-orch-sec-chev{width:16px;height:16px;background:transparent;color:var(--agy-text-3)}
+.agy-orch-panel-plain .agy-orch-sec-count{padding:0;background:transparent;color:var(--agy-text-3);font-weight:600}
+.agy-orch-panel-plain .agy-orch-showall{align-self:flex-start;padding:var(--agy-space-2) 0 0;border:0;border-radius:0;background:transparent;color:var(--agy-text-2)}
+.agy-orch-panel-plain .agy-orch-showall:hover{background:transparent;color:var(--agy-text-1)}
+
+/* ===== v1.2.6: running beam, capsule switches, accordion and segmented controls ===== */
+@property --agy-beam-angle{syntax:"<angle>";inherits:false;initial-value:0deg}
+@keyframes agy-border-beam{to{--agy-beam-angle:360deg}}
+.agy-orch-activity[data-live="true"],.agy-orch-seat[data-live="true"]{position:relative;isolation:isolate}
+.agy-orch-activity[data-live="true"]::before,.agy-orch-seat[data-live="true"]::before{content:"";position:absolute;inset:0;z-index:0;border-radius:inherit;padding:1px;background:var(--agy-beam);-webkit-mask:var(--agy-beam-mask);mask:var(--agy-beam-mask);-webkit-mask-composite:xor;mask-composite:exclude;animation:agy-border-beam 2.8s linear infinite;pointer-events:none}
+.agy-orch-activity[data-live="true"]>*,.agy-orch-seat[data-live="true"]>*{position:relative;z-index:1}
+
+.agy-switch{display:inline-flex;align-items:center;gap:var(--agy-space-2);min-width:0}
+.agy-switch-inline{display:inline-flex}
+.agy-switch>input[type="checkbox"]{appearance:none;-webkit-appearance:none;position:relative;flex:none;width:30px;height:18px;margin:0;border:1px solid var(--agy-border-strong);border-radius:var(--agy-radius-pill);background:var(--agy-bg-3);accent-color:transparent;cursor:pointer;transition:background-color var(--agy-dur-fast) var(--agy-ease),border-color var(--agy-dur-fast) var(--agy-ease)}
+.agy-switch>input[type="checkbox"]::after{content:"";position:absolute;top:1px;inset-inline-start:1px;width:14px;height:14px;border-radius:50%;background:var(--agy-bg-1);box-shadow:0 1px 2px var(--agy-shadow-tint);transition:transform var(--agy-dur-fast) var(--agy-ease),background-color var(--agy-dur-fast) var(--agy-ease)}
+.agy-switch>input[type="checkbox"]:checked{background:var(--agy-brand-fill);border-color:transparent}
+.agy-switch>input[type="checkbox"]:checked::after{transform:translateX(12px);background:var(--agy-on-brand)}
+.agy-switch>input[type="checkbox"]:focus-visible{outline:var(--agy-focus-ring);outline-offset:2px}
+.agy-switch>input[type="checkbox"]:disabled{opacity:.55;cursor:not-allowed}
+
+.agy-accordion-body{display:grid;grid-template-rows:1fr;overflow:hidden;animation:agy-accordion-open var(--agy-dur) var(--agy-ease) both}
+.agy-accordion-inner{display:flex;flex-direction:column;gap:var(--agy-space-3);min-height:0;min-width:0}
+.agy-orch-sec-body.agy-accordion-body{padding:2px;margin:-2px}
+.agy-orch-sec-body.agy-accordion-body .agy-accordion-inner{gap:var(--agy-space-2)}
+@keyframes agy-accordion-open{from{grid-template-rows:0fr;opacity:0}to{grid-template-rows:1fr;opacity:1}}
+
+.agy-effort-control{display:flex;flex-direction:column;gap:var(--agy-space-1);min-width:0;width:100%}
+.agy-effort-segments{display:none;align-items:center;gap:2px;min-width:0;padding:2px;border:1px solid var(--agy-border-2);border-radius:var(--agy-radius-pill);background:var(--agy-bg-2);overflow-x:auto;scrollbar-width:none}
+.agy-effort-segments::-webkit-scrollbar{display:none}
+.agy-effort-segment{flex:1 1 auto;height:22px;padding:0 var(--agy-space-1);border:1px solid transparent;border-radius:var(--agy-radius-pill);background:transparent;color:var(--agy-text-2);font:inherit;font-size:var(--agy-fs-2xs);font-weight:600;line-height:1;white-space:nowrap;cursor:pointer;transition:background-color var(--agy-dur-fast) var(--agy-ease),border-color var(--agy-dur-fast) var(--agy-ease),color var(--agy-dur-fast) var(--agy-ease)}
+.agy-effort-segment:hover:not(:disabled){background:var(--agy-bg-3);color:var(--agy-text-1)}
+.agy-effort-segment[aria-pressed="true"]{border-color:var(--agy-brand-soft-border);background:var(--agy-bg-1);color:var(--agy-brand);box-shadow:0 1px 2px var(--agy-shadow-xs)}
+.agy-effort-segment:disabled{opacity:.55;cursor:not-allowed}
+.agy-effort-segment:focus-visible{outline:var(--agy-focus-ring);outline-offset:1px}
+.agy-effort-control>.agy-effort-select{display:block}
+@container agy-quick (min-width: 561px){
+.agy-quick-tier{grid-template-columns:96px minmax(0,1fr) 252px}
+.agy-effort-control>.agy-effort-segments{display:flex}
+.agy-effort-control>.agy-effort-select{display:none}
+}
+@container agy-settings (min-width: 700px){
+.agy-matrix-head,.agy-tier-line{grid-template-columns:106px minmax(0,1fr) 252px}
+.agy-effort-control>.agy-effort-segments{display:flex}
+.agy-effort-control>.agy-effort-select{display:none}
+}
+
+.agy-quick-scope{position:relative;display:inline-grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+.agy-quick-scope::before{content:"";position:absolute;top:3px;bottom:3px;inset-inline-start:3px;width:calc(50% - 4px);box-sizing:border-box;border:1px solid var(--agy-brand-soft-border);border-radius:var(--agy-radius-pill);background:var(--agy-bg-1);box-shadow:0 1px 2px var(--agy-shadow-xs);transition:transform var(--agy-dur) var(--agy-ease);pointer-events:none}
+.agy-quick-scope[data-scope="global"]::before{transform:translateX(calc(100% + 2px))}
+.agy-scope-option{position:relative;z-index:1;flex:1 1 0}
+.agy-scope-option[aria-pressed="true"]{border-color:transparent;background:transparent;box-shadow:none;color:var(--agy-brand)}
+
+.agy-orch-tabs{position:relative}
+.agy-orch-tabs::before{content:"";position:absolute;left:0;bottom:0;width:calc((100% - 2 * var(--agy-space-1)) / 3);height:2px;border-radius:var(--agy-radius-pill);background:var(--agy-brand-bright);transition:transform var(--agy-dur) var(--agy-ease);pointer-events:none}
+.agy-orch-tabs:has(.agy-orch-tab[data-tab="process"][aria-selected="true"])::before{transform:translateX(calc(100% + var(--agy-space-1)))}
+.agy-orch-tabs:has(.agy-orch-tab[data-tab="config"][aria-selected="true"])::before{transform:translateX(calc(200% + 2 * var(--agy-space-1)))}
+
+@media (prefers-reduced-motion:reduce){
+.agy-switch>input[type="checkbox"],.agy-switch>input[type="checkbox"]::after,.agy-quick-scope::before,.agy-orch-tabs::before{transition:none}
+.agy-orch-activity[data-live="true"]::before,.agy-orch-seat[data-live="true"]::before{display:none}
+.agy-orch-activity[data-live="true"]{border-color:var(--agy-brand-bright)}
+.agy-orch-seat[data-live="true"]{outline:1px solid var(--agy-brand-bright);outline-offset:-1px}
+}
+@media (forced-colors:active){
+.agy-orch-activity[data-live="true"]::before,.agy-orch-seat[data-live="true"]::before{display:none}
+.agy-orch-activity[data-live="true"]{outline:2px solid Highlight;outline-offset:-1px}
+.agy-switch>input[type="checkbox"]::after{background:CanvasText;forced-color-adjust:none}
+.agy-switch>input[type="checkbox"]:checked::after{background:HighlightText}
+.agy-effort-segment[aria-pressed="true"],.agy-pill-scene[aria-pressed="true"]{outline:2px solid Highlight;outline-offset:-1px}
+.agy-orch-review-search-clear,.agy-pill-scene,.agy-pill-action,.agy-effort-segment,.agy-switch>input[type="checkbox"]{border:1px solid CanvasText}
+.agy-switch>input[type="checkbox"]:checked{background:Highlight;forced-color-adjust:none}
+}
 `
 
     /** Parse text content out of a finished DSH tool-result block. */
@@ -4622,6 +4974,74 @@ window.__ModuleLoader__.load({
         : ''
       if (contentType.length > 0 && !contentType.includes('application/json')) return false
       return body?.error === 'session not found'
+    }
+
+    /**
+     * UI-28: clamp the capsule popover inside the viewport and flip it above
+     * the capsule when there is more room there than below. Pure so the
+     * calculation is testable without a DOM.
+     */
+    function popoverPosition(rect, viewport, popHeight = 360) {
+      const width = Math.min(280, Math.max(0, viewport.width - 16))
+      const left = Math.min(Math.max(8, rect.left), Math.max(8, viewport.width - width - 8))
+      const gap = 6
+      const margin = 8
+      const desired = Math.max(120, Number.isFinite(popHeight) ? popHeight : 360)
+      const spaceBelow = viewport.height - rect.bottom - gap - margin
+      const spaceAbove = rect.top - gap - margin
+      const flip = spaceBelow < desired && spaceAbove > spaceBelow
+      const maxHeight = Math.max(80, flip ? spaceAbove : spaceBelow)
+      const top = flip
+        ? Math.max(margin, rect.top - gap - Math.min(desired, maxHeight))
+        : rect.bottom + gap
+      return {
+        position: 'fixed',
+        top: `${Math.round(top)}px`,
+        left: `${Math.round(left)}px`,
+        right: 'auto',
+        maxHeight: `${Math.round(maxHeight)}px`,
+        overflowY: 'auto',
+      }
+    }
+
+    /** UI-28: arrow / Home / End traversal for the capsule popover controls. */
+    function nextPopoverFocusIndex(key, current, length) {
+      if (!Number.isInteger(length) || length <= 0) return -1
+      if (key === 'Home') return 0
+      if (key === 'End') return length - 1
+      if (key === 'ArrowDown' || key === 'ArrowRight') return current < 0 ? 0 : (current + 1) % length
+      if (key === 'ArrowUp' || key === 'ArrowLeft') return current < 0 ? length - 1 : (current - 1 + length) % length
+      return -1
+    }
+
+    /**
+     * UI-30: fixed geometry for the shared model dropdown. Flips above the
+     * input with a bottom anchor so short / filtered lists stay flush with the
+     * field, clamps horizontally inside the viewport, and never reports a
+     * max-height larger than the space actually available.
+     */
+    function modelListPosition(rect, viewport, desiredHeight = 168) {
+      const margin = 8
+      const gap = 4
+      const width = Math.min(Math.max(rect.width, 180), Math.max(0, viewport.width - 16))
+      const left = Math.min(Math.max(margin, rect.left), Math.max(margin, viewport.width - width - margin))
+      const below = viewport.height - rect.bottom - gap - margin
+      const above = rect.top - gap - margin
+      const desired = Number.isFinite(desiredHeight) ? Math.max(40, desiredHeight) : 168
+      const flip = below < Math.min(desired, 120) && above > below
+      const maxHeight = Math.max(0, Math.min(desired, flip ? above : below))
+      const base = {
+        position: 'fixed',
+        left: `${Math.round(left)}px`,
+        right: 'auto',
+        width: `${Math.round(width)}px`,
+        minWidth: 0,
+        maxHeight: `${Math.round(maxHeight)}px`,
+        zIndex: 2147483100,
+      }
+      return flip
+        ? { ...base, top: 'auto', bottom: `${Math.round(viewport.height - rect.top + gap)}px` }
+        : { ...base, top: `${Math.round(rect.bottom + gap)}px`, bottom: 'auto' }
     }
 
     /** Compact number formatting for token counts and round counts. */
@@ -5490,6 +5910,7 @@ window.__ModuleLoader__.load({
         orderTierCatalog, usageBarTone, useCopyFeedback, COPY_FEEDBACK_MS,
         hostPresetLabel, hostModeLabel, snapshotHasHistory, activeSourceLabel,
         scrollSettingsSection,
+        popoverPosition, nextPopoverFocusIndex, modelListPosition,
         createConfigStore,
         // A getter, not a snapshot: the hub is created later in `apply`'s setup
         // and this object literal is evaluated first.
@@ -5562,11 +5983,82 @@ window.__ModuleLoader__.load({
         function QuickConfigPill({ sessionId, placement }) {
           const state = useConfigState(sessionId)
           const [busy, setBusy] = useState(false)
+          const [open, setOpen] = useState(false)
+          const [justEnabled, setJustEnabled] = useState(false)
+          const [popoverStyle, setPopoverStyle] = useState(undefined)
+          const wrapRef = useRef(undefined)
+          const pillRef = useRef(undefined)
+          const popoverRef = useRef(undefined)
+          const flashRef = useRef(undefined)
           // UI-10: read the shared per-session snapshot channel passively. The
           // capsule never starts a poll of its own (request count unchanged); it
           // shows running / gate state whenever a panel or a running tool card is
           // already keeping that channel alive, and keeps the last known state.
           const snapshotState = useOrchestrationSnapshot(state?.active === true ? sessionId : undefined, false)
+          useEffect(() => {
+            setOpen(false)
+            setJustEnabled(false)
+          }, [sessionId])
+          useEffect(() => {
+            if (state?.active !== true) setOpen(false)
+          }, [state?.active])
+          // UI-28: outside click and Escape close the light popover; Escape
+          // returns focus to the capsule so keyboard users never lose place.
+          useEffect(() => {
+            if (!open) return undefined
+            const doc = typeof document !== 'undefined' ? document : undefined
+            const onPointer = (event) => {
+              const root = wrapRef.current
+              try {
+                if (root !== undefined && root !== null && typeof root.contains === 'function' && root.contains(event?.target)) return
+              } catch {}
+              setOpen(false)
+            }
+            const onKey = (event) => {
+              if (event?.key !== 'Escape') return
+              event.preventDefault?.()
+              setOpen(false)
+              try { pillRef.current?.focus?.({ preventScroll: true }) } catch {}
+            }
+            doc?.addEventListener?.('mousedown', onPointer)
+            doc?.addEventListener?.('keydown', onKey)
+            return () => {
+              doc?.removeEventListener?.('mousedown', onPointer)
+              doc?.removeEventListener?.('keydown', onKey)
+            }
+          }, [open])
+          // Move focus to the popover container when it opens; arrow keys then
+          // walk its controls and Tab follows normal browser focus order.
+          useEffect(() => {
+            if (!open) return undefined
+            const handle = later(() => {
+              try { popoverRef.current?.focus?.({ preventScroll: true }) } catch {}
+            }, 0)
+            return () => cancelLater(handle)
+          }, [open])
+          // Clamp the popover inside the viewport when the browser exposes
+          // geometry (home hero and session header can sit at either edge).
+          useEffect(() => {
+            if (!open) {
+              setPopoverStyle(undefined)
+              return
+            }
+            const pill = pillRef.current
+            const width = typeof window !== 'undefined' && window !== null && typeof window.innerWidth === 'number' ? window.innerWidth : undefined
+            const height = typeof window !== 'undefined' && window !== null && typeof window.innerHeight === 'number' ? window.innerHeight : undefined
+            if (pill === undefined || pill === null || typeof pill.getBoundingClientRect !== 'function' || width === undefined || height === undefined) return
+            try {
+              const rect = pill.getBoundingClientRect()
+              const measured = popoverRef.current !== undefined && popoverRef.current !== null
+                && typeof popoverRef.current.offsetHeight === 'number'
+                ? popoverRef.current.offsetHeight
+                : 360
+              setPopoverStyle(popoverPosition(rect, { width, height }, measured))
+            } catch {}
+          }, [open])
+          useEffect(() => () => {
+            if (flashRef.current !== undefined) cancelLater(flashRef.current)
+          }, [])
           if (state === undefined) return null
           if (state.active !== true) {
             // ARCH-06: every host mode shows the capsule. Inactive is a quiet
@@ -5576,25 +6068,42 @@ window.__ModuleLoader__.load({
               setBusy(true)
               try {
                 await configStore.setActive(sessionId, true)
+                setJustEnabled(true)
+                if (flashRef.current !== undefined) cancelLater(flashRef.current)
+                flashRef.current = later(() => {
+                  flashRef.current = undefined
+                  setJustEnabled(false)
+                }, 1500)
               } catch {
                 // Leave the capsule in its off state; the next render retries.
               } finally {
                 setBusy(false)
               }
             }
-            return h('button', {
-              type: 'button',
-              className: 'agy-pill agy-pill-off',
-              title: t('pillEnableTitle'),
-              'aria-pressed': false,
-              'data-active': 'false',
+            return h('div', {
+              className: 'agy-pill-wrap',
               'data-placement': placement ?? 'header',
-              disabled: busy,
-              onClick: enable,
-            },
-              h('span', { className: 'agy-pill-tag' }, 'agy'),
-              h('span', { className: 'agy-pill-sub' }, `· ${t('pillOff')}`),
-            )
+              ref: wrapRef,
+            }, [
+              h('button', {
+                type: 'button',
+                className: 'agy-pill agy-pill-off',
+                title: t('pillEnableTitle'),
+                'aria-pressed': false,
+                'data-active': 'false',
+                'data-placement': placement ?? 'header',
+                disabled: busy,
+                ref: pillRef,
+                key: 'pill',
+                onClick: enable,
+              },
+                h('span', { className: 'agy-pill-tag', key: 'tag' }, 'agy'),
+                h('span', { className: 'agy-pill-sub', key: 'sub' }, `· ${busy ? t('pillEnabling') : t('pillOff')}`),
+              ),
+              justEnabled
+                ? h('span', { className: 'agy-pill-flash', role: 'status', key: 'flash' }, t('pillEnabledFeedback'))
+                : null,
+            ])
           }
           // The pill names the first runnable tier; a switched-off plan must
           // not keep advertising itself as the route.
@@ -5659,24 +6168,180 @@ window.__ModuleLoader__.load({
             gateText,
             ...statusBits.length === 0 ? [] : [`${t('pillStatus')}: ${statusBits.join(' · ')}`],
           ].join('\n')
-          return h('button', {
-            type: 'button',
-            className: 'agy-pill agy-pill-on',
-            title: tooltip,
-            'aria-label': tooltip.replace(/\n/g, ' · '),
-            'aria-pressed': true,
-            'data-active': 'true',
+          const scenePresets = Array.isArray(state.presets) && state.presets.length > 0
+            ? state.presets
+            : SCENE_PRESETS
+          const applyScene = async (preset) => {
+            if (busy) return
+            setBusy(true)
+            try {
+              const payloadTiers = sceneTierPayload(preset)
+              if (Object.keys(payloadTiers).length === 0) return
+              const scopeKind = state.isBlank === false ? 'session' : 'global'
+              await configStore.save({ sessionId, scope: scopeKind, tiers: payloadTiers })
+              setOpen(false)
+            } catch {
+              // Keep the popover open so the user can retry.
+            } finally {
+              setBusy(false)
+            }
+          }
+          const toggleActive = async (next) => {
+            if (busy) return
+            setBusy(true)
+            try {
+              await configStore.setActive(sessionId, next === true)
+              if (next !== true) setOpen(false)
+            } catch {
+              // Keep the popover open on failure.
+            } finally {
+              setBusy(false)
+            }
+          }
+          const openQuickConfig = () => {
+            setOpen(false)
+            configStore.openDialog(sessionId, `${placement}:${sessionId ?? ''}`)
+          }
+          const openOrchestration = () => {
+            setOpen(false)
+            configStore.openPanel(sessionId)
+          }
+          const onPopoverKeyDown = (event) => {
+            if (event === undefined || event === null) return
+            if (event.key === 'Escape') {
+              event.preventDefault?.()
+              event.stopPropagation?.()
+              setOpen(false)
+              try { pillRef.current?.focus?.({ preventScroll: true }) } catch {}
+              return
+            }
+            if (!['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
+            const root = popoverRef.current
+            if (root === undefined || root === null || typeof root.querySelectorAll !== 'function') return
+            const list = [...root.querySelectorAll('[data-pill-item]')].filter(node => node?.disabled !== true)
+            if (list.length === 0) return
+            event.preventDefault?.()
+            let active
+            try { active = typeof document !== 'undefined' && document !== null ? document.activeElement : undefined } catch {}
+            const at = list.indexOf(active)
+            const nextIndex = nextPopoverFocusIndex(event.key, at, list.length)
+            if (nextIndex < 0) return
+            list[nextIndex]?.focus?.()
+          }
+          const legend = [
+            { kind: 'override', label: t('pillStateOverride'), on: hasOverride },
+            { kind: 'live', label: t('orchLive'), on: live },
+            { kind: 'gate', label: t('pillGatePending'), on: gatePending },
+          ]
+          const sidebarReady = configStore.sidebarReady() === true
+          return h('div', {
+            className: 'agy-pill-wrap',
             'data-placement': placement ?? 'header',
-            'data-live': live ? 'true' : 'false',
-            'data-gate': gatePending ? 'true' : 'false',
-            'data-override': hasOverride ? 'true' : 'false',
-            onClick: () => configStore.openDialog(sessionId, `${placement}:${sessionId ?? ''}`),
-          },
-            dots.length === 0 ? null : h('span', { className: 'agy-pill-dots', key: 'dots' }, dots),
-            h('span', { className: 'agy-pill-tag', key: 'tag' }, 'agy'),
-            h('span', { className: 'agy-pill-model', key: 'model' }, allOff ? t('orchSeatDisabled') : shortModel(pillModel)),
-            h('span', { className: 'agy-pill-sub', key: 'sub' }, `· ${subText}`),
-          )
+            ref: wrapRef,
+          }, [
+            h('button', {
+              type: 'button',
+              className: 'agy-pill agy-pill-on',
+              title: tooltip,
+              'aria-label': tooltip.replace(/\n/g, ' · '),
+              'aria-pressed': true,
+              'aria-haspopup': 'dialog',
+              'aria-expanded': open ? 'true' : 'false',
+              'data-active': 'true',
+              'data-placement': placement ?? 'header',
+              'data-live': live ? 'true' : 'false',
+              'data-gate': gatePending ? 'true' : 'false',
+              'data-override': hasOverride ? 'true' : 'false',
+              ref: pillRef,
+              key: 'pill',
+              onClick: () => setOpen(value => value !== true),
+            },
+              dots.length === 0 ? null : h('span', { className: 'agy-pill-dots', key: 'dots' }, dots),
+              h('span', { className: 'agy-pill-tag', key: 'tag' }, 'agy'),
+              h('span', { className: 'agy-pill-model', key: 'model' }, allOff ? t('orchSeatDisabled') : shortModel(pillModel)),
+              h('span', { className: 'agy-pill-sub', key: 'sub' }, `· ${subText}`),
+            ),
+            justEnabled
+              ? h('span', { className: 'agy-pill-flash', role: 'status', key: 'flash' }, t('pillEnabledFeedback'))
+              : null,
+            open
+              ? h('div', {
+                  className: 'agy-pill-popover',
+                  role: 'dialog',
+                  'aria-label': t('pillPopoverLabel'),
+                  ref: popoverRef,
+                  tabIndex: -1,
+                  key: 'popover',
+                  style: popoverStyle,
+                  onKeyDown: onPopoverKeyDown,
+                }, [
+                  h('div', { className: 'agy-pill-pop-head', key: 'head' }, [
+                    h('span', { className: 'agy-pill-pop-title', key: 'title' }, t('quickTitle')),
+                    h('span', { className: 'agy-pill-pop-hint', key: 'hint' }, t('pillPopoverHint')),
+                  ]),
+                  h('div', {
+                    className: 'agy-pill-legend',
+                    role: 'group',
+                    'aria-label': t('pillLegendTitle'),
+                    key: 'legend',
+                  }, legend.map(item => h('span', {
+                    className: 'agy-pill-legend-item',
+                    key: item.kind,
+                    'data-kind': item.kind,
+                    'data-on': item.on ? 'true' : 'false',
+                  }, [
+                    h('span', { className: 'agy-pill-dot', key: 'dot', 'aria-hidden': true }),
+                    h('span', { key: 'label' }, item.label),
+                  ]))),
+                  h('label', { className: 'agy-switch agy-pill-switch', key: 'switch' }, [
+                    h('span', { key: 'label' }, t('pillSessionSwitch')),
+                    h('input', {
+                      type: 'checkbox',
+                      role: 'switch',
+                      'data-pill-item': true,
+                      checked: state.active === true,
+                      disabled: busy,
+                      onChange: (event) => { void toggleActive(event?.target?.checked === true) },
+                    }),
+                  ]),
+                  h('div', {
+                    className: 'agy-pill-scenes',
+                    role: 'group',
+                    'aria-label': t('presetTitle'),
+                    key: 'scenes',
+                  }, scenePresets.slice(0, 3).map(preset => h('button', {
+                    key: preset.id,
+                    type: 'button',
+                    className: 'agy-pill-scene',
+                    'data-preset': preset.id,
+                    'data-pill-item': true,
+                    'aria-pressed': presetMatchesTiers(preset, tiers) ? 'true' : 'false',
+                    disabled: busy,
+                    title: compactSceneSummary(preset, t),
+                    onClick: () => { void applyScene(preset) },
+                  }, presetLabel(preset.id, t)))),
+                  h('div', { className: 'agy-pill-pop-actions', key: 'actions' }, [
+                    h('button', {
+                      type: 'button',
+                      className: 'agy-pill-action agy-pill-action-primary',
+                      'data-pill-item': true,
+                      disabled: busy,
+                      key: 'quick',
+                      onClick: openQuickConfig,
+                    }, t('pillOpenQuick')),
+                    h('button', {
+                      type: 'button',
+                      className: 'agy-pill-action',
+                      'data-pill-item': true,
+                      disabled: busy || !sidebarReady,
+                      title: sidebarReady ? undefined : t('pillOpenPanelUnavailable'),
+                      key: 'panel',
+                      onClick: openOrchestration,
+                    }, t('pillOpenPanel')),
+                  ]),
+                ])
+              : null,
+          ])
         }
 
         /** Quick configuration dialog for routes, delegation budget, and behavior switches. */
@@ -6073,8 +6738,22 @@ window.__ModuleLoader__.load({
             try {
               const root = modalRef.current
               if (root === undefined || root === null || typeof root.querySelector !== 'function') return
-              const target = root.querySelector(`[data-agy-field="${fieldId}"]`)
+              let target = root.querySelector(`[data-agy-field="${fieldId}"]`)
               if (target === null || target === undefined) return
+              // UI-30: the wide-contained effort control hides its native
+              // select, so a diff-line jump lands on the matching segment.
+              if (typeof fieldId === 'string' && fieldId.endsWith('-effort') && typeof target.closest === 'function') {
+                const control = target.closest('.agy-effort-control')
+                const segments = control === null || control === undefined || typeof control.querySelector !== 'function'
+                  ? undefined
+                  : control.querySelector('.agy-effort-segments')
+                if (segments !== null && segments !== undefined && typeof getComputedStyle === 'function'
+                  && getComputedStyle(segments).display !== 'none') {
+                  const active = control.querySelector('.agy-effort-segment[aria-pressed="true"]')
+                  const fallback = typeof segments.querySelector === 'function' ? segments.querySelector('.agy-effort-segment') : undefined
+                  target = active ?? fallback ?? target
+                }
+              }
               let details = typeof target.closest === 'function' ? target.closest('details') : undefined
               if (details === undefined || details === null) {
                 let node = target.parentElement
@@ -6147,7 +6826,12 @@ window.__ModuleLoader__.load({
                 h('div', { className: 'agy-quick-scope-bar', key: 'scope' },
                   h('div', { className: 'agy-quick-scope-row' },
                     h('span', { className: 'agy-row-label' }, t('quickScopeTitle')),
-                    h('div', { className: 'agy-quick-scope', role: 'group', 'aria-label': t('quickScopeTitle') },
+                    h('div', {
+                      className: 'agy-quick-scope',
+                      role: 'group',
+                      'aria-label': t('quickScopeTitle'),
+                      'data-scope': writeScope,
+                    },
                       h('button', {
                         type: 'button',
                         className: 'agy-scope-option',
@@ -6171,9 +6855,10 @@ window.__ModuleLoader__.load({
                 h('div', { className: 'agy-quick-sec', key: 'activation' },
                   h('span', { className: 'agy-row-label' }, t('activeTitle')),
                   state.rootId !== undefined
-                    ? h('label', { className: 'agy-check' },
+                    ? h('label', { className: 'agy-check agy-switch' },
                         h('input', {
                           type: 'checkbox',
+                          role: 'switch',
                           className: 'agy-activation-session',
                           'data-agy-field': 'active',
                           checked: draft.active === true,
@@ -6219,9 +6904,10 @@ window.__ModuleLoader__.load({
                           onClick: () => chooseScope('global'),
                         }, t('quickSwitchGlobal'))
                       : null,
-                    h('label', { className: 'agy-check', key: 'toggle' },
+                    h('label', { className: 'agy-check agy-switch', key: 'toggle' },
                       h('input', {
                         type: 'checkbox',
+                        role: 'switch',
                         className: 'agy-activation-global',
                         'data-agy-field': 'activation-enabledByDefault',
                         checked: draft.enabledByDefault === true,
@@ -6332,9 +7018,10 @@ window.__ModuleLoader__.load({
                       'data-tier': tier.id,
                       'data-focused': dialog.focusTier === tier.id ? 'true' : 'false',
                     },
-                      h('label', { className: 'agy-quick-tier-label' },
+                      h('label', { className: 'agy-quick-tier-label agy-switch agy-switch-inline' },
                         h('input', {
                           type: 'checkbox',
+                          role: 'switch',
                           className: 'agy-tier-toggle',
                           'data-agy-field': `${tier.id}-enabled`,
                           checked: tierOn,
@@ -6358,18 +7045,15 @@ window.__ModuleLoader__.load({
                         onChange: (next) => setDraft(prev => ({ ...prev, [`${tier.id}Model`]: next })),
                       }),
                       h('div', { className: 'agy-quick-effort-field', key: 'effort' }, [
-                        h('select', {
-                          key: 'select',
-                          className: 'agy-select',
-                          'data-agy-field': `${tier.id}-effort`,
-                          'data-effort-locked': suffixLocked ? 'true' : undefined,
-                          disabled: !tierOn || suffixLocked,
+                        h(EffortControl, {
+                          ariaLabel: `${t(tier.labelKey)} ${t('effort')}`,
+                          fieldId: `${tier.id}-effort`,
                           value: draft[`${tier.id}Effort`],
-                          onChange: (event) => setDraft(prev => ({ ...prev, [`${tier.id}Effort`]: event.target.value })),
-                        },
-                          h('option', { value: '' }, t('effortDefault')),
-                          ...EFFORTS.map(level => h('option', { key: level, value: level }, level)),
-                        ),
+                          disabled: !tierOn || suffixLocked,
+                          locked: suffixLocked,
+                          t,
+                          onChange: (next) => setDraft(prev => ({ ...prev, [`${tier.id}Effort`]: next })),
+                        }),
                         suffixLocked
                           ? h('span', { className: 'agy-effort-lock', key: 'lock', title: t('effortFromModel') }, t('effortFromModel'))
                           : null,
@@ -6387,9 +7071,10 @@ window.__ModuleLoader__.load({
                   hint: t('quickAdvancedHint'),
                   children: [
                 h('div', { className: 'agy-quick-sec', key: 'delegation' },
-                  h('label', { className: 'agy-check' },
+                  h('label', { className: 'agy-check agy-switch' },
                     h('input', {
                       type: 'checkbox',
+                      role: 'switch',
                       'data-agy-field': 'delegation-allow',
                       checked: draft.allow,
                       onChange: (event) => setDraft(prev => ({ ...prev, allow: event.target.checked })),
@@ -6436,18 +7121,20 @@ window.__ModuleLoader__.load({
                     h('span', { className: 'agy-row-label', key: 'title' }, t('behaviorTitle')),
                     h('span', { className: 'agy-scope-badge', key: 'badge', title: t('behaviorGlobalHint') }, t('quickGlobalBadge')),
                   ]),
-                  h('label', { className: 'agy-check' },
+                  h('label', { className: 'agy-check agy-switch' },
                     h('input', {
                       type: 'checkbox',
+                      role: 'switch',
                       'data-agy-field': 'behavior-skipStartup',
                       checked: draft.skipStartupQuestions,
                       onChange: (event) => setDraft(prev => ({ ...prev, skipStartupQuestions: event.target.checked })),
                     }),
                     h('span', null, t('skipStartup')),
                   ),
-                  h('label', { className: 'agy-check' },
+                  h('label', { className: 'agy-check agy-switch' },
                     h('input', {
                       type: 'checkbox',
+                      role: 'switch',
                       'data-agy-field': 'behavior-interrupt',
                       checked: draft.interruptOnUserMessage,
                       onChange: (event) => setDraft(prev => ({ ...prev, interruptOnUserMessage: event.target.checked })),
@@ -6620,42 +7307,46 @@ window.__ModuleLoader__.load({
             const modelText = [parsedArgs.model, parsedArgs.effort].filter(Boolean).join(' / ')
             const metaParts = [modelText, t('toolRunning')]
             if (secs >= 15 && abortState === 'idle') metaParts.push(t('toolInterruptHint'))
+            const metaText = metaParts.filter(Boolean).join(' · ')
             const activityText = formatActivity(live?.snapshot?.live?.activity, key => t(key))
             const canAbort = typeof sessionId === 'string' && sessionId.length > 0
             const canOpenPanel = configStore.sidebarReady() === true
-            return h('div', { className: 'agy-tool' },
-              h('div', { className: 'agy-tool-head agy-tool-head-static agy-tool-head-stack', role: 'status', 'data-tone': 'brand' },
+            return h('div', { className: 'agy-tool agy-tool-running', 'data-running': 'true' },
+              h('div', { className: 'agy-tool-head agy-tool-head-static agy-tool-head-stack', 'data-tone': 'brand' },
                 h('span', { className: 'agy-tool-live-dot', 'aria-hidden': true }),
                 h('span', { className: `agy-tool-badge agy-tool-badge-${tier}` }, tierLabel),
                 h('span', { className: 'agy-tool-title' }, toolName),
-                h('span', { className: 'agy-tool-meta' }, metaParts.filter(Boolean).join(' · ')),
+                metaText.length === 0
+                  ? null
+                  : h('span', { className: 'agy-tool-meta', key: 'meta', title: metaText, role: 'status' }, metaText),
                 h('span', { className: 'agy-tool-timer' }, duration(Math.max(1000, elapsedMs))),
-                h('span', { className: 'agy-tool-head-actions', key: 'actions' }, [
-                  canOpenPanel
-                    ? h('button', {
-                        type: 'button',
-                        className: 'agy-tool-open-panel',
-                        key: 'panel',
-                        title: t('toolOpenPanel'),
-                        onClick: () => { configStore.openPanel(sessionId) },
-                      }, t('toolOpenPanel'))
-                    : null,
-                  h('button', {
-                    type: 'button',
-                    className: 'agy-tool-abort',
-                    key: 'abort',
-                    // No session id means no route to POST to: hide the control
-                    // rather than offer a button that silently does nothing.
-                    hidden: !canAbort,
-                    disabled: !canAbort || abortState !== 'idle',
-                    onClick: () => { void abortCall() },
-                  }, abortState === 'idle' ? t('toolAbort') : t('toolAborting')),
-                ]),
+                canOpenPanel || canAbort
+                  ? h('span', { className: 'agy-tool-head-actions', key: 'actions' }, [
+                      canOpenPanel
+                        ? h('button', {
+                            type: 'button',
+                            className: 'agy-tool-open-panel',
+                            key: 'panel',
+                            title: t('toolOpenPanel'),
+                            onClick: () => { configStore.openPanel(sessionId) },
+                          }, t('toolOpenPanel'))
+                        : null,
+                      canAbort
+                        ? h('button', {
+                            type: 'button',
+                            className: 'agy-tool-abort',
+                            key: 'abort',
+                            disabled: abortState !== 'idle',
+                            onClick: () => { void abortCall() },
+                          }, abortState === 'idle' ? t('toolAbort') : t('toolAborting'))
+                        : null,
+                    ])
+                  : null,
               ),
               activityText.length === 0
                 ? null
-                // UI-08: clamp the live activity to two lines so the card keeps
-                // a stable height while the activity text changes.
+                // UI-08: clamp the live activity to two lines below the card so
+                // the running state never covers the step count.
                 : h('div', {
                     className: 'agy-tool-activity agy-tool-activity-cap',
                     title: `${t('orchActivity')}: ${activityText}`,
@@ -6846,10 +7537,12 @@ window.__ModuleLoader__.load({
          * `children` arrives as a prop (not a third argument) so the stubbed test
          * renderer — which only forwards props to function components — sees it too.
          */
-        function PanelSection({ id, title, count, hint, open, onToggle, children }) {
+        function PanelSection({ id, title, count, hint, open, onToggle, children, variant }) {
+          const plain = variant === 'plain'
           return h('section', {
-            className: 'agy-orch-sec agy-orch-panel-sec',
+            className: plain ? 'agy-orch-sec agy-orch-panel-sec agy-orch-panel-plain' : 'agy-orch-sec agy-orch-panel-sec',
             'data-sec': id,
+            'data-variant': plain ? 'plain' : undefined,
             'data-open': open === true ? 'true' : 'false',
           },
             h('div', { className: 'agy-orch-sec-head', key: 'head' },
@@ -6867,7 +7560,12 @@ window.__ModuleLoader__.load({
                 hint === undefined || hint === null || hint === '' ? null : h('span', { className: 'agy-orch-sec-hint', key: 'hint' }, hint),
               ),
             ),
-            open === true ? h('div', { className: 'agy-orch-sec-body', id: `agy-orch-sec-${id}` }, children) : null,
+            open === true
+              ? h('div', {
+                  className: 'agy-orch-sec-body agy-accordion-body',
+                  id: `agy-orch-sec-${id}`,
+                }, h('div', { className: 'agy-accordion-inner' }, children))
+              : null,
           )
         }
 
@@ -7019,6 +7717,41 @@ window.__ModuleLoader__.load({
         }
 
         /**
+         * UI-29: a compact stack of metadata tags. Wide containers lay the tags
+         * out flat; narrow containers overlap them and reveal the full row on
+         * hover, focus, click/tap or Enter, with Escape collapsing it again.
+         */
+        function MetaStack({ className, label, children }) {
+          const [open, setOpen] = useState(false)
+          const toggle = (event) => {
+            event?.stopPropagation?.()
+            setOpen(value => value !== true)
+          }
+          const onKeyDown = (event) => {
+            if (event?.key === 'Escape') {
+              event.preventDefault?.()
+              event.stopPropagation?.()
+              setOpen(false)
+              return
+            }
+            if (event?.key === 'Enter' || event?.key === ' ') {
+              event.preventDefault?.()
+              event.stopPropagation?.()
+              setOpen(value => value !== true)
+            }
+          }
+          return h('span', {
+            className: `agy-meta-stack${className === undefined || className === '' ? '' : ` ${className}`}`,
+            'data-open': open ? 'true' : 'false',
+            role: 'group',
+            tabIndex: 0,
+            'aria-label': label,
+            onClick: toggle,
+            onKeyDown,
+          }, children)
+        }
+
+        /**
          * One finding row: severity, optional location, problem text, and a copy action.
          *
          * UI-07: long problem text is clamped to two lines with an expand/collapse
@@ -7057,11 +7790,7 @@ window.__ModuleLoader__.load({
               () => {},
             )
           }
-          return h('div', {
-            className: resolved === true ? 'agy-orch-finding agy-orch-finding-resolved' : 'agy-orch-finding',
-            'data-sev': severity,
-            ...(resolved === true ? { 'data-resolved': 'true' } : {}),
-          }, [
+          const metaTags = [
             h('span', { className: 'agy-orch-sev', key: 'sev', 'data-sev': severity }, severityLabel(severity, key => t(key))),
             resolved === true
               ? h('span', { className: 'agy-orch-resolved-mark', key: 'resolved', title: t('orchResolved'), 'aria-hidden': 'true' }, h(AgyIcon, { name: 'check', size: 11 }))
@@ -7073,6 +7802,18 @@ window.__ModuleLoader__.load({
                   'data-evolution': finding.evolution,
                 }, finding.evolution === 'new' ? t('orchFindingNew') : t('orchFindingPersisted'))
               : null,
+          ].filter(Boolean)
+          return h('div', {
+            className: resolved === true ? 'agy-orch-finding agy-orch-finding-resolved' : 'agy-orch-finding',
+            'data-sev': severity,
+            ...(resolved === true ? { 'data-resolved': 'true' } : {}),
+          }, [
+            h(MetaStack, {
+              key: 'meta',
+              className: 'agy-orch-finding-meta',
+              label: t('metaStackLabel'),
+              children: metaTags,
+            }),
             h('div', { className: 'agy-orch-finding-main', key: 'text' }, [
               h('div', { className: `agy-orch-finding-text${long && expanded !== true ? ' agy-orch-finding-text-clamped' : ''}`, key: 'body' }, [
                 location === undefined
@@ -7124,6 +7865,7 @@ window.__ModuleLoader__.load({
          * in the quick-config dialog, and clicking it is the shortest path there.
          */
         function SeatRow({ seat, onOpen }) {
+          const [metaOpen, setMetaOpen] = useState(false)
           const tier = seat?.tier
           const label = tier === 'plan' ? t('tierPlanBadge') : (tier === 'consult' ? t('tierQuickBadge') : t('tierReviewBadge'))
           const model = typeof seat?.model === 'string' && seat.model.length > 0 ? seat.model : t('orchNoModel')
@@ -7142,16 +7884,49 @@ window.__ModuleLoader__.load({
             'data-enabled': enabled,
             title: [enabled ? undefined : t('orchSeatDisabled'), model, effort, lastText === undefined ? undefined : `${t('orchLastUsed')} ${lastText}`]
               .filter(Boolean).join(' · '),
-            onClick: () => onOpen?.(tier),
+            onClick: (event) => {
+              const target = event?.target
+              const inMeta = target !== undefined && target !== null && typeof target.closest === 'function'
+                && target.closest('.agy-orch-seat-meta') !== null
+              if (inMeta) {
+                const button = event?.currentTarget
+                const root = button !== undefined && button !== null && typeof button.closest === 'function'
+                  ? button.closest('.agy-orch')
+                  : undefined
+                const width = root !== undefined && root !== null && typeof root.clientWidth === 'number'
+                  ? root.clientWidth
+                  : undefined
+                // Wide panels already show the tags flat; let that click open
+                // quick config as before. Narrow panels toggle the stack.
+                if (width === undefined || width <= 384) {
+                  event.stopPropagation?.()
+                  setMetaOpen(value => value !== true)
+                  return
+                }
+              }
+              onOpen?.(tier)
+            },
+            onKeyDown: (event) => {
+              if (event?.key !== 'Escape' || metaOpen !== true) return
+              event.preventDefault?.()
+              event.stopPropagation?.()
+              setMetaOpen(false)
+            },
           }, [
             h('span', { className: 'agy-orch-seat-label', key: 'label' }, label),
             h('span', { className: 'agy-orch-seat-model', key: 'model', title: model }, modelText),
-            enabled && effort === undefined ? null : h('span', { className: 'agy-orch-effort', key: 'effort' }, enabled ? effort : t('orchSeatDisabled')),
             h('span', {
-              className: 'agy-orch-src',
-              key: 'src',
-              'data-src': seat?.modelSource ?? 'cli',
-            }, seatSourceLabel(seat?.modelSource)),
+              className: 'agy-meta-stack agy-orch-seat-meta',
+              key: 'meta',
+              'data-open': metaOpen ? 'true' : 'false',
+            }, [
+              enabled && effort === undefined ? null : h('span', { className: 'agy-orch-effort', key: 'effort' }, enabled ? effort : t('orchSeatDisabled')),
+              h('span', {
+                className: 'agy-orch-src',
+                key: 'src',
+                'data-src': seat?.modelSource ?? 'cli',
+              }, seatSourceLabel(seat?.modelSource)),
+            ]),
           ])
         }
 
@@ -7554,17 +8329,29 @@ window.__ModuleLoader__.load({
               : h('div', { key: 'findings' }, [
                   h('div', { className: 'agy-orch-review-tools', key: 'tools' }, [
                     h('div', { className: 'agy-orch-review-searchrow', key: 'search' }, [
-                      h('span', { className: 'agy-orch-review-search-icon', key: 'icon', 'aria-hidden': 'true' },
-                        h(AgyIcon, { name: 'search', size: 13 })),
-                      h('input', {
-                        key: 'input',
-                        type: 'search',
-                        className: 'agy-orch-review-search',
-                        value: query,
-                        placeholder: t('orchSearchFindings'),
-                        'aria-label': t('orchSearchFindings'),
-                        onChange: (event) => setQuery(String(event?.target?.value ?? '')),
-                      }),
+                      h('span', { className: 'agy-orch-review-searchwrap', key: 'searchwrap' }, [
+                        h('span', { className: 'agy-orch-review-search-icon', key: 'icon', 'aria-hidden': 'true' },
+                          h(AgyIcon, { name: 'search', size: 13 })),
+                        h('input', {
+                          key: 'input',
+                          type: 'search',
+                          className: 'agy-orch-review-search',
+                          value: query,
+                          placeholder: t('orchSearchFindings'),
+                          'aria-label': t('orchSearchFindings'),
+                          onChange: (event) => setQuery(String(event?.target?.value ?? '')),
+                        }),
+                        typeof query === 'string' && query.length > 0
+                          ? h('button', {
+                              key: 'clear',
+                              type: 'button',
+                              className: 'agy-orch-review-search-clear',
+                              'aria-label': t('orchSearchClear'),
+                              title: t('orchSearchClear'),
+                              onClick: () => setQuery(''),
+                            }, h(AgyIcon, { name: 'close', size: 12 }))
+                          : null,
+                      ]),
                       h('button', {
                         type: 'button',
                         className: 'agy-orch-copy agy-orch-review-copyall',
@@ -7580,34 +8367,38 @@ window.__ModuleLoader__.load({
                         onClick: copyFixPrompt,
                       }, copiedFixPrompt === true ? t('orchFixPromptCopied') : t('orchCopyFixPrompt')),
                     ]),
-                    hasEvolution
-                      ? h('div', { className: 'agy-orch-filters', key: 'filters' }, filters.map(chip => h('button', {
-                          key: chip.id,
-                          type: 'button',
-                          className: 'agy-orch-filter-chip',
-                          'data-filter': chip.id,
-                          'aria-pressed': activeFilter === chip.id ? 'true' : 'false',
-                          onClick: () => setFilter(chip.id),
-                        }, `${chip.label} ${chip.count}`)))
-                      : null,
-                    presentSeverities.length > 1
-                      ? h('div', { className: 'agy-orch-sev-filters', key: 'severity', role: 'group', 'aria-label': t('orchAllSeverities') }, [
-                          h('button', {
-                            key: 'all',
-                            type: 'button',
-                            className: 'agy-orch-sev-filter',
-                            'data-severity': 'all',
-                            'aria-pressed': activeSeverity === 'all' ? 'true' : 'false',
-                            onClick: () => setSeverity('all'),
-                          }, `${t('orchAllSeverities')} ${evolutionVisible.length}`),
-                          ...presentSeverities.map(sev => h('button', {
-                            key: sev,
-                            type: 'button',
-                            className: 'agy-orch-sev-filter',
-                            'data-severity': sev,
-                            'aria-pressed': activeSeverity === sev ? 'true' : 'false',
-                            onClick: () => setSeverity(sev),
-                          }, `${severityLabel(sev, key => t(key))} ${severityCounts[sev]}`)),
+                    hasEvolution || presentSeverities.length > 1
+                      ? h('div', { className: 'agy-orch-filterbar', key: 'filterbar' }, [
+                          hasEvolution
+                            ? h('div', { className: 'agy-orch-filters', key: 'filters' }, filters.map(chip => h('button', {
+                                key: chip.id,
+                                type: 'button',
+                                className: 'agy-orch-filter-chip',
+                                'data-filter': chip.id,
+                                'aria-pressed': activeFilter === chip.id ? 'true' : 'false',
+                                onClick: () => setFilter(chip.id),
+                              }, `${chip.label} ${chip.count}`)))
+                            : null,
+                          presentSeverities.length > 1
+                            ? h('div', { className: 'agy-orch-sev-filters', key: 'severity', role: 'group', 'aria-label': t('orchAllSeverities') }, [
+                                h('button', {
+                                  key: 'all',
+                                  type: 'button',
+                                  className: 'agy-orch-sev-filter',
+                                  'data-severity': 'all',
+                                  'aria-pressed': activeSeverity === 'all' ? 'true' : 'false',
+                                  onClick: () => setSeverity('all'),
+                                }, `${t('orchAllSeverities')} ${evolutionVisible.length}`),
+                                ...presentSeverities.map(sev => h('button', {
+                                  key: sev,
+                                  type: 'button',
+                                  className: 'agy-orch-sev-filter',
+                                  'data-severity': sev,
+                                  'aria-pressed': activeSeverity === sev ? 'true' : 'false',
+                                  onClick: () => setSeverity(sev),
+                                }, `${severityLabel(sev, key => t(key))} ${severityCounts[sev]}`)),
+                              ])
+                            : null,
                         ])
                       : null,
                     filtering
@@ -7847,7 +8638,11 @@ window.__ModuleLoader__.load({
             ]),
             tokenBits.length === 0
               ? null
-              : h('div', { className: 'agy-orch-call-metrics', key: 'metrics' },
+              : h(MetaStack, {
+                  className: 'agy-orch-call-metrics',
+                  key: 'metrics',
+                  label: t('metaStackLabel'),
+                },
                 tokenBits.map((bit, tokenIndex) => bit.cache === true
                   ? h('span', {
                       className: 'agy-orch-cache',
@@ -7896,6 +8691,13 @@ window.__ModuleLoader__.load({
             ? Math.max(0, endedAt - step.startedAt)
             : undefined
           const detail = typeof step?.detail === 'string' && step.detail.length > 0 ? step.detail : undefined
+          const stateLabel = state === 'ACTIVE'
+            ? t('orchStepActive')
+            : state === 'ERROR'
+              ? t('orchStepError')
+              : state === 'CANCELED'
+                ? t('orchStepCanceled')
+                : t('orchStepDone')
           return h('div', {
             className: 'agy-orch-step',
             'data-seat': step?.seat === 'planner' ? 'planner' : 'executor',
@@ -7910,11 +8712,12 @@ window.__ModuleLoader__.load({
                   onKeyDown: (event) => toggleOnKey(event, () => setOpen(value => !value)),
                 }),
           }, [
+            h('span', { className: 'agy-sr-only', key: 'state' }, stateLabel),
             h('span', {
-              className: 'agy-orch-step-dot',
-              key: 'dot',
-              title: state === 'ACTIVE' ? t('orchStepActive') : state === 'ERROR' ? t('orchStepError') : state === 'CANCELED' ? t('orchStepCanceled') : t('orchStepDone'),
-            }, state === 'DONE' ? '✓' : state === 'ACTIVE' ? '◌' : state === 'ERROR' ? '✗' : '–'),
+              className: 'agy-orch-step-role',
+              key: 'role',
+              'data-role': step?.seat === 'planner' ? 'planner' : 'executor',
+            }, step?.seat === 'planner' ? t('orchRolePlanner') : t('orchRoleExecutor')),
             h('span', { className: 'agy-orch-step-tool', key: 'tool', title: String(step?.tool ?? '') }, String(step?.tool ?? '')),
             h('span', { className: 'agy-orch-step-brief', key: 'brief', title: String(step?.brief ?? '') }, String(step?.brief ?? '')),
             ms === undefined
@@ -7948,6 +8751,7 @@ window.__ModuleLoader__.load({
           const [showAllCalls, setShowAllCalls] = useState(false)
           const [showAllSteps, setShowAllSteps] = useState(false)
           const [processIssuesOnly, setProcessIssuesOnly] = useState(false)
+          const [compactTop, setCompactTop] = useState(false)
           const { copied: summaryCopied, markCopied: markSummaryCopied, reset: resetSummaryCopied } = useCopyFeedback()
           const rootRef = useRef(undefined)
           const tabScrollRef = useRef(undefined)
@@ -7960,6 +8764,7 @@ window.__ModuleLoader__.load({
             setShowAllCalls(false)
             setShowAllSteps(false)
             setProcessIssuesOnly(false)
+            setCompactTop(false)
             resetSummaryCopied()
             tabScrollRef.current = {}
             if (rootRef.current !== undefined && rootRef.current !== null) rootRef.current.scrollTop = 0
@@ -7976,6 +8781,11 @@ window.__ModuleLoader__.load({
             const scroller = rootRef.current
             if (scroller === undefined || scroller === null) return
             scroller.scrollTop = tabScrollRef.current[activeTab] ?? 0
+            setCompactTop((previous) => {
+              const top = scroller.scrollTop ?? 0
+              const next = previous ? top > 16 : top > 36
+              return previous === next ? previous : next
+            })
           }, [activeTab])
           const selectTab = (next) => {
             if (next === activeTab) return
@@ -8123,6 +8933,10 @@ window.__ModuleLoader__.load({
                 : 0
               const targetTop = target.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop - stickyHeight
               scroller.scrollTop = Math.max(0, targetTop)
+              setCompactTop((previous) => {
+                const next = previous ? scroller.scrollTop > 16 : scroller.scrollTop > 36
+                return previous === next ? previous : next
+              })
             }
             jump()
             // If the review section was folded, wait one commit for its body
@@ -8240,6 +9054,7 @@ window.__ModuleLoader__.load({
                 count: steps.length,
                 open: isOpen('steps'),
                 onToggle: toggleSection,
+                variant: 'plain',
                 children: [
                   steps.length === 0
                     ? h('div', { className: 'agy-orch-sub', key: 'empty' }, t('orchNoSteps'))
@@ -8359,11 +9174,25 @@ window.__ModuleLoader__.load({
               ])
             : null
 
-          return h('div', { className: 'agy-orch', ref: rootRef }, [
+          return h('div', {
+            className: 'agy-orch',
+            ref: rootRef,
+            onScroll: (event) => {
+              const top = event?.currentTarget?.scrollTop ?? event?.target?.scrollTop ?? rootRef.current?.scrollTop ?? 0
+              setCompactTop((previous) => {
+                const next = previous ? top > 16 : top > 36
+                return previous === next ? previous : next
+              })
+            },
+          }, [
             // Compact sticky top block (v1.2.3): title/run/gate in two lines,
             // then the three top-level tabs. Usage detail lives in 过程; the
             // short usage summary hides on narrow containers via CSS.
-            h('div', { className: 'agy-orch-top', key: 'top' }, [
+            h('div', {
+              className: 'agy-orch-top',
+              key: 'top',
+              'data-compact': compactTop ? 'true' : 'false',
+            }, [
               h('div', { className: 'agy-orch-summary', key: 'summary' }, [
                 h(Eyebrow, { key: 'eyebrow', text: t('orchEyebrow') }),
                 h('div', { className: 'agy-orch-head', key: 'head' }, [
@@ -8391,6 +9220,19 @@ window.__ModuleLoader__.load({
                 costGuardLine === undefined
                   ? null
                   : h('div', { className: 'agy-orch-control-error agy-orch-summary-cost', key: 'cost' }, costGuardLine),
+              ]),
+              h('div', {
+                className: 'agy-orch-compactstatus',
+                key: 'compact',
+                'aria-hidden': compactTop ? undefined : 'true',
+              }, [
+                h('span', { className: 'agy-orch-live', key: 'live', 'data-live': live, 'aria-hidden': true }),
+                h('span', {
+                  className: 'agy-orch-summary-gate',
+                  key: 'gate',
+                  'data-state': gate === undefined || gate === null ? undefined : (gateState ?? 'dirty'),
+                  title: gateLine,
+                }, gate === undefined || gate === null ? t('pillGateNone') : gateStateLabel(gateState ?? 'dirty')),
               ]),
               h('div', { className: 'agy-orch-tabs', role: 'tablist', 'aria-label': t('orchTab'), key: 'tabs' },
                 tabDefs.map(tab => h('button', {
@@ -8474,7 +9316,7 @@ window.__ModuleLoader__.load({
                   ]),
               activityText.length === 0
                 ? null
-                : h('div', { className: 'agy-orch-activity', key: 'activity' }, [
+                : h('div', { className: 'agy-orch-activity', key: 'activity', 'data-live': 'true' }, [
                     h('span', { className: 'agy-orch-activity-dot', key: 'dot', 'aria-hidden': true }),
                     h('span', { className: 'agy-orch-activity-label', key: 'label' }, `${t('orchActivity')}:`),
                     h('span', { className: 'agy-orch-activity-text', key: 'text' }, activityText),

@@ -15,7 +15,7 @@ const density = densityAt >= 0 ? css.slice(densityAt) : ''
 
 test('v1.2.4 density: compact scope tightens type, spacing, controls and card layout on every surface', () => {
   assert.ok(densityAt > 0, 'the compact density block must be appended to GLOBAL_STYLE')
-  assert.match(density, /\.agy-card,\.agy-overlay,\.agy-pill,\.agy-orch-pill,\.agy-orch,\.agy-orch-status,\.agy-tool,\.agy-orch-settings,\.agy-orch-tab-chip\{/)
+  assert.match(density, /\.agy-card,\.agy-overlay,\.agy-pill,\.agy-orch-pill,\.agy-orch,\.agy-orch-status,\.agy-tool,\.agy-orch-settings,\.agy-orch-tab-chip,\.agy-model-list\{/)
   for (const declaration of [
     '--agy-space-3:9px;',
     '--agy-card-pad:clamp(14px,2vw,18px);',

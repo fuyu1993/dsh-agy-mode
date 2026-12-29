@@ -1611,17 +1611,21 @@ test('the quick-config dialog can switch a tier off and saves enabled=false (v0.
       return out
     }
 
-    // Pill click opens the dialog (state lives in the store closure). The
-    // config load is async (useEffect -> fetch -> notify -> re-render), so
-    // let several turns land before collecting.
+    // v1.2.6: the pill opens the light popover first; its primary action opens
+    // the dialog (state lives in the store closure). The config load is async
+    // (useEffect -> fetch -> notify -> re-render), so let several turns land.
     for (let i = 0; i < 5; i += 1) {
       await new Promise(resolve => setImmediate(resolve))
       collect()
     }
     const before = collect()
-    const pill = before.buttons.find(button => typeof button.props?.onClick === 'function')
+    const pill = before.buttons.find(button => typeof button.props?.onClick === 'function' && String(button.props?.className ?? '').includes('agy-pill'))
     assert.ok(pill, `the hero pill must render, buttons=${before.buttons.length} toggles=${before.toggles.length}`)
     pill.props.onClick()
+    const popover = collect()
+    const openQuick = popover.buttons.find(button => String(button.props?.className ?? '').includes('agy-pill-action-primary'))
+    assert.ok(openQuick, 'the pill popover must offer the full quick-config action')
+    openQuick.props.onClick()
 
     // Dialog state lands through the store's async load + notify cycle;
     // collect a few renders until the owner host picks the dialog up.
@@ -4722,11 +4726,14 @@ test('UI-08: the running card clamps its activity line while keeping the live he
       renderTree(tree, out)
       assert.ok(out.classes.some(name => name.includes('agy-tool-head-stack')), 'the running head keeps the wrapping class')
       assert.ok(out.classes.some(name => name.split(' ').includes('agy-tool-live-dot')), 'the live dot stays')
+      assert.ok(out.classes.some(name => name.split(' ').includes('agy-tool-head-static')), 'the running card reuses the regular tool-card head')
+      assert.equal(out.classes.some(name => name.split(' ').includes('agy-tool-status')), false, 'the running card keeps the settled-card meta hierarchy')
       assert.ok(out.classes.some(name => name.split(' ').includes('agy-tool-timer')), 'the timer stays')
       assert.ok(out.classes.some(name => name.split(' ').includes('agy-tool-abort')), 'the abort button stays')
       const activityClass = out.classes.find(name => name.split(' ').includes('agy-tool-activity'))
       assert.ok(activityClass !== undefined, 'the latest activity renders')
       assert.ok(activityClass.split(' ').includes('agy-tool-activity-cap'), 'the activity line carries the clamp class')
+      assert.equal(out.classes.some(name => name.split(' ').includes('agy-tool-activity-bar')), false, 'the activity line stays outside the running card')
       assert.ok(out.texts.join(' ').includes('inspecting the long file'), 'the activity text still renders')
     })
   } finally {

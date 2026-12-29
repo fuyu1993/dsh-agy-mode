@@ -66,7 +66,7 @@ function makeMemoryStorage(initial = {}) {
   }
 }
 
-function loadClient(document, extraWindow = {}) {
+function loadClient(document, extraWindow = {}, { createPortal } = {}) {
   const source = readFileSync(new URL('../client.js', import.meta.url), 'utf8').replace(/\r\n?/g, '\n')
   let definition
   const shim = makeHooksShim()
@@ -102,7 +102,7 @@ function loadClient(document, extraWindow = {}) {
   }
   const customRequire = (specifier) => {
     if (specifier === 'react') return react
-    if (specifier === 'react-dom') return { createPortal: (children) => children }
+    if (specifier === 'react-dom') return { createPortal: createPortal ?? ((children) => children) }
     throw new Error(`client-modules: require("${specifier}") missed the module table`)
   }
   const sandbox = {
@@ -205,9 +205,9 @@ function makePayload(overrides = {}) {
   }
 }
 
-function createQuickHarness({ payload = makePayload(), sessionId = 's-v125' } = {}) {
+function createQuickHarness({ payload = makePayload(), sessionId = 's-v125', windowExtra = {}, createPortal } = {}) {
   const document = makeDocumentStub()
-  const loaded = loadClient(document)
+  const loaded = loadClient(document, windowExtra, { createPortal })
   const { definition, shim, customRequire, focusLog } = loaded
   const registered = []
   const dictionaries = {}
@@ -290,6 +290,90 @@ test('UI-25 no-change guard: a clean session scope cannot save or POST via click
     await h.tick()
     assert.equal(h.savedBodies.length, 1)
     assert.equal(h.savedBodies[0].scope, 'global')
+  } finally {
+    h.close()
+  }
+})
+
+test('UI-30 model combobox floats inside the modal, keeps focus on the list, and cleans up listeners', async () => {
+  const listeners = { resize: new Set(), scroll: new Set() }
+  const windowExtra = {
+    innerWidth: 800,
+    innerHeight: 600,
+    addEventListener(type, fn) { listeners[type]?.add(fn) },
+    removeEventListener(type, fn) { listeners[type]?.delete(fn) },
+  }
+  const portals = []
+  const createPortal = (children, target) => { portals.push({ children, target }); return children }
+  const h = createQuickHarness({ windowExtra, createPortal })
+  try {
+    let view = await h.open()
+    const input = inputByField(view, 'plan-model')
+    const rowNode = view.nodes.find(node => hasClass(node, 'agy-model-input-row')
+      && collect(node).inputs.some(child => child.props?.['data-agy-field'] === 'plan-model'))
+    assert.ok(rowNode, 'the plan model picker renders an input row')
+    const row = rowNode.props.ref.current
+    const rect = { left: 100, top: 500, right: 300, bottom: 530, width: 200, height: 30 }
+    row.getBoundingClientRect = () => rect
+    const modalHost = { id: 'agy-modal-host' }
+    row.closest = selector => selector === '[aria-modal="true"]' ? modalHost : null
+    input.props.onFocus()
+    view = h.render()
+    view = h.render()
+    assert.equal(listeners.resize.size, 1, 'the open list listens for resize')
+    assert.equal(listeners.scroll.size, 1, 'the open list listens for scroll')
+    assert.ok(portals.some(call => call.target === modalHost), 'the list portals into the nearest aria-modal dialog')
+    const list = nodesWithClass(view, 'agy-model-list')[0]
+    assert.ok(list, 'the open list renders')
+    assert.equal(list.props.style.position, 'fixed')
+    assert.equal(list.props.style.top, 'auto', 'a low field flips the list above')
+    assert.equal(list.props.style.bottom, '104px', 'the flipped list is anchored 4px above the input row')
+    assert.equal(list.props.tabIndex, -1, 'the list can take focus without entering the tab order')
+    rect.left = 140
+    for (const fn of [...listeners.scroll]) fn({ target: list.props.ref.current })
+    view = h.render()
+    assert.equal(nodesWithClass(view, 'agy-model-list')[0].props.style.left, '100px', 'scrolling inside the list does not reposition it')
+    rect.left = 100
+    input.props.onBlur({ relatedTarget: list.props.ref.current })
+    view = h.render()
+    assert.equal(nodesWithClass(view, 'agy-model-list').length, 1, 'focus moving to the list or its scrollbar keeps it open')
+    nodesWithClass(view, 'agy-model-list')[0].props.onBlur({ relatedTarget: null })
+    view = h.render()
+    assert.equal(nodesWithClass(view, 'agy-model-list').length, 0, 'focus leaving the focused list closes it')
+    assert.equal(listeners.resize.size, 0, 'closing removes the resize listener')
+    assert.equal(listeners.scroll.size, 0, 'closing removes the scroll listener')
+    inputByField(view, 'plan-model').props.onFocus()
+    view = h.render()
+    view = h.render()
+    let focused = 0
+    const escapeInput = inputByField(view, 'plan-model')
+    escapeInput.props.ref.current.focus = () => { focused += 1 }
+    nodesWithClass(view, 'agy-model-list')[0].props.onKeyDown({
+      key: 'Escape', preventDefault() {}, stopPropagation() {}, nativeEvent: {},
+    })
+    view = h.render()
+    assert.equal(nodesWithClass(view, 'agy-model-list').length, 0, 'Escape from the list closes it')
+    assert.equal(focused, 1, 'Escape from the list returns focus to the input')
+    assert.equal(listeners.scroll.size, 0, 'closing from the list removes its listeners')
+    inputByField(view, 'plan-model').props.onFocus()
+    view = h.render()
+    view = h.render()
+    assert.equal(listeners.scroll.size, 1)
+    rect.top = -100
+    rect.bottom = -70
+    for (const fn of [...listeners.scroll]) fn({ target: null })
+    view = h.render()
+    assert.equal(nodesWithClass(view, 'agy-model-list').length, 0, 'a row scrolled out of the viewport closes the list')
+    assert.equal(listeners.resize.size, 0, 'the closed list removes its listeners')
+    rect.top = 500
+    rect.bottom = 530
+    inputByField(view, 'plan-model').props.onFocus()
+    view = h.render()
+    view = h.render()
+    assert.equal(listeners.scroll.size, 1)
+    h.close()
+    assert.equal(listeners.resize.size, 0, 'unmounting the dialog removes the resize listener')
+    assert.equal(listeners.scroll.size, 0, 'unmounting the dialog removes the scroll listener')
   } finally {
     h.close()
   }
@@ -647,6 +731,56 @@ test('UI-25 keyboard: Escape closes only an open combobox and Ctrl+Enter saves w
     assert.equal(h.savedBodies.length, 1, 'Ctrl+Enter saves the dialog once')
     assert.equal(h.savedBodies[0].tiers.plan.model, 'm-edited-2')
     assert.equal(h.store.getDialog().open, false)
+  } finally {
+    h.close()
+  }
+})
+
+test('UI-30 quick dialog: scope indicator, segmented effort, suffix locking and switches stay in sync', async () => {
+  const h = createQuickHarness()
+  try {
+    let view = await h.open()
+    assert.equal(nodesWithClass(view, 'agy-quick-scope')[0].props['data-scope'], 'session')
+    nodesWithClass(view, 'agy-scope-option').find(button => button.props['data-scope'] === 'global').props.onClick()
+    view = h.render()
+    assert.equal(nodesWithClass(view, 'agy-quick-scope')[0].props['data-scope'], 'global', 'the sliding scope indicator follows the chosen scope')
+    const bars = nodesWithClass(view, 'agy-effort-segments')
+    assert.equal(bars.length, 3, 'each tier has a 6-level + default segmented bar')
+    assert.equal(collect(bars[0]).buttons.filter(button => button.props['data-effort-option'] !== undefined).length, 7)
+    const planLow = collect(bars[0]).buttons.find(button => button.props['data-effort-option'] === 'low')
+    planLow.props.onClick()
+    view = h.render()
+    assert.equal(inputByField(view, 'plan-effort').props.value, 'low', 'segment clicks update the same draft as the native select')
+    inputByField(view, 'plan-model').props.onChange({ target: { value: 'gemini-4-neon-high' } })
+    view = h.render()
+    const lockedBar = collect(nodesWithClass(view, 'agy-effort-segments')[0]).buttons
+    assert.ok(lockedBar.every(button => button.props.disabled === true), 'a suffixed model disables the segmented effort controls too')
+    assert.equal(inputByField(view, 'plan-effort').props.disabled, true)
+    const activeSwitch = view.inputs.find(input => input.props?.['data-agy-field'] === 'active')
+    assert.equal(activeSwitch.props.role, 'switch')
+    const tierSwitch = inputByField(view, 'plan-enabled')
+    assert.equal(tierSwitch.props.role, 'switch')
+    assert.ok(nodesWithClass(view, 'agy-switch').length >= 4, 'quick-dialog toggles use the capsule switch class')
+    const { modelListPosition } = h.bundle.internals
+    const below = modelListPosition({ left: 100, top: 10, right: 300, bottom: 40, width: 200, height: 30 }, { width: 800, height: 600 })
+    assert.equal(below.position, 'fixed')
+    assert.equal(below.top, '44px')
+    assert.equal(below.bottom, 'auto')
+    assert.equal(below.left, '100px')
+    assert.equal(below.width, '200px')
+    assert.equal(below.maxHeight, '168px')
+    assert.equal(below.right, 'auto')
+    const clamped = modelListPosition({ left: 750, top: 10, right: 950, bottom: 40, width: 200, height: 30 }, { width: 800, height: 600 })
+    assert.equal(clamped.left, '592px', 'the floating list clamps inside the right viewport margin')
+    const flipped = modelListPosition({ left: 100, top: 560, right: 300, bottom: 590, width: 200, height: 30 }, { width: 800, height: 600 })
+    assert.equal(flipped.top, 'auto')
+    assert.equal(flipped.bottom, '44px', 'a flipped list anchors its bottom edge 4px above the input')
+    assert.equal(flipped.maxHeight, '168px')
+    const tight = modelListPosition({ left: 100, top: 100, right: 300, bottom: 130, width: 200, height: 30 }, { width: 800, height: 140 })
+    assert.equal(tight.top, 'auto')
+    assert.equal(tight.bottom, '44px')
+    assert.equal(tight.maxHeight, '88px', 'a short viewport never asks for more height than the space above the input')
+    assert.ok(140 - Number.parseInt(tight.bottom, 10) <= 100 - 4, 'the flipped list bottom never overlaps the input')
   } finally {
     h.close()
   }

@@ -1,14 +1,16 @@
 # 开发与演进规划 / Development Roadmap（v1.1.0 → v2.0.0）
 
 > 当前已发布版本：`v1.2.5`（2026-12-28 发布到 npm 与 GitHub），`npm test` **527 项通过**  
+> 当前开发版本：`v1.2.6`（LeiBox 轻浮层、窄栏优化、深蓝鲸微交互与基线收口，开发完成待发布），`npm test` **538 项通过**  
 > 上一版本：`v1.2.4`（深蓝鲸单视觉与 LeiBox 首轮 UX，2026-12-28 已发布），`npm test` **509 项通过**  
 > 上一版本：`v1.2.3`（UI 美化轮与编排面板整体优化，2026-12-26 已发布），`npm test` **495 项通过**  
 > 上一版本：`v1.2.2`（入口、快捷配置、窄屏适配与视觉基线刷新，2026-12-25 已发布），`npm test` **484 项通过**  
 > 上一版本：`v1.2.1`（编排面板与工具卡，2026-12-25 已发布），`npm test` **458 项通过**  
 > 上一版本：`v1.2.0`（UI 优化①：样式基座与插件页信息架构，2026-12-25 已发布），`npm test` **436 项通过**  
 > 上一版本：`v1.1.2`（发布守卫、CI、真机基线与 `agy` 1.6 对齐，2026-12-25 已发布），`npm test` **423 项通过**  
-> 下一个目标版本：`v1.2.6`（LeiBox 轻浮层、窄栏优化与深蓝鲸微交互）→ `v1.3.0`（结构拆分与契约测试）  
-> 最近更新：2026-12-28（完成并发布 `v1.2.5` 的 `UI-24` ~ `UI-27`：评审修复建议/已解决折叠/复制反馈复位、快捷配置防误写与完整变更预览/共享 Combobox/后缀锁定/危险操作确认、编排配置动线去重与工具卡直达、设置页策略拆组联动/过滤/下钻/进度条与 `/agy` 瘦身；`npm test` **527 项通过**，覆盖率 97.36% 行 / 84.96% 分支 / 92.42% 函数；详见 [VERIFICATION.md](./VERIFICATION.md)）  
+> 下一个目标版本：`v1.3.0`（结构拆分与契约测试）  
+> 最近更新：2026-12-29（完成 `v1.2.6` 的 `UI-28` ~ `UI-31` 开发与回归：胶囊轻浮层与三色图例、窄栏元数据叠放与吸顶头收紧、步骤区扁平分割线列表、运行中卡片回归普通卡片仅保留小绿点闪动、深蓝鲸胶囊开关、手风琴与滑动指示器、宽容器 6 档强度分段条、模型下拉悬浮层与 modal portal、预览与文档基线；`npm test` **538 项通过**，覆盖率 97.36% 行 / 84.96% 分支 / 92.42% 函数；详见 [VERIFICATION.md](./VERIFICATION.md)）  
+> 上一版更新：2026-12-28（完成并发布 `v1.2.5` 的 `UI-24` ~ `UI-27`：评审修复建议/已解决折叠/复制反馈复位、快捷配置防误写与完整变更预览/共享 Combobox/后缀锁定/危险操作确认、编排配置动线去重与工具卡直达、设置页策略拆组联动/过滤/下钻/进度条与 `/agy` 瘦身；`npm test` **527 项通过**，覆盖率 97.36% 行 / 84.96% 分支 / 92.42% 函数；详见 [VERIFICATION.md](./VERIFICATION.md)）  
 > 上一版更新：2026-12-28（完成并发布 `v1.2.4` 的深蓝鲸单视觉与 LeiBox 首轮 UX 改造 `UI-21` ~ `UI-23`，并规划 `v1.2.5` `UI-24` ~ `UI-27` 与 `v1.2.6` `UI-28` ~ `UI-31` 两轮 UI/UX 迭代清单；`npm test` **509 项通过**，覆盖率 97.41% 行 / 85.01% 分支 / 92.42% 函数；详见 [UI-DEEP-BLUE-WHALE.md](./UI-DEEP-BLUE-WHALE.md) 与 [UI-UX-LEIBOX.md](./UI-UX-LEIBOX.md)）  
 > 上一版更新：2026-12-26（完成并发布 `v1.2.3` 的 UI 美化轮（`UI-15`）+ 编排面板整体优化（`UI-16` ~ `UI-20`）：字号 / 控件放大、info 语义色与状态色带、插件页品牌头 + 概览磁贴 + 三档模型单卡矩阵、快捷弹窗平铺与折叠、`/agy` 菜单瘦身；编排面板三页签（结论 / 过程 / 配置）、紧凑吸顶头、闸门 finding 去重、计划进度与宽窄布局；`npm test` **495 项通过**，覆盖率 97.41% 行 / 85.01% 分支 / 92.42% 函数；详见 [VERIFICATION.md](./VERIFICATION.md)。  
 > 上一版更新：2026-12-25（完成并发布 `v1.2.2` 的 `UI-10` ~ `UI-14`：胶囊与入口状态、快捷配置弹窗重排、`/agy` 菜单分组与当前值、窄侧栏容器查询与中间省略、`1.2.x UI 基线` 与渲染守卫；`npm test` 484 项通过，覆盖率 97.41% 行 / 85.01% 分支 / 92.42% 函数）  
@@ -80,7 +82,7 @@
 | **v1.2.3** | UI 美化轮 + 编排面板整体优化（✅ 2026-12-26 已发布） | `UI-15` ~ `UI-20` |
 | **v1.2.4** | 深蓝鲸全站视觉、宿主原生明暗、LeiBox 首轮 UX 与紧凑密度（✅ 2026-12-28 已发布） | `UI-21` ~ `UI-23` |
 | **v1.2.5** | UI 优化⑤：操作逻辑收口、评审修复闭环与高频交互提效（✅ 2026-12-28 已发布） | `UI-24` ~ `UI-27` |
-| **v1.2.6** | UI 优化⑥：LeiBox 轻浮层、窄栏优化、深蓝鲸微交互与基线收口 | `UI-28` ~ `UI-31` |
+| **v1.2.6** | UI 优化⑥：LeiBox 轻浮层、窄栏优化、深蓝鲸微交互与基线收口（开发完成，待发布） | `UI-28` ~ `UI-31` |
 | **v1.3.0** | 结构拆分与契约测试（不改行为） | `ENG-01` ~ `ENG-03`、`QA-05` |
 | **v1.4.0** | 送审安全、官方权限引擎加固、大改动评审与多进程同步 | `SEC-01` ~ `SEC-03`、`REV-01`、`REV-02`、`REV-07`、`REL-01`、`OBS-01` |
 | **v1.5.0** | 评审闭环、计划驱动与交互体验 | `REV-03` ~ `REV-06`、`REV-08`、`UX-02`、`UX-05`、`UX-06` |
@@ -548,7 +550,7 @@ flowchart LR
 
 ---
 
-#### v1.2.6 — LeiBox 轻浮层、窄栏优化、深蓝鲸微交互与基线收口
+#### v1.2.6 — LeiBox 轻浮层、窄栏优化、深蓝鲸微交互与基线收口（开发完成，待发布）
 
 目标：在 `v1.2.5` 理顺操作逻辑后，吸收 LeiBox 实时目录中与本插件场景高度匹配的 3 项交互模式（均以零依赖纯 CSS / React 原生复刻进 `client.js`，只消费 `--agy-*` token、不引入第三方运行时或未验证素材），同步完成深蓝鲸控件精修，并在进入 `v1.3.0` 结构拆分前冻结最终视觉与渲染基线。
 
@@ -556,25 +558,27 @@ flowchart LR
 > - 吸收交互模式：**Avatar Status Picker**（[预览/文档](https://leibox.pantoria.cn/docs/animations/status-picker)，设计参考 Nitish Khagwal，仅借轻浮层展开与键盘方向键交互，不复制素材/源码）、**Stacked Metadata Tags**（[预览/文档](https://leibox.pantoria.cn/docs/animations/stacked-metadata)，设计参考 Gabriel，仅借窄行标签叠放/悬停聚焦展开交互）、**Border Beam**（[预览/文档](https://leibox.pantoria.cn/docs/animations/border-beam)，上游 Jakub Antalik / Libraries.dev MIT，纯 CSS `conic-gradient` 边框掩码复刻，不引入 `border-beam` / `@base-ui/react` / `lucide-react`）；
 > - 主动放弃：`galaxy-effort-slider`（脑形粒子过重）、`dot-status`（emoji 图集许可与气质不符）、`fluid-tooltip`（依赖 `gsap`）。
 
-- [ ] **UI-28：标题栏胶囊轻浮层与三色状态图例（参考 LeiBox `status-picker`）**（P1）
+- [x] **UI-28：标题栏胶囊轻浮层与三色状态图例（参考 LeiBox `status-picker`）**（P1）
   - 现状：[QuickConfigPill](../client.js#L4841-L4960) 开启态每次点击都弹出 620px 大窗，关闭态点击直接开启却无轻反馈；蓝 / 绿 / 黄三色圆点全靠延迟 ~1s 的原生 `title` 解释，触屏与键盘不可见。
   - 方案：
     1. 点击胶囊改为先弹出紧凑轻浮层（260–300px，贴近胶囊定位，支持方向键切换与 `Esc` / 外部点击关闭）：顶部展示三色状态图例（会话覆盖 / 运行中 / 闸门状态）与「本会话协同总开关」；中部展示三场景一键切换（不重开已关档位）；底部提供「完整快捷配置…」与「打开编排面板」两个直达入口；
     2. 关闭态点击快捷开启后展示简短内联状态反馈，保持未开启会话的零侵入与零额外轮询（仍被动读取共享快照通道）。
   - 依赖：`UI-25`。
   - 验收：未开启会话默认仍是单枚灰态胶囊、零额外 `/orchestration` 请求；轻浮层可纯键盘完成开/关协同、切场景与跳转大弹窗；在首页 hero 与会话 header 两种位置均不溢出视口。
+  - ✅ v1.2.6：`QuickConfigPill` 开启态点击先打开 280px `.agy-pill-popover`（`role="dialog"`），含三色图例、`role="switch"` 本会话开关、三场景按钮与「完整快捷配置… / 打开编排面板」入口；支持方向键 / Home / End / Esc / 外部点击，浏览器几何可用时按视口 clamp（下方不足时自动上翻，`popoverPosition` 纯函数可测）；场景复用 `sceneTierPayload`（不写 enabled），关闭态保持一键启用并显示 1.5s「已开启」内联反馈；不新增轮询。回归：`test/capsule-v122.test.js` 新增 3 项。
 
-- [ ] **UI-29：窄侧栏元数据叠放展开、吸顶头滚动瘦身与步骤角色区分（参考 LeiBox `stacked-metadata`）**（P1）
+- [x] **UI-29：窄侧栏元数据叠放展开、吸顶头滚动瘦身与步骤角色区分（参考 LeiBox `stacked-metadata`）**（P1）
   - 现状：280–360px 窄侧栏中，席位 / 调用 / 评审条目同时展示多枚状态、来源、严重度、演进标签，挤压文件名与正文；`.agy-orch-top` 吸顶头占 4 行（~110–130px）且与下方闸门卡重复状态；评审工具条占 4–5 行；`StepRow` 仅靠极淡底色区分 planner 与 executor。
   - 方案：
     1. 在 280–360px 窄栏下对多标签元数据应用叠放展开模式：默认紧凑叠放为标题与文件名让出宽度，悬停、键盘聚焦或轻触时平滑向左展开（`Esc` 收起），宽栏自动平铺展示；
     2. `.agy-orch-top` 监听容器滚动（轻量 `scrollTop > 36` 状态切换），滚动后自动收紧为单行运行点 + 闸门胶囊 + 3 个页签，多释放 ~60px 内容区；
     3. 将评审「演进 + 严重度」筛选收紧为紧凑横向可滚胶囊条，搜索框内嵌清除按钮；
-    4. `StepRow` 为 `planner`（agy）与 `executor`（DSH）补齐明确的左侧语义色带与紧凑角色徽标。
+    4. `StepRow` 以中性等宽文字区分 `planner`（agy）与 `executor`（DSH）；最终按用户反馈采用扁平分割线列表，不添加左侧色带 / 徽标或卡片画框。
   - 依赖：`UI-24`、`UI-26`。
   - 验收：280 / 320 / 360 / 720px 四档宽度无横向溢出；滚动收紧吸顶头不产生顶部漏缝（保持 `UI-17` 0px 守卫）且不触发轮询重渲染抖动；`prefers-reduced-motion` 下无弹性位移。
+  - ✅ v1.2.6：新增 `MetaStack` 与席位元数据叠放组，`@container agy-orch (max-width: 360px)` 下负 margin 叠放、hover / focus / 点击展开、Esc 收起；评审筛选合并进可横向滚动 `.agy-orch-filterbar`，搜索框内嵌清除按钮；编排根节点 `onScroll` 在 `scrollTop > 36` 时切换紧凑吸顶头（运行点 + 闸门胶囊 + 3 页签）；`StepRow` 的 `agy` / `DSH` 角色以中性等宽文字呈现，步骤区为扁平分割线列表（无卡片画框、无左侧彩色徽章）。回归：`test/panel-v121.test.js` 新增 1 项。
 
-- [ ] **UI-30：运行态微流光描边与深蓝鲸控件精修（参考 LeiBox `border-beam`）**（P2）
+- [x] **UI-30：运行态微流光描边与深蓝鲸控件精修（参考 LeiBox `border-beam`）**（P2）
   - 方案：
     1. **运行态微流光**：给运行中 `AgyToolView`、编排活跃活动条与执行中席位增加纯 CSS 克制宿主蓝（`--agy-brand-bright`）微流光描边，提升「外部 agy 正在工作」的在场感，`prefers-reduced-motion: reduce` 与 `forced-colors: active` 下自动回退静态描边；
     2. **深蓝鲸胶囊 Toggle Switch**：将高频功能开关（协同开关、允许子代理、全局默认开启、自适应快审等）升级为带 `role="switch"` 的深蓝鲸胶囊拨动开关，与普通复选框拉开层级；
@@ -582,14 +586,16 @@ flowchart LR
     4. **6 档思考强度分段条**：宽容器下的 `effort` 控件升级为紧凑分段胶囊条（`默认 / none / low / medium / high / xhigh / max`），窄容器自动回退原生 `<select>`，并兼容 `UI-25` 的模型后缀锁定态。
   - 依赖：`UI-25`、`UI-27`。
   - 验收：新增规则全部消费 `--agy-*` token，token 块外零裸色 / 裸圆角 / 裸字号；`ui-deep-blue-whale.test.js`、`ui-appearance.test.js`、`ui-polish-v15.test.js`、`ui-density-v124.test.js` 全绿；`prefers-reduced-motion` 下所有动画静默。
+  - ✅ v1.2.6：token 块新增 `--agy-beam` / `--agy-beam-mask`；编排活动条与 live 席位使用纯 CSS 微流光，reduced-motion / forced-colors 回退静态描边；聊天流运行中工具卡与审核结果卡共用同一套普通卡片样式，仅保留小绿点闪动（`.agy-tool-live-dot`），`思考中` 保留在 meta 行，活动 / 步骤行在卡片下方独立显示，不覆盖步骤数；共享 `ModelCombobox` 候选项列表通过 portal 挂到最近 `aria-modal` 容器或 body，以 fixed 几何悬浮（不占文档流），纯函数 `modelListPosition` 负责视口 clamp / bottom 锚定上翻 / 可用高度上限，列表可接住滚动条焦点，resize / capture scroll 重算并清理，输入行滚出视口或裁剪容器自动关闭；高频开关统一为 `role="switch"` + `.agy-switch` 胶囊样式（保留 id / `data-agy-field` / `onChange`）；设置分组与编排小节包进 `.agy-accordion-body`（`grid-template-rows: 1fr` + `agy-accordion-open` 动画，折叠时不渲染 body）；作用域分段与三页签补滑动指示器；宽容器（quick ≥561px / settings ≥700px）展示默认 + 6 档 effort 分段条，窄容器回退原生 select，后缀锁定同时禁用两者。回归：`test/ui-v126.test.js` 4 项样式 / 预览 / 文档守卫，`test/v125-quick-dialog.test.js` +2（定位数学与 modal 行为），`test/v125-settings-menu.test.js` +1。
 
-- [ ] **UI-31：`v1.2.*` 收口基线刷新、静态预览同步与回归守卫**（P0）
+- [x] **UI-31：`v1.2.*` 收口基线刷新、静态预览同步与回归守卫**（P0）
   - 方案：
-    1. 同步更新 [scripts/ui-preview.mjs](../scripts/ui-preview.mjs) 覆盖 `v1.2.5` ~ `v1.2.6` 全部新形态（轻浮层、共享 Combobox、后缀锁定、拆组策略卡、Toggle、6 档强度条、折叠已解决区、窄栏叠放与运行态流光），并在明暗双态 + 280 / 320 / 380 / 1024px 检查零横向溢出与零控制台报错；
+    1. 同步更新 [scripts/ui-preview.mjs](../scripts/ui-preview.mjs) 覆盖 `v1.2.5` ~ `v1.2.6` 全部新形态（轻浮层、共享 Combobox、后缀锁定、拆组策略卡、Toggle、6 档强度条、折叠已解决区、窄栏叠放与运行中工具卡），并在明暗双态 + 280 / 320 / 380 / 1024px 检查零横向溢出与零控制台报错；
     2. 同步更新 [UI-UX-LEIBOX.md](./UI-UX-LEIBOX.md) 的 LeiBox 检索、取舍与署名记录，以及 [VERIFICATION.md](./VERIFICATION.md) 的最终 `1.2.x` 视觉与真机验证基线；
     3. 跑通全量 `npm test`、`npm run test:coverage`、`npm run check:client`、`npm run check:patch` 与 `npm run release:check`，正式为 `v1.3.0 ENG-01` 冻结 UI 回归基准。
   - 依赖：`UI-24` ~ `UI-30`。
   - 验收：全套自动化守卫与覆盖率门槛通过；预览与真机未覆盖边界如实记录进 `VERIFICATION.md`。
+  - ✅ v1.2.6：`scripts/ui-preview.mjs` 覆盖轻浮层、共享 Combobox（悬浮列表）、后缀锁定、拆组策略卡、胶囊开关、6 档强度条、折叠已解决卡与修复建议、用量条、窄栏叠放、步骤扁平分割线列表、运行中工具卡、紧凑吸顶头与手风琴容器；本机 Chrome headless 在明暗双态 × 280 / 320 / 380 / 1024px 检查三张编排面板零横向溢出、页面 `scrollWidth == clientWidth`、零控制台错误；新增 `test/ui-v126.test.js`、`docs/UI-UX-LEIBOX.md` 第 7 节与 `docs/VERIFICATION.md` v1.2.6 小节；全量 538 项通过，覆盖率 97.36 / 84.96 / 92.42，`check:client` / `check:patch` 通过；`release:check` 留待发布提交后按发布流程执行。第一轮 agy 复核（5 major / 6 minor / 1 nit）全部修复并补回归，第二轮 `PASS`（余下 3 个 minor/nit 亦已修复）。
 
 ---
 
