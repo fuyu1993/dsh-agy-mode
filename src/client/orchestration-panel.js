@@ -427,15 +427,54 @@
         }
 
         /**
+         * Group unresolved blockers by their finding file path.
+         *
+         * Findings without a file share one "unspecified" bucket at the end.
+         * Real files come first, ordered by issue count (descending) then path.
+         */
+        function groupUnresolvedByFile(unresolved) {
+          const groups = new Map()
+          for (const finding of unresolved) {
+            const file = typeof finding?.file === 'string' ? finding.file.trim() : ''
+            let group = groups.get(file)
+            if (group === undefined) {
+              group = { file, count: 0, line: undefined }
+              groups.set(file, group)
+            }
+            group.count += 1
+            if (group.line === undefined && typeof finding?.line === 'number' && Number.isFinite(finding.line)) {
+              group.line = finding.line
+            }
+          }
+          return [...groups.values()].sort((a, b) => {
+            if ((a.file === '') !== (b.file === '')) return a.file === '' ? 1 : -1
+            if (b.count !== a.count) return b.count - a.count
+            return a.file < b.file ? -1 : a.file > b.file ? 1 : 0
+          })
+        }
+
+        /**
          * The quality gate: current state, the next step (UI-06), per-directory
-         * summary (additive `gate.dirs`, absent on old snapshots), facts and the
-         * unresolved findings.
+         * or per-file summary (additive `gate.dirs`, absent on old snapshots),
+         * facts and the unresolved findings.
          */
         function GateSection({ gate, repoPolicy, latestReview, onReview }) {
-          const [dirsOpen, setDirsOpen] = useState(false)
-          // A different gate state or epoch starts with the directory list folded.
-          useEffect(() => { setDirsOpen(false) }, [gate?.epoch, gate?.state])
+          // Keep view and fold state in one slot: the test hooks shim positions
+          // updates by hook order, so the component must not grow a new slot.
+          const [storedSummary, setSummaryState] = useState({ view: 'dirs', open: false })
+          const summary = storedSummary ?? { view: 'dirs', open: false }
+          // A different gate state or epoch starts with the summary folded.
+          useEffect(() => {
+            setSummaryState(previous => previous?.open ? { ...previous, open: false } : previous)
+          }, [gate?.epoch, gate?.state])
           if (gate === undefined || gate === null) return null
+          const view = summary.view === 'file' ? 'file' : 'dirs'
+          const summaryOpen = summary.open === true
+          const switchView = (nextView) => {
+            setSummaryState(previous => previous.view === nextView && previous.open
+              ? previous
+              : { view: nextView, open: true })
+          }
           const policyLine = repoPolicyLine(repoPolicy, t)
           const state = typeof gate.state === 'string' ? gate.state : 'dirty'
           const unresolved = Array.isArray(gate.unresolved) ? gate.unresolved : []
@@ -453,6 +492,58 @@
           if (gate.requireReview === false) facts.push(t('orchGateNoRequire'))
           const next = gateNextStep(gate, latestReview, key => t(key))
           const dirs = Array.isArray(gate.dirs) ? gate.dirs : []
+          const fileGroups = groupUnresolvedByFile(unresolved)
+          // Old snapshots without gate.dirs still get file grouping from their
+          // unresolved findings instead of an empty directory list.
+          const activeView = view === 'dirs' && dirs.length === 0 && fileGroups.length > 0 ? 'file' : view
+          const showSummary = dirs.length > 0 || fileGroups.length > 0
+          const summaryCount = activeView === 'file' ? fileGroups.length : dirs.length
+          const summaryLabel = activeView === 'file' ? t('orchGateFiles') : t('orchGateDirs')
+          const summaryList = activeView === 'file'
+            ? h('div', { className: 'agy-orch-gate-file-list', key: 'list' }, fileGroups.length === 0
+                ? h('div', { className: 'agy-orch-sub', key: 'empty' }, t('orchGateFilesEmpty'))
+                : fileGroups.map((group, index) => {
+                    const fileless = group.file.length === 0
+                    const openable = !fileless && canOpenFindingFile(group)
+                    const fileLabel = fileless ? t('orchGateNoFile') : middleEllipsis(group.file, 36)
+                    return h('div', {
+                      className: 'agy-orch-gate-file',
+                      'data-fileless': fileless ? 'true' : undefined,
+                      key: `${fileless ? 'nofile' : group.file}-${index}`,
+                    }, [
+                      openable
+                        ? h('button', {
+                            type: 'button',
+                            className: 'agy-orch-link agy-orch-gate-file-path agy-orch-gate-file-open',
+                            key: 'path',
+                            title: `${t('orchOpenFile')} · ${group.file}`,
+                            onClick: () => openFindingFile(group),
+                          }, fileLabel)
+                        : h('span', { className: 'agy-orch-gate-file-path', key: 'path', title: fileless ? undefined : group.file }, fileLabel),
+                      h('span', { className: 'agy-orch-gate-file-meta', key: 'meta' }, `${group.count} ${t('orchGateFileIssues')}`),
+                    ])
+                  }))
+            : h('div', { className: 'agy-orch-gate-dir-list', key: 'list' }, dirs.map((entry, index) => {
+                const dirState = typeof entry?.state === 'string' ? entry.state : 'clean'
+                const dirRounds = typeof entry?.rounds === 'number' && entry.rounds > 0
+                  ? `${entry.rounds} ${t('orchGateRounds')}`
+                  : undefined
+                const dirUnresolved = typeof entry?.unresolved === 'number' && entry.unresolved > 0
+                  ? `${entry.unresolved} ${t('orchGateUnresolved')}`
+                  : undefined
+                const dirPath = String(entry?.dir ?? '')
+                return h('div', {
+                  className: 'agy-orch-gate-dir',
+                  'data-state': dirState,
+                  key: `${entry?.dir ?? 'dir'}-${index}`,
+                }, [
+                  h('span', { className: 'agy-orch-gate-dir-state', key: 'state' }, gateStateLabel(dirState)),
+                  h('span', { className: 'agy-orch-gate-dir-path', key: 'path', title: dirPath }, middleEllipsis(dirPath, 36)),
+                  dirRounds === undefined && dirUnresolved === undefined
+                    ? null
+                    : h('span', { className: 'agy-orch-gate-dir-meta', key: 'meta' }, [dirRounds, dirUnresolved].filter(Boolean).join(' · ')),
+                ])
+              }))
           return h('div', { className: 'agy-orch-gate', 'data-state': state }, [
             h('div', { className: 'agy-orch-gate-head', key: 'head' }, [
               h('span', { className: 'agy-orch-gate-state', key: 'state' }, gateStateLabel(state)),
@@ -467,41 +558,45 @@
                     ? null
                     : h('span', { className: 'agy-orch-gate-next-advice', key: 'advice' }, next.advice),
                 ]),
-            dirs.length === 0
-              ? null
-              : h('div', { className: 'agy-orch-gate-dirs', key: 'dirs' }, [
-                  h('button', {
-                    type: 'button',
-                    className: 'agy-orch-link agy-orch-gate-dirs-toggle',
-                    key: 'toggle',
-                    'aria-expanded': dirsOpen === true ? 'true' : 'false',
-                    onClick: () => setDirsOpen(value => value !== true),
-                  }, h('span', null, `${t('orchGateDirs')} (${dirs.length})`),
-                    h(AgyIcon, { name: 'chevron', size: 12, className: dirsOpen === true ? 'agy-chev-open' : undefined })),
-                  dirsOpen === true
-                    ? h('div', { className: 'agy-orch-gate-dir-list', key: 'list' }, dirs.map((entry, index) => {
-                        const dirState = typeof entry?.state === 'string' ? entry.state : 'clean'
-                        const dirRounds = typeof entry?.rounds === 'number' && entry.rounds > 0
-                          ? `${entry.rounds} ${t('orchGateRounds')}`
-                          : undefined
-                        const dirUnresolved = typeof entry?.unresolved === 'number' && entry.unresolved > 0
-                          ? `${entry.unresolved} ${t('orchGateUnresolved')}`
-                          : undefined
-                        const dirPath = String(entry?.dir ?? '')
-                        return h('div', {
-                          className: 'agy-orch-gate-dir',
-                          'data-state': dirState,
-                          key: `${entry?.dir ?? 'dir'}-${index}`,
-                        }, [
-                          h('span', { className: 'agy-orch-gate-dir-state', key: 'state' }, gateStateLabel(dirState)),
-                          h('span', { className: 'agy-orch-gate-dir-path', key: 'path', title: dirPath }, middleEllipsis(dirPath, 36)),
-                          dirRounds === undefined && dirUnresolved === undefined
-                            ? null
-                            : h('span', { className: 'agy-orch-gate-dir-meta', key: 'meta' }, [dirRounds, dirUnresolved].filter(Boolean).join(' · ')),
-                        ])
-                      }))
-                    : null,
-                ]),
+            showSummary
+              ? h('div', { className: 'agy-orch-gate-dirs', key: 'dirs' }, [
+                  h('div', { className: 'agy-orch-gate-viewrow', key: 'viewrow' }, [
+                    h('div', {
+                      className: 'agy-orch-gate-viewtabs',
+                      key: 'tabs',
+                      role: 'group',
+                      'aria-label': t('orchGateViewLabel'),
+                    }, [
+                      h('button', {
+                        type: 'button',
+                        className: 'agy-orch-gate-viewtab',
+                        key: 'by-dir',
+                        'data-view': 'dirs',
+                        'aria-pressed': activeView === 'dirs' ? 'true' : 'false',
+                        disabled: dirs.length === 0,
+                        onClick: () => switchView('dirs'),
+                      }, `${t('orchGateByDir')} (${dirs.length})`),
+                      h('button', {
+                        type: 'button',
+                        className: 'agy-orch-gate-viewtab',
+                        key: 'by-file',
+                        'data-view': 'file',
+                        'aria-pressed': activeView === 'file' ? 'true' : 'false',
+                        onClick: () => switchView('file'),
+                      }, `${t('orchGateByFile')} (${fileGroups.length})`),
+                    ]),
+                    h('button', {
+                      type: 'button',
+                      className: 'agy-orch-link agy-orch-gate-dirs-toggle',
+                      key: 'toggle',
+                      'aria-expanded': summaryOpen === true ? 'true' : 'false',
+                      onClick: () => setSummaryState(previous => ({ ...previous, open: !previous.open })),
+                    }, h('span', { key: 'label' }, `${summaryLabel} (${summaryCount})`),
+                      h(AgyIcon, { name: 'chevron', size: 12, className: summaryOpen === true ? 'agy-chev-open' : undefined })),
+                  ]),
+                  summaryOpen === true ? summaryList : null,
+                ])
+              : null,
             // Where the gate's rules came from. A downgraded policy is a gate
             // fact: the review ran without the project's own red lines.
             policyLine === undefined

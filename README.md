@@ -224,7 +224,7 @@ dsh plugin --profile <你的 profile> add /绝对路径/dsh-agy-mode
 
 | 页签 | 展示内容 |
 |---|---|
-| **结论**（默认） | **质量闸门**（状态、失败轮次、按目录摘要、`.dsh-agy.json` 生效状态与四个手动控制）、**评审**（最新裁定、严重度筛选与全文搜索、修复建议复制、`新增/仍存在/已消除` 问题演进与轮次时间线）、**计划与进度**（DSH 待办进度条 + 最近 5 版 `agy` 计划回看）。 |
+| **结论**（默认） | **质量闸门**（状态、失败轮次、按目录 / 按文件摘要、`.dsh-agy.json` 生效状态与四个手动控制）、**评审**（最新裁定、严重度筛选与全文搜索、修复建议复制、`新增/仍存在/已消除` 问题演进与轮次时间线）、**计划与进度**（DSH 待办进度条 + 最近 5 版 `agy` 计划回看）。 |
 | **过程** | 本任务用量统计、运行中实时活动（stdout 增量解析 `step_update`）、**agy 调用记录**（支持仅看异常与失败原始报错展开）、**本回合步骤流**（区分 planner / executor）。 |
 | **配置** | 三档**实际生效**席位与来源（本任务覆盖 / 全局默认 / CLI 默认，点击直达快捷配置）、子代理预算与运行中子会话数。 |
 
@@ -529,7 +529,7 @@ Open via `◈ Orchestration` in the session header, `/agy`, or the plugin page. 
 
 | Tab | Contents |
 |---|---|
-| **Summary** (default) | **Quality Gate** (status, round count, per-directory summary, `.dsh-agy.json` trust status, and 4 manual controls), **Review** (latest verdict, severity filters & full-text search, copyable fix prompts, `new / persisted / resolved` finding evolution, and round timeline), **Plan & Progress** (DSH todo progress bar + up to 5 saved `agy` plan versions). |
+| **Summary** (default) | **Quality Gate** (status, round count, per-directory / per-file summary, `.dsh-agy.json` trust status, and 4 manual controls), **Review** (latest verdict, severity filters & full-text search, copyable fix prompts, `new / persisted / resolved` finding evolution, and round timeline), **Plan & Progress** (DSH todo progress bar + up to 5 saved `agy` plan versions). |
 | **Process** | Task token usage, live streaming activity (`step_update` parsed incrementally from stdout), **agy Calls** (filterable by errors, expandable raw CLI diagnostics), and **Turn Steps** (tagged planner vs executor). |
 | **Config** | Effective **Seats** across all three tiers with override source (click to open quick config) and active **Subagent Budget** with live child count. |
 

@@ -214,6 +214,28 @@ const conclusionPanel = `
               <span class="agy-orch-gate-next-title">下一步：需修复 2 项未解决项</span>
               <span class="agy-orch-gate-next-advice">修复 blocker / major 后重新送审，闸门保持关闭。</span>
             </div>
+            <div class="agy-orch-gate-dirs">
+              <div class="agy-orch-gate-viewrow">
+                <div class="agy-orch-gate-viewtabs" role="group" aria-label="质量闸门分组方式">
+                  <button type="button" class="agy-orch-gate-viewtab" data-view="dirs" aria-pressed="true">按目录 (2)</button>
+                  <button type="button" class="agy-orch-gate-viewtab" data-view="file" aria-pressed="false">按文件 (2)</button>
+                </div>
+                <button type="button" class="agy-orch-link agy-orch-gate-dirs-toggle" aria-expanded="true">
+                  <span>按目录查看 (2)</span>${icon('chevron', 12, 'agy-chev-open')}
+                </button>
+              </div>
+              <div class="agy-orch-gate-dir-list">
+                <div class="agy-orch-gate-dir" data-state="fail">
+                  <span class="agy-orch-gate-dir-state">未通过</span>
+                  <span class="agy-orch-gate-dir-path" title="/Users/fuyu/CodeProjects/dsh-agy-mode/src/client">/Users/fuyu/CodeProjects/dsh-agy-mode/src/client</span>
+                  <span class="agy-orch-gate-dir-meta">2 轮 · 2 未解决的阻塞项</span>
+                </div>
+                <div class="agy-orch-gate-dir" data-state="clean">
+                  <span class="agy-orch-gate-dir-state">通过</span>
+                  <span class="agy-orch-gate-dir-path" title="/Users/fuyu/CodeProjects/dsh-agy-mode/docs">/Users/fuyu/CodeProjects/dsh-agy-mode/docs</span>
+                </div>
+              </div>
+            </div>
             <div class="agy-orch-gate-unresolved">
               <span class="agy-orch-sub">未解决 (2)</span>
               <button type="button" class="agy-orch-link agy-orch-gate-review-link">查看评审</button>
