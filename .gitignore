@@ -1,4 +1,7 @@
+# 依赖与本地测试，不纳入版本管理
+# Dependencies and local tests, kept out of version control
 node_modules/
+/test/
 *.log
 .DS_Store
 .agy-consult.log
