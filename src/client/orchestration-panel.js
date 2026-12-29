@@ -2,7 +2,8 @@
     import { ORCH_TAB_ID, ORCH_TAB_KIND, ORCH_TAB_MAX_RETRIES, ORCH_TAB_RETRY_MS } from './constants.js'
     import { duration, fillTemplate, findingClipboardText, fixPromptMarkdown, formatActivity, formatCount, formatReviewCycleLabel, formatTokenBits, gateSummaryLine, hostModeLabel, middleEllipsis, repoPolicyLine, scopeLabel, severityLabel, snapshotHasHistory, toggleOnKey } from './formatters.js'
     import { postOrchestrationAction } from './api.js'
-    import { cancelLater, clampReviewIndex, configStore, later, serviceOf, useConfigState, useCopyFeedback, useStoreVersion } from './store.js'
+    import { cancelLater, clampReviewIndex, configStore, findHostFileOpener, later, openHostFile, serviceOf, useConfigState, useCopyFeedback, useStoreVersion } from './store.js'
+    import { MarkdownDocument } from './markdown.js'
     import { useOrchestrationSnapshot } from './snapshot-hub.js'
     import { UsageBars } from './settings.js'
     import { QuickConfigDialogHost } from './quick-dialog.js'
@@ -77,44 +78,14 @@
           )
         }
 
-        /**
-         * The host's "open this file" capability, when one is exposed (UI-07).
-         *
-         * DSH does not expose a file-opening service in every version, so this is
-         * feature detection over the client services a host may provide. When no
-         * opener exists the location stays a plain span and the copy action still
-         * works — the pre-UI-07 behaviour.
-         */
-        function findFileOpener() {
-          const services = ['fileViewer', 'fileOpener', 'documentPreview', 'workspaceFiles', 'editor', 'workspaceController']
-          for (const name of services) {
-            const service = serviceOf(ctx, name)
-            if (service === undefined || service === null) continue
-            for (const method of ['openFile', 'openDocument', 'open']) {
-              if (typeof service[method] === 'function') {
-                return (file, line) => service[method](file, line)
-              }
-            }
-          }
-          return undefined
-        }
-
         /** Whether this host can open a finding's file:line. */
         function canOpenFindingFile(finding) {
-          return typeof finding?.file === 'string' && finding.file.length > 0 && findFileOpener() !== undefined
+          return typeof finding?.file === 'string' && finding.file.length > 0 && findHostFileOpener(ctx) !== undefined
         }
 
         /** Ask the host to open a finding's location; a failing opener never throws into the UI. */
         function openFindingFile(finding) {
-          const opener = findFileOpener()
-          if (opener === undefined) return false
-          try {
-            const result = opener(finding.file, typeof finding?.line === 'number' ? finding.line : undefined)
-            if (result !== undefined && typeof result.catch === 'function') result.catch(() => {})
-            return true
-          } catch {
-            return false
-          }
+          return openHostFile(ctx, finding?.file, typeof finding?.line === 'number' ? finding.line : undefined)
         }
 
         /**
@@ -1121,7 +1092,14 @@
                 }, `v${typeof entry?.version === 'number' ? entry.version : trailIndex + 1}`)))
               : null,
             meta.length === 0 ? null : h('div', { className: 'agy-orch-plan-meta', key: 'meta' }, meta.join(' · ')),
-            h('pre', { className: 'agy-orch-plan-text', key: 'text' }, text),
+            h(MarkdownDocument, {
+              key: 'text',
+              text,
+              t,
+              contentClassName: 'agy-orch-plan-text',
+              openFile: findHostFileOpener(ctx) === undefined ? undefined : (file, line) => openFindingFile({ file, line }),
+              openTitle: t('orchOpenFile'),
+            }),
             expandable
               ? h('button', {
                   type: 'button',

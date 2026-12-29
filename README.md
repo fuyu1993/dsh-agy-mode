@@ -224,9 +224,11 @@ dsh plugin --profile <你的 profile> add /绝对路径/dsh-agy-mode
 
 | 页签 | 展示内容 |
 |---|---|
-| **结论**（默认） | **质量闸门**（状态、失败轮次、按目录 / 按文件摘要、`.dsh-agy.json` 生效状态与四个手动控制）、**评审**（最新裁定、严重度筛选与全文搜索、修复建议复制、`新增/仍存在/已消除` 问题演进与轮次时间线）、**计划与进度**（DSH 待办进度条 + 最近 5 版 `agy` 计划回看）。 |
+| **结论**（默认） | **质量闸门**（状态、失败轮次、按目录 / 按文件摘要、`.dsh-agy.json` 生效状态与四个手动控制）、**评审**（最新裁定、严重度筛选与全文搜索、修复建议复制、`新增/仍存在/已消除` 问题演进与轮次时间线）、**计划与进度**（DSH 待办进度条 + 最近 5 版 `agy` 计划回看，支持「预览 / Markdown」切换）。 |
 | **过程** | 本任务用量统计、运行中实时活动（stdout 增量解析 `step_update`）、**agy 调用记录**（支持仅看异常与失败原始报错展开）、**本回合步骤流**（区分 planner / executor）。 |
 | **配置** | 三档**实际生效**席位与来源（本任务覆盖 / 全局默认 / CLI 默认，点击直达快捷配置）、子代理预算与运行中子会话数。 |
+
+`agy` 计划以及对话内 `agy_consult` / `agy_review` 工具卡片的回答均支持 **Markdown 文档「预览 / Markdown」切换**：预览安全渲染标题、段落、强调、行内代码、列表、引用、代码块、表格与链接（不执行模型输出中的原始 HTML），`file://` 链接在宿主提供文件打开服务时可点击定位；结构化评审的原始输出折叠区保留同一组切换。
 
 面板提供四个**仅用户可点击**的人工控制（未暴露给任何工具，模型无法触发）：
 - **中止运行中的 agy**：立即终止当前任务所有在跑的 `agy` 子进程（运行中工具卡片头部也提供快捷中止按钮）。
@@ -529,9 +531,11 @@ Open via `◈ Orchestration` in the session header, `/agy`, or the plugin page. 
 
 | Tab | Contents |
 |---|---|
-| **Summary** (default) | **Quality Gate** (status, round count, per-directory / per-file summary, `.dsh-agy.json` trust status, and 4 manual controls), **Review** (latest verdict, severity filters & full-text search, copyable fix prompts, `new / persisted / resolved` finding evolution, and round timeline), **Plan & Progress** (DSH todo progress bar + up to 5 saved `agy` plan versions). |
+| **Summary** (default) | **Quality Gate** (status, round count, per-directory / per-file summary, `.dsh-agy.json` trust status, and 4 manual controls), **Review** (latest verdict, severity filters & full-text search, copyable fix prompts, `new / persisted / resolved` finding evolution, and round timeline), **Plan & Progress** (DSH todo progress bar + up to 5 saved `agy` plan versions with a Preview / Markdown switch). |
 | **Process** | Task token usage, live streaming activity (`step_update` parsed incrementally from stdout), **agy Calls** (filterable by errors, expandable raw CLI diagnostics), and **Turn Steps** (tagged planner vs executor). |
 | **Config** | Effective **Seats** across all three tiers with override source (click to open quick config) and active **Subagent Budget** with live child count. |
+
+`agy` plans and inline `agy_consult` / `agy_review` tool card answers support a **Markdown Preview / Markdown switch**: preview safely renders headings, paragraphs, emphasis, inline code, lists, quotes, fenced code, tables and links (raw HTML from model output is never executed), and `file://` links open through the host file opener when available; structured review raw output keeps the same switch inside its folded details area.
 
 Four **user-only** manual controls (never exposed as tools, unreachable by the model):
 - **Abort running agy**: Immediately kills all active `agy` subprocesses for the task (also available directly on running tool cards).

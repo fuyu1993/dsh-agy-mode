@@ -328,8 +328,33 @@ const conclusionPanel = `
               <div class="agy-orch-todo" data-state="in_progress"><span class="agy-orch-todo-glyph">◐</span><span class="agy-orch-todo-text">为轮询增加可见性暂停</span></div>
               <div class="agy-orch-todo" data-state="pending"><span class="agy-orch-todo-glyph">○</span><span class="agy-orch-todo-text">回归测试与复审</span></div>
             </div>
-            <details class="agy-orch-plan-details">
-              <summary class="agy-orch-plan-summary"><span class="agy-orch-plan-summary-chev">${icon('chevron', 12)}</span><span class="agy-orch-plan-summary-title">最新计划 v2</span></summary>
+            <details class="agy-orch-plan-details" open>
+              <summary class="agy-orch-plan-summary"><span class="agy-orch-plan-summary-chev">${chevronOpen}</span><span class="agy-orch-plan-summary-title">最新计划 v2</span></summary>
+              <div class="agy-orch-plan-details-body">
+                <div class="agy-orch-plan" data-open="true">
+                  <div class="agy-orch-plan-meta">v2 · gemini-4-neon-high</div>
+                  <div class="agy-md-doc" data-md-mode="preview">
+                    <div class="agy-md-toolbar">
+                      <div class="agy-md-modes" role="group" aria-label="Markdown 显示方式">
+                        <button type="button" class="agy-md-mode" data-md-mode="preview" aria-pressed="true">预览</button>
+                        <button type="button" class="agy-md-mode" data-md-mode="source" aria-pressed="false">Markdown</button>
+                      </div>
+                    </div>
+                    <div class="agy-orch-plan-text">
+                      <div class="agy-md-body">
+                        <p class="agy-md-p">已只读核对仓库实现与测试基线，以下为判断结论、实施计划与验收标准。</p>
+                        <hr class="agy-md-hr">
+                        <h3 class="agy-md-h agy-md-h3">A. 问题 1：修复方案与安全边界</h3>
+                        <p class="agy-md-p"><strong class="agy-md-strong">选择方案（A1）</strong>：仅在 <code class="agy-md-code-inline">assertAllowedFile</code> 中把系统临时目录纳入默认允许的只读评审文件根。</p>
+                        <ul class="agy-md-list">
+                          <li class="agy-md-li"><p class="agy-md-p"><strong class="agy-md-strong">最小权限收口</strong>：只放宽只读送审文件根，不暴露给预检命令或全仓扫描。</p></li>
+                          <li class="agy-md-li"><p class="agy-md-p"><strong class="agy-md-strong">防逃逸保持完好</strong>：先对目标路径做 <code class="agy-md-code-inline">realpath</code> 再用相对路径校验包含关系。</p></li>
+                        </ul>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
             </details>
           </div>
         </div>
@@ -818,6 +843,25 @@ const toolCards = `
 +  if (!insideAllowedRoots(record.cwd)) {
 +    throw new Error('cwd outside allowed roots')
 +  }</pre>
+        </div>
+        <div class="agy-md-doc" data-md-mode="preview">
+          <div class="agy-md-toolbar">
+            <span class="agy-md-label">agy 回复</span>
+            <div class="agy-md-modes" role="group" aria-label="Markdown 显示方式">
+              <button type="button" class="agy-md-mode" data-md-mode="preview" aria-pressed="true">预览</button>
+              <button type="button" class="agy-md-mode" data-md-mode="source" aria-pressed="false">Markdown</button>
+            </div>
+          </div>
+          <div class="agy-tool-pre">
+            <div class="agy-md-body">
+              <h2 class="agy-md-h agy-md-h2">评审结论</h2>
+              <p class="agy-md-p">发现 <strong class="agy-md-strong">1 项阻塞</strong> 与 2 项修复建议，请先处理越界路径校验。</p>
+              <ul class="agy-md-list">
+                <li class="agy-md-li"><p class="agy-md-p"><code class="agy-md-code-inline">src/session.js:142</code> 恢复会话前校验工作区路径。</p></li>
+                <li class="agy-md-li"><p class="agy-md-p"><code class="agy-md-code-inline">src/panel.js:88</code> 在页面不可见时暂停轮询。</p></li>
+              </ul>
+            </div>
+          </div>
         </div>
       </div>
       <div class="agy-tool-actions"><button type="button" class="agy-btn agy-btn-sm agy-tool-copy">复制输出</button></div>

@@ -300,6 +300,11 @@ window.__ModuleLoader__.load({
       toolBlocking: '项阻塞',
       toolPromptLabel: '请求内容',
       toolOutputLabel: 'agy 回复',
+      mdPreview: '预览',
+      mdSource: 'Markdown',
+      mdViewLabel: 'Markdown 显示方式',
+      mdPreviewTitle: '渲染为排版预览',
+      mdSourceTitle: '查看 Markdown 源码',
       toolFindingsLabel: '评审问题',
       toolNoConsole: '正在等待 agy 输出…',
       tierQuickBadge: '快问',
@@ -839,6 +844,11 @@ window.__ModuleLoader__.load({
       toolBlocking: 'blocking',
       toolPromptLabel: 'Request',
       toolOutputLabel: 'agy response',
+      mdPreview: 'Preview',
+      mdSource: 'Markdown',
+      mdViewLabel: 'Markdown view mode',
+      mdPreviewTitle: 'Render formatted preview',
+      mdSourceTitle: 'Show Markdown source',
       toolFindingsLabel: 'Findings',
       toolNoConsole: 'Waiting for agy output…',
       tierQuickBadge: 'quick',
@@ -1526,6 +1536,51 @@ window.__ModuleLoader__.load({
 .agy-tool-body{display:flex;flex-direction:column;gap:var(--agy-space-2);padding:var(--agy-space-3) var(--agy-space-4);border:1px solid var(--agy-border-2);border-radius:var(--agy-radius-card);background:var(--agy-bg-1);box-shadow:0 2px 8px var(--agy-shadow-tint)}
 .agy-tool-sec{font-size:var(--agy-fs-sm);font-weight:700;color:var(--agy-text-2);margin-bottom:var(--agy-space-1)}
 .agy-tool-pre{margin:0;padding:var(--agy-space-2) var(--agy-space-3);max-height:260px;overflow:auto;border:1px solid var(--agy-border-2);border-radius:var(--agy-radius-sm);background:var(--agy-bg-2);font-family:var(--agy-mono);font-size:var(--agy-fs-sm);line-height:18px;white-space:pre-wrap;word-break:break-word}
+.agy-md-doc>.agy-tool-pre:not(.agy-md-source){white-space:normal;font-family:var(--agy-font-sans)}
+
+/* Markdown preview + source toggle for plan and tool card answers */
+.agy-md-doc{display:flex;flex-direction:column;gap:var(--agy-space-1);min-width:0}
+.agy-md-toolbar{display:flex;align-items:center;justify-content:space-between;gap:var(--agy-space-1) var(--agy-space-2);flex-wrap:wrap;min-width:0}
+.agy-md-label{min-width:0;font-size:var(--agy-fs-sm);font-weight:700;color:var(--agy-text-2);overflow-wrap:anywhere}
+.agy-md-modes{display:inline-flex;align-items:center;gap:2px;margin-inline-start:auto;padding:2px;border-radius:var(--agy-radius-xs);background:var(--agy-bg-1);border:1px solid var(--agy-border-2);max-width:100%}
+.agy-md-mode{padding:1px var(--agy-space-2);border:1px solid transparent;border-radius:var(--agy-radius-xs);background:transparent;color:var(--agy-text-2);font:inherit;font-size:var(--agy-fs-2xs);font-weight:600;line-height:16px;cursor:pointer;transition:background-color var(--agy-dur-fast) var(--agy-ease),color var(--agy-dur-fast) var(--agy-ease),border-color var(--agy-dur-fast) var(--agy-ease)}
+.agy-md-mode:hover{background:var(--agy-bg-3);color:var(--agy-text-1)}
+.agy-md-mode[aria-pressed="true"]{background:var(--agy-brand-soft-bg);border-color:var(--agy-brand-soft-border);color:var(--agy-brand)}
+.agy-md-mode:focus-visible{outline:var(--agy-focus-ring);outline-offset:1px}
+.agy-md-body{display:flex;flex-direction:column;gap:var(--agy-space-2);min-width:0;font-family:var(--agy-font-sans);font-size:var(--agy-fs-sm);line-height:19px;color:var(--agy-text-1);white-space:normal;word-break:normal;overflow-wrap:anywhere}
+.agy-md-body>*{min-width:0}
+.agy-md-p{margin:0}
+.agy-md-h{margin:0;font-family:var(--agy-font-display);font-weight:700;line-height:1.35;color:var(--agy-text-1)}
+.agy-md-h1{font-size:var(--agy-fs-lg)}
+.agy-md-h2{font-size:var(--agy-fs-md)}
+.agy-md-h3{font-size:var(--agy-fs-base)}
+.agy-md-h4,.agy-md-h5,.agy-md-h6{font-size:var(--agy-fs-sm)}
+.agy-md-list{display:flex;flex-direction:column;gap:2px;margin:0;padding-inline-start:20px}
+.agy-md-li{min-width:0}
+.agy-md-li>p{margin:0}
+.agy-md-li-task{list-style:none;margin-inline-start:-18px}
+.agy-md-li>ul,.agy-md-li>ol{margin-top:2px}
+.agy-md-quote{display:flex;flex-direction:column;gap:var(--agy-space-1);margin:0;padding:var(--agy-space-1) var(--agy-space-3);border-inline-start:3px solid var(--agy-border-strong);border-radius:var(--agy-radius-xs);background:var(--agy-bg-1);color:var(--agy-text-2)}
+.agy-md-hr{margin:var(--agy-space-1) 0;border:0;border-top:1px solid var(--agy-border-2)}
+.agy-md-code{display:flex;flex-direction:column;gap:2px;min-width:0;border:1px solid var(--agy-border-2);border-radius:var(--agy-radius-sm);background:var(--agy-bg-1);overflow:hidden}
+.agy-md-code-lang{padding:2px var(--agy-space-2);border-bottom:1px solid var(--agy-border-2);background:var(--agy-bg-2);font-family:var(--agy-mono);font-size:var(--agy-fs-2xs);line-height:16px;letter-spacing:.04em;text-transform:uppercase;color:var(--agy-text-3)}
+.agy-md-pre{margin:0;padding:var(--agy-space-2) var(--agy-space-3);overflow:auto;font-family:var(--agy-mono);font-size:var(--agy-fs-xs);line-height:17px;white-space:pre;color:var(--agy-text-1);tab-size:2}
+.agy-md-codeblock{font:inherit}
+.agy-md-code-inline{padding:1px var(--agy-space-1);border-radius:var(--agy-radius-xs);background:var(--agy-bg-3);font-family:var(--agy-mono);font-size:var(--agy-fs-xs);color:var(--agy-text-1);overflow-wrap:anywhere}
+.agy-md-strong{font-weight:700;color:var(--agy-text-1)}
+.agy-md-em{font-style:italic}
+.agy-md-del{text-decoration:line-through;color:var(--agy-text-3)}
+.agy-md-link{color:var(--agy-brand);text-decoration:underline;text-decoration-style:dotted;text-underline-offset:2px;overflow-wrap:anywhere}
+.agy-md-link:hover{color:var(--agy-brand-bright)}
+.agy-md-file-link{padding:0;border:none;background:transparent;font:inherit;cursor:pointer;text-align:left}
+.agy-md-link-plain{color:var(--agy-text-2);text-decoration:none}
+.agy-md-link:focus-visible{outline:var(--agy-focus-ring);outline-offset:1px;border-radius:var(--agy-radius-xs)}
+.agy-md-table-wrap{max-width:100%;overflow-x:auto;border:1px solid var(--agy-border-2);border-radius:var(--agy-radius-sm);background:var(--agy-bg-1)}
+.agy-md-table{width:100%;border-collapse:collapse;font-size:var(--agy-fs-xs);line-height:17px}
+.agy-md-table th,.agy-md-table td{padding:var(--agy-space-1) var(--agy-space-2);border-bottom:1px solid var(--agy-border-2);border-inline-end:1px solid var(--agy-border-2);text-align:left;vertical-align:top;overflow-wrap:anywhere}
+.agy-md-table th{background:var(--agy-bg-2);font-weight:700;color:var(--agy-text-1);white-space:nowrap}
+.agy-md-table tr:last-child td{border-bottom:0}
+.agy-md-table th:last-child,.agy-md-table td:last-child{border-inline-end:0}
 .agy-tool-findings{display:flex;flex-direction:column;gap:var(--agy-space-2)}
 .agy-tool-finding{display:flex;flex-direction:column;gap:2px;padding:var(--agy-space-2) var(--agy-space-3);border:1px solid var(--agy-border-2);border-radius:var(--agy-radius-xs);background:var(--agy-bg-2);font-size:var(--agy-fs-sm)}
 .agy-tool-finding-head{display:flex;align-items:baseline;gap:var(--agy-space-2);flex-wrap:wrap}
@@ -1641,7 +1696,8 @@ window.__ModuleLoader__.load({
 .agy-orch-evolution{flex:none;align-self:flex-start;padding:1px var(--agy-space-2);border-radius:var(--agy-radius-pill);font-size:var(--agy-fs-2xs);border:1px solid var(--agy-border-1);color:var(--agy-text-2)}
 .agy-orch-evolution[data-evolution="new"]{color:var(--agy-brand);border-color:var(--agy-brand-soft-border);background:var(--agy-brand-soft-bg)}
 .agy-orch-plan-meta{font-size:var(--agy-fs-xs);color:var(--agy-text-3)}
-.agy-orch-plan-text{margin:0;padding:var(--agy-space-3);max-height:180px;overflow:auto;border-radius:var(--agy-radius-md);background:var(--agy-bg-2);border:1px solid var(--agy-border-2);font-family:var(--agy-mono);font-size:var(--agy-fs-sm);line-height:18px;white-space:pre-wrap;word-break:break-word}
+.agy-orch-plan-text{margin:0;padding:var(--agy-space-3);max-height:180px;overflow:auto;border-radius:var(--agy-radius-md);background:var(--agy-bg-2);border:1px solid var(--agy-border-2);font-size:var(--agy-fs-sm);line-height:19px;word-break:break-word;min-width:0}
+.agy-orch-plan-text.agy-md-source{font-family:var(--agy-mono);line-height:18px;white-space:pre-wrap}
 .agy-orch-plan[data-open="true"] .agy-orch-plan-text{max-height:60vh}
 .agy-orch-link{align-self:flex-start;padding:0;border:none;background:transparent;color:var(--agy-brand);font:inherit;font-size:var(--agy-fs-sm);font-weight:600;cursor:pointer;transition:color var(--agy-dur-fast) var(--agy-ease)}
 .agy-orch-link:hover{color:var(--agy-brand-bright)}
@@ -2044,7 +2100,7 @@ window.__ModuleLoader__.load({
 .agy-orch-copy-summary{height:24px;padding:0 var(--agy-space-2);font-size:var(--agy-fs-2xs);color:var(--agy-text-3)}
 .agy-orch-copy-summary:hover:not(:disabled){color:var(--agy-brand)}
 @media (forced-colors:active){
-.agy-settings-nav-item[aria-current="step"],.agy-preset-chip[data-active="true"],.agy-orch-sev-filter[aria-pressed="true"],.agy-orch-process-chip[aria-pressed="true"],.agy-orch-gate-viewtab[aria-pressed="true"]{outline:2px solid Highlight;outline-offset:-1px}
+.agy-settings-nav-item[aria-current="step"],.agy-preset-chip[data-active="true"],.agy-orch-sev-filter[aria-pressed="true"],.agy-orch-process-chip[aria-pressed="true"],.agy-orch-gate-viewtab[aria-pressed="true"],.agy-md-mode[aria-pressed="true"]{outline:2px solid Highlight;outline-offset:-1px}
 }
 /* ===== v1.2.5: review fix loop, resolved card, tool actions and copy feedback ===== */
 .agy-orch-finding-fix{display:flex;flex-direction:column;gap:2px;margin-top:var(--agy-space-1);padding-top:var(--agy-space-1);border-top:1px dashed var(--agy-border-2);color:var(--agy-text-2);font-size:var(--agy-fs-xs);line-height:16px;overflow-wrap:anywhere}
@@ -3150,6 +3206,518 @@ window.__ModuleLoader__.load({
       else if (typeof gate.dirty === 'number' && gate.dirty > 0) parts.push(`${gate.dirty} ${lookup('orchGateDirtyDirs')}`)
       return parts.join(' · ')
     }
+
+    /**
+     * Split one GFM table row on unescaped pipes.
+     *
+     * The caller trims one optional outer pipe; `\|` survives as a literal
+     * pipe inside a cell.
+     */
+    function mdSplitTableRow(line) {
+      let trimmed = String(line ?? '').trim()
+      if (trimmed.startsWith('|')) trimmed = trimmed.slice(1)
+      if (trimmed.endsWith('|')) trimmed = trimmed.slice(0, -1)
+      const cells = []
+      let cell = ''
+      for (let i = 0; i < trimmed.length; i += 1) {
+        const ch = trimmed[i]
+        if (ch === '\\' && trimmed[i + 1] === '|') {
+          cell += '|'
+          i += 1
+          continue
+        }
+        if (ch === '|') {
+          cells.push(cell.trim())
+          cell = ''
+          continue
+        }
+        cell += ch
+      }
+      cells.push(cell.trim())
+      return cells
+    }
+
+    /** Column count of leading whitespace, with tabs expanded to four columns. */
+    function mdLeadingSpaces(line) {
+      const match = /^[ \t]*/.exec(String(line ?? ''))
+      return match === null ? 0 : match[0].replace(/\t/g, '    ').length
+    }
+
+    /** Match an unordered or ordered list marker at the start of one line. */
+    function mdMatchList(line) {
+      const leading = /^[ \t]*/.exec(String(line ?? ''))?.[0] ?? ''
+      const rest = String(line ?? '').slice(leading.length)
+      const marker = /^([-*+]|\d{1,9}[.)])([ \t]+)(.*)$/.exec(rest)
+      if (marker === null) return undefined
+      const ordered = /^\d/.test(marker[1])
+      const indent = leading.replace(/\t/g, '    ').length
+      const gap = marker[2].replace(/\t/g, '    ').length
+      return {
+        indent,
+        ordered,
+        start: ordered ? Number.parseInt(marker[1], 10) : 1,
+        content: marker[3],
+        contentIndent: indent + marker[1].length + gap,
+      }
+    }
+
+    /** Parse a `file:///path#L10-L20` link into an opener target. */
+    function mdParseFileHref(href) {
+      if (typeof href !== 'string' || !/^file:\/\//i.test(href.trim())) return undefined
+      try {
+        const url = new URL(href.trim())
+        let file = decodeURIComponent(url.pathname)
+        if (/^\/[A-Za-z]:/.test(file)) file = file.slice(1)
+        if (file.length === 0) return undefined
+        const lines = /^#L(\d+)(?:-L?(\d+))?$/i.exec(url.hash)
+        return { file, line: lines === null ? undefined : Number(lines[1]) }
+      } catch {
+        return undefined
+      }
+    }
+
+    /**
+     * Build a safe inline link.
+     *
+     * Only http(s), mailto and file links become interactive; other schemes
+     * (notably javascript:) keep their label as plain inline content. File
+     * links call the host's opener when one is available.
+     */
+    function mdLinkNode(href, labelNodes, options, key) {
+      const raw = String(href ?? '').trim()
+      if (raw.length === 0) return undefined
+      const schemeMatch = /^([a-z][a-z0-9+.-]*):/i.exec(raw)
+      const scheme = schemeMatch === null ? '' : schemeMatch[1].toLowerCase()
+      if (scheme === 'file') {
+        const target = mdParseFileHref(raw)
+        if (target !== undefined) {
+          if (typeof options.openFile === 'function') {
+            return h('button', {
+              type: 'button',
+              className: 'agy-md-link agy-md-file-link',
+              key,
+              title: options.openTitle === undefined ? target.file : `${options.openTitle} · ${target.file}`,
+              onClick: () => options.openFile(target.file, target.line),
+            }, labelNodes)
+          }
+          return h('span', { className: 'agy-md-link agy-md-link-plain', key, title: raw }, labelNodes)
+        }
+        return h('span', { className: 'agy-md-link agy-md-link-plain', key, title: raw }, labelNodes)
+      }
+      if (scheme === 'http' || scheme === 'https' || scheme === 'mailto') {
+        return h('a', {
+          className: 'agy-md-link',
+          key,
+          href: raw,
+          ...scheme === 'mailto' ? {} : { target: '_blank', rel: 'noopener noreferrer' },
+        }, labelNodes)
+      }
+      return h('span', { className: 'agy-md-link agy-md-link-plain', key, title: raw }, labelNodes)
+    }
+
+    /** Parse inline markdown into React nodes; raw HTML is always plain text. */
+    function mdInline(text, options = {}, keyPrefix = 'i') {
+      const input = String(text ?? '')
+      const nodes = []
+      let buffer = ''
+      const keyAt = () => `${keyPrefix}${nodes.length}`
+      const flush = () => {
+        if (buffer.length > 0) {
+          nodes.push(buffer)
+          buffer = ''
+        }
+      }
+      const push = (node) => {
+        flush()
+        nodes.push(node)
+      }
+      let i = 0
+      while (i < input.length) {
+        const ch = input[i]
+        if (ch === '\\' && i + 1 < input.length && /[\\`*_{}\[\]()#+\-.!|~>]/.test(input[i + 1])) {
+          buffer += input[i + 1]
+          i += 2
+          continue
+        }
+        if (ch === '`') {
+          let ticks = 1
+          while (input[i + ticks] === '`') ticks += 1
+          const fence = '`'.repeat(ticks)
+          const end = input.indexOf(fence, i + ticks)
+          if (end > i) {
+            let code = input.slice(i + ticks, end)
+            if (code.length > 1 && code.startsWith(' ') && code.endsWith(' ') && code.trim().length > 0) {
+              code = code.slice(1, -1)
+            }
+            push(h('code', { className: 'agy-md-code-inline', key: keyAt() }, code))
+            i = end + ticks
+            continue
+          }
+        }
+        if (ch === '[' && options.links !== false) {
+          const close = input.indexOf(']', i + 1)
+          if (close > i + 1 && input[close + 1] === '(') {
+            let depth = 1
+            let j = close + 2
+            let endDest = -1
+            while (j < input.length) {
+              if (input[j] === '\\' && j + 1 < input.length) {
+                j += 2
+                continue
+              }
+              if (input[j] === '(') depth += 1
+              else if (input[j] === ')') {
+                depth -= 1
+                if (depth === 0) {
+                  endDest = j
+                  break
+                }
+              }
+              j += 1
+            }
+            if (endDest > 0) {
+              const labelText = input.slice(i + 1, close)
+              let target = input.slice(close + 2, endDest).trim()
+              const titled = /^(\S+)\s+(?:"[^"]*"|'[^']*')$/.exec(target)
+              if (titled !== null) target = titled[1]
+              if (target.startsWith('<') && target.endsWith('>')) target = target.slice(1, -1)
+              const labelNodes = mdInline(labelText, { ...options, links: false }, `${keyPrefix}l`)
+              const link = mdLinkNode(target, labelNodes.length > 0 ? labelNodes : [labelText], options, keyAt())
+              if (link !== undefined) {
+                push(link)
+                i = endDest + 1
+                continue
+              }
+            }
+          }
+        }
+        if (ch === '*' || ch === '_' || ch === '~') {
+          const isDouble = input[i + 1] === ch
+          const paired = ch !== '~' || isDouble
+          const markerLen = isDouble ? 2 : 1
+          const marker = ch.repeat(markerLen)
+          const after = input[i + markerLen] ?? ''
+          const prev = i > 0 ? input[i - 1] : ''
+          const openBoundary = ch !== '_' || !/[A-Za-z0-9]/.test(prev)
+          if (paired && after.length > 0 && !/\s/.test(after) && openBoundary) {
+            let search = i + markerLen
+            let end = -1
+            while (search < input.length) {
+              const found = input.indexOf(marker, search)
+              if (found < 0) break
+              const beforeClose = input[found - 1] ?? ''
+              const afterClose = input[found + markerLen] ?? ''
+              const closeBoundary = ch !== '_' || !/[A-Za-z0-9]/.test(afterClose)
+              if (!/\s/.test(beforeClose) && closeBoundary && (markerLen === 2 || found > i + 1)) {
+                end = found
+                break
+              }
+              search = found + 1
+            }
+            if (end > i + markerLen) {
+              const child = mdInline(input.slice(i + markerLen, end), options, `${keyPrefix}e`)
+              const tag = ch === '~' ? 'del' : (markerLen === 2 ? 'strong' : 'em')
+              push(h(tag, { className: `agy-md-${tag}`, key: keyAt() }, child))
+              i = end + markerLen
+              continue
+            }
+          }
+          if (isDouble) {
+            buffer += marker
+            i += 2
+            continue
+          }
+          buffer += ch
+          i += 1
+          continue
+        }
+        if (ch === '<') {
+          const end = input.indexOf('>', i + 1)
+          if (end > i + 1) {
+            const raw = input.slice(i + 1, end)
+            if (/^(https?:\/\/|mailto:)/i.test(raw)) {
+              push(h('a', {
+                className: 'agy-md-link',
+                key: keyAt(),
+                href: raw,
+                ...raw.toLowerCase().startsWith('mailto:') ? {} : { target: '_blank', rel: 'noopener noreferrer' },
+              }, raw))
+              i = end + 1
+              continue
+            }
+          }
+        }
+        if (ch === '\n') {
+          push(h('br', { key: keyAt() }))
+          i += 1
+          continue
+        }
+        buffer += ch
+        i += 1
+      }
+      flush()
+      return nodes
+    }
+
+    /** Parse a GFM table delimiter row into per-column alignments. */
+    function mdTableAlignments(line) {
+      if (typeof line !== 'string' || !line.includes('-') || !line.includes('|')) return undefined
+      const cells = mdSplitTableRow(line)
+      if (cells.length === 0 || !cells.every(cell => /^:?-{3,}:?$/.test(cell))) return undefined
+      return cells.map(cell => (
+        cell.startsWith(':') && cell.endsWith(':')
+          ? 'center'
+          : cell.endsWith(':')
+            ? 'right'
+            : cell.startsWith(':')
+              ? 'left'
+              : undefined
+      ))
+    }
+
+    /** Whether a line begins a non-paragraph markdown block. */
+    function mdStartsBlock(line, next) {
+      if (String(line ?? '').trim() === '') return true
+      if (/^ {0,3}(`{3,}|~{3,})/.test(line)) return true
+      if (/^ {0,3}#{1,6}[ \t]+/.test(line)) return true
+      if (/^ {0,3}(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})$/.test(line)) return true
+      if (/^ {0,3}>/.test(line)) return true
+      if (mdMatchList(line) !== undefined) return true
+      if (line.includes('|') && next !== undefined && mdTableAlignments(next) !== undefined) return true
+      return false
+    }
+
+    /** Parse a contiguous markdown list, recursively handling nested indentation. */
+    function mdParseList(lines, start, options, keyPrefix) {
+      const first = mdMatchList(lines[start])
+      const ordered = first.ordered
+      const baseIndent = first.indent
+      const items = []
+      let i = start
+      let current
+      const startItem = (match) => {
+        let content = match.content
+        let task
+        const taskMatch = /^\[([ xX])\][ \t]+(.*)$/.exec(content)
+        if (taskMatch !== null) {
+          task = taskMatch[1].toLowerCase() === 'x'
+          content = `${task ? '☑' : '☐'} ${taskMatch[2]}`
+        }
+        current = { lines: [content], task, contentIndent: match.contentIndent }
+        items.push(current)
+      }
+      while (i < lines.length) {
+        const line = lines[i]
+        if (line.trim() === '') {
+          let j = i + 1
+          while (j < lines.length && lines[j].trim() === '') j += 1
+          if (j >= lines.length) {
+            i = j
+            break
+          }
+          const next = mdMatchList(lines[j])
+          const nextIndent = mdLeadingSpaces(lines[j])
+          const continuesSibling = next !== undefined && next.indent === baseIndent && next.ordered === ordered
+          if (continuesSibling || nextIndent > baseIndent) {
+            if (current !== undefined) current.lines.push('')
+            i = j
+            continue
+          }
+          break
+        }
+        const match = mdMatchList(line)
+        if (match !== undefined && match.indent <= baseIndent) {
+          if (match.indent < baseIndent || match.ordered !== ordered) break
+          startItem(match)
+          i += 1
+          continue
+        }
+        if (current === undefined) break
+        if (mdLeadingSpaces(line) <= baseIndent && mdStartsBlock(line, lines[i + 1])) break
+        const rawLeading = /^[ \t]*/.exec(line)?.[0].length ?? 0
+        current.lines.push(line.slice(Math.min(rawLeading, current.contentIndent)))
+        i += 1
+      }
+      const tag = ordered ? 'ol' : 'ul'
+      const props = { className: 'agy-md-list', key: `${keyPrefix}list` }
+      if (ordered && first.start !== 1) props.start = first.start
+      const children = items.map((item, index) => h('li', {
+        className: item.task === undefined ? 'agy-md-li' : 'agy-md-li agy-md-li-task',
+        'data-task': item.task === undefined ? undefined : item.task ? 'true' : 'false',
+        key: `${keyPrefix}li${index}`,
+      }, renderMarkdownBlocks(item.lines, options, `${keyPrefix}li${index}-`)))
+      return { node: h(tag, props, children), next: i }
+    }
+
+    /** Parse a markdown document into an array of React elements. */
+    function renderMarkdownBlocks(linesOrText, options = {}, keyPrefix = 'b') {
+      const lines = Array.isArray(linesOrText)
+        ? linesOrText
+        : String(linesOrText ?? '').replace(/\r\n?/g, '\n').split('\n')
+      const blocks = []
+      let i = 0
+      while (i < lines.length) {
+        const line = lines[i]
+        if (line.trim() === '') {
+          i += 1
+          continue
+        }
+        const key = `${keyPrefix}${blocks.length}`
+        const fence = /^ {0,3}(`{3,}|~{3,})[ \t]*([^\s`~]*)[ \t]*$/.exec(line)
+        if (fence !== null) {
+          const marker = fence[1]
+          const close = marker[0] === '`'
+            ? new RegExp(`^ {0,3}\`{${marker.length},}[ \\t]*$`)
+            : new RegExp(`^ {0,3}~{${marker.length},}[ \\t]*$`)
+          const code = []
+          i += 1
+          while (i < lines.length && !close.test(lines[i])) {
+            code.push(lines[i])
+            i += 1
+          }
+          if (i < lines.length) i += 1
+          const lang = fence[2]
+          blocks.push(h('div', {
+            className: 'agy-md-code',
+            key,
+            ...lang.length > 0 ? { 'data-lang': lang } : {},
+          }, [
+            lang.length === 0 ? null : h('div', { className: 'agy-md-code-lang', key: 'lang' }, lang),
+            h('pre', { className: 'agy-md-pre', key: 'pre' },
+              h('code', { className: 'agy-md-codeblock', key: 'code' }, code.join('\n'))),
+          ]))
+          continue
+        }
+        const heading = /^ {0,3}(#{1,6})[ \t]+(.*?)[ \t]*#*[ \t]*$/.exec(line)
+        if (heading !== null) {
+          const level = heading[1].length
+          blocks.push(h(`h${level}`, {
+            className: `agy-md-h agy-md-h${level}`,
+            key,
+          }, mdInline(heading[2], options, `${key}h`)))
+          i += 1
+          continue
+        }
+        if (/^ {0,3}(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})$/.test(line)) {
+          blocks.push(h('hr', { className: 'agy-md-hr', key }))
+          i += 1
+          continue
+        }
+        if (/^ {0,3}>/.test(line)) {
+          const quoted = []
+          while (i < lines.length && /^ {0,3}>/.test(lines[i])) {
+            quoted.push(lines[i].replace(/^ {0,3}>[ \t]?/, ''))
+            i += 1
+          }
+          blocks.push(h('blockquote', { className: 'agy-md-quote', key },
+            renderMarkdownBlocks(quoted, options, `${key}q`)))
+          continue
+        }
+        const alignments = i + 1 < lines.length && line.includes('|')
+          ? mdTableAlignments(lines[i + 1])
+          : undefined
+        const headerCells = alignments === undefined ? undefined : mdSplitTableRow(line)
+        if (alignments !== undefined && headerCells !== undefined && headerCells.length === alignments.length) {
+          i += 2
+          const rows = []
+          while (i < lines.length && lines[i].trim() !== '' && lines[i].includes('|')) {
+            rows.push(mdSplitTableRow(lines[i]))
+            i += 1
+          }
+          const cellStyle = column => alignments[column] === undefined ? undefined : { textAlign: alignments[column] }
+          blocks.push(h('div', { className: 'agy-md-table-wrap', key },
+            h('table', { className: 'agy-md-table' }, [
+              h('thead', { key: 'head' },
+                h('tr', { key: 'row' }, headerCells.map((cell, column) => h('th', {
+                  key: `h${column}`,
+                  style: cellStyle(column),
+                }, mdInline(cell, options, `${key}th${column}`))))),
+              h('tbody', { key: 'body' }, rows.map((cells, rowIndex) => h('tr', { key: `r${rowIndex}` },
+                headerCells.map((_, column) => h('td', {
+                  key: `c${column}`,
+                  style: cellStyle(column),
+                }, mdInline(cells[column] ?? '', options, `${key}td${rowIndex}-${column}`)))))),
+            ])))
+          continue
+        }
+        const list = mdMatchList(line)
+        if (list !== undefined) {
+          const parsed = mdParseList(lines, i, options, `${key}-`)
+          blocks.push(parsed.node)
+          i = parsed.next
+          continue
+        }
+        const paragraph = []
+        while (i < lines.length && lines[i].trim() !== ''
+          && !(paragraph.length > 0 && mdStartsBlock(lines[i], lines[i + 1]))) {
+          paragraph.push(lines[i])
+          i += 1
+        }
+        if (paragraph.length === 0) {
+          i += 1
+          continue
+        }
+        blocks.push(h('p', { className: 'agy-md-p', key },
+          mdInline(paragraph.join('\n'), options, `${key}p`)))
+      }
+      return blocks
+    }
+
+    /**
+     * Markdown document with an accessible Preview / Markdown source toggle.
+     *
+     * Used by the orchestration plan panel and the inline agy tool card
+     * answers. The renderer builds React elements directly, so raw HTML in a
+     * model answer never becomes executable markup.
+     */
+    function MarkdownDocument({ text, t, label, contentClassName, openFile, openTitle, defaultMode }) {
+      const initialMode = defaultMode === 'source' ? 'source' : 'preview'
+      const [storedMode, setMode] = useState(initialMode)
+      const mode = storedMode === 'source' ? 'source' : (storedMode === 'preview' ? 'preview' : initialMode)
+      const lookup = key => (typeof t === 'function' ? t(key) : key)
+      const source = String(text ?? '').replace(/\r\n?/g, '\n')
+      const blocks = renderMarkdownBlocks(source, { openFile, openTitle })
+      const preview = contentClassName === undefined
+        ? h('div', { className: 'agy-md-body', key: 'body' }, blocks)
+        : h('div', { className: contentClassName, key: 'body' },
+            h('div', { className: 'agy-md-body' }, blocks))
+      const sourceClass = ['agy-md-source', contentClassName].filter(Boolean).join(' ')
+      return h('div', { className: 'agy-md-doc', 'data-md-mode': mode }, [
+        h('div', { className: 'agy-md-toolbar', key: 'toolbar' }, [
+          label === undefined || label === null || label === ''
+            ? null
+            : h('span', { className: 'agy-md-label', key: 'label' }, String(label)),
+          h('div', {
+            className: 'agy-md-modes',
+            key: 'modes',
+            role: 'group',
+            'aria-label': lookup('mdViewLabel'),
+          }, [
+            h('button', {
+              type: 'button',
+              key: 'preview',
+              className: 'agy-md-mode',
+              'data-md-mode': 'preview',
+              'aria-pressed': mode === 'preview' ? 'true' : 'false',
+              title: lookup('mdPreviewTitle'),
+              onClick: () => setMode('preview'),
+            }, lookup('mdPreview')),
+            h('button', {
+              type: 'button',
+              key: 'source',
+              className: 'agy-md-mode',
+              'data-md-mode': 'source',
+              'aria-pressed': mode === 'source' ? 'true' : 'false',
+              title: lookup('mdSourceTitle'),
+              onClick: () => setMode('source'),
+            }, lookup('mdSource')),
+          ]),
+        ]),
+        mode === 'preview'
+          ? preview
+          : h('pre', { className: sourceClass, key: 'body' }, source),
+      ])
+    }
     /** Route the Host row registers for the quick-configuration API. */
     const ROUTE = '/api/agy-mode'
 
@@ -3263,6 +3831,41 @@ window.__ModuleLoader__.load({
         return target?.get?.(name)
       } catch {
         return undefined
+      }
+    }
+
+    /**
+     * The host's "open this file" capability, when one is exposed (UI-07).
+     *
+     * DSH does not expose a file-opening service in every version, so this is
+     * feature detection over the client services a host may provide. When no
+     * opener exists callers keep plain text instead of a dead control.
+     */
+    function findHostFileOpener(target) {
+      const services = ['fileViewer', 'fileOpener', 'documentPreview', 'workspaceFiles', 'editor', 'workspaceController']
+      for (const name of services) {
+        const service = serviceOf(target, name)
+        if (service === undefined || service === null) continue
+        for (const method of ['openFile', 'openDocument', 'open']) {
+          if (typeof service[method] === 'function') {
+            return (file, line) => service[method](file, line)
+          }
+        }
+      }
+      return undefined
+    }
+
+    /** Ask the host to open a file location; a failing opener never throws into the UI. */
+    function openHostFile(target, file, line) {
+      if (typeof file !== 'string' || file.length === 0) return false
+      const opener = findHostFileOpener(target)
+      if (opener === undefined) return false
+      try {
+        const result = opener(file, typeof line === 'number' ? line : undefined)
+        if (result !== undefined && typeof result.catch === 'function') result.catch(() => {})
+        return true
+      } catch {
+        return false
       }
     }
 
@@ -7537,7 +8140,7 @@ window.__ModuleLoader__.load({
     }
 
     /** Inline chat tool card for `agy_consult` and `agy_review` (elapsed time + collapsible verdict). */
-    function AgyToolView({ toolName, block, useDisclosure, sessionId, t }) {
+    function AgyToolView({ toolName, block, useDisclosure, sessionId, t, openFile }) {
       const disclosure = typeof useDisclosure === 'function' ? useDisclosure() : { expanded: false, toggle: () => {} }
       const done = block !== undefined && block !== null && 'kind' in block
       const running = !done
@@ -7781,18 +8384,34 @@ window.__ModuleLoader__.load({
             isError || (parsedReview !== undefined && parsedReview.findings.length > 0)
               // UI-08 / UI-26: raw stderr/output and a structured review's
               // full output stay available for copy and inspection, folded
-              // behind a native details toggle.
+              // behind a native details toggle. A review's raw output can
+              // still switch between Markdown source and rendered preview.
               ? (rawOut
-                ? h('details', { className: 'agy-tool-raw' },
-                  h('summary', { className: 'agy-tool-raw-toggle' }, t('toolRawOutput')),
-                  h('pre', { className: 'agy-tool-pre' }, rawOut),
-                )
+                ? h('details', { className: 'agy-tool-raw', key: 'raw' }, [
+                    h('summary', { className: 'agy-tool-raw-toggle', key: 'summary' }, t('toolRawOutput')),
+                    isError
+                      ? h('pre', { className: 'agy-tool-pre', key: 'raw-pre' }, rawOut)
+                      : h(MarkdownDocument, {
+                          key: 'raw-md',
+                          text: rawOut,
+                          t,
+                          contentClassName: 'agy-tool-pre',
+                          defaultMode: 'source',
+                          openFile,
+                          openTitle: t('orchOpenFile'),
+                        }),
+                  ])
                 : null)
               : (rawOut
-                ? h('div', null,
-                  h('div', { className: 'agy-tool-sec' }, t('toolOutputLabel')),
-                  h('pre', { className: 'agy-tool-pre' }, rawOut),
-                )
+                ? h(MarkdownDocument, {
+                    key: 'answer',
+                    text: rawOut,
+                    t,
+                    label: t('toolOutputLabel'),
+                    contentClassName: 'agy-tool-pre',
+                    openFile,
+                    openTitle: t('orchOpenFile'),
+                  })
                 : null),
           )
           : null,
@@ -7869,44 +8488,14 @@ window.__ModuleLoader__.load({
           )
         }
 
-        /**
-         * The host's "open this file" capability, when one is exposed (UI-07).
-         *
-         * DSH does not expose a file-opening service in every version, so this is
-         * feature detection over the client services a host may provide. When no
-         * opener exists the location stays a plain span and the copy action still
-         * works — the pre-UI-07 behaviour.
-         */
-        function findFileOpener() {
-          const services = ['fileViewer', 'fileOpener', 'documentPreview', 'workspaceFiles', 'editor', 'workspaceController']
-          for (const name of services) {
-            const service = serviceOf(ctx, name)
-            if (service === undefined || service === null) continue
-            for (const method of ['openFile', 'openDocument', 'open']) {
-              if (typeof service[method] === 'function') {
-                return (file, line) => service[method](file, line)
-              }
-            }
-          }
-          return undefined
-        }
-
         /** Whether this host can open a finding's file:line. */
         function canOpenFindingFile(finding) {
-          return typeof finding?.file === 'string' && finding.file.length > 0 && findFileOpener() !== undefined
+          return typeof finding?.file === 'string' && finding.file.length > 0 && findHostFileOpener(ctx) !== undefined
         }
 
         /** Ask the host to open a finding's location; a failing opener never throws into the UI. */
         function openFindingFile(finding) {
-          const opener = findFileOpener()
-          if (opener === undefined) return false
-          try {
-            const result = opener(finding.file, typeof finding?.line === 'number' ? finding.line : undefined)
-            if (result !== undefined && typeof result.catch === 'function') result.catch(() => {})
-            return true
-          } catch {
-            return false
-          }
+          return openHostFile(ctx, finding?.file, typeof finding?.line === 'number' ? finding.line : undefined)
         }
 
         /**
@@ -8913,7 +9502,14 @@ window.__ModuleLoader__.load({
                 }, `v${typeof entry?.version === 'number' ? entry.version : trailIndex + 1}`)))
               : null,
             meta.length === 0 ? null : h('div', { className: 'agy-orch-plan-meta', key: 'meta' }, meta.join(' · ')),
-            h('pre', { className: 'agy-orch-plan-text', key: 'text' }, text),
+            h(MarkdownDocument, {
+              key: 'text',
+              text,
+              t,
+              contentClassName: 'agy-orch-plan-text',
+              openFile: findHostFileOpener(ctx) === undefined ? undefined : (file, line) => openFindingFile({ file, line }),
+              openTitle: t('orchOpenFile'),
+            }),
             expandable
               ? h('button', {
                   type: 'button',
@@ -10165,6 +10761,7 @@ window.__ModuleLoader__.load({
         doctorSections, usageOver, FOLD_STORAGE_KEY, SETTINGS_GROUP_OPEN, SAVE_DEBOUNCE_MS, SAVE_NOTE_FADE_MS,
         modelEffortSuffix, fixPromptMarkdown, doctorAdviceCommand, compactSceneSummary, presetMatchesTiers,
         orderTierCatalog, usageBarTone, useCopyFeedback, COPY_FEEDBACK_MS,
+        MarkdownDocument, renderMarkdownBlocks,
         hostPresetLabel, hostModeLabel, snapshotHasHistory, activeSourceLabel,
         scrollSettingsSection,
         popoverPosition, nextPopoverFocusIndex, modelListPosition,
@@ -10270,6 +10867,7 @@ window.__ModuleLoader__.load({
           useDisclosure: props?.useDisclosure,
           sessionId: props?.sessionId,
           t,
+          openFile: findHostFileOpener(ctx) === undefined ? undefined : (file, line) => openHostFile(ctx, file, line),
         })))
 
         ctx.slots.inject('tool.call.toolview', () => ctx.slots.register({
@@ -10283,6 +10881,7 @@ window.__ModuleLoader__.load({
           useDisclosure: props?.useDisclosure,
           sessionId: props?.sessionId,
           t,
+          openFile: findHostFileOpener(ctx) === undefined ? undefined : (file, line) => openHostFile(ctx, file, line),
         })))
 
         // `/agy` slash command (works both before and during a conversation).

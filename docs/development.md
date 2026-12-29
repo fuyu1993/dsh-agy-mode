@@ -1,6 +1,7 @@
 # 开发与演进规划 / Development Roadmap（v1.1.0 → v2.0.0）
 
-> 当前已发布版本：`v1.3.1`（2026-12-29 发布到 npm 与 GitHub），`npm test` **554 项通过**  
+> 当前已发布版本：`v1.3.2`（2026-12-29 发布到 npm 与 GitHub），`npm test` **567 项通过**  
+> 上一版本：`v1.3.1`（repo scope 补丁，2026-12-29 已发布），`npm test` **554 项通过**  
 > 上一版本：`v1.3.0`（结构拆分与契约测试，2026-12-29 已发布），`npm test` **550 项通过**  
 > 上一版本：`v1.2.6`（编排交互收口与步骤、调用单行列表，2026-12-29 已发布），`npm test` **538 项通过**  
 > 上一版本：`v1.2.5`（操作逻辑收口、评审修复闭环与高频提效，2026-12-28 已发布），`npm test` **527 项通过**  
@@ -11,7 +12,8 @@
 > 上一版本：`v1.2.0`（UI 优化①：样式基座与插件页信息架构，2026-12-25 已发布），`npm test` **436 项通过**  
 > 上一版本：`v1.1.2`（发布守卫、CI、真机基线与 `agy` 1.6 对齐，2026-12-25 已发布），`npm test` **423 项通过**  
 > 下一个目标版本：`v1.4.0`（送审安全、官方权限引擎加固、大改动评审与多进程同步）  
-> 最近更新：2026-12-29（发布 `v1.3.1` 补丁：修复 `agy_review` 显式 `scope: "repo"` 且未传 `work` 时误抛 `No working-tree diff was found` 的 bug；空 diff 拦截限定为 `wanted !== 'repo'`，`work` 统一 trim 判空并用于 tail，显式 `repo` 模式使用准确的全仓审查 prompt 文案，`git diff` 非零退出显式报错不静默回落；补充 4 项回归，`npm test` **554 项通过**，`check:client` / `check:patch` / `check:schema` 通过）  
+> 最近更新：2026-12-29（发布 `v1.3.2`：质量闸门支持按目录 / 按文件切换（按 `finding.file` 聚合、可点击定位）；计划正文与 `agy_consult` / `agy_review` 工具卡回答支持安全 Markdown「预览 / Markdown」切换；禁止子代理调用全部 `agy_*` 工具并保留根闸门、stale 检测与委派预算；放行临时目录送审产物并补齐评审卡片间距；`npm test` **567 项通过**，`check:client` / `check:patch` / `check:schema` 通过）  
+> 上一版更新：2026-12-29（发布 `v1.3.1` 补丁：修复 `agy_review` 显式 `scope: "repo"` 且未传 `work` 时误抛 `No working-tree diff was found` 的 bug；空 diff 拦截限定为 `wanted !== 'repo'`，`work` 统一 trim 判空并用于 tail，显式 `repo` 模式使用准确的全仓审查 prompt 文案，`git diff` 非零退出显式报错不静默回落；补充 4 项回归，`npm test` **554 项通过**，`check:client` / `check:patch` / `check:schema` 通过）  
 > 上一版更新：2026-12-29（完成并发布 `v1.3.0` 的 `ENG-01` ~ `ENG-03` 与 `QA-05`：`client.js` 拆为 13 个 `src/client/*` 模块并由零依赖 `scripts/build-client.mjs` 生成（10,416 行产物、预览哈希不变）、`index.js` 拆为 8 个 `planner/*` 模块并保持 47 个导出不变、由 `REPO_CONFIG_SPEC` 生成并发布 `.dsh-agy.json` JSON Schema、落地 agy 1.5.17 / 1.5.28 / 1.6.4 离线契约夹具与 `doctor` 能力漂移提示；`npm test` **550 项通过**，覆盖率 97.49% 行 / 85.44% 分支 / 92.42% 函数）  
 > 上一版更新：2026-12-29（完成并发布 `v1.2.6` 的 `UI-28` ~ `UI-31`：胶囊轻浮层与三色图例、窄栏元数据叠放与吸顶头收紧、步骤区与调用轨迹卡片化编号单行列表（角色 / 层级徽章、单行省略、状态勾叉、分隔线、调用用量内联、仅失败调用可点击）、运行中卡片回归普通卡片仅保留小绿点闪动、深蓝鲸胶囊开关、手风琴与滑动指示器、宽容器 6 档强度分段条、模型下拉悬浮层与 modal portal、预览与文档基线；`npm test` **538 项通过**，覆盖率 97.36% 行 / 84.96% 分支 / 92.42% 函数；详见 [VERIFICATION.md](./VERIFICATION.md)）  
 > 上一版更新：2026-12-28（完成并发布 `v1.2.5` 的 `UI-24` ~ `UI-27`：评审修复建议/已解决折叠/复制反馈复位、快捷配置防误写与完整变更预览/共享 Combobox/后缀锁定/危险操作确认、编排配置动线去重与工具卡直达、设置页策略拆组联动/过滤/下钻/进度条与 `/agy` 瘦身；`npm test` **527 项通过**，覆盖率 97.36% 行 / 84.96% 分支 / 92.42% 函数；详见 [VERIFICATION.md](./VERIFICATION.md)）  
@@ -89,6 +91,7 @@
 | **v1.2.6** | UI 优化⑥：LeiBox 轻浮层、窄栏优化、深蓝鲸微交互与基线收口（✅ 2026-12-29 已发布） | `UI-28` ~ `UI-31` |
 | **v1.3.0** | 结构拆分与契约测试（不改行为；✅ 2026-12-29 已发布） | `ENG-01` ~ `ENG-03`、`QA-05` |
 | **v1.3.1** | 修复 `agy_review` 显式 `scope: "repo"` 无 `work` 被误拒与 diff 失败静默回落（✅ 2026-12-29 已发布） | — |
+| **v1.3.2** | 质量闸门按目录 / 按文件、计划与评审卡片 Markdown 预览、子代理禁用 `agy_*`、临时目录送审产物（✅ 2026-12-29 已发布） | — |
 | **v1.4.0** | 送审安全、官方权限引擎加固、大改动评审与多进程同步 | `SEC-01` ~ `SEC-03`、`REV-01`、`REV-02`、`REV-07`、`REL-01`、`OBS-01` |
 | **v1.5.0** | 评审闭环、计划驱动与交互体验 | `REV-03` ~ `REV-06`、`REV-08`、`UX-02`、`UX-05`、`UX-06` |
 | **v1.6.0** | 官方共享服务降冷启动、工具裁剪、成本与质量趋势 | `PERF-01` ~ `PERF-05`、`OBS-02`、`OBS-03` |
@@ -108,7 +111,8 @@ flowchart LR
   B5 --> B6["v1.2.6<br/>轻浮层·窄栏·微交互·基线<br/>已发布"]
   B6 --> C["v1.3.0<br/>结构拆分与契约<br/>开发完成待发布"]
   C --> C1["v1.3.1<br/>repo scope 修复<br/>已发布"]
-  C1 --> D["v1.4.0<br/>安全·权限·同步"]
+  C1 --> C2["v1.3.2<br/>闸门视图·Markdown预览<br/>子代理收口<br/>已发布"]
+  C2 --> D["v1.4.0<br/>安全·权限·同步"]
   D --> E["v1.5.0<br/>评审闭环与体验"]
   E --> F["v1.6.0<br/>共享服务与趋势"]
   F --> G["v1.7.0<br/>团队与合规 CI"]
@@ -673,6 +677,13 @@ flowchart LR
 **v1.3.0 总体验收（本地）**：`npm test` **550 项通过 / 0 失败**（较 v1.2.6 +12：`planner-modules` 3、`repo-schema` 3、`agy-contract` 6）；`npm run check:client`、`npm run check:patch`、`npm run check:schema` 通过；静态预览 216.5 KB 且与拆分前哈希一致；`npm run test:coverage` 通过（550 项，97.49% 行 / 85.44% 分支 / 92.42% 函数，门槛 90/80/85）；未改运行语义、未新增运行时依赖。待发布前仍需在干净提交上执行 `release:check`，真机 `smoke-dsh04` 视环境补跑。
 
 **v1.3.1 补丁（2026-12-29 已发布）**：修复 `planner/review.js` 中 `agy_review` 显式 `scope: "repo"` 且未传 `work` 时误抛 `No working-tree diff was found...` 的 bug：空 diff 拦截仅适用于 `wanted !== 'repo'`；`work` 统一做类型与 `trim()` 判空并同步用于 prompt tail；显式 `repo` 模式使用「调用方显式要求全仓审查，请检查当前工作区改动与相关调用方」的准确首句，仅默认 `diff` 退化为 `repo` 时保留 `No diff was available...`；`collectDiff` 在 `git diff` 非零退出时显式报错而非静默回落。新增 4 项 `test/index.test.js` 回归（显式 repo 无 work、默认空 diff / 空白 work 拒绝、PARTIAL REVIEW 后 `scope: "repo" + requirements + evidence` 推进基线、git diff 失败不启动 agy），`npm test` **554 项通过**。
+
+**v1.3.2 功能版（2026-12-29 已发布）**：
+- **质量闸门按目录 / 按文件**：`GateSection` 增加切换，按文件视图从 `gate.unresolved` 按 `finding.file` 聚合问题数（数量降序、路径升序，无文件归入「未指定文件」），路径 `middleEllipsis` 并在宿主提供打开服务时点击定位首个行号；旧快照缺 `gate.dirs` 自动回退文件视图，保留目录视图默认折叠与 480/360px 响应式布局。
+- **Markdown 预览切换**：新增零依赖 React 渲染器 `src/client/markdown.js`（安全输出 React 节点、过滤危险链接、原始 HTML 当文本），`MarkdownDocument` 为计划正文及 `agy_consult` / `agy_review` 工具卡回答提供「预览 / Markdown」切换；`file://` 链接复用宿主打开服务并吞掉异常；结构化评审折叠原始输出保留同一组切换。
+- **子代理收口**：子代理无论主任务是否激活均隐藏全部 `agy_*` 工具并被 `tools.guard`、`assertSessionActive` 两层拒绝，不注入协作提示词 / 启动策略；`turn-stopping` 统一用 `isSubagent` 判定不催促子代理，主任务闸门标脏、stale 检测与嵌套委派预算保持不变。
+- **临时目录送审产物与卡片间距**：`agy_review` 的 `screenshots` / `artifacts` 允许 `os.tmpdir()` 与非 Windows 的 `/tmp`（realpath 去重），`cwd` 与 `--add-dir` 边界不变；工具卡 finding 增加 `.agy-tool-findings` 间距。
+- **验证**：`npm test` **567 通过 / 0 失败**；`npm run check:client`（14 modules）、`npm run check:patch`、`npm run check:schema` 通过；质量闸门视图与 Markdown 预览均通过 `agy_review` PASS；静态预览宽屏与 360px 截图无溢出。
 
 ---
 

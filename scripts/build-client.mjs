@@ -36,6 +36,7 @@ export const CLIENT_MODULES = [
   'dict',
   'styles',
   'formatters',
+  'markdown',
   'api',
   'store',
   'snapshot-hub',

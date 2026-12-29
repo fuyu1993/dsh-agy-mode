@@ -53,6 +53,41 @@
       }
     }
 
+    /**
+     * The host's "open this file" capability, when one is exposed (UI-07).
+     *
+     * DSH does not expose a file-opening service in every version, so this is
+     * feature detection over the client services a host may provide. When no
+     * opener exists callers keep plain text instead of a dead control.
+     */
+    function findHostFileOpener(target) {
+      const services = ['fileViewer', 'fileOpener', 'documentPreview', 'workspaceFiles', 'editor', 'workspaceController']
+      for (const name of services) {
+        const service = serviceOf(target, name)
+        if (service === undefined || service === null) continue
+        for (const method of ['openFile', 'openDocument', 'open']) {
+          if (typeof service[method] === 'function') {
+            return (file, line) => service[method](file, line)
+          }
+        }
+      }
+      return undefined
+    }
+
+    /** Ask the host to open a file location; a failing opener never throws into the UI. */
+    function openHostFile(target, file, line) {
+      if (typeof file !== 'string' || file.length === 0) return false
+      const opener = findHostFileOpener(target)
+      if (opener === undefined) return false
+      try {
+        const result = opener(file, typeof line === 'number' ? line : undefined)
+        if (result !== undefined && typeof result.catch === 'function') result.catch(() => {})
+        return true
+      } catch {
+        return false
+      }
+    }
+
     /** Browser timers when present, so one helper serves the bundle and the vm tests. */
     function later(callback, delay) {
       const handle = (typeof window !== 'undefined' && typeof window.setTimeout === 'function')
@@ -374,4 +409,4 @@
       return state
     }
 
-    export { COPY_FEEDBACK_MS, bindStores, cancelLater, clampReviewIndex, configStore, createConfigStore, later, pickDialogHost, serviceOf, snapshotHub, useConfigState, useCopyFeedback, useStoreVersion }
+    export { COPY_FEEDBACK_MS, bindStores, cancelLater, clampReviewIndex, configStore, createConfigStore, findHostFileOpener, later, openHostFile, pickDialogHost, serviceOf, snapshotHub, useConfigState, useCopyFeedback, useStoreVersion }

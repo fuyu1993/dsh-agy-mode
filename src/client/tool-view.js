@@ -1,11 +1,12 @@
     import { AgyIcon, h, useEffect, useRef, useState } from './ui.js'
     import { classifyToolError, duration, fillTemplate, formatActivity, formatCount, parseReviewText, parseToolResultText, severityLabel, toolResultMetrics, toolSeverityCounts } from './formatters.js'
+    import { MarkdownDocument } from './markdown.js'
     import { postOrchestrationAction } from './api.js'
     import { configStore, useCopyFeedback } from './store.js'
     import { useOrchestrationSnapshot } from './snapshot-hub.js'
 
     /** Inline chat tool card for `agy_consult` and `agy_review` (elapsed time + collapsible verdict). */
-    function AgyToolView({ toolName, block, useDisclosure, sessionId, t }) {
+    function AgyToolView({ toolName, block, useDisclosure, sessionId, t, openFile }) {
       const disclosure = typeof useDisclosure === 'function' ? useDisclosure() : { expanded: false, toggle: () => {} }
       const done = block !== undefined && block !== null && 'kind' in block
       const running = !done
@@ -249,18 +250,34 @@
             isError || (parsedReview !== undefined && parsedReview.findings.length > 0)
               // UI-08 / UI-26: raw stderr/output and a structured review's
               // full output stay available for copy and inspection, folded
-              // behind a native details toggle.
+              // behind a native details toggle. A review's raw output can
+              // still switch between Markdown source and rendered preview.
               ? (rawOut
-                ? h('details', { className: 'agy-tool-raw' },
-                  h('summary', { className: 'agy-tool-raw-toggle' }, t('toolRawOutput')),
-                  h('pre', { className: 'agy-tool-pre' }, rawOut),
-                )
+                ? h('details', { className: 'agy-tool-raw', key: 'raw' }, [
+                    h('summary', { className: 'agy-tool-raw-toggle', key: 'summary' }, t('toolRawOutput')),
+                    isError
+                      ? h('pre', { className: 'agy-tool-pre', key: 'raw-pre' }, rawOut)
+                      : h(MarkdownDocument, {
+                          key: 'raw-md',
+                          text: rawOut,
+                          t,
+                          contentClassName: 'agy-tool-pre',
+                          defaultMode: 'source',
+                          openFile,
+                          openTitle: t('orchOpenFile'),
+                        }),
+                  ])
                 : null)
               : (rawOut
-                ? h('div', null,
-                  h('div', { className: 'agy-tool-sec' }, t('toolOutputLabel')),
-                  h('pre', { className: 'agy-tool-pre' }, rawOut),
-                )
+                ? h(MarkdownDocument, {
+                    key: 'answer',
+                    text: rawOut,
+                    t,
+                    label: t('toolOutputLabel'),
+                    contentClassName: 'agy-tool-pre',
+                    openFile,
+                    openTitle: t('orchOpenFile'),
+                  })
                 : null),
           )
           : null,

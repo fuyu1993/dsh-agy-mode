@@ -3,7 +3,8 @@
     import { en, zh } from './dict.js'
     import { GLOBAL_STYLE } from './styles.js'
     import { activeSourceLabel, classifyToolError, compactSceneSummary, doctorAdviceCommand, doctorLines, fillTemplate, findingClipboardText, fixPromptMarkdown, formatActivity, formatCount, formatReviewCycleLabel, formatTokenBits, hostModeLabel, hostPresetLabel, isSessionMissing404, middleEllipsis, modelEffortSuffix, modelListPosition, nextPopoverFocusIndex, orderTierCatalog, parseReviewText, popoverPosition, presetLabel, presetMatchesTiers, repoPolicyLine, sceneTierPayload, scopeLabel, severityLabel, snapshotHasHistory, toggleOnKey, toolResultMetrics, toolSeverityCounts, usageBarTone } from './formatters.js'
-    import { COPY_FEEDBACK_MS, bindStores, clampReviewIndex, configStore, createConfigStore, later, pickDialogHost, snapshotHub, useCopyFeedback } from './store.js'
+    import { COPY_FEEDBACK_MS, bindStores, clampReviewIndex, configStore, createConfigStore, findHostFileOpener, later, openHostFile, pickDialogHost, snapshotHub, useCopyFeedback } from './store.js'
+    import { MarkdownDocument, renderMarkdownBlocks } from './markdown.js'
     import { createSnapshotHub } from './snapshot-hub.js'
     import { FOLD_STORAGE_KEY, SAVE_DEBOUNCE_MS, SAVE_NOTE_FADE_MS, SETTINGS_GROUP_OPEN, SettingsCard, doctorSections, scrollSettingsSection, usageOver } from './settings.js'
     import { QuickConfigDialogHost, QuickConfigPill } from './quick-dialog.js'
@@ -27,6 +28,7 @@
         doctorSections, usageOver, FOLD_STORAGE_KEY, SETTINGS_GROUP_OPEN, SAVE_DEBOUNCE_MS, SAVE_NOTE_FADE_MS,
         modelEffortSuffix, fixPromptMarkdown, doctorAdviceCommand, compactSceneSummary, presetMatchesTiers,
         orderTierCatalog, usageBarTone, useCopyFeedback, COPY_FEEDBACK_MS,
+        MarkdownDocument, renderMarkdownBlocks,
         hostPresetLabel, hostModeLabel, snapshotHasHistory, activeSourceLabel,
         scrollSettingsSection,
         popoverPosition, nextPopoverFocusIndex, modelListPosition,
@@ -132,6 +134,7 @@
           useDisclosure: props?.useDisclosure,
           sessionId: props?.sessionId,
           t,
+          openFile: findHostFileOpener(ctx) === undefined ? undefined : (file, line) => openHostFile(ctx, file, line),
         })))
 
         ctx.slots.inject('tool.call.toolview', () => ctx.slots.register({
@@ -145,6 +148,7 @@
           useDisclosure: props?.useDisclosure,
           sessionId: props?.sessionId,
           t,
+          openFile: findHostFileOpener(ctx) === undefined ? undefined : (file, line) => openHostFile(ctx, file, line),
         })))
 
         // `/agy` slash command (works both before and during a conversation).
