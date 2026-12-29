@@ -907,9 +907,12 @@ test('UI-13: the stylesheet declares the panel query container, base wrapping an
   assert.match(style, /\.agy-orch-gate-dir\{[^}]*flex-wrap:wrap/)
   assert.match(style, /\.agy-orch-sec-head\{[^}]*flex-wrap:wrap/)
   assert.match(style, /\.agy-orch-seat-model\{[^}]*flex:1 1 8em/)
-  // Earlier base rules already wrap calls, controls and summary rows.
-  assert.match(style, /\.agy-orch-call-head\{[^}]*flex-wrap:wrap/)
-  assert.match(style, /\.agy-orch-call-metrics\{[^}]*flex-wrap:wrap/)
+  // Call rows stay on one numbered line with separators and inline metrics.
+  assert.match(style, /\.agy-orch-call-head\{[^}]*flex-wrap:nowrap/)
+  assert.match(style, /\.agy-orch-call\+\.agy-orch-call\{border-top:1px solid var\(--agy-border-2\)\}/)
+  assert.match(style, /\.agy-orch-call-index\{flex:none;min-width:18px/)
+  assert.match(style, /\.agy-orch-call-metrics\{[^}]*text-overflow:ellipsis;white-space:nowrap/)
+  assert.match(style, /\.agy-orch-call-metric\[data-hit="true"\]\{color:var\(--agy-success-fg\)/)
   assert.match(style, /\.agy-orch-controls\{[^}]*flex-wrap:wrap/)
   assert.match(style, /\.agy-orch-summary-row\{[^}]*flex-wrap:wrap/)
 

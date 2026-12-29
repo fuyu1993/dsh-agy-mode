@@ -488,8 +488,10 @@ window.__ModuleLoader__.load({
       orchStepError: '失败',
       orchStepCanceled: '已取消',
       orchStepDone: '完成',
+      orchStepViewDetail: '点击查看详细',
       orchNoModel: 'CLI 默认',
       orchCallError: '错误',
+      orchCallViewDetail: '点击查看详细',
       orchTodos: '清单',
       orchTodoPending: '待办',
       orchTodoActive: '进行中',
@@ -1018,8 +1020,10 @@ window.__ModuleLoader__.load({
       orchStepError: 'failed',
       orchStepCanceled: 'canceled',
       orchStepDone: 'done',
+      orchStepViewDetail: 'Click to view details',
       orchNoModel: 'CLI default',
       orchCallError: 'error',
+      orchCallViewDetail: 'Click to view details',
       orchTodos: 'Checklist',
       orchTodoPending: 'pending',
       orchTodoActive: 'in progress',
@@ -4241,24 +4245,30 @@ window.__ModuleLoader__.load({
 .agy-orch-link{align-self:flex-start;padding:0;border:none;background:transparent;color:var(--agy-brand);font:inherit;font-size:var(--agy-fs-sm);font-weight:600;cursor:pointer;transition:color var(--agy-dur-fast) var(--agy-ease)}
 .agy-orch-link:hover{color:var(--agy-brand-bright)}
 .agy-orch-link:focus-visible{outline:var(--agy-focus-ring);outline-offset:2px;border-radius:var(--agy-radius-xs)}
-.agy-orch-calls{display:flex;flex-direction:column;gap:2px}
-.agy-orch-call{display:flex;flex-direction:column;border:1px solid transparent;border-radius:var(--agy-radius-xs)}
-.agy-orch-call-head{display:flex;align-items:center;flex-wrap:wrap;gap:var(--agy-space-1) var(--agy-space-2);row-gap:2px;padding:var(--agy-space-1) var(--agy-space-2);border-radius:var(--agy-radius-xs);font-size:var(--agy-fs-sm);transition:background-color var(--agy-dur-fast) var(--agy-ease)}
-.agy-orch-call-head:hover{background:var(--agy-bg-2)}
-.agy-orch-call-metrics{display:flex;flex-wrap:wrap;gap:var(--agy-space-1) var(--agy-space-2);row-gap:2px;padding:0 var(--agy-space-2) var(--agy-space-1) 26px;font-size:var(--agy-fs-xs)}
-.agy-orch-cache{padding:1px var(--agy-space-2);border-radius:var(--agy-radius-pill);background:var(--agy-bg-2);color:var(--agy-text-2)}
-.agy-orch-cache[data-hit="true"]{background:var(--agy-success-bg);color:var(--agy-success-fg);font-weight:600}
-.agy-orch-call[data-state="running"] .agy-orch-call-head{background:var(--agy-brand-soft-bg)}
-.agy-orch-call[data-state="error"] .agy-orch-call-head{cursor:pointer}
-.agy-orch-call-tier{flex:none;font-weight:700;font-size:var(--agy-fs-2xs);letter-spacing:.04em;text-transform:uppercase;color:var(--agy-text-2)}
+.agy-orch-calls{display:flex;flex-direction:column}
+.agy-orch-call{display:flex;flex-direction:column;min-width:0}
+.agy-orch-call+.agy-orch-call{border-top:1px solid var(--agy-border-2)}
+.agy-orch-call-head{display:flex;align-items:center;flex-wrap:nowrap;gap:var(--agy-space-2);min-width:0;padding:var(--agy-space-1) var(--agy-space-2);border-radius:var(--agy-radius-xs);font-size:var(--agy-fs-sm);transition:background-color var(--agy-dur-fast) var(--agy-ease)}
+.agy-orch-call-head[role="button"]{cursor:pointer}
+.agy-orch-call-head[role="button"]:hover,.agy-orch-call[data-open="true"]>.agy-orch-call-head{background:var(--agy-bg-2)}
+.agy-orch-call-index{flex:none;min-width:18px;text-align:right;font-family:var(--agy-mono);font-size:var(--agy-fs-2xs);font-variant-numeric:tabular-nums;line-height:16px;color:var(--agy-text-3)}
+.agy-orch-call-tier{flex:none;display:inline-flex;align-items:center;height:16px;padding:0 var(--agy-space-1);border:1px solid var(--agy-border-2);border-radius:var(--agy-radius-pill);background:var(--agy-bg-2);font-weight:700;font-size:var(--agy-fs-2xs);line-height:1;letter-spacing:.02em;text-transform:uppercase;color:var(--agy-text-2)}
 .agy-orch-call-tier[data-tier="plan"],.agy-orch-call-tier[data-tier="review"]{color:var(--agy-info-fg)}
-.agy-orch-call-model{flex:1 1 8em;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--agy-mono);font-size:var(--agy-fs-xs);color:var(--agy-text-3);overflow-wrap:anywhere}
-.agy-orch-call-head:focus-visible{outline:var(--agy-focus-ring);outline-offset:1px}
-.agy-orch-call-ms,.agy-orch-call-tokens{flex:none;font-family:var(--agy-mono);font-size:var(--agy-fs-2xs);font-variant-numeric:tabular-nums;color:var(--agy-text-3)}
-.agy-orch-call-state{flex:none;width:12px;text-align:center;font-size:var(--agy-fs-xs)}
+.agy-orch-call .agy-orch-fact{flex:none}
+.agy-orch-call-model{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--agy-mono);font-size:var(--agy-fs-xs);color:var(--agy-text-2)}
+.agy-orch-call-metrics{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--agy-mono);font-size:var(--agy-fs-2xs);font-variant-numeric:tabular-nums;line-height:16px;color:var(--agy-text-3)}
+.agy-orch-call-metric[data-hit="true"]{color:var(--agy-success-fg);font-weight:600}
+.agy-orch-call-head:focus-visible{outline:var(--agy-focus-ring);outline-offset:-1px}
+.agy-orch-call-ms{flex:none;font-family:var(--agy-mono);font-size:var(--agy-fs-2xs);font-variant-numeric:tabular-nums;line-height:16px;color:var(--agy-text-3)}
+.agy-orch-call-state{flex:none;width:12px;text-align:center;font-size:var(--agy-fs-xs);line-height:16px}
 .agy-orch-call-state[data-state="error"]{color:var(--agy-danger-fg)}
 .agy-orch-call-state[data-state="done"]{color:var(--agy-success-fg)}
-.agy-orch-call-error{margin:0 0 var(--agy-space-1) 18px;padding:var(--agy-space-2) var(--agy-space-3);max-height:180px;overflow:auto;border:1px solid var(--agy-danger-border);border-radius:var(--agy-radius-sm);background:var(--agy-danger-bg);color:var(--agy-danger-fg);font-family:var(--agy-mono);font-size:var(--agy-fs-xs);line-height:15px;white-space:pre-wrap;word-break:break-word}
+.agy-orch-call-state[data-state="running"]{color:var(--agy-brand)}
+.agy-orch-call-state[data-state="canceled"]{color:var(--agy-text-3)}
+.agy-orch-call[data-state="running"] .agy-orch-call-model,.agy-orch-call[data-state="running"] .agy-orch-call-ms{color:var(--agy-brand)}
+.agy-orch-call[data-state="error"] .agy-orch-call-model{color:var(--agy-danger-fg)}
+.agy-orch-call-detail{display:flex;flex-direction:column;gap:var(--agy-space-1);margin:0 var(--agy-space-2) var(--agy-space-2);padding:var(--agy-space-2) var(--agy-space-3);border:1px solid var(--agy-border-2);border-radius:var(--agy-radius-sm);background:var(--agy-bg-2);font-size:var(--agy-fs-xs);line-height:17px;color:var(--agy-text-2);word-break:break-word}
+.agy-orch-call-error{margin:0;padding:0;max-height:180px;overflow:auto;border:0;background:transparent;color:var(--agy-danger-fg);font-family:var(--agy-mono);font-size:var(--agy-fs-xs);line-height:16px;white-space:pre-wrap;word-break:break-word}
 .agy-orch-budget{display:flex;align-items:center;gap:var(--agy-space-1) var(--agy-space-2);flex-wrap:wrap}
 .agy-orch-todos{display:flex;flex-direction:column;gap:2px}
 .agy-orch-todo{display:flex;align-items:flex-start;gap:var(--agy-space-2);padding:2px var(--agy-space-1);border-radius:var(--agy-radius-xs);font-size:var(--agy-fs-sm);line-height:16px}
@@ -4268,19 +4278,30 @@ window.__ModuleLoader__.load({
 .agy-orch-todo[data-state="completed"] .agy-orch-todo-text{color:var(--agy-text-3);text-decoration:line-through}
 .agy-orch-todo-text{flex:1 1 auto;min-width:0;word-break:break-word}
 .agy-orch-steps{display:flex;flex-direction:column}
-.agy-orch-step{display:flex;align-items:center;flex-wrap:wrap;gap:var(--agy-space-1) var(--agy-space-2);min-width:0;padding:var(--agy-space-2) 0;font-size:var(--agy-fs-sm)}
-.agy-orch-step+.agy-orch-step{border-top:1px solid var(--agy-border-2)}
-.agy-orch-step[role="button"]{cursor:pointer}
-.agy-orch-step[role="button"]:hover .agy-orch-step-brief,.agy-orch-step[role="button"]:focus-visible .agy-orch-step-brief{color:var(--agy-text-1)}
-.agy-orch-step-role{flex:none;min-width:24px;font-family:var(--agy-mono);font-size:var(--agy-fs-2xs);font-weight:600;line-height:16px;letter-spacing:.02em;color:var(--agy-text-3)}
+.agy-orch-step-item{min-width:0}
+.agy-orch-step-item+.agy-orch-step-item{border-top:1px solid var(--agy-border-2)}
+.agy-orch-step{display:flex;align-items:center;flex-wrap:nowrap;gap:var(--agy-space-2);min-width:0;padding:var(--agy-space-1) var(--agy-space-2);border-radius:var(--agy-radius-xs);font-size:var(--agy-fs-sm);cursor:pointer;transition:background-color var(--agy-dur-fast) var(--agy-ease)}
+.agy-orch-step:hover,.agy-orch-step-item[data-open="true"]>.agy-orch-step{background:var(--agy-bg-2)}
+.agy-orch-step:focus-visible{outline:var(--agy-focus-ring);outline-offset:-1px}
+.agy-orch-step-index{flex:none;min-width:18px;text-align:right;font-family:var(--agy-mono);font-size:var(--agy-fs-2xs);font-variant-numeric:tabular-nums;line-height:16px;color:var(--agy-text-3)}
+.agy-orch-step-role{flex:none;display:inline-flex;align-items:center;height:16px;padding:0 var(--agy-space-1);border:1px solid var(--agy-border-2);border-radius:var(--agy-radius-pill);background:var(--agy-bg-2);color:var(--agy-text-2);font-family:var(--agy-mono);font-size:var(--agy-fs-2xs);font-weight:700;line-height:1;letter-spacing:.02em}
 .agy-orch-step-tool{flex:none;max-width:96px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--agy-mono);font-weight:700;font-size:var(--agy-fs-xs);color:var(--agy-text-1)}
-.agy-orch-step-brief{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--agy-text-2);font-size:var(--agy-fs-xs)}
-.agy-orch-step-ms{flex:none;font-family:var(--agy-mono);font-size:var(--agy-fs-2xs);font-variant-numeric:tabular-nums;color:var(--agy-text-3)}
+.agy-orch-step-brief{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--agy-text-2);font-size:var(--agy-fs-xs);line-height:16px}
+.agy-orch-step-detail-inline{color:var(--agy-danger-fg)}
+.agy-orch-step-ms{flex:none;font-family:var(--agy-mono);font-size:var(--agy-fs-2xs);font-variant-numeric:tabular-nums;line-height:16px;color:var(--agy-text-3)}
+.agy-orch-step-state{flex:none;width:12px;text-align:center;font-size:var(--agy-fs-xs);line-height:16px}
+.agy-orch-step-state[data-state="done"]{color:var(--agy-success-fg)}
+.agy-orch-step-state[data-state="error"]{color:var(--agy-danger-fg)}
+.agy-orch-step-state[data-state="running"]{color:var(--agy-brand)}
+.agy-orch-step-state[data-state="canceled"]{color:var(--agy-text-3)}
 .agy-orch-step[data-state="ACTIVE"] .agy-orch-step-tool,.agy-orch-step[data-state="ACTIVE"] .agy-orch-step-ms{color:var(--agy-brand)}
 .agy-orch-step[data-state="ERROR"] .agy-orch-step-tool{color:var(--agy-danger-fg)}
 .agy-orch-step[data-state="CANCELED"] .agy-orch-step-tool,.agy-orch-step[data-state="CANCELED"] .agy-orch-step-brief,.agy-orch-step[data-state="CANCELED"] .agy-orch-step-ms{color:var(--agy-text-3)}
-.agy-orch-step-detail{flex-basis:100%;padding:0 0 var(--agy-space-1);font-size:var(--agy-fs-xs);line-height:16px;color:var(--agy-danger-fg);word-break:break-word}
-.agy-orch-step:focus-visible{outline:var(--agy-focus-ring);outline-offset:-1px}
+.agy-orch-step-detail{margin:0 var(--agy-space-2) var(--agy-space-2);padding:var(--agy-space-2) var(--agy-space-3);border:1px solid var(--agy-border-2);border-radius:var(--agy-radius-sm);background:var(--agy-bg-2);font-size:var(--agy-fs-xs);line-height:17px;color:var(--agy-text-2);word-break:break-word}
+.agy-orch-step-detail-tool{font-family:var(--agy-mono);font-weight:700;line-height:16px;color:var(--agy-text-1)}
+.agy-orch-step-detail-brief{white-space:pre-wrap}
+.agy-orch-step-detail-error{color:var(--agy-danger-fg);white-space:pre-wrap}
+.agy-orch-step-detail-tool+.agy-orch-step-detail-brief,.agy-orch-step-detail-tool+.agy-orch-step-detail-error,.agy-orch-step-detail-brief+.agy-orch-step-detail-error{margin-top:var(--agy-space-1)}
 .agy-orch-empty{display:flex;flex-direction:column;gap:var(--agy-space-3);align-items:flex-start;padding:var(--agy-space-4);border:1px dashed var(--agy-border-1);border-radius:var(--agy-radius-md);background:var(--agy-bg-1);font-size:var(--agy-fs-sm);color:var(--agy-text-2)}
 .agy-orch-empty-icon{display:inline-flex;align-items:center;justify-content:center;width:38px;height:38px;border:none;border-radius:var(--agy-radius-md);background:var(--agy-gradient-brand);color:var(--agy-on-brand);box-shadow:0 8px 18px var(--agy-shadow-brand)}
 .agy-orch-empty-copy{display:flex;flex-direction:column;gap:2px;min-width:0}
@@ -4454,7 +4475,7 @@ window.__ModuleLoader__.load({
 .agy-orch-seat .agy-orch-effort{margin-left:auto}
 .agy-orch-gate{gap:var(--agy-space-1);padding:var(--agy-space-2)}
 .agy-orch-reason{flex:1 1 100%;height:30px}
-.agy-orch-call-metrics{padding:0 var(--agy-space-1) var(--agy-space-1) var(--agy-space-1)}
+.agy-orch-call-detail{margin:0 var(--agy-space-1) var(--agy-space-2);padding:var(--agy-space-2)}
 .agy-orch-gate-dir{padding:2px var(--agy-space-1)}
 .agy-orch-plan-text{padding:var(--agy-space-2)}
 .agy-orch-panel-sec{padding:var(--agy-space-3)}
@@ -4467,7 +4488,6 @@ window.__ModuleLoader__.load({
 .agy-orch-seat{align-items:flex-start}
 .agy-orch-seat-label{flex:1 1 auto}
 .agy-orch-seat-model{order:4;flex:1 1 100%}
-.agy-orch-call-model{order:5;flex:1 1 100%}
 .agy-orch-call-state{margin-left:auto}
 .agy-orch-gate-dir-meta{flex:1 1 100%}
 .agy-orch-reason{height:32px}
@@ -4485,7 +4505,6 @@ window.__ModuleLoader__.load({
 .agy-orch-reason{height:34px}
 .agy-orch-fact{padding:0 var(--agy-space-1)}
 .agy-orch-gate-next{padding:var(--agy-space-1)}
-.agy-orch-call-metrics{padding-left:2px}
 }
 
 /* ===== motion & accessibility ===== */
@@ -4792,7 +4811,7 @@ window.__ModuleLoader__.load({
 }
 }
 
-/* ===== v1.2.6: capsule popover, stacked metadata, compact top and flat step list ===== */
+/* ===== v1.2.6: capsule popover, stacked metadata, compact top and card-framed numbered step list ===== */
 .agy-pill-wrap{position:relative;display:inline-flex;align-items:center;max-width:100%}
 .agy-pill-flash{display:inline-flex;align-items:center;height:18px;padding:0 var(--agy-space-2);border:1px solid var(--agy-success-border);border-radius:var(--agy-radius-pill);background:var(--agy-success-bg);color:var(--agy-success-fg);font-size:var(--agy-fs-2xs);font-weight:700;white-space:nowrap}
 .agy-pill-popover{position:absolute;top:calc(100% + var(--agy-space-2));inset-inline-start:0;z-index:2147482000;display:flex;flex-direction:column;gap:var(--agy-space-3);width:280px;max-width:calc(100vw - 16px);box-sizing:border-box;padding:var(--agy-space-3);border:1px solid var(--agy-border-2);border-radius:var(--agy-radius-md);background:var(--agy-bg-1);box-shadow:0 18px 44px var(--agy-shadow-pop);color:var(--agy-text-1);font-family:var(--agy-font-sans);font-size:var(--agy-fs-sm);line-height:var(--agy-lh-base);animation:agy-rise-in var(--agy-dur) var(--agy-ease) both}
@@ -4825,8 +4844,6 @@ window.__ModuleLoader__.load({
 .agy-meta-stack>*{transition:margin-inline-start var(--agy-dur) var(--agy-ease)}
 .agy-orch-finding-meta{flex:none;align-self:flex-start;max-width:100%}
 .agy-orch-seat-meta{flex:0 0 auto}
-.agy-orch-call-metrics.agy-meta-stack{display:flex;flex-wrap:wrap;flex:1 1 auto;justify-content:flex-start}
-.agy-orch-call-metrics .agy-orch-call-tokens{display:inline-flex;align-items:center;padding:1px var(--agy-space-2);border:1px solid var(--agy-border-1);border-radius:var(--agy-radius-pill);background:var(--agy-bg-1)}
 .agy-orch-evolution[data-evolution="persisted"]{background:var(--agy-bg-1)}
 .agy-meta-stack:focus-visible{outline:var(--agy-focus-ring);outline-offset:2px;border-radius:var(--agy-radius-xs)}
 @container agy-orch (max-width: 360px){
@@ -4854,14 +4871,6 @@ window.__ModuleLoader__.load({
 .agy-orch-review-search-clear{position:absolute;inset-inline-end:4px;display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;padding:0;border:1px solid transparent;border-radius:50%;background:transparent;color:var(--agy-text-3);cursor:pointer;transition:background-color var(--agy-dur-fast) var(--agy-ease),color var(--agy-dur-fast) var(--agy-ease)}
 .agy-orch-review-search-clear:hover{background:var(--agy-bg-3);color:var(--agy-text-1)}
 .agy-orch-review-search-clear:focus-visible{outline:var(--agy-focus-ring);outline-offset:1px}
-
-/* Steps are a flat hairline list: no section card, no leading colour badge or pill. */
-.agy-orch-panel-plain{padding:0;border:0;border-radius:0;background:transparent;box-shadow:none}
-.agy-orch-panel-plain .agy-orch-sec-toggle{padding:var(--agy-space-1) 0}
-.agy-orch-panel-plain .agy-orch-sec-chev{width:16px;height:16px;background:transparent;color:var(--agy-text-3)}
-.agy-orch-panel-plain .agy-orch-sec-count{padding:0;background:transparent;color:var(--agy-text-3);font-weight:600}
-.agy-orch-panel-plain .agy-orch-showall{align-self:flex-start;padding:var(--agy-space-2) 0 0;border:0;border-radius:0;background:transparent;color:var(--agy-text-2)}
-.agy-orch-panel-plain .agy-orch-showall:hover{background:transparent;color:var(--agy-text-1)}
 
 /* ===== v1.2.6: running beam, capsule switches, accordion and segmented controls ===== */
 @property --agy-beam-angle{syntax:"<angle>";inherits:false;initial-value:0deg}
@@ -4928,7 +4937,7 @@ window.__ModuleLoader__.load({
 .agy-switch>input[type="checkbox"]::after{background:CanvasText;forced-color-adjust:none}
 .agy-switch>input[type="checkbox"]:checked::after{background:HighlightText}
 .agy-effort-segment[aria-pressed="true"],.agy-pill-scene[aria-pressed="true"]{outline:2px solid Highlight;outline-offset:-1px}
-.agy-orch-review-search-clear,.agy-pill-scene,.agy-pill-action,.agy-effort-segment,.agy-switch>input[type="checkbox"]{border:1px solid CanvasText}
+.agy-orch-step-role,.agy-orch-call-tier,.agy-orch-review-search-clear,.agy-pill-scene,.agy-pill-action,.agy-effort-segment,.agy-switch>input[type="checkbox"]{border:1px solid CanvasText}
 .agy-switch>input[type="checkbox"]:checked{background:Highlight;forced-color-adjust:none}
 }
 `
@@ -7537,12 +7546,10 @@ window.__ModuleLoader__.load({
          * `children` arrives as a prop (not a third argument) so the stubbed test
          * renderer — which only forwards props to function components — sees it too.
          */
-        function PanelSection({ id, title, count, hint, open, onToggle, children, variant }) {
-          const plain = variant === 'plain'
+        function PanelSection({ id, title, count, hint, open, onToggle, children }) {
           return h('section', {
-            className: plain ? 'agy-orch-sec agy-orch-panel-sec agy-orch-panel-plain' : 'agy-orch-sec agy-orch-panel-sec',
+            className: 'agy-orch-sec agy-orch-panel-sec',
             'data-sec': id,
-            'data-variant': plain ? 'plain' : undefined,
             'data-open': open === true ? 'true' : 'false',
           },
             h('div', { className: 'agy-orch-sec-head', key: 'head' },
@@ -8591,15 +8598,17 @@ window.__ModuleLoader__.load({
           ])
         }
 
-        /** One agy call; a failed call expands to the error the CLI produced. */
-        function CallRow({ call }) {
+        /**
+         * One agy call. Like StepRow, the summary stays on a single line with
+         * an ellipsis and inline token usage. Only a failed call is interactive:
+         * clicking or pressing Enter / Space reveals the CLI error underneath.
+         */
+        function CallRow({ call, ordinal }) {
           const [open, setOpen] = useState(false)
           const tier = call?.tier === 'plan' ? t('tierPlanBadge') : (call?.tier === 'consult' ? t('tierQuickBadge') : t('tierReviewBadge'))
           const modelFull = [call?.model, call?.effort].filter(Boolean).join(' · ')
           const model = middleEllipsis(modelFull, 32)
           const tokens = call?.tokens
-          // Metrics live on their own wrapping sub-row: in a narrow sidebar
-          // the single head line otherwise clips the token spans entirely.
           const tokenBits = formatTokenBits(tokens, key => t(key))
           const error = typeof call?.error === 'string' && call.error.length > 0 ? call.error : undefined
           const state = call?.state === 'error'
@@ -8609,49 +8618,52 @@ window.__ModuleLoader__.load({
               : call?.state === 'canceled'
                 ? 'canceled'
                 : 'done'
-          return h('div', { className: 'agy-orch-call', 'data-state': state }, [
+          const indexLabel = Number.isFinite(ordinal) ? String(ordinal) : ''
+          const stateGlyph = state === 'error' ? '✗' : state === 'running' ? '◌' : state === 'canceled' ? '–' : '✓'
+          const clickable = error !== undefined
+          const toggle = () => setOpen(value => !value)
+          const metricsText = tokenBits.map(bit => bit.text).join(' · ')
+          return h('div', { className: 'agy-orch-call', 'data-state': state, 'data-open': open === true ? 'true' : 'false' }, [
             h('div', {
               className: 'agy-orch-call-head',
               key: 'head',
-              ...(error === undefined
-                ? {}
-                : {
+              ...(clickable
+                ? {
                     role: 'button',
                     tabIndex: 0,
-                    'aria-expanded': open,
-                    onClick: () => setOpen(value => !value),
-                    onKeyDown: (event) => toggleOnKey(event, () => setOpen(value => !value)),
-                  }),
+                    'aria-expanded': open === true,
+                    title: t('orchCallViewDetail'),
+                    onClick: toggle,
+                    onKeyDown: (event) => toggleOnKey(event, toggle),
+                  }
+                : {}),
             }, [
+              indexLabel === '' ? null : h('span', { className: 'agy-orch-call-index', key: 'index' }, indexLabel),
               h('span', { className: 'agy-orch-call-tier', key: 'tier', 'data-tier': call?.tier ?? 'consult' }, tier),
               call?.downgraded === true
                 ? h('span', { className: 'agy-orch-fact', key: 'downgraded', title: t('reviewAdaptive') }, `↓${call.route ?? 'consult'}`)
                 : null,
               model.length === 0 ? null : h('span', { className: 'agy-orch-call-model', key: 'model', title: modelFull }, model),
+              tokenBits.length === 0
+                ? null
+                : h('span', { className: 'agy-orch-call-metrics', key: 'metrics', title: metricsText },
+                    tokenBits.map((bit, tokenIndex) => h('span', {
+                      className: 'agy-orch-call-metric',
+                      key: `k${tokenIndex}`,
+                      ...(bit.cache === true ? { 'data-hit': bit.hit === true } : {}),
+                    }, `${tokenIndex > 0 ? ' · ' : ''}${bit.text}`))),
               typeof call?.ms === 'number' ? h('span', { className: 'agy-orch-call-ms', key: 'ms' }, duration(call.ms)) : null,
               h('span', {
                 className: 'agy-orch-call-state',
                 key: 'state',
                 'data-state': state,
-                title: state === 'error' ? t('orchCallError') : state === 'running' ? t('orchLive') : '',
-              }, state === 'error' ? '✗' : state === 'running' ? '◌' : state === 'canceled' ? '–' : '✓'),
+                title: state === 'error' ? t('orchCallError') : state === 'running' ? t('orchLive') : state === 'canceled' ? t('orchStepCanceled') : t('orchStepDone'),
+              }, stateGlyph),
             ]),
-            tokenBits.length === 0
-              ? null
-              : h(MetaStack, {
-                  className: 'agy-orch-call-metrics',
-                  key: 'metrics',
-                  label: t('metaStackLabel'),
-                },
-                tokenBits.map((bit, tokenIndex) => bit.cache === true
-                  ? h('span', {
-                      className: 'agy-orch-cache',
-                      key: `k${tokenIndex}`,
-                      'data-hit': bit.hit === true,
-                    }, bit.text)
-                  : h('span', { className: 'agy-orch-call-tokens', key: `k${tokenIndex}` }, bit.text)),
-              ),
-            error !== undefined && open ? h('pre', { className: 'agy-orch-call-error', key: 'error' }, error) : null,
+            clickable && open
+              ? h('div', { className: 'agy-orch-call-detail', key: 'detail' },
+                  h('pre', { className: 'agy-orch-call-error', key: 'error' }, error))
+              : null,
           ])
         }
 
@@ -8676,8 +8688,12 @@ window.__ModuleLoader__.load({
           ])
         }
 
-        /** One tool step of the newest turn; a failed step expands to its error. */
-        function StepRow({ step, now }) {
+        /**
+         * One tool step of the newest turn. The row stays on a single line with
+         * an ellipsis summary; clicking or pressing Enter / Space reveals the
+         * full brief and error detail underneath.
+         */
+        function StepRow({ step, ordinal, now }) {
           const [open, setOpen] = useState(false)
           const state = step?.state === 'ACTIVE' || step?.state === 'ERROR' || step?.state === 'CANCELED'
             ? step.state
@@ -8698,33 +8714,63 @@ window.__ModuleLoader__.load({
               : state === 'CANCELED'
                 ? t('orchStepCanceled')
                 : t('orchStepDone')
+          const seat = step?.seat === 'planner' ? 'planner' : 'executor'
+          const toolLabel = String(step?.tool ?? '')
+          const briefLabel = String(step?.brief ?? '')
+          const indexLabel = Number.isFinite(ordinal) ? String(ordinal) : ''
+          const summary = `${briefLabel}${detail === undefined ? '' : `${briefLabel ? ' · ' : ''}${detail}`}`
+          const stateKey = state === 'ERROR' ? 'error' : state === 'ACTIVE' ? 'running' : state === 'CANCELED' ? 'canceled' : 'done'
+          const stateGlyph = stateKey === 'error' ? '✗' : stateKey === 'running' ? '◌' : stateKey === 'canceled' ? '–' : '✓'
+          const toggle = () => setOpen(value => !value)
+          const detailChildren = []
+          if (toolLabel.length > 0) detailChildren.push(h('div', { className: 'agy-orch-step-detail-tool', key: 'tool' }, toolLabel))
+          if (briefLabel.length > 0) detailChildren.push(h('div', { className: 'agy-orch-step-detail-brief', key: 'brief' }, briefLabel))
+          if (detail !== undefined) detailChildren.push(h('div', { className: 'agy-orch-step-detail-error', key: 'error' }, detail))
           return h('div', {
-            className: 'agy-orch-step',
-            'data-seat': step?.seat === 'planner' ? 'planner' : 'executor',
+            className: 'agy-orch-step-item',
+            'data-seat': seat,
             'data-state': state,
-            ...(detail === undefined
-              ? {}
-              : {
-                  role: 'button',
-                  tabIndex: 0,
-                  'aria-expanded': open,
-                  onClick: () => setOpen(value => !value),
-                  onKeyDown: (event) => toggleOnKey(event, () => setOpen(value => !value)),
-                }),
+            'data-open': open === true ? 'true' : 'false',
           }, [
-            h('span', { className: 'agy-sr-only', key: 'state' }, stateLabel),
-            h('span', {
-              className: 'agy-orch-step-role',
-              key: 'role',
-              'data-role': step?.seat === 'planner' ? 'planner' : 'executor',
-            }, step?.seat === 'planner' ? t('orchRolePlanner') : t('orchRoleExecutor')),
-            h('span', { className: 'agy-orch-step-tool', key: 'tool', title: String(step?.tool ?? '') }, String(step?.tool ?? '')),
-            h('span', { className: 'agy-orch-step-brief', key: 'brief', title: String(step?.brief ?? '') }, String(step?.brief ?? '')),
-            ms === undefined
-              ? null
-              : h('span', { className: 'agy-orch-step-ms', key: 'ms', 'data-live': state === 'ACTIVE' }, duration(Math.max(1000, ms))),
-            open && detail !== undefined
-              ? h('div', { className: 'agy-orch-step-detail', key: 'detail' }, detail)
+            h('div', {
+              className: 'agy-orch-step',
+              key: 'row',
+              role: 'button',
+              tabIndex: 0,
+              'aria-expanded': open === true,
+              title: t('orchStepViewDetail'),
+              'data-seat': seat,
+              'data-state': state,
+              onClick: toggle,
+              onKeyDown: (event) => toggleOnKey(event, toggle),
+            }, [
+              indexLabel === '' ? null : h('span', { className: 'agy-orch-step-index', key: 'index' }, indexLabel),
+              h('span', { className: 'agy-sr-only', key: 'state' }, stateLabel),
+              h('span', {
+                className: 'agy-orch-step-role',
+                key: 'role',
+                'data-role': seat,
+              }, seat === 'planner' ? t('orchRolePlanner') : t('orchRoleExecutor')),
+              h('span', { className: 'agy-orch-step-tool', key: 'tool', title: toolLabel }, toolLabel),
+              h('span', { className: 'agy-orch-step-brief', key: 'brief', title: summary }, [
+                briefLabel,
+                detail === undefined
+                  ? null
+                  : h('span', { className: 'agy-orch-step-detail-inline', key: 'detail-inline' }, `${briefLabel ? ' · ' : ''}${detail}`),
+              ]),
+              ms === undefined
+                ? null
+                : h('span', { className: 'agy-orch-step-ms', key: 'ms', 'data-live': state === 'ACTIVE' }, duration(Math.max(1000, ms))),
+              h('span', {
+                className: 'agy-orch-step-state',
+                key: 'glyph',
+                'data-state': stateKey,
+                'aria-hidden': 'true',
+                title: stateLabel,
+              }, stateGlyph),
+            ]),
+            open
+              ? h('div', { className: 'agy-orch-step-detail', key: 'detail' }, detailChildren)
               : null,
           ])
         }
@@ -9032,6 +9078,7 @@ window.__ModuleLoader__.load({
                       : h('div', { className: 'agy-orch-calls', key: 'rows' }, visibleCalls.map(item => h(CallRow, {
                           key: item.call?.id ?? `call${item.index}`,
                           call: item.call,
+                          ordinal: item.index + 1,
                         }))),
                   collapsibleCalls
                     ? h('button', {
@@ -9054,7 +9101,6 @@ window.__ModuleLoader__.load({
                 count: steps.length,
                 open: isOpen('steps'),
                 onToggle: toggleSection,
-                variant: 'plain',
                 children: [
                   steps.length === 0
                     ? h('div', { className: 'agy-orch-sub', key: 'empty' }, t('orchNoSteps'))
@@ -9063,6 +9109,7 @@ window.__ModuleLoader__.load({
                       : h('div', { className: 'agy-orch-steps', key: 'rows' }, visibleSteps.map(item => h(StepRow, {
                           key: item.step?.id ?? `step${item.index}`,
                           step: item.step,
+                          ordinal: item.index + 1,
                           now,
                         }))),
                   collapsibleSteps

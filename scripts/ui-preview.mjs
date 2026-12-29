@@ -345,31 +345,38 @@ const processPanel = `
         </div>
         <div class="agy-orch-sec-body">
           <div class="agy-orch-calls">
-            <div class="agy-orch-call" data-state="running">
-              <div class="agy-orch-call-head"><span class="agy-orch-call-tier" data-tier="plan">规划</span><span class="agy-orch-call-model">gemini-4-hydrogen · high</span><span class="agy-orch-call-ms">3.2s</span><span class="agy-orch-call-state" data-state="running">◌</span></div>
-              <span class="agy-meta-stack agy-orch-call-metrics"><span class="agy-orch-call-tokens">输入 640</span><span class="agy-orch-call-tokens">输出 96</span><span class="agy-orch-cache" data-hit="true">命中缓存 38%</span></span>
+            <div class="agy-orch-call" data-state="running" data-open="false">
+              <div class="agy-orch-call-head"><span class="agy-orch-call-index">1</span><span class="agy-orch-call-tier" data-tier="plan">规划</span><span class="agy-orch-call-model" title="gemini-4-hydrogen · high">gemini-4-hydrogen · high</span><span class="agy-orch-call-metrics" title="输入 640 · 命中缓存 38% (400) · 输出 96 · 思考 32"><span class="agy-orch-call-metric">输入 640</span><span class="agy-orch-call-metric" data-hit="true"> · 命中缓存 38% (400)</span><span class="agy-orch-call-metric"> · 输出 96</span><span class="agy-orch-call-metric"> · 思考 32</span></span><span class="agy-orch-call-ms">3.2s</span><span class="agy-orch-call-state" data-state="running" title="运行中">◌</span></div>
             </div>
-            <div class="agy-orch-call" data-state="done">
-              <div class="agy-orch-call-head"><span class="agy-orch-call-tier" data-tier="review">审核</span><span class="agy-orch-call-model">gemini-4-hydrogen · high</span><span class="agy-orch-call-ms">4.8s</span><span class="agy-orch-call-state" data-state="done">✓</span></div>
-              <span class="agy-meta-stack agy-orch-call-metrics"><span class="agy-orch-call-tokens">输入 820</span><span class="agy-orch-call-tokens">输出 64</span><span class="agy-orch-cache" data-hit="false">命中缓存 0%</span></span>
+            <div class="agy-orch-call" data-state="done" data-open="false">
+              <div class="agy-orch-call-head"><span class="agy-orch-call-index">2</span><span class="agy-orch-call-tier" data-tier="review">审核</span><span class="agy-orch-call-model" title="gemini-4-hydrogen · high">gemini-4-hydrogen · high</span><span class="agy-orch-call-metrics" title="输入 820 · 命中缓存 0% (0) · 输出 64"><span class="agy-orch-call-metric">输入 820</span><span class="agy-orch-call-metric" data-hit="false"> · 命中缓存 0% (0)</span><span class="agy-orch-call-metric"> · 输出 64</span></span><span class="agy-orch-call-ms">4.8s</span><span class="agy-orch-call-state" data-state="done" title="完成">✓</span></div>
             </div>
-            <div class="agy-orch-call" data-state="error">
-              <div class="agy-orch-call-head" role="button" tabindex="0" aria-expanded="true"><span class="agy-orch-call-tier" data-tier="consult">快问</span><span class="agy-orch-call-model">gemini-3.8-flash · low</span><span class="agy-orch-call-ms">1.1s</span><span class="agy-orch-call-state" data-state="error">✗</span></div>
-              <pre class="agy-orch-call-error">agy: rate limit reached for this account; retry after 60s</pre>
+            <div class="agy-orch-call" data-state="error" data-open="true">
+              <div class="agy-orch-call-head" role="button" tabindex="0" aria-expanded="true" title="点击查看详细"><span class="agy-orch-call-index">3</span><span class="agy-orch-call-tier" data-tier="consult">快问</span><span class="agy-orch-call-model" title="gemini-3.8-flash · low">gemini-3.8-flash · low</span><span class="agy-orch-call-ms">1.1s</span><span class="agy-orch-call-state" data-state="error" title="错误">✗</span></div>
+              <div class="agy-orch-call-detail"><pre class="agy-orch-call-error">agy: rate limit reached for this account; retry after 60s</pre></div>
             </div>
           </div>
         </div>
       </section>
-      <section class="agy-orch-sec agy-orch-panel-sec agy-orch-panel-plain" data-sec="steps" data-variant="plain" data-open="true">
+      <section class="agy-orch-sec agy-orch-panel-sec" data-sec="steps" data-open="true">
         <div class="agy-orch-sec-head">
           <button type="button" class="agy-orch-sec-toggle" aria-expanded="true"><span class="agy-orch-sec-chev">${chevronOpen}</span><span class="agy-orch-sec-title">步骤流</span><span class="agy-orch-sec-count">4</span></button>
         </div>
         <div class="agy-orch-sec-body">
           <div class="agy-orch-steps">
-            <div class="agy-orch-step" data-seat="planner" data-state="DONE"><span class="agy-sr-only">已完成</span><span class="agy-orch-step-role" data-role="planner">agy</span><span class="agy-orch-step-tool">read_file</span><span class="agy-orch-step-brief">src/session.js</span><span class="agy-orch-step-ms">120ms</span></div>
-            <div class="agy-orch-step" data-seat="executor" data-state="ACTIVE"><span class="agy-sr-only">进行中</span><span class="agy-orch-step-role" data-role="executor">DSH</span><span class="agy-orch-step-tool">grep</span><span class="agy-orch-step-brief">restoreSession 的调用点</span><span class="agy-orch-step-ms">80ms</span></div>
-            <div class="agy-orch-step" data-seat="executor" data-state="DONE"><span class="agy-sr-only">已完成</span><span class="agy-orch-step-role" data-role="executor">DSH</span><span class="agy-orch-step-tool">write_file</span><span class="agy-orch-step-brief">src/session.js</span><span class="agy-orch-step-ms">42ms</span></div>
-            <div class="agy-orch-step" data-seat="executor" data-state="ERROR" role="button" tabindex="0" aria-expanded="true"><span class="agy-sr-only">出错</span><span class="agy-orch-step-role" data-role="executor">DSH</span><span class="agy-orch-step-tool">bash</span><span class="agy-orch-step-brief">npm test</span><span class="agy-orch-step-ms">2.4s</span><div class="agy-orch-step-detail">1 test failed: session restore rejects outside workspace</div></div>
+            <div class="agy-orch-step-item" data-seat="planner" data-state="DONE" data-open="false">
+              <div class="agy-orch-step" role="button" tabindex="0" aria-expanded="false" title="点击查看详细" data-seat="planner" data-state="DONE"><span class="agy-orch-step-index">1</span><span class="agy-sr-only">完成</span><span class="agy-orch-step-role" data-role="planner">agy</span><span class="agy-orch-step-tool" title="read_file">read_file</span><span class="agy-orch-step-brief" title="src/session.js">src/session.js</span><span class="agy-orch-step-ms">120ms</span><span class="agy-orch-step-state" data-state="done" aria-hidden="true" title="完成">✓</span></div>
+            </div>
+            <div class="agy-orch-step-item" data-seat="executor" data-state="ACTIVE" data-open="false">
+              <div class="agy-orch-step" role="button" tabindex="0" aria-expanded="false" title="点击查看详细" data-seat="executor" data-state="ACTIVE"><span class="agy-orch-step-index">2</span><span class="agy-sr-only">进行中</span><span class="agy-orch-step-role" data-role="executor">DSH</span><span class="agy-orch-step-tool" title="grep">grep</span><span class="agy-orch-step-brief" title="restoreSession 的调用点">restoreSession 的调用点</span><span class="agy-orch-step-ms" data-live="true">80ms</span><span class="agy-orch-step-state" data-state="running" aria-hidden="true" title="进行中">◌</span></div>
+            </div>
+            <div class="agy-orch-step-item" data-seat="executor" data-state="DONE" data-open="false">
+              <div class="agy-orch-step" role="button" tabindex="0" aria-expanded="false" title="点击查看详细" data-seat="executor" data-state="DONE"><span class="agy-orch-step-index">3</span><span class="agy-sr-only">完成</span><span class="agy-orch-step-role" data-role="executor">DSH</span><span class="agy-orch-step-tool" title="write_file">write_file</span><span class="agy-orch-step-brief" title="src/session.js">src/session.js</span><span class="agy-orch-step-ms">42ms</span><span class="agy-orch-step-state" data-state="done" aria-hidden="true" title="完成">✓</span></div>
+            </div>
+            <div class="agy-orch-step-item" data-seat="executor" data-state="ERROR" data-open="true">
+              <div class="agy-orch-step" role="button" tabindex="0" aria-expanded="true" title="点击查看详细" data-seat="executor" data-state="ERROR"><span class="agy-orch-step-index">4</span><span class="agy-sr-only">失败</span><span class="agy-orch-step-role" data-role="executor">DSH</span><span class="agy-orch-step-tool" title="bash">bash</span><span class="agy-orch-step-brief" title="npm test · 1 test failed: session restore rejects outside workspace">npm test<span class="agy-orch-step-detail-inline"> · 1 test failed: session restore rejects outside workspace</span></span><span class="agy-orch-step-ms">2.4s</span><span class="agy-orch-step-state" data-state="error" aria-hidden="true" title="失败">✗</span></div>
+              <div class="agy-orch-step-detail"><div class="agy-orch-step-detail-tool">bash</div><div class="agy-orch-step-detail-brief">npm test</div><div class="agy-orch-step-detail-error">1 test failed: session restore rejects outside workspace</div></div>
+            </div>
           </div>
         </div>
       </section>
@@ -1103,7 +1110,7 @@ ${previewChrome}
     <div class="preview-sec-head">
       <span class="agy-eyebrow">04 · ORCHESTRATION PANEL</span>
       <h2 class="preview-sec-title">编排面板：结论 / 过程 / 配置</h2>
-      <p class="preview-sec-desc">结论页新增评审搜索（内嵌清除）、横向可滚筛选胶囊条、修复建议、折叠已解决卡与复制修复指令；过程页支持“仅看异常”、扁平分割线步骤列表（无卡片画框与左侧徽章）与窄栏元数据叠放；配置页紧凑吸顶头并增加生效配置引导；顶部宽度按钮可切换 380 / 320 / 280 检查窄栏布局。</p>
+      <p class="preview-sec-desc">结论页新增评审搜索（内嵌清除）、横向可滚筛选胶囊条、修复建议、折叠已解决卡与复制修复指令；过程页支持“仅看异常”、带序号、角色徽章与成功勾 / 错误叉的卡片式步骤与 agy 调用单行列表（分割线分隔、单行省略，调用行的输入 / 命中缓存 / 输出 / 思考直接内联显示，仅失败调用可点击查看错误详情）与窄栏元数据叠放；配置页紧凑吸顶头并增加生效配置引导；顶部宽度按钮可切换 380 / 320 / 280 检查窄栏布局。</p>
     </div>
     <div class="preview-panel-grid">
       ${panelFrame('Conclusion · 结论', conclusionPanel)}

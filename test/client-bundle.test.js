@@ -1413,8 +1413,8 @@ test('the orchestration panel owns its scroll and never clips it under the host 
     assert.match(rule, /overscroll-behavior:contain/, `${selector} must not chain scroll to the page`)
   }
   assert.match(css, /\.agy-orch>\*\{flex:none\}/, 'panel children must not be squashed instead of scrolled')
-  assert.match(css, /\.agy-orch-call-metrics\{[^}]*flex-wrap:wrap/, 'call metrics must wrap in a narrow sidebar')
-  assert.match(css, /\.agy-orch-cache\[data-hit="true"\]/, 'cache hits need their highlight rule')
+  assert.match(css, /\.agy-orch-call-metrics\{[^}]*text-overflow:ellipsis;white-space:nowrap/, 'call metrics stay inline on the single call line')
+  assert.match(css, /\.agy-orch-call-metric\[data-hit="true"\]\{color:var\(--agy-success-fg\)/, 'cache hits need their highlight rule')
 })
 
 test('pure formatters: cycle labels, severity, scope and token bits', () => {

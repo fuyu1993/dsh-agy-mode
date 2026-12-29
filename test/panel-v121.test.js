@@ -220,9 +220,8 @@ test('UI-05: the panel shows a sticky summary header and orders sections conclus
     // checklist share one "plan & progress" section in the conclusion tab.
     const sections = nodesWithClass(view, 'agy-orch-panel-sec')
     assert.deepEqual(sections.map(n => n.props['data-sec']), ['gate', 'review', 'plan', 'calls', 'steps', 'seats', 'budget'])
-    assert.equal(sections.find(n => n.props['data-sec'] === 'steps').props['data-variant'], 'plain', 'the steps section drops the card frame')
-    assert.equal(sections.find(n => n.props['data-sec'] === 'steps').props.className.includes('agy-orch-panel-plain'), true)
-    assert.equal(sections.filter(n => n.props['data-variant'] === 'plain').length, 1, 'only the steps list is flat')
+    assert.equal(sections.find(n => n.props['data-sec'] === 'steps').props['data-variant'], undefined, 'the steps section keeps the standard card frame')
+    assert.equal(sections.every(n => !n.props.className.includes('agy-orch-panel-plain')), true)
     // Counts are part of the section headers.
     const sectionText = id => textOf(sections.find(n => n.props['data-sec'] === id))
     assert.match(sectionText('gate'), /orchGateUnresolved 2/)
@@ -230,6 +229,7 @@ test('UI-05: the panel shows a sticky summary header and orders sections conclus
     assert.match(sectionText('plan'), /orchPlanProgress/)
     assert.match(sectionText('plan'), /orchTodoProgress 1\/2/, 'the plan section carries checklist progress')
     assert.match(sectionText('calls'), /orchCalls 2/)
+    assert.deepEqual(nodesWithClass(view, 'agy-orch-call-index').map(node => textOf(node).trim()), ['1', '2'], 'call rows show their sequence number')
     assert.match(sectionText('steps'), /orchSteps 1/)
     assert.match(sectionText('seats'), /orchSeats 3/)
   } finally {
@@ -989,6 +989,21 @@ test('UX-17 panel actions: issues-only process filter, config CTA, inactive-hist
     chip('all').props.onClick()
     view = collect(first.render())
     assert.equal(nodesWithClass(view, 'agy-orch-call').length, 3)
+    assert.deepEqual(nodesWithClass(view, 'agy-orch-step-state').map(node => textOf(node).trim()), ['✓', '◌', '✗'], 'done ticks, active shows a running glyph and failed steps cross')
+    assert.deepEqual(nodesWithClass(view, 'agy-orch-step-state').map(node => node.props['data-state']), ['done', 'running', 'error'])
+    assert.deepEqual(nodesWithClass(view, 'agy-orch-call-head').map(node => node.props.role), [undefined, 'button', undefined], 'only failed calls are clickable')
+    const failedCallHead = () => nodesWithClass(collect(nodesWithClass(view, 'agy-orch-call').find(node => node.props['data-state'] === 'error')), 'agy-orch-call-head')[0]
+    assert.equal(failedCallHead().props['aria-expanded'], false)
+    failedCallHead().props.onClick()
+    view = collect(first.render())
+    const callDetails = nodesWithClass(view, 'agy-orch-call-detail')
+    assert.equal(callDetails.length, 1)
+    assert.equal(textOf(callDetails[0]).trim(), 'boom', 'clicking a failed call shows only its failure message')
+    assert.equal(nodesWithClass(collect(callDetails[0]), 'agy-orch-call-metrics').length, 0)
+    assert.equal(failedCallHead().props['aria-expanded'], true)
+    failedCallHead().props.onKeyDown({ key: 'Enter', preventDefault() {} })
+    view = collect(first.render())
+    assert.equal(nodesWithClass(view, 'agy-orch-call-detail').length, 0, 'Enter collapses the failure detail again')
     const edit = collect(first.render()).buttons.find(b => hasClass(b, 'agy-orch-config-edit'))
     assert.ok(edit, 'the config tab offers a direct quick-config CTA')
     edit.props.onClick()
@@ -1220,7 +1235,7 @@ test('UI-29/30: compact sticky top follows scroll, filter bar wraps, metadata st
     ],
     calls: [{
       id: 'call-1', tier: 'review', state: 'done', model: 'gemini-4-neon-high', effort: 'high', ms: 1200,
-      tokens: { input: 100, output: 20, cached: 40 },
+      tokens: { input: 100, output: 20, cached: 40, thinking: 12 },
     }],
     steps: [
       { id: 'step-1', seat: 'planner', tool: 'read_file', brief: 'src/a.js', state: 'DONE', startedAt: 1, endedAt: 2 },
@@ -1281,12 +1296,49 @@ test('UI-29/30: compact sticky top follows scroll, filter bar wraps, metadata st
     assert.deepEqual(roles.map(node => node.props['data-role']), ['planner', 'executor'])
     assert.deepEqual(roles.map(node => textOf(node).trim()), ['orchRolePlanner', 'orchRoleExecutor'])
     assert.equal(nodesWithClass(view, 'agy-orch-step-dot').length, 0, 'step rows carry no leading colour badge')
+    assert.deepEqual(nodesWithClass(view, 'agy-orch-step-index').map(node => textOf(node).trim()), ['1', '2'], 'step rows show their sequence number')
+    assert.deepEqual(nodesWithClass(view, 'agy-orch-step-state').map(node => textOf(node).trim()), ['✓', '✗'], 'done steps tick and failed steps cross')
+    assert.deepEqual(nodesWithClass(view, 'agy-orch-step-state').map(node => node.props['data-state']), ['done', 'error'])
+    assert.equal(nodesWithClass(view, 'agy-orch-step-detail').length, 0, 'details stay collapsed until a row is clicked')
+    assert.ok(nodesWithClass(view, 'agy-orch-step').every(row => row.props.role === 'button' && row.props['aria-expanded'] === false))
+    assert.match(textOf(nodesWithClass(view, 'agy-orch-step-detail-inline')[0]), /1 failed/, 'failure detail stays inline within the single-line summary')
     assert.deepEqual(nodesWithClass(view, 'agy-orch-step').map((row) => {
       const state = nodesWithClass(collect(row), 'agy-sr-only')[0]
       return state === undefined ? undefined : textOf(state).trim()
     }), ['orchStepDone', 'orchStepError'], 'step state stays available to assistive tech without a visible badge')
+    nodesWithClass(view, 'agy-orch-step')[1].props.onClick()
+    view = collect(harness.render())
+    let details = nodesWithClass(view, 'agy-orch-step-detail')
+    assert.equal(details.length, 1)
+    assert.match(textOf(details[0]), /bash/)
+    assert.match(textOf(details[0]), /npm test/)
+    assert.match(textOf(details[0]), /1 failed/)
+    assert.equal(nodesWithClass(view, 'agy-orch-step')[1].props['aria-expanded'], true)
+    nodesWithClass(view, 'agy-orch-step')[1].props.onKeyDown({ key: 'Enter', preventDefault() {} })
+    view = collect(harness.render())
+    assert.equal(nodesWithClass(view, 'agy-orch-step-detail').length, 0, 'Enter toggles the detail closed again')
+    nodesWithClass(view, 'agy-orch-step')[0].props.onClick()
+    view = collect(harness.render())
+    details = nodesWithClass(view, 'agy-orch-step-detail')
+    assert.equal(details.length, 1)
+    assert.match(textOf(details[0]), /src\/a\.js/, 'every step row opens its full detail, not only failures')
+    assert.deepEqual(nodesWithClass(view, 'agy-orch-call-index').map(node => textOf(node).trim()), ['1'], 'call rows show their sequence number')
+    assert.deepEqual(nodesWithClass(view, 'agy-orch-call-state').map(node => textOf(node).trim()), ['✓'], 'call rows keep the CallRow status glyph')
+    const callHead = nodesWithClass(view, 'agy-orch-call-head')[0]
+    assert.equal(callHead.props.role, undefined, 'a successful call is not clickable')
+    assert.equal(callHead.props.onClick, undefined)
+    assert.equal(nodesWithClass(view, 'agy-orch-call-detail').length, 0)
+    const inlineMetrics = nodesWithClass(view, 'agy-orch-call-metrics')
+    assert.equal(inlineMetrics.length, 1, 'token metrics render inline on the call row, not in a second line')
+    assert.ok(collect(callHead).nodes.some(node => hasClass(node, 'agy-orch-call-metrics')), 'the metrics live inside the call head')
+    assert.deepEqual(nodesWithClass(view, 'agy-orch-call-metric').map(node => textOf(node).trim()), [
+      '100 orchTokIn',
+      '· orchTokCached 29% (40)',
+      '· 20 orchTokOut',
+      '· 12 orchTokThinking',
+    ], 'input, cache hit, output and thinking stay directly visible in one line')
+    assert.deepEqual(nodesWithClass(view, 'agy-orch-call-metric').map(node => node.props['data-hit']), [undefined, true, undefined, undefined])
     assert.equal(nodesWithClass(view, 'agy-orch-seat-meta').length, 3, 'every seat carries a stacked tag group')
-    assert.equal(nodesWithClass(view, 'agy-orch-call-metrics').some(node => hasClass(node, 'agy-meta-stack')), true)
     const seat = nodesWithClass(view, 'agy-orch-seat')[0]
     seat.props.onClick({
       target: { closest: selector => (selector === '.agy-orch-seat-meta' ? {} : null) },

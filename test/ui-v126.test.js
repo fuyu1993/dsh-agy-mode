@@ -41,17 +41,39 @@ test('UI-28: popover, legend, compact header, filter bar and metadata stack cont
   assert.ok(source.includes("closest('[aria-modal=\"true\"]')"), 'the list stays inside the nearest modal dialog when one exists')
   assert.ok(source.includes('createPortal('), 'the live combobox list portals out of document flow')
   assert.ok(source.includes("style: listStyle ?? { position: 'fixed', visibility: 'hidden', minWidth: 0 }"), 'the portal placeholder is hidden only while measuring')
-  // Steps stay a flat hairline list: no section card frame, no leading colour
-  // badge or pill, and the role stays plain muted mono text.
-  assert.match(rest, /\.agy-orch-panel-plain\{padding:0;border:0;border-radius:0;background:transparent;box-shadow:none\}/)
-  assert.match(rest, /\.agy-orch-panel-plain \.agy-orch-sec-chev\{width:16px;height:16px;background:transparent;color:var\(--agy-text-3\)\}/)
+  // Steps live in the standard section card: numbered single-line rows,
+  // neutral role pills, hairline separators, inline ellipsis and click-to-open
+  // details underneath.
   assert.match(rest, /\.agy-orch-steps\{display:flex;flex-direction:column\}/)
-  assert.match(rest, /\.agy-orch-step\+\.agy-orch-step\{border-top:1px solid var\(--agy-border-2\)\}/)
-  assert.match(rest, /\.agy-orch-step-role\{[^}]*font-family:var\(--agy-mono\)[^}]*color:var\(--agy-text-3\)\}/)
+  assert.match(rest, /\.agy-orch-step-item\{min-width:0\}/)
+  assert.match(rest, /\.agy-orch-step-item\+\.agy-orch-step-item\{border-top:1px solid var\(--agy-border-2\)\}/)
+  assert.match(rest, /\.agy-orch-step\{display:flex;align-items:center;flex-wrap:nowrap;gap:var\(--agy-space-2\);[^}]*cursor:pointer/)
+  assert.match(rest, /\.agy-orch-step-index\{flex:none;min-width:18px;text-align:right;font-family:var\(--agy-mono\);[^}]*font-variant-numeric:tabular-nums/)
+  assert.match(rest, /\.agy-orch-step-role\{flex:none;display:inline-flex;align-items:center;height:16px;padding:0 var\(--agy-space-1\);border:1px solid var\(--agy-border-2\);border-radius:var\(--agy-radius-pill\);background:var\(--agy-bg-2\)/)
+  assert.match(rest, /\.agy-orch-step-brief\{[^}]*overflow:hidden;text-overflow:ellipsis;white-space:nowrap/)
+  assert.match(rest, /\.agy-orch-step-detail-inline\{color:var\(--agy-danger-fg\)\}/)
+  assert.match(rest, /\.agy-orch-step-detail\{margin:0 var\(--agy-space-2\) var\(--agy-space-2\);[^}]*border:1px solid var\(--agy-border-2\)/)
+  assert.match(rest, /\.agy-orch-step-detail-tool\{font-family:var\(--agy-mono\);font-weight:700;line-height:16px;color:var\(--agy-text-1\)\}/)
+  assert.match(rest, /\.agy-orch-step-state\{flex:none;width:12px;text-align:center;font-size:var\(--agy-fs-xs\);line-height:16px\}/)
+  assert.match(rest, /\.agy-orch-step-state\[data-state="done"\]\{color:var\(--agy-success-fg\)\}/)
+  assert.match(rest, /\.agy-orch-step-state\[data-state="error"\]\{color:var\(--agy-danger-fg\)\}/)
+  assert.equal(/\.agy-orch-panel-plain\{/.test(rest), false, 'the steps section uses the standard card frame again')
   assert.equal(/\.agy-orch-step-dot\{/.test(rest), false, 'no leading status badge renders on a step row')
-  assert.equal(/\.agy-orch-step\[data-seat=/.test(rest), false, 'no seat colour strip or tint remains on a step row')
-  assert.equal(/\.agy-orch-step-role\{[^}]*(?:border:|background:)/.test(rest), false, 'the step role is plain text, not a pill badge')
-  for (const marker of ['agy-pill-popover', 'agy-meta-stack', 'agy-orch-compactstatus', 'agy-orch-filterbar', 'agy-orch-step-role', 'agy-orch-panel-plain', 'agy-orch-review-search-clear']) {
+  // Call rows follow the same numbered single-line pattern with separators,
+  // inline token metrics and only failed calls expanding to their error.
+  assert.match(rest, /\.agy-orch-calls\{display:flex;flex-direction:column\}/)
+  assert.match(rest, /\.agy-orch-call\{display:flex;flex-direction:column;min-width:0\}/)
+  assert.match(rest, /\.agy-orch-call\+\.agy-orch-call\{border-top:1px solid var\(--agy-border-2\)\}/)
+  assert.match(rest, /\.agy-orch-call-head\{display:flex;align-items:center;flex-wrap:nowrap;gap:var\(--agy-space-2\);[^}]*transition:background-color/)
+  assert.match(rest, /\.agy-orch-call-head\[role="button"\]\{cursor:pointer\}/)
+  assert.match(rest, /\.agy-orch-call-index\{flex:none;min-width:18px;text-align:right;font-family:var\(--agy-mono\);[^}]*font-variant-numeric:tabular-nums/)
+  assert.match(rest, /\.agy-orch-call-tier\{flex:none;display:inline-flex;align-items:center;height:16px;padding:0 var\(--agy-space-1\);border:1px solid var\(--agy-border-2\);border-radius:var\(--agy-radius-pill\)/)
+  assert.match(rest, /\.agy-orch-call-metrics\{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var\(--agy-mono\);/)
+  assert.match(rest, /\.agy-orch-call-metric\[data-hit="true"\]\{color:var\(--agy-success-fg\);font-weight:600\}/)
+  assert.match(rest, /\.agy-orch-call-detail\{display:flex;flex-direction:column;gap:var\(--agy-space-1\);margin:0 var\(--agy-space-2\) var\(--agy-space-2\);[^}]*border:1px solid var\(--agy-border-2\)/)
+  assert.match(rest, /\.agy-orch-call-state\[data-state="running"\]\{color:var\(--agy-brand\)\}/)
+  assert.equal(/\.agy-orch-cache\[/.test(rest), false, 'token usage is inline text, not a second row of cache pills')
+  for (const marker of ['agy-pill-popover', 'agy-meta-stack', 'agy-orch-compactstatus', 'agy-orch-filterbar', 'agy-orch-step-index', 'agy-orch-step-role', 'agy-orch-step-state', 'agy-orch-step-detail-inline', 'agy-orch-call-index', 'agy-orch-call-metrics', 'agy-orch-call-metric', 'agy-orch-call-detail', 'agy-orch-review-search-clear']) {
     assert.ok(source.includes(marker), `${marker} is rendered by the bundle`)
   }
 })
@@ -104,12 +126,13 @@ test('UI-31: static preview covers every v1.2.5/v1.2.6 shape and embeds the live
       'agy-usage-bars', 'agy-usage-bar-row', 'agy-doctor-filter', 'agy-settings-filter',
       'agy-orch-finding-fix', 'agy-orch-resolved', 'agy-meta-stack agy-orch-finding-meta',
       'agy-orch-filterbar', 'agy-orch-review-searchwrap', 'agy-orch-review-search-clear',
-      'agy-orch-compactstatus', 'agy-orch-step-role', 'agy-orch-panel-plain', 'agy-orch-seat-meta', 'agy-orch-call-metrics',
+      'agy-orch-compactstatus', 'agy-orch-step-index', 'agy-orch-step-role', 'agy-orch-step-state', 'agy-orch-step-detail-inline', 'agy-orch-step-detail-tool', 'agy-orch-step-detail-error', 'agy-orch-seat-meta', 'agy-orch-call-index', 'agy-orch-call-detail', 'agy-orch-call-metrics', 'agy-orch-call-metric',
       'agy-tool agy-tool-running', 'agy-tool-live-dot', 'agy-tool-open-panel', 'agy-tool-copy',
       'agy-accordion-body', 'agy-accordion-inner', 'data-compact="true"',
     ]) {
       assert.ok(html.includes(marker), `preview must include ${marker}`)
     }
+    assert.equal(html.includes('agy-orch-panel-plain'), false, 'the preview steps section keeps the card frame')
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
