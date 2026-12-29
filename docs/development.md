@@ -1,15 +1,17 @@
 # 开发与演进规划 / Development Roadmap（v1.1.0 → v2.0.0）
 
-> 当前已发布版本：`v1.2.5`（2026-12-28 发布到 npm 与 GitHub），`npm test` **527 项通过**  
-> 当前开发版本：`v1.2.6`（LeiBox 轻浮层、窄栏优化、深蓝鲸微交互与基线收口，开发完成待发布），`npm test` **538 项通过**  
+> 当前已发布版本：`v1.2.6`（2026-12-29 发布到 npm 与 GitHub），`npm test` **538 项通过**  
+> 当前开发版本：`v1.3.0`（结构拆分与契约测试，开发完成待发布），`npm test` **550 项通过**  
+> 上一版本：`v1.2.5`（操作逻辑收口、评审修复闭环与高频提效，2026-12-28 已发布），`npm test` **527 项通过**  
 > 上一版本：`v1.2.4`（深蓝鲸单视觉与 LeiBox 首轮 UX，2026-12-28 已发布），`npm test` **509 项通过**  
 > 上一版本：`v1.2.3`（UI 美化轮与编排面板整体优化，2026-12-26 已发布），`npm test` **495 项通过**  
 > 上一版本：`v1.2.2`（入口、快捷配置、窄屏适配与视觉基线刷新，2026-12-25 已发布），`npm test` **484 项通过**  
 > 上一版本：`v1.2.1`（编排面板与工具卡，2026-12-25 已发布），`npm test` **458 项通过**  
 > 上一版本：`v1.2.0`（UI 优化①：样式基座与插件页信息架构，2026-12-25 已发布），`npm test` **436 项通过**  
 > 上一版本：`v1.1.2`（发布守卫、CI、真机基线与 `agy` 1.6 对齐，2026-12-25 已发布），`npm test` **423 项通过**  
-> 下一个目标版本：`v1.3.0`（结构拆分与契约测试）  
-> 最近更新：2026-12-29（完成 `v1.2.6` 的 `UI-28` ~ `UI-31` 开发与回归：胶囊轻浮层与三色图例、窄栏元数据叠放与吸顶头收紧、步骤区与调用轨迹卡片化编号单行列表（角色 / 层级徽章、单行省略、状态勾叉、分隔线、调用用量内联、仅失败调用可点击）、运行中卡片回归普通卡片仅保留小绿点闪动、深蓝鲸胶囊开关、手风琴与滑动指示器、宽容器 6 档强度分段条、模型下拉悬浮层与 modal portal、预览与文档基线；`npm test` **538 项通过**，覆盖率 97.36% 行 / 84.96% 分支 / 92.42% 函数；详见 [VERIFICATION.md](./VERIFICATION.md)）  
+> 下一个目标版本：`v1.4.0`（送审安全、官方权限引擎加固、大改动评审与多进程同步）  
+> 最近更新：2026-12-29（完成 `v1.3.0` 的 `ENG-01` ~ `ENG-03` 与 `QA-05`：`client.js` 拆为 13 个 `src/client/*` 模块并由零依赖 `scripts/build-client.mjs` 生成（10,416 行产物、预览哈希不变）、`index.js` 拆为 8 个 `planner/*` 模块并保持 47 个导出不变、由 `REPO_CONFIG_SPEC` 生成并发布 `.dsh-agy.json` JSON Schema、落地 agy 1.5.17 / 1.5.28 / 1.6.4 离线契约夹具与 `doctor` 能力漂移提示；`npm test` **550 项通过**，`check:client` / `check:patch` / `check:schema` 通过；同日 `v1.2.6` 已发布到 npm 与 GitHub）  
+> 上一版更新：2026-12-29（完成并发布 `v1.2.6` 的 `UI-28` ~ `UI-31`：胶囊轻浮层与三色图例、窄栏元数据叠放与吸顶头收紧、步骤区与调用轨迹卡片化编号单行列表（角色 / 层级徽章、单行省略、状态勾叉、分隔线、调用用量内联、仅失败调用可点击）、运行中卡片回归普通卡片仅保留小绿点闪动、深蓝鲸胶囊开关、手风琴与滑动指示器、宽容器 6 档强度分段条、模型下拉悬浮层与 modal portal、预览与文档基线；`npm test` **538 项通过**，覆盖率 97.36% 行 / 84.96% 分支 / 92.42% 函数；详见 [VERIFICATION.md](./VERIFICATION.md)）  
 > 上一版更新：2026-12-28（完成并发布 `v1.2.5` 的 `UI-24` ~ `UI-27`：评审修复建议/已解决折叠/复制反馈复位、快捷配置防误写与完整变更预览/共享 Combobox/后缀锁定/危险操作确认、编排配置动线去重与工具卡直达、设置页策略拆组联动/过滤/下钻/进度条与 `/agy` 瘦身；`npm test` **527 项通过**，覆盖率 97.36% 行 / 84.96% 分支 / 92.42% 函数；详见 [VERIFICATION.md](./VERIFICATION.md)）  
 > 上一版更新：2026-12-28（完成并发布 `v1.2.4` 的深蓝鲸单视觉与 LeiBox 首轮 UX 改造 `UI-21` ~ `UI-23`，并规划 `v1.2.5` `UI-24` ~ `UI-27` 与 `v1.2.6` `UI-28` ~ `UI-31` 两轮 UI/UX 迭代清单；`npm test` **509 项通过**，覆盖率 97.41% 行 / 85.01% 分支 / 92.42% 函数；详见 [UI-DEEP-BLUE-WHALE.md](./UI-DEEP-BLUE-WHALE.md) 与 [UI-UX-LEIBOX.md](./UI-UX-LEIBOX.md)）  
 > 上一版更新：2026-12-26（完成并发布 `v1.2.3` 的 UI 美化轮（`UI-15`）+ 编排面板整体优化（`UI-16` ~ `UI-20`）：字号 / 控件放大、info 语义色与状态色带、插件页品牌头 + 概览磁贴 + 三档模型单卡矩阵、快捷弹窗平铺与折叠、`/agy` 菜单瘦身；编排面板三页签（结论 / 过程 / 配置）、紧凑吸顶头、闸门 finding 去重、计划进度与宽窄布局；`npm test` **495 项通过**，覆盖率 97.41% 行 / 85.01% 分支 / 92.42% 函数；详见 [VERIFICATION.md](./VERIFICATION.md)。  
@@ -82,8 +84,8 @@
 | **v1.2.3** | UI 美化轮 + 编排面板整体优化（✅ 2026-12-26 已发布） | `UI-15` ~ `UI-20` |
 | **v1.2.4** | 深蓝鲸全站视觉、宿主原生明暗、LeiBox 首轮 UX 与紧凑密度（✅ 2026-12-28 已发布） | `UI-21` ~ `UI-23` |
 | **v1.2.5** | UI 优化⑤：操作逻辑收口、评审修复闭环与高频交互提效（✅ 2026-12-28 已发布） | `UI-24` ~ `UI-27` |
-| **v1.2.6** | UI 优化⑥：LeiBox 轻浮层、窄栏优化、深蓝鲸微交互与基线收口（开发完成，待发布） | `UI-28` ~ `UI-31` |
-| **v1.3.0** | 结构拆分与契约测试（不改行为） | `ENG-01` ~ `ENG-03`、`QA-05` |
+| **v1.2.6** | UI 优化⑥：LeiBox 轻浮层、窄栏优化、深蓝鲸微交互与基线收口（✅ 2026-12-29 已发布） | `UI-28` ~ `UI-31` |
+| **v1.3.0** | 结构拆分与契约测试（不改行为；开发完成，待发布） | `ENG-01` ~ `ENG-03`、`QA-05` |
 | **v1.4.0** | 送审安全、官方权限引擎加固、大改动评审与多进程同步 | `SEC-01` ~ `SEC-03`、`REV-01`、`REV-02`、`REV-07`、`REL-01`、`OBS-01` |
 | **v1.5.0** | 评审闭环、计划驱动与交互体验 | `REV-03` ~ `REV-06`、`REV-08`、`UX-02`、`UX-05`、`UX-06` |
 | **v1.6.0** | 官方共享服务降冷启动、工具裁剪、成本与质量趋势 | `PERF-01` ~ `PERF-05`、`OBS-02`、`OBS-03` |
@@ -100,8 +102,8 @@ flowchart LR
   B2 --> B3["v1.2.3<br/>UI 美化·面板三页签<br/>已发布"]
   B3 --> B4["v1.2.4<br/>深蓝鲸·LeiBox①·紧凑密度<br/>已发布"]
   B4 --> B5["v1.2.5<br/>操作逻辑·评审闭环·提效<br/>已发布"]
-  B5 --> B6["v1.2.6<br/>轻浮层·窄栏·微交互·基线"]
-  B6 --> C["v1.3.0<br/>结构拆分与契约"]
+  B5 --> B6["v1.2.6<br/>轻浮层·窄栏·微交互·基线<br/>已发布"]
+  B6 --> C["v1.3.0<br/>结构拆分与契约<br/>开发完成待发布"]
   C --> D["v1.4.0<br/>安全·权限·同步"]
   D --> E["v1.5.0<br/>评审闭环与体验"]
   E --> F["v1.6.0<br/>共享服务与趋势"]
@@ -171,10 +173,10 @@ flowchart LR
 | UI-25 | 快捷配置弹窗逻辑收口（无改动防误写、完整变更预览、共享 Combobox、后缀强度检测与危险操作确认） | P0 | ~~v1.2.5~~ ✅ |
 | UI-26 | 编排配置动线去重、席位聚焦联动与工具卡去重直达 | P1 | ~~v1.2.5~~ ✅ |
 | UI-27 | 设置页「评审与安全」拆组联动、概览下钻、过滤检索、诊断进度条与 `/agy` 瘦身 | P1 | ~~v1.2.5~~ ✅ |
-| UI-28 | 标题栏胶囊轻浮层与三色状态图例（参考 LeiBox `status-picker`） | P1 | v1.2.6 |
-| UI-29 | 窄侧栏元数据叠放展开、吸顶头滚动瘦身与步骤角色区分（参考 LeiBox `stacked-metadata`） | P1 | v1.2.6 |
-| UI-30 | 运行态微流光描边与深蓝鲸控件精修（Toggle / 手风琴 / 6 档分段 / 滑动滑块，参考 LeiBox `border-beam`） | P2 | v1.2.6 |
-| UI-31 | `v1.2.*` 收口基线刷新、静态预览同步与回归守卫 | P0 | v1.2.6 |
+| UI-28 | 标题栏胶囊轻浮层与三色状态图例（参考 LeiBox `status-picker`） | P1 | ~~v1.2.6~~ ✅ |
+| UI-29 | 窄侧栏元数据叠放展开、吸顶头滚动瘦身与步骤角色区分（参考 LeiBox `stacked-metadata`） | P1 | ~~v1.2.6~~ ✅ |
+| UI-30 | 运行态微流光描边与深蓝鲸控件精修（Toggle / 手风琴 / 6 档分段 / 滑动滑块，参考 LeiBox `border-beam`） | P2 | ~~v1.2.6~~ ✅ |
+| UI-31 | `v1.2.*` 收口基线刷新、静态预览同步与回归守卫 | P0 | ~~v1.2.6~~ ✅ |
 | ENG-01 | 拆分 `client.js` 为 `src/client/*`（结转 `CHORE-01`） | P1 | v1.3.0 |
 | ENG-02 | 拆分 `index.js`（规划端运行时） | P1 | v1.3.0 |
 | ENG-03 | 发布 `.dsh-agy.json` 的 JSON Schema | P2 | v1.3.0 |
@@ -550,7 +552,7 @@ flowchart LR
 
 ---
 
-#### v1.2.6 — LeiBox 轻浮层、窄栏优化、深蓝鲸微交互与基线收口（开发完成，待发布）
+#### v1.2.6 — LeiBox 轻浮层、窄栏优化、深蓝鲸微交互与基线收口（✅ 2026-12-29 已发布）
 
 目标：在 `v1.2.5` 理顺操作逻辑后，吸收 LeiBox 实时目录中与本插件场景高度匹配的 3 项交互模式（均以零依赖纯 CSS / React 原生复刻进 `client.js`，只消费 `--agy-*` token、不引入第三方运行时或未验证素材），同步完成深蓝鲸控件精修，并在进入 `v1.3.0` 结构拆分前冻结最终视觉与渲染基线。
 
@@ -599,29 +601,72 @@ flowchart LR
 
 ---
 
-### v1.3.0 — 结构拆分与契约测试
+### v1.3.0 — 结构拆分与契约测试（开发完成，待发布）
 
-目标：两个超大文件（`client.js` 约 8,400 行、`index.js` 约 4,400 行）拆成可单独测试的模块，后续安全与评审管线改造才不会每次都动整个文件。**本版本不改行为**，靠 `UI-31`（衔接 `UI-14` / `UI-20`）刷新后的 `v1.2.*` 最终视觉基线与全量测试回归。
+目标：把 `v1.2.6` 冻结的 UI 与行为基线原样保留下来，将两个超大单文件拆为可独立测试的模块，并补齐仓库配置 Schema 与 `agy` 多版本契约测试；**本版本不改运行时行为、不新增运行时依赖**。实际规模：拆分前 `client.js` **10,429 行 / 597,885 bytes**、`index.js` **4,484 行**；拆分后 `client.js` 为 13 个 `src/client/*` 模块生成的 10,416 行产物，`index.js` 为 213 行组合根 + 8 个 `planner/*` 模块。
 
-- [ ] **ENG-01：拆分 `client.js`**（结转 `CHORE-01` 剩余部分）
-  - 方案：按 v1.0.3 已冻结方案（并顺应 `v1.2.*` 新增的样式 token 与组件变体）拆为 `src/client/{constants,dict,styles,formatters,api,store,settings,quick-dialog,tool-view,orchestration-panel,entry}.js`；零依赖构建脚本 `scripts/build-client.mjs` 按序去掉 import/export、包回 `window.__ModuleLoader__.load` 产出单文件 `client.js`（不引入前端框架或重型打包器）；`check:client` 升级为「构建产物与提交的 `client.js` 逐字节一致」。
-  - 验收：`client-bundle.test.js` 不改断言即通过；真机冒烟与 `UI-31`（衔接 `UI-14` / `UI-20`）冻结的 `v1.2.*` 基线截图一致。
+**执行顺序**：先以 `v1.2.6` 全量测试与预览哈希冻结基线；`ENG-01`（客户端）与 `ENG-02`（规划端）代码面互不依赖，可并行实施；`ENG-03` 与 `QA-05` 独立落地；`package.json#files/exports/scripts`、CI 工作流与 `dsh-compat` / `pack-smoke` 守卫由主代理统一合并。
 
-- [ ] **ENG-02：拆分 `index.js`**
-  - 方案：按职责拆为 `planner/consult.js`（调用 agy、重试、stdin 回退、权限与参数组装）、`planner/review.js`（收集 diff、预检、判定）、`planner/gate.js`（闸门状态机与收尾拦截）、`planner/delegation.js`（子任务预算）、`planner/tools.js`（五个工具声明）；`index.js` 只保留挂载、跨模式激活门控与依赖注入，原有导出路径不变。
-  - 验收：现有测试不改 import 即通过；单个模块可以脱离 Cordis 上下文单测。
+- [x] **ENG-01：拆分 `client.js` 为 `src/client/*`**（结转 `CHORE-01` 剩余部分）
+  - 现状与约束：`client.js` 是单个 `window.__ModuleLoader__.load({ id: 'dsh-agy-mode', factory(require) { ... } })` 工厂体，只能 `require('react')` / 懒 `require('react-dom')`；`GLOBAL_STYLE` 模板字面量必须保持原样（`scripts/ui-preview.mjs` 与多项 CSS 守卫按该字面量定义提取），`test/client-bundle.test.js` 还依赖 `openPanel` 源码的精确缩进切片，因此构建不做统一重排缩进。
+  - 模块拓扑（固定顺序即无环拓扑序，模块源保留 4 空格工厂缩进）：
 
-- [ ] **ENG-03：发布 `.dsh-agy.json` 的 JSON Schema**
-  - 方案：在包内提供 `schema/dsh-agy.schema.json`（导出为 `dsh-agy-mode/schema`），支持 `"$schema"` 字段，编辑器即可补全与校验；`repo-config.js` 与 schema 由同一份定义生成或互相校验，避免漂移。
-  - 验收：VS Code / JetBrains 打开带 `$schema` 的配置有字段提示；schema 与 `repo-config.js` 字段集合一致性有测试守护。
+    | 顺序 | 模块 | 行数 | 职责 / 依赖 |
+    |---:|---|---:|---|
+    | 1 | `src/client/ui.js` | 54 | 平台 `react` 适配（`h`/hooks）、图标、`Eyebrow`、计时器与复制反馈；无相对依赖 |
+    | 2 | `src/client/constants.js` | 63 | `ENTRY_ID`/`NS`/`EFFORTS`/`TIERS`/`SCENE_PRESETS`、编排轮询常量；无依赖 |
+    | 3 | `src/client/dict.js` | 1,065 | `zh` / `en` 全量字典；无依赖 |
+    | 4 | `src/client/styles.js` | 1,152 | 唯一 `GLOBAL_STYLE` 模板字面量；无依赖、逐字节搬运 |
+    | 5 | `src/client/formatters.js` | 799 | 纯格式器/错误分类/工具结果解析与 `review-parser.js` 生成块（`/* @shared-generated:start */` 新落点）；依赖 `constants` |
+    | 6 | `src/client/api.js` | 67 | `fetchConfig`/`postConfig`/`postDoctor`/`postOrchestrationAction`；仅网络传输 |
+    | 7 | `src/client/store.js` | 377 | `createConfigStore`、`configStore`/`snapshotHub` 活句柄与 `bindStores`、`useStoreVersion`/`useConfigState`；依赖 `ui/constants/api/formatters` |
+    | 8 | `src/client/snapshot-hub.js` | 355 | `createSnapshotHub` 与 `useOrchestrationSnapshot`；独立模块切断 `quick-dialog ↔ orchestration-panel` 环 |
+    | 9 | `src/client/settings.js` | 2,351 | 设置页与表单控件：`useForm`、折叠、`NumberInput`、`TextInputField`、`ModelCombobox`、`EffortControl`、三档/策略/委派/预检字段、用量条与 `DoctorReport`、`SettingsCard`；依赖 `ui/constants/formatters/api` |
+    | 10 | `src/client/quick-dialog.js` | 1,264 | `QuickConfigPill` / `QuickFold` / `QuickConfigDialogHost`；显式接收 `t` prop，保留懒 `react-dom` portal；依赖 `snapshot-hub/store/settings` |
+    | 11 | `src/client/tool-view.js` | 270 | `AgyToolView` 工具卡；显式 `t` prop；依赖 `snapshot-hub/store/api` |
+    | 12 | `src/client/orchestration-panel.js` | 2,264 | 面板组件、`OrchestrationPage` / 入口按钮等，`createOrchestrationPanel({ t, ctx })` 保留 locale 与宿主 `findFileOpener` 闭包 |
+    | 13 | `src/client/entry.js` | 399 | `clientModule`（`name/inject/internals/apply`）、样式注入、slot 注册、`/agy` 命令；仅做布线 |
 
-- [ ] **QA-05：agy 多版本契约测试**
-  - 现状：插件依赖 agy 的若干隐式行为（stream-json 事件形状、`result.usage` 累计语义、`--json-schema` 的 `structured_output`、stderr 登录/限流/权限提示），CLI 升级时容易靠事后报错才发现变化。
+  - 构建与双重守卫：
+    1. 新增零依赖 `scripts/build-client.mjs`：校验 13 模块固定拓扑序、相对 import 无环、无重复顶层声明、共享块一致；按行剥离相对 `import` 与行首 `export `（不重排模板字面量/缩进），拼接回 `window.__ModuleLoader__.load({ id: 'dsh-agy-mode', factory(require) { ... return clientModule } })`；扫描产物不得残留相对 `require` / `export`；输出固定 LF。`--check` 在内存中重建并逐字节比较（比对前 EOL 归一化，兼容 Windows CRLF 检出）。
+    2. `scripts/sync-client-shared.mjs` 的同步落点从 `client.js` 迁到 `src/client/formatters.js`，保留 `renderSharedBlock()` / `clientSharedBlock()` 导出接口与 CRLF 容错；`review-parser.js` 仍是唯一源头。
+    3. `package.json` 脚本：`build:client`（生成）、`sync:client`（同步共享块 + 重建）、`check:client`（同步块检查 + 构建产物检查）；`files` 纳入 `src/client` 使发布包同样可重建/校验。
+  - 关键风险与对策：闭包捕获的 `t`、`ctx`、`form`、`configStore`、`snapshotHub` 全部显式化/由 `bindStores` 在 slot 注册前绑定；不引入 `useContext/useMemo/useId` 等 hooks shim 未支持的 hook；`internals.configStore/snapshotHub` 保持 getter 语义；产物只保留 `require('react')` 与懒 `require('react-dom')`。
+  - 验收与证据：`node scripts/build-client.mjs` / `--check` 幂等通过（13 modules）；`node scripts/sync-client-shared.mjs --check` 通过；`node --check client.js` 通过；`node scripts/ui-preview.mjs` 产出 **216.5 KB** 且 SHA-256 在拆分前后完全一致（`de493150f7086b2a73091d0fd396e65f2d296dc6eaff79f7d8e06b13ea3662ee`）；关键客户端套件 `client-bundle` / `quick-dialog-v122` / `panel-v121` / `ui-v126` / `capsule-v122` / `agy-menu-narrow-v122` / `ui-baseline-v122` **138/138 通过**，全量 `npm test` 通过；生成产物 `client.js` 10,416 行、未手改。
+
+- [x] **ENG-02：拆分 `index.js`**
+  - 现状：`index.js` 4,484 行，`apply(ctx, config)` 从 697 行延伸到末尾，gate/baseHead/conversation/spend/diff 等状态都在单一闭包内；对外实际导出 **47 个**名字（含 `agy-git` / `repo-config` / `shared` / `config-model` 的再导出）。
+  - 模块划分（`planner/`，工厂注入依赖、无环）：
+
+    | 模块 | 行数 | 职责 |
+    |---|---:|---|
+    | `planner/consult.js` | 932 | 纯函数（`reconcileEffort`、`tokenSummary`、`summarise`、各类 stderr hint、`conversationLost` 等）+ consult runtime（`runCommand` / 锁 / controller、`runAgy`、stdin/stream/flag 回退、conversation、usage 水位线、spend、call trail）+ `agy_consult` / `agy_models` / `agy_routes` handler |
+    | `planner/review.js` | 1,130 | `REVIEW_SCHEMA`、`validateStructuredReview` / `resolveVerdict` / `renderReview`、`tailClipped` / `preflightSummary`、repo policy 信任加载、preflight、Git/非 Git diff 收集、增量/adaptive/裁剪与 `agy_review` handler |
+    | `planner/gate.js` | 537 | gate 状态机、按目录 dirty/epoch、`markDirty`、`settleReview`、`tools/execute` 中间件、`agent/turn-stopping` nudge 与人工 controls |
+    | `planner/delegation.js` | 54 | 预算规范化、delegation guard、`agy_delegation_budget` handler |
+    | `planner/tools.js` | 238 | 五个工具声明、参数/输出 schema、render 定义、统一 `ctx.tools.register` 顺序 |
+    | `planner/workspace.js` | 542 | 路径安全、`canonicalCwd`、Git/非 Git baseline、fingerprint、`patchFilePaths`、`runCommand` |
+    | `planner/activation.js` | 669 | 协作提示词、legacy preset bridge、跨模式激活、root/preset 解析、工具目录隐藏、system prompt context、用户新消息中断 |
+    | `planner/settings.js` | 270 | 配置默认值、三档路由、Host/Live policy/preflight/guardrails 解析 |
+    | `index.js`（组合根） | 213 | `name` / `inject` / `apply` 装配、依赖注入、显式保留 `config.reuseConversations` / `config.maxConversationTurns` / `config.maxReviewRounds` 字面量（`check-patch` 扫描约束）与 47 个旧导出名 |
+
+  - 兼容与行为保持：原有 import 路径与 47 个导出名完全一致（新增 `test/planner-modules.test.js` 快照守卫）；旧导出从 `index.js` 原路径再导出；`apply` 安装顺序（水合 → legacy bridge → activation → controls → guard → prompt context → user interrupt → `tools/execute` → `turn-stopping` → 五工具注册）保持不变；所有可选服务仍用 `ctx.get()` + try/catch，不新增 Cordis 必需依赖；`package.json#files` 加入 `planner` 使打包产物可加载全部模块。
+  - 验收与证据：`index.js` 4,484 → 213 行，`planner/*` 8 模块共 4,372 行；47 导出名重构前后无差异；`node --test test/index.test.js` **148/148 通过**；`test/planner-modules.test.js` **3/3 通过**；`npm run check:patch` 通过；`pack-smoke` 解包产物可导入 `index.js`；全量 `npm test` 通过。
+
+- [x] **ENG-03：发布 `.dsh-agy.json` 的 JSON Schema**
+  - 方案：`repo-config.js` 导出冻结的单一真相源 `REPO_CONFIG_SPEC`（`rubric` 10×240、`focus` 8×80、`ignoreGlobs` / `downweightGlobs` 32×160、`preflightCommand` 500 且 `pattern` 非空白校验），运行时 `normalizeRepoConfig` 与生成器共同消费该定义；新增零依赖 `scripts/build-repo-schema.mjs`（默认写入、`--check` 逐字节校验）产出 `schema/dsh-agy.schema.json`（draft-07、`additionalProperties:false`、允许 `$schema`，明确拒绝 `allowedRoots`；运行时仍保留容忍未知字段并丢弃 `allowedRoots` 的兼容行为）。
+  - 打包与门禁：`package.json` 增加 `./schema` 导出、`schema` 进入 `files`、`build:schema` / `check:schema` 脚本；`ci.yml`、`publish.yml` 与 `scripts/release.sh` 在原有测试 / client / patch 守卫后执行 `check:schema`。
+  - 验收与证据：`node scripts/build-repo-schema.mjs --check` 通过；`schema/dsh-agy.schema.json` 66 行；新增 `test/repo-schema.test.js` 3 项（字段/上限/default 与 `REPO_CONFIG_SPEC` 一致、生成校验与包导出接线、运行时 `$schema`/`unknownField` 容忍与 `allowedRoots` 警告丢弃）通过；原有 `repo-config.test.js`、`pack-smoke.test.js` 全通过。
+
+- [x] **QA-05：agy 多版本契约测试**
   - 方案：
-    1. `test/fixtures/agy/<version>/` 存真实录制的 stream-json 输出（脱敏），解析器测试对每个版本回放；
-    2. `scripts/capture-agy-fixtures.mjs` 手动录制新版本；
-    3. 对 `agy --help` 做能力快照（覆盖 1.5.x 与 1.6.4+），自检时与快照比对，新增 / 消失的 flag 给出提示。
-  - 验收：至少覆盖 `1.5.17`、`1.5.28`、`1.6.4` 三个版本；删掉某个 flag 的模拟 `--help` 能被自检识别。
+    1. 新增随包发布的 `agy-contracts.js`：`AGY_HELP_SNAPSHOTS` 录制 `1.5.17` / `1.5.28`（1.5.x：`--input-format` 为 text、无 sandbox/settings/server/agent/stream-json input/usage/conversations）与 `1.6.4`（七项能力全开），`compareHelpCapabilities(helpText, version)` 纯函数按精确版本或同 minor 最新快照比对并返回 `missingFlags / addedFlags / missingCapabilities / addedCapabilities / warnings`；未知版本给出 “no --help capability snapshot” 警告。
+    2. `config-runtime.js` 的 `runDoctor` 在原有三次/四次零额度探针（`--version` / `--help` / 可选 `server status` / `models`）内附加 `report.contract = compareHelpCapabilities(helpText, report.version)`，不新增子进程、不运行 `--print`。
+    3. `test/fixtures/agy/{1.5.17,1.5.28,1.6.4}/` 提供 `manifest.json`（`redacted:true`）、`version.txt`、`help.txt`、`stream/{consult,structured,continuation,truncated}.ndjson + plain.txt`、`stderr/{auth,rate-limit,entitlement,workspace-policy,account-restriction,transient,conversation-lost}.txt`；新增 `scripts/capture-agy-fixtures.mjs`（`--check` 完全离线校验 manifest / 脱敏 / help 快照；`--version ...` 手动录制 help/version，`--record-calls` 才允许触发一次真实 `--print`，并统一脱敏路径/邮箱/conversation_id/token 形状）。
+    4. 新增 `test/agy-contract.test.js` 6 项：夹具完整性/脱敏/help 快照比对、删除 `--disable-slash-commands` 的漂移识别、stream-json 在 chunk 1/7/37/整段的回放、structured_output 解包、续接累计 usage 经 `netUsage` 得净增量、stderr 分类优先级、`runDoctor` 附加 `report.contract` 且探针数不变（4 次、无 `--print`）、脱敏函数。
+  - 证据与边界：`node scripts/capture-agy-fixtures.mjs --check` 输出 `agy fixtures OK (1.5.17, 1.5.28, 1.6.4)`；`node --test test/agy-contract.test.js` **6/6 通过**。**数据来源如实记录**：本机仅有 `agy 1.6.4`，其 `version.txt` / `help.txt` 为真实采集；1.5.17 / 1.5.28 的二进制不可得，对应夹具基于既有回归中观察到的 1.5.x help / stream / stderr 形状归一化并在 `manifest.json#source` 标注 `derived-from-observed-1.5.x-samples`，待有对应二进制时用 `scripts/capture-agy-fixtures.mjs` 重录。**另**：按用户要求 `test/` 已加入 `.gitignore` 且不再被 Git 跟踪，因此新增/更新的 `test/*.test.js` 与 `test/fixtures/agy/` 仅保留在本地工作区、参与本地 `npm test`，不会随本次 Git 提交进入远端或 GitHub CI；后续如要恢复 CI 覆盖，需要重新跟踪测试目录。
+
+**v1.3.0 总体验收（本地）**：`npm test` **550 项通过 / 0 失败**（较 v1.2.6 +12：`planner-modules` 3、`repo-schema` 3、`agy-contract` 6）；`npm run check:client`、`npm run check:patch`、`npm run check:schema` 通过；静态预览 216.5 KB 且与拆分前哈希一致；`npm run test:coverage` 通过（550 项，97.49% 行 / 85.44% 分支 / 92.42% 函数，门槛 90/80/85）；未改运行语义、未新增运行时依赖。待发布前仍需在干净提交上执行 `release:check`，真机 `smoke-dsh04` 视环境补跑。
 
 ---
 

@@ -1,0 +1,271 @@
+/*
+ * Antigravity planner — shared configuration, tier routing and policy resolution.
+ *
+ * Pure-ish closure over the Host defaults reader. No Cordis import; every service
+ * is read through ctx.get() at call time so volatile plugin-page edits stay live.
+ */
+import { isAbsolute, resolve } from 'node:path'
+import { readCliOptions, readGuardrails, readReviewPolicy } from '../config-model.js'
+import { PROMPT_LIMIT_BYTES, STDIN_PROMPT_LIMIT_BYTES } from '../agy-git.js'
+
+export function createSettings(ctx, config = {}, sharedRuntimeState) {
+  const command = config.command ?? 'agy'
+  const timeoutSeconds = config.timeoutSeconds ?? 900
+  const defaultModel = config.defaultModel
+  const defaultEffort = config.defaultEffort
+  const requireReview = config.requireReview ?? true
+  const extraArgs = Array.isArray(config.extraArgs) ? config.extraArgs.map(String) : []
+
+  const tiers = {
+    plan: {
+      model: config.planModel ?? defaultModel,
+      effort: config.planEffort ?? defaultEffort,
+    },
+    consult: {
+      model: config.consultModel ?? defaultModel,
+      effort: config.consultEffort ?? 'low',
+    },
+    review: {
+      model: config.reviewModel ?? defaultModel,
+      effort: config.reviewEffort ?? config.planEffort ?? defaultEffort,
+    },
+  }
+
+  /** Whether a follow-up resumes the earlier agy conversation. */
+  const reuseConversations = config.reuseConversations ?? true
+  /** Turns one conversation may accumulate before a fresh one is started. */
+  const maxConversationTurns = config.maxConversationTurns ?? 12
+  /** Consecutive failing reviews before the mode stops looping. */
+  const maxReviewRounds = config.maxReviewRounds ?? 3
+  /**
+   * Total prompt budget in `promptUnits` (bytes on POSIX, UTF-16 units on
+   * win32). `argvPromptLimit` bounds the legacy `--print` argv path; when
+   * delivering prompts over stdin, `stdinPromptLimit` removes the OS argv cap.
+   */
+  const configuredPromptCap = config.maxPromptBytes ?? config.maxPromptChars
+  const argvPromptLimit = Math.min(
+    configuredPromptCap ?? PROMPT_LIMIT_BYTES,
+    PROMPT_LIMIT_BYTES,
+  )
+  const stdinPromptLimit = Math.min(
+    configuredPromptCap ?? STDIN_PROMPT_LIMIT_BYTES,
+    STDIN_PROMPT_LIMIT_BYTES,
+  )
+  /**
+   * Ceiling for the diff on its own. The review prompt is budgeted from the
+   * other end (see `agy_review`), so this only bounds `collectDiff` when it is
+   * called without an explicit budget.
+   */
+  const diffBudgetUnits = Math.min(
+    config.diffMaxBytes ?? config.diffMaxChars ?? 48_000,
+    stdinPromptLimit,
+  )
+  /** Extra attempts for a transient gateway or throttle failure. */
+  const retries = config.retries ?? 1
+
+  /** Route overrides shared with the Host UI and agy_routes tool. */
+  const routes = sharedRuntimeState?.routes ?? new Map()
+  /** Whether agy may be pointed outside the session workspace. */
+  const allowExternalCwd = config.allowExternalCwd ?? false
+  /** Extra roots agy may be pointed at, besides the session workspace. */
+  const allowedRoots = Array.isArray(config.allowedRoots) ? config.allowedRoots.map(String) : []
+
+  /**
+   * The executable to run.
+   *
+   * The Host row is where the plugin page stores an override (and where the
+   * model probe reads it), so it wins; this row's own `command` is the
+   * configured fallback. Resolved per call because it is a volatile field.
+   */
+  function resolveCommand() {
+    const hosted = ctx.get('agyModeDefaults')
+    const fromPage = typeof hosted?.command === 'function' ? hosted.command() : undefined
+    return fromPage ?? command
+  }
+
+  /** Whether a new user message should abort in-flight agy calls for that task. */
+  function shouldInterruptOnUserMessage() {
+    const hosted = ctx.get('agyModeDefaults')?.behavior?.()
+    if (typeof hosted?.interruptOnUserMessage === 'boolean') return hosted.interruptOnUserMessage
+    return config.interruptOnUserMessage ?? true
+  }
+
+  /** Whether startup confirmation questions should be skipped in favour of persisted defaults. */
+  function shouldSkipStartupQuestions() {
+    const hosted = ctx.get('agyModeDefaults')?.behavior?.()
+    if (typeof hosted?.skipStartupQuestions === 'boolean') return hosted.skipStartupQuestions
+    return config.skipStartupQuestions ?? true
+  }
+
+  /**
+   * The preflight command that gates `agy_review`, or undefined when unset.
+   *
+   * The Host row wins over this row's own static fallback for the same reason the
+   * model routes do: it is the copy the plugin page edits live.
+   */
+  function resolvePreflight(repoPolicy) {
+    const hosted = ctx.get('agyModeDefaults')?.preflight?.()
+    const fromPage = typeof hosted?.command === 'string' && hosted.command.trim().length > 0
+      ? hosted.command.trim()
+      : undefined
+    const own = typeof config.preflightCommand === 'string' && config.preflightCommand.trim().length > 0
+      ? config.preflightCommand.trim()
+      : undefined
+    // A repo-declared preflight is the weakest source by design: the agent can
+    // edit that file, so it only runs when the user opted in and the file was
+    // not touched by the change under review.
+    const repo = resolveRepoPolicy()
+    const fromRepo = repoPolicy?.trusted === true && repo.allowRepoPreflight === true
+      && typeof repoPolicy?.config?.preflightCommand === 'string' && repoPolicy.config.preflightCommand.length > 0
+      ? repoPolicy.config.preflightCommand
+      : undefined
+    const command = fromPage ?? own ?? fromRepo
+    if (command === undefined) return undefined
+    const hostedTimeout = hosted?.timeoutSeconds
+    const ownTimeout = config.preflightTimeoutSeconds
+    const timeoutSeconds = typeof hostedTimeout === 'number' && Number.isFinite(hostedTimeout)
+      ? hostedTimeout
+      : typeof ownTimeout === 'number' && Number.isFinite(ownTimeout)
+        ? ownTimeout
+        : 180
+    return { command, timeoutSeconds: Math.max(1, Math.min(3600, Math.trunc(timeoutSeconds))) }
+  }
+
+  /** Repo-config switches from the Host row. */
+  function resolveRepoPolicy() {
+    const hosted = ctx.get('agyModeDefaults')?.repo?.()
+    if (hosted !== undefined) return hosted
+    return {
+      allowRepoConfig: config.allowRepoConfig !== false,
+      allowRepoPreflight: config.allowRepoPreflight === true,
+    }
+  }
+
+  /** Adaptive-review policy from the Host row. */
+  function resolveReviewPolicy() {
+    const hosted = ctx.get('agyModeDefaults')?.reviewPolicy?.()
+    return hosted ?? readReviewPolicy(config)
+  }
+
+  /** CLI linkage options from the Host row. */
+  function resolveCliOptions() {
+    const hosted = ctx.get('agyModeDefaults')?.cli?.()
+    return hosted ?? readCliOptions(config)
+  }
+
+  /**
+   * Every extra root the user configured, from the Host row and the planner
+   * row fallback, resolved for use.
+   *
+   * The Host row stores a newline string while a hand-written profile may pass
+   * an array; either may be relative to the session workspace. Merging here
+   * means `cwd` validation, artifact validation and `--add-dir` all agree on
+   * one list.
+   * @param base - directory relative entries resolve against.
+   */
+  function configuredAllowedRoots(base) {
+    const cli = resolveCliOptions()
+    const merged = []
+    const candidates = [
+      ...(Array.isArray(cli.allowedRoots) ? cli.allowedRoots : []),
+      ...allowedRoots,
+    ]
+    for (const raw of candidates) {
+      if (typeof raw !== 'string') continue
+      const text = raw.trim()
+      if (text.length === 0) continue
+      const resolved = isAbsolute(text) ? text : resolve(base, text)
+      if (!merged.includes(resolved)) merged.push(resolved)
+      if (merged.length >= 16) break
+    }
+    return merged
+  }
+
+  /** Soft per-task spend limits from the Host row. */
+  function resolveGuardrails() {
+    const hosted = ctx.get('agyModeDefaults')?.guardrails?.()
+    return hosted ?? readGuardrails(config)
+  }
+
+  /** Effective default model & effort for a tier, factoring in task-level `agy_routes` overrides. */
+  function resolveTierRoute(rootId, purpose) {
+    const base = tiers[purpose] ?? tiers.consult
+    // The plugin page writes to the Host `agy-planner-config` row; a value set
+    // there outranks this row's static config but not a per-task `agy_routes`
+    // choice, because the latter is what the user picked for this task.
+    const hosted = ctx.get('agyModeDefaults')?.(purpose) ?? {}
+    // `present` means the configuration row is mounted and answered for this
+    // tier. A field it left empty is then an explicit "CLI default" choice, so
+    // this row's own default must not quietly step back in.
+    const answered = hosted.present === true
+    const tierBase = {
+      model: hosted.model ?? (answered ? undefined : base.model),
+      effort: hosted.effort ?? (answered ? undefined : base.effort),
+      // Missing (older row / bare fixture) means enabled.
+      enabled: hosted.enabled !== false,
+    }
+    const override = rootId === undefined ? undefined : routes.get(rootId)
+    if (override === undefined) return tierBase
+    const specific = override[purpose]
+    const fallback = purpose === 'review' ? override.plan : undefined
+    const pick = (field) => {
+      if (specific !== undefined && specific[field] !== undefined) return specific[field] || undefined
+      if (fallback !== undefined && fallback[field] !== undefined) return fallback[field] || undefined
+      return tierBase[field]
+    }
+    // `enabled` deliberately stays out of `pick`: inheriting it through the
+    // review→plan fallback would let turning planning off silently disable
+    // the review gate as well.
+    const enabled = specific?.enabled !== undefined ? specific.enabled : tierBase.enabled
+    return {
+      model: pick('model'),
+      effort: pick('effort'),
+      enabled: enabled !== false,
+    }
+  }
+
+  /** Whether one tier may run for this task. Missing config means enabled. */
+  function isTierEnabled(rootId, purpose) {
+    return resolveTierRoute(rootId, purpose).enabled !== false
+  }
+
+  /** Human line for a refused call, naming the tier and how to re-enable it. */
+  function tierDisabledMessage(purpose) {
+    const label = purpose === 'plan' ? 'planning (agy_consult)'
+      : purpose === 'consult' ? 'quick consult (agy_consult mode: "quick")'
+        : 'review (agy_review)'
+    return `The ${label} tier is turned off in the Antigravity quick config for this task, so this call was not started. Do not retry it: carry out this step directly with your own tools, or ask the user to re-enable the tier (quick config in the session header / hero, or /agy).`
+  }
+
+  return {
+    command,
+    timeoutSeconds,
+    defaultModel,
+    defaultEffort,
+    requireReview,
+    extraArgs,
+    tiers,
+    reuseConversations,
+    maxConversationTurns,
+    maxReviewRounds,
+    argvPromptLimit,
+    stdinPromptLimit,
+    diffBudgetUnits,
+    retries,
+    allowExternalCwd,
+    allowedRoots,
+    routes,
+    resolveCommand,
+    resolveTierRoute,
+    isTierEnabled,
+    tierDisabledMessage,
+    shouldInterruptOnUserMessage,
+    shouldSkipStartupQuestions,
+    resolvePreflight,
+    resolveRepoPolicy,
+    resolveReviewPolicy,
+    resolveCliOptions,
+    configuredAllowedRoots,
+    resolveGuardrails,
+  }
+}

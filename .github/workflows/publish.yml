@@ -63,6 +63,9 @@ jobs:
       - name: Check patch structure
         run: npm run check:patch
 
+      - name: Check repo-config schema
+        run: npm run check:schema
+
       # The tag is the release's name, so a mismatch means the wrong commit is being
       # published. Fail before publishing rather than after.
       - name: Check the tag belongs to a commit on main

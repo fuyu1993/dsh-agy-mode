@@ -1,0 +1,66 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://raw.githubusercontent.com/fuyu1993/dsh-agy-mode/main/schema/dsh-agy.schema.json",
+  "title": ".dsh-agy.json — dsh-agy-mode repository review policy",
+  "description": "Repository-level review policy for dsh-agy-mode. allowedRoots is intentionally rejected here: it may only be configured on the Plugins page.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "minLength": 1,
+      "description": "JSON Schema reference for editor completion and validation, e.g. ./node_modules/dsh-agy-mode/schema/dsh-agy.schema.json."
+    },
+    "rubric": {
+      "type": "array",
+      "maxItems": 10,
+      "default": [],
+      "description": "Review red lines the repository wants every review to check.",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 240
+      }
+    },
+    "focus": {
+      "type": "array",
+      "maxItems": 8,
+      "default": [],
+      "description": "Review focus areas such as security, tests or migration safety.",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 80
+      }
+    },
+    "ignoreGlobs": {
+      "type": "array",
+      "maxItems": 32,
+      "default": [],
+      "description": "Repository-relative globs kept out of the review diff entirely.",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 160
+      }
+    },
+    "downweightGlobs": {
+      "type": "array",
+      "maxItems": 32,
+      "default": [],
+      "description": "Globs whose diff hunks are deprioritized when the diff must be clipped.",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 160
+      }
+    },
+    "preflightCommand": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 500,
+      "pattern": "\\S",
+      "description": "Local verification command run before review when repo preflight is enabled and the file is trusted."
+    }
+  }
+}

@@ -44,6 +44,9 @@ jobs:
       - name: Check patch structure
         run: npm run check:patch
 
+      - name: Check repo-config schema
+        run: npm run check:schema
+
       # Run the coverage floors once per matrix, on the oldest supported Node.
       - name: Core module coverage gate
         if: runner.os == 'Linux' && matrix.node == '22'

@@ -189,6 +189,9 @@ npm run check:client >/tmp/dsh-agy-mode-check-client.log 2>&1 || { tail -20 /tmp
 step 'patch guard'
 npm run check:patch >/tmp/dsh-agy-mode-check-patch.log 2>&1 || { tail -20 /tmp/dsh-agy-mode-check-patch.log >&2; fail 'check:patch failed'; }
 
+step 'schema guard'
+npm run check:schema >/tmp/dsh-agy-mode-check-schema.log 2>&1 || { tail -20 /tmp/dsh-agy-mode-check-schema.log >&2; fail 'check:schema failed'; }
+
 if [ -n "$NOTES" ] && [ ! -f "$NOTES" ]; then
   fail "release notes file not found: $NOTES"
 fi

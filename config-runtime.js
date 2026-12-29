@@ -23,6 +23,7 @@ import {
   resolveSessionActivation,
   unwrap,
 } from './config-model.js'
+import { compareHelpCapabilities } from './agy-contracts.js'
 import { createConfigHandler, ROUTE_PREFIX } from './config-http.js'
 import { createOrchestrationStore } from './orchestration-store.js'
 import { createOrchestrationHandler } from './orchestration-http.js'
@@ -437,6 +438,7 @@ export function mountConfig(ctx, config = {}, options = {}) {
       const parsed = parseCliCapabilities(helpText)
       report.flags = parsed.flags
       report.capabilities = parsed.capabilities
+      report.contract = compareHelpCapabilities(helpText, report.version)
       // What this build of the plugin actually enforces (UX-07). The values are
       // shared with the argv builder in `index.js`, so the self-check cannot
       // claim a protection the call does not use.

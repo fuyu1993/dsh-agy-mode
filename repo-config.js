@@ -25,13 +25,56 @@ export const REPO_CONFIG_NAME = '.dsh-agy.json'
 /** Refuse anything larger: this is policy, not data. */
 export const MAX_REPO_CONFIG_BYTES = 32 * 1024
 
-const MAX_RUBRIC = 10
-const MAX_RUBRIC_CHARS = 240
-const MAX_FOCUS = 8
-const MAX_FOCUS_CHARS = 80
-const MAX_GLOBS = 32
-const MAX_GLOB_CHARS = 160
-const MAX_PREFLIGHT_CHARS = 500
+/**
+ * Single source of truth for the `.dsh-agy.json` contract. The runtime parser
+ * below and the published JSON Schema (`schema/dsh-agy.schema.json`, generated
+ * by `scripts/build-repo-schema.mjs`) both read these bounds, so the editor
+ * contract and the tolerant runtime normalization cannot drift apart.
+ */
+export const REPO_CONFIG_SPEC = Object.freeze({
+  rubric: Object.freeze({
+    type: 'string-list',
+    maxItems: 10,
+    maxLength: 240,
+    default: Object.freeze([]),
+    description: 'Review red lines the repository wants every review to check.',
+  }),
+  focus: Object.freeze({
+    type: 'string-list',
+    maxItems: 8,
+    maxLength: 80,
+    default: Object.freeze([]),
+    description: 'Review focus areas such as security, tests or migration safety.',
+  }),
+  ignoreGlobs: Object.freeze({
+    type: 'string-list',
+    maxItems: 32,
+    maxLength: 160,
+    default: Object.freeze([]),
+    description: 'Repository-relative globs kept out of the review diff entirely.',
+  }),
+  downweightGlobs: Object.freeze({
+    type: 'string-list',
+    maxItems: 32,
+    maxLength: 160,
+    default: Object.freeze([]),
+    description: 'Globs whose diff hunks are deprioritized when the diff must be clipped.',
+  }),
+  preflightCommand: Object.freeze({
+    type: 'string',
+    maxLength: 500,
+    pattern: '\\S',
+    description: 'Local verification command run before review when repo preflight is enabled and the file is trusted.',
+  }),
+})
+
+const MAX_RUBRIC = REPO_CONFIG_SPEC.rubric.maxItems
+const MAX_RUBRIC_CHARS = REPO_CONFIG_SPEC.rubric.maxLength
+const MAX_FOCUS = REPO_CONFIG_SPEC.focus.maxItems
+const MAX_FOCUS_CHARS = REPO_CONFIG_SPEC.focus.maxLength
+const MAX_GLOBS = REPO_CONFIG_SPEC.ignoreGlobs.maxItems
+const MAX_GLOB_CHARS = REPO_CONFIG_SPEC.ignoreGlobs.maxLength
+const MAX_PREFLIGHT_CHARS = REPO_CONFIG_SPEC.preflightCommand.maxLength
 
 /** Escape one glob segment for a regular expression. */
 function escapeRegExp(text) {
