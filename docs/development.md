@@ -1,7 +1,8 @@
 # 开发与演进规划 / Development Roadmap（v1.1.0 → v2.0.0）
 
-> 当前已发布版本：`v1.2.6`（2026-12-29 发布到 npm 与 GitHub），`npm test` **538 项通过**  
-> 当前开发版本：`v1.3.0`（结构拆分与契约测试，开发完成待发布），`npm test` **550 项通过**  
+> 当前已发布版本：`v1.3.1`（2026-12-29 发布到 npm 与 GitHub），`npm test` **554 项通过**  
+> 上一版本：`v1.3.0`（结构拆分与契约测试，2026-12-29 已发布），`npm test` **550 项通过**  
+> 上一版本：`v1.2.6`（编排交互收口与步骤、调用单行列表，2026-12-29 已发布），`npm test` **538 项通过**  
 > 上一版本：`v1.2.5`（操作逻辑收口、评审修复闭环与高频提效，2026-12-28 已发布），`npm test` **527 项通过**  
 > 上一版本：`v1.2.4`（深蓝鲸单视觉与 LeiBox 首轮 UX，2026-12-28 已发布），`npm test` **509 项通过**  
 > 上一版本：`v1.2.3`（UI 美化轮与编排面板整体优化，2026-12-26 已发布），`npm test` **495 项通过**  
@@ -10,7 +11,8 @@
 > 上一版本：`v1.2.0`（UI 优化①：样式基座与插件页信息架构，2026-12-25 已发布），`npm test` **436 项通过**  
 > 上一版本：`v1.1.2`（发布守卫、CI、真机基线与 `agy` 1.6 对齐，2026-12-25 已发布），`npm test` **423 项通过**  
 > 下一个目标版本：`v1.4.0`（送审安全、官方权限引擎加固、大改动评审与多进程同步）  
-> 最近更新：2026-12-29（完成 `v1.3.0` 的 `ENG-01` ~ `ENG-03` 与 `QA-05`：`client.js` 拆为 13 个 `src/client/*` 模块并由零依赖 `scripts/build-client.mjs` 生成（10,416 行产物、预览哈希不变）、`index.js` 拆为 8 个 `planner/*` 模块并保持 47 个导出不变、由 `REPO_CONFIG_SPEC` 生成并发布 `.dsh-agy.json` JSON Schema、落地 agy 1.5.17 / 1.5.28 / 1.6.4 离线契约夹具与 `doctor` 能力漂移提示；`npm test` **550 项通过**，`check:client` / `check:patch` / `check:schema` 通过；同日 `v1.2.6` 已发布到 npm 与 GitHub）  
+> 最近更新：2026-12-29（发布 `v1.3.1` 补丁：修复 `agy_review` 显式 `scope: "repo"` 且未传 `work` 时误抛 `No working-tree diff was found` 的 bug；空 diff 拦截限定为 `wanted !== 'repo'`，`work` 统一 trim 判空并用于 tail，显式 `repo` 模式使用准确的全仓审查 prompt 文案，`git diff` 非零退出显式报错不静默回落；补充 4 项回归，`npm test` **554 项通过**，`check:client` / `check:patch` / `check:schema` 通过）  
+> 上一版更新：2026-12-29（完成并发布 `v1.3.0` 的 `ENG-01` ~ `ENG-03` 与 `QA-05`：`client.js` 拆为 13 个 `src/client/*` 模块并由零依赖 `scripts/build-client.mjs` 生成（10,416 行产物、预览哈希不变）、`index.js` 拆为 8 个 `planner/*` 模块并保持 47 个导出不变、由 `REPO_CONFIG_SPEC` 生成并发布 `.dsh-agy.json` JSON Schema、落地 agy 1.5.17 / 1.5.28 / 1.6.4 离线契约夹具与 `doctor` 能力漂移提示；`npm test` **550 项通过**，覆盖率 97.49% 行 / 85.44% 分支 / 92.42% 函数）  
 > 上一版更新：2026-12-29（完成并发布 `v1.2.6` 的 `UI-28` ~ `UI-31`：胶囊轻浮层与三色图例、窄栏元数据叠放与吸顶头收紧、步骤区与调用轨迹卡片化编号单行列表（角色 / 层级徽章、单行省略、状态勾叉、分隔线、调用用量内联、仅失败调用可点击）、运行中卡片回归普通卡片仅保留小绿点闪动、深蓝鲸胶囊开关、手风琴与滑动指示器、宽容器 6 档强度分段条、模型下拉悬浮层与 modal portal、预览与文档基线；`npm test` **538 项通过**，覆盖率 97.36% 行 / 84.96% 分支 / 92.42% 函数；详见 [VERIFICATION.md](./VERIFICATION.md)）  
 > 上一版更新：2026-12-28（完成并发布 `v1.2.5` 的 `UI-24` ~ `UI-27`：评审修复建议/已解决折叠/复制反馈复位、快捷配置防误写与完整变更预览/共享 Combobox/后缀锁定/危险操作确认、编排配置动线去重与工具卡直达、设置页策略拆组联动/过滤/下钻/进度条与 `/agy` 瘦身；`npm test` **527 项通过**，覆盖率 97.36% 行 / 84.96% 分支 / 92.42% 函数；详见 [VERIFICATION.md](./VERIFICATION.md)）  
 > 上一版更新：2026-12-28（完成并发布 `v1.2.4` 的深蓝鲸单视觉与 LeiBox 首轮 UX 改造 `UI-21` ~ `UI-23`，并规划 `v1.2.5` `UI-24` ~ `UI-27` 与 `v1.2.6` `UI-28` ~ `UI-31` 两轮 UI/UX 迭代清单；`npm test` **509 项通过**，覆盖率 97.41% 行 / 85.01% 分支 / 92.42% 函数；详见 [UI-DEEP-BLUE-WHALE.md](./UI-DEEP-BLUE-WHALE.md) 与 [UI-UX-LEIBOX.md](./UI-UX-LEIBOX.md)）  
@@ -85,7 +87,8 @@
 | **v1.2.4** | 深蓝鲸全站视觉、宿主原生明暗、LeiBox 首轮 UX 与紧凑密度（✅ 2026-12-28 已发布） | `UI-21` ~ `UI-23` |
 | **v1.2.5** | UI 优化⑤：操作逻辑收口、评审修复闭环与高频交互提效（✅ 2026-12-28 已发布） | `UI-24` ~ `UI-27` |
 | **v1.2.6** | UI 优化⑥：LeiBox 轻浮层、窄栏优化、深蓝鲸微交互与基线收口（✅ 2026-12-29 已发布） | `UI-28` ~ `UI-31` |
-| **v1.3.0** | 结构拆分与契约测试（不改行为；开发完成，待发布） | `ENG-01` ~ `ENG-03`、`QA-05` |
+| **v1.3.0** | 结构拆分与契约测试（不改行为；✅ 2026-12-29 已发布） | `ENG-01` ~ `ENG-03`、`QA-05` |
+| **v1.3.1** | 修复 `agy_review` 显式 `scope: "repo"` 无 `work` 被误拒与 diff 失败静默回落（✅ 2026-12-29 已发布） | — |
 | **v1.4.0** | 送审安全、官方权限引擎加固、大改动评审与多进程同步 | `SEC-01` ~ `SEC-03`、`REV-01`、`REV-02`、`REV-07`、`REL-01`、`OBS-01` |
 | **v1.5.0** | 评审闭环、计划驱动与交互体验 | `REV-03` ~ `REV-06`、`REV-08`、`UX-02`、`UX-05`、`UX-06` |
 | **v1.6.0** | 官方共享服务降冷启动、工具裁剪、成本与质量趋势 | `PERF-01` ~ `PERF-05`、`OBS-02`、`OBS-03` |
@@ -104,7 +107,8 @@ flowchart LR
   B4 --> B5["v1.2.5<br/>操作逻辑·评审闭环·提效<br/>已发布"]
   B5 --> B6["v1.2.6<br/>轻浮层·窄栏·微交互·基线<br/>已发布"]
   B6 --> C["v1.3.0<br/>结构拆分与契约<br/>开发完成待发布"]
-  C --> D["v1.4.0<br/>安全·权限·同步"]
+  C --> C1["v1.3.1<br/>repo scope 修复<br/>已发布"]
+  C1 --> D["v1.4.0<br/>安全·权限·同步"]
   D --> E["v1.5.0<br/>评审闭环与体验"]
   E --> F["v1.6.0<br/>共享服务与趋势"]
   F --> G["v1.7.0<br/>团队与合规 CI"]
@@ -177,10 +181,10 @@ flowchart LR
 | UI-29 | 窄侧栏元数据叠放展开、吸顶头滚动瘦身与步骤角色区分（参考 LeiBox `stacked-metadata`） | P1 | ~~v1.2.6~~ ✅ |
 | UI-30 | 运行态微流光描边与深蓝鲸控件精修（Toggle / 手风琴 / 6 档分段 / 滑动滑块，参考 LeiBox `border-beam`） | P2 | ~~v1.2.6~~ ✅ |
 | UI-31 | `v1.2.*` 收口基线刷新、静态预览同步与回归守卫 | P0 | ~~v1.2.6~~ ✅ |
-| ENG-01 | 拆分 `client.js` 为 `src/client/*`（结转 `CHORE-01`） | P1 | v1.3.0 |
-| ENG-02 | 拆分 `index.js`（规划端运行时） | P1 | v1.3.0 |
-| ENG-03 | 发布 `.dsh-agy.json` 的 JSON Schema | P2 | v1.3.0 |
-| QA-05 | agy 多版本契约测试（1.5/1.6 stream-json 录制回放 + `--help` 能力快照） | P1 | v1.3.0 |
+| ENG-01 | 拆分 `client.js` 为 `src/client/*`（结转 `CHORE-01`） | P1 | ~~v1.3.0~~ ✅ |
+| ENG-02 | 拆分 `index.js`（规划端运行时） | P1 | ~~v1.3.0~~ ✅ |
+| ENG-03 | 发布 `.dsh-agy.json` 的 JSON Schema | P2 | ~~v1.3.0~~ ✅ |
+| QA-05 | agy 多版本契约测试（1.5/1.6 stream-json 录制回放 + `--help` 能力快照） | P1 | ~~v1.3.0~~ ✅ |
 | SEC-01 | 送审前密钥检测与脱敏 | P0 | v1.4.0 |
 | SEC-02 | 预检命令执行加固 | P1 | v1.4.0 |
 | SEC-03 | 官方权限引擎纵深防御：`--sandbox`、`--settings permissions.deny`、可配 Turbo 与 `extraArgs` 护栏 | P0 | v1.4.0 |
@@ -601,7 +605,7 @@ flowchart LR
 
 ---
 
-### v1.3.0 — 结构拆分与契约测试（开发完成，待发布）
+### v1.3.0 — 结构拆分与契约测试（✅ 2026-12-29 已发布）
 
 目标：把 `v1.2.6` 冻结的 UI 与行为基线原样保留下来，将两个超大单文件拆为可独立测试的模块，并补齐仓库配置 Schema 与 `agy` 多版本契约测试；**本版本不改运行时行为、不新增运行时依赖**。实际规模：拆分前 `client.js` **10,429 行 / 597,885 bytes**、`index.js` **4,484 行**；拆分后 `client.js` 为 13 个 `src/client/*` 模块生成的 10,416 行产物，`index.js` 为 213 行组合根 + 8 个 `planner/*` 模块。
 
@@ -667,6 +671,8 @@ flowchart LR
   - 证据与边界：`node scripts/capture-agy-fixtures.mjs --check` 输出 `agy fixtures OK (1.5.17, 1.5.28, 1.6.4)`；`node --test test/agy-contract.test.js` **6/6 通过**。**数据来源如实记录**：本机仅有 `agy 1.6.4`，其 `version.txt` / `help.txt` 为真实采集；1.5.17 / 1.5.28 的二进制不可得，对应夹具基于既有回归中观察到的 1.5.x help / stream / stderr 形状归一化并在 `manifest.json#source` 标注 `derived-from-observed-1.5.x-samples`，待有对应二进制时用 `scripts/capture-agy-fixtures.mjs` 重录。**另**：按用户要求 `test/` 已加入 `.gitignore` 且不再被 Git 跟踪，因此新增/更新的 `test/*.test.js` 与 `test/fixtures/agy/` 仅保留在本地工作区、参与本地 `npm test`，不会随本次 Git 提交进入远端或 GitHub CI；后续如要恢复 CI 覆盖，需要重新跟踪测试目录。
 
 **v1.3.0 总体验收（本地）**：`npm test` **550 项通过 / 0 失败**（较 v1.2.6 +12：`planner-modules` 3、`repo-schema` 3、`agy-contract` 6）；`npm run check:client`、`npm run check:patch`、`npm run check:schema` 通过；静态预览 216.5 KB 且与拆分前哈希一致；`npm run test:coverage` 通过（550 项，97.49% 行 / 85.44% 分支 / 92.42% 函数，门槛 90/80/85）；未改运行语义、未新增运行时依赖。待发布前仍需在干净提交上执行 `release:check`，真机 `smoke-dsh04` 视环境补跑。
+
+**v1.3.1 补丁（2026-12-29 已发布）**：修复 `planner/review.js` 中 `agy_review` 显式 `scope: "repo"` 且未传 `work` 时误抛 `No working-tree diff was found...` 的 bug：空 diff 拦截仅适用于 `wanted !== 'repo'`；`work` 统一做类型与 `trim()` 判空并同步用于 prompt tail；显式 `repo` 模式使用「调用方显式要求全仓审查，请检查当前工作区改动与相关调用方」的准确首句，仅默认 `diff` 退化为 `repo` 时保留 `No diff was available...`；`collectDiff` 在 `git diff` 非零退出时显式报错而非静默回落。新增 4 项 `test/index.test.js` 回归（显式 repo 无 work、默认空 diff / 空白 work 拒绝、PARTIAL REVIEW 后 `scope: "repo" + requirements + evidence` 推进基线、git diff 失败不启动 agy），`npm test` **554 项通过**。
 
 ---
 

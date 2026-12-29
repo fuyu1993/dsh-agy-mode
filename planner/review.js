@@ -764,8 +764,11 @@ export function createReviewRuntime({ ctx, config, settings, sharedRuntimeState,
       // things agy cannot infer from a diff. It is assembled before the diff so
       // the budget can be taken from what is left, because any truncation clips
       // the end.
+      const work = typeof args.work === 'string' && args.work.trim().length > 0
+        ? args.work.trim()
+        : undefined
       let tail = [
-        args.work === undefined ? undefined : `What the author says they did: ${args.work}`,
+        work === undefined ? undefined : `What the author says they did: ${work}`,
         args.requirements === undefined ? undefined : `Must satisfy: ${args.requirements}`,
         args.evidence === undefined ? undefined : `How they verified it: ${args.evidence}`,
         preflight === undefined
@@ -847,6 +850,9 @@ export function createReviewRuntime({ ctx, config, settings, sharedRuntimeState,
             previousFiles: previousReview?.files,
           })
         : undefined
+      if (wanted === 'diff' && collected === undefined) {
+        throw new Error('agy_review could not collect the working-tree diff (`git diff` exited non-zero). Retry, or call agy_review with scope: "repo" to let agy inspect the checkout itself.')
+      }
       const scope = collected !== undefined && !collected.empty ? 'diff' : 'repo'
       if (rootId !== undefined && typeof collected?.repoIgnored === 'number' && collected.repoIgnored > 0) {
         boundedSet(repoPolicies, rootId, {
@@ -856,7 +862,7 @@ export function createReviewRuntime({ ctx, config, settings, sharedRuntimeState,
         syncOrchestration(rootId)
       }
 
-      if (scope === 'repo' && args.work === undefined && resolvedScreenshots.length === 0 && resolvedArtifacts.length === 0) {
+      if (wanted !== 'repo' && scope === 'repo' && work === undefined && resolvedScreenshots.length === 0 && resolvedArtifacts.length === 0) {
         throw new Error('No working-tree diff was found and no `work` description was given. Describe what changed, or set scope "repo" to let agy explore.')
       }
 
@@ -943,6 +949,8 @@ export function createReviewRuntime({ ctx, config, settings, sharedRuntimeState,
         if (typeof collected.repoIgnored === 'number' && collected.repoIgnored > 0) {
           baseLines.push(`Repository ignoreGlobs skipped ${collected.repoIgnored} path(s); they are not part of this change.`)
         }
+      } else if (wanted === 'repo') {
+        baseLines.push('The caller explicitly requested a repository-wide review (scope: "repo"). Inspect the repository yourself, including the current working-tree changes and relevant callers, and do not assume the written description is accurate.')
       } else {
         baseLines.push('No diff was available. Inspect the repository yourself; do not assume the description is accurate.')
       }
