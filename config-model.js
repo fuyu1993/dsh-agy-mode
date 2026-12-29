@@ -427,6 +427,44 @@ export function readRepoPolicy(config) {
 }
 
 /**
+ * SEC-03: the official CLI permission posture the planner's argv carries.
+ *
+ * Defaults match `CLI_SAFETY` (read-only plan mode + Turbo, no sandbox/deny)
+ * so existing profiles keep their exact argv; managed Workspace users can turn
+ * Turbo off and enable the OS sandbox plus session-scoped deny rules.
+ * @param config - the config row, whose fields may be volatile references.
+ */
+export function readCliSafety(config) {
+  return {
+    readOnlyMode: true,
+    sandbox: unwrap(config?.cliSandbox) === true,
+    turbo: unwrap(config?.cliTurbo) !== false,
+    permissionDeny: unwrap(config?.cliPermissionDeny) === true,
+    sharedServer: false,
+    customReadOnlyAgent: false,
+  }
+}
+
+/**
+ * REV-01: how a diff larger than the budget is reviewed.
+ * `chunked` is the new default; `strict` preserves the V1.1.1-FIX-05 clipping
+ * behaviour where an omitted file yields a PARTIAL REVIEW.
+ * @param config - the config row, whose fields may be volatile references.
+ */
+export function readLargeDiffMode(config) {
+  return unwrap(config?.largeDiffMode) === 'strict' ? 'strict' : 'chunked'
+}
+
+/**
+ * SEC-01: whether built-in secret detection/redaction runs before review.
+ * Defaults to true; repository `.dsh-agy.json` cannot disable it.
+ * @param config - the config row, whose fields may be volatile references.
+ */
+export function readRedactionPolicy(config) {
+  return { enabled: unwrap(config?.redactSecrets) !== false }
+}
+
+/**
  * Whether a soft spend limit has been crossed.
  *
  * Soft by design: the panel marks it, the tool output warns, and no call is
@@ -475,6 +513,9 @@ export function readAllConfig(config) {
     reviewPolicy: readReviewPolicy(config),
     guardrails: readGuardrails(config),
     cli: readCliOptions(config),
+    safety: readCliSafety(config),
+    largeDiffMode: readLargeDiffMode(config),
+    redaction: readRedactionPolicy(config),
     repo: readRepoPolicy(config),
     activation: readActivationDefaults(config),
     catalog: typeof catalogRaw === 'string' && catalogRaw.length > 0
@@ -547,6 +588,9 @@ export function createReader(config) {
   agyModeDefaults.reviewPolicy = () => readReviewPolicy(config)
   agyModeDefaults.guardrails = () => readGuardrails(config)
   agyModeDefaults.cli = () => readCliOptions(config)
+  agyModeDefaults.safety = () => readCliSafety(config)
+  agyModeDefaults.largeDiffMode = () => readLargeDiffMode(config)
+  agyModeDefaults.redaction = () => readRedactionPolicy(config)
   agyModeDefaults.repo = () => readRepoPolicy(config)
   /** Cross-mode activation defaults (global switch + preset allow-list). */
   agyModeDefaults.activation = () => readActivationDefaults(config)

@@ -99,20 +99,14 @@ export function clipToUnits(text, limit, note = '…[truncated {n}]') {
 }
 
 /**
- * Unquote a `git status --porcelain` path when git C-quotes special characters.
- *
- * With the default `core.quotepath=true`, git escapes every byte outside ASCII
- * as `\NNN` octal, so a Chinese path arrives as `"\344\270\255..."`. Decoding
- * only the C escapes left those bytes as literal backslash text, which then
- * failed `lstat` and was dropped from fingerprints and diffs. Consecutive octal
- * escapes are therefore collected as bytes and decoded as UTF-8 together;
- * mixing them into the string one at a time would split a multi-byte character.
- * @param raw - one path as git printed it, possibly quoted.
+ * Decode git's C-style quoting of exactly one path token, without trimming
+ * unquoted paths: a filename may legitimately end in a space, and git does not
+ * quote spaces the way it quotes tabs or non-ASCII bytes.
+ * @param raw - one exact token, possibly quoted.
  */
-function unquoteGitPath(raw) {
-  const trimmed = raw.trim()
-  if (!(trimmed.startsWith('"') && trimmed.endsWith('"'))) return trimmed
-  const inner = trimmed.slice(1, -1)
+function decodeGitQuotedPath(raw) {
+  if (!(raw.startsWith('"') && raw.endsWith('"'))) return raw
+  const inner = raw.slice(1, -1)
   const simple = { '\\': '\\', '"': '"', t: '\t', n: '\n', r: '\r', a: '\x07', b: '\b', f: '\f', v: '\v' }
   let out = ''
   /** Bytes of one run of octal escapes, decoded together as UTF-8. */
@@ -148,6 +142,35 @@ function unquoteGitPath(raw) {
   return out
 }
 
+/**
+ * Unquote a git C-quoted path (status porcelain, diff headers, rename lines).
+ *
+ * With the default `core.quotepath=true`, git escapes every byte outside ASCII
+ * as `\NNN` octal, so a Chinese path arrives as `"\344\270\255..."`. Decoding
+ * only the C escapes left those bytes as literal backslash text, which then
+ * failed `lstat` and was dropped from fingerprints and diffs. Consecutive octal
+ * escapes are therefore collected as bytes and decoded as UTF-8 together;
+ * mixing them into the string one at a time would split a multi-byte character.
+ * @param raw - one path as git printed it, possibly quoted.
+ */
+export function unquoteGitPath(raw) {
+  return decodeGitQuotedPath(String(raw ?? '').trim())
+}
+
+/** Read one C-quoted path token starting at `start`, returning its raw span. */
+function readGitQuotedToken(text, start) {
+  if (text[start] !== '"') return undefined
+  for (let index = start + 1; index < text.length; index += 1) {
+    const char = text[index]
+    if (char === '\\') {
+      index += 1
+      continue
+    }
+    if (char === '"') return { raw: text.slice(start, index + 1), end: index + 1 }
+  }
+  return undefined
+}
+
 /** Parse `git status --porcelain -uall` output into display lines and untracked paths. */
 export function parsePorcelainStatus(stdout) {
   const lines = stdout.split(/\r?\n/).filter(line => line.length >= 4)
@@ -173,11 +196,120 @@ export function porcelainPath(line) {
   return unquoteGitPath(line.replace(/^[ MADRCU?!]{1,2}\s+/, ''))
 }
 
-/** Extract the `b/...` path from a `diff --git` chunk header. */
-function diffChunkPath(chunk) {
-  const firstLine = chunk.split(/\r?\n/, 1)[0] ?? ''
-  const match = firstLine.match(/^diff --git a\/.+ b\/(.+)$/)
-  return match === null ? undefined : unquoteGitPath(match[1])
+/**
+ * Decode one path from a `diff --git`-style header line (rename/copy/---/+++).
+ * Quoted tokens are decoded exactly; unquoted tokens may carry a trailing tab
+ * (git appends one after `---`/`+++` paths) or timestamp, which is dropped.
+ */
+function decodeDiffHeaderToken(rest) {
+  if (rest.startsWith('"')) {
+    const token = readGitQuotedToken(rest, 0)
+    return token === undefined ? undefined : decodeGitQuotedPath(token.raw)
+  }
+  const tab = rest.indexOf('\t')
+  return tab === -1 ? rest : rest.slice(0, tab)
+}
+
+/**
+ * Parse the two paths of a `diff --git` line.
+ *
+ * Git only C-quotes the side that needs it (tab, quote, backslash, non-ASCII
+ * with `core.quotepath=true`), so a rename can mix quoted and unquoted sides.
+ * Spaces and a literal ` b/` are not quoted: for a modification the header is
+ * `a/<p> b/<p>`, so the correct boundary is the unique split where both sides
+ * decode to the same path. Unequal unquoted sides (a rename whose paths contain
+ * spaces) are ambiguous from this line alone and return undefined, letting the
+ * caller consult `rename to` / `+++` metadata instead of guessing.
+ * @returns the `b/` path (repository-relative) when reliably parseable.
+ */
+function parseDiffGitHeaderPath(line) {
+  const prefix = 'diff --git '
+  if (!line.startsWith(prefix)) return undefined
+  const payload = line.slice(prefix.length)
+  if (payload.length === 0) return undefined
+  const strip = (value, expected) => (value.startsWith(expected) && value.length > expected.length ? value.slice(expected.length) : undefined)
+
+  if (payload.startsWith('"')) {
+    const first = readGitQuotedToken(payload, 0)
+    if (first === undefined || payload[first.end] !== ' ') return undefined
+    const secondStart = first.end + 1
+    let second
+    if (payload[secondStart] === '"') {
+      const token = readGitQuotedToken(payload, secondStart)
+      if (token === undefined || token.end !== payload.length) return undefined
+      second = decodeGitQuotedPath(token.raw)
+    } else {
+      second = payload.slice(secondStart)
+    }
+    const left = decodeGitQuotedPath(first.raw)
+    if (strip(left, 'a/') === undefined) return undefined
+    return strip(second, 'b/')
+  }
+
+  // First side unquoted, second side quoted: `a/plain name "b/tab\tname"`.
+  for (let at = payload.indexOf(' "b/'); at !== -1; at = payload.indexOf(' "b/', at + 1)) {
+    const token = readGitQuotedToken(payload, at + 1)
+    if (token === undefined || token.end !== payload.length) continue
+    const left = payload.slice(0, at)
+    const right = decodeGitQuotedPath(token.raw)
+    if (strip(left, 'a/') === undefined) continue
+    return strip(right, 'b/')
+  }
+
+  // Both sides unquoted: find the ` b/` boundary where the paths agree.
+  if (!payload.startsWith('a/')) return undefined
+  for (let at = payload.indexOf(' b/', 2); at !== -1; at = payload.indexOf(' b/', at + 1)) {
+    const left = payload.slice(2, at)
+    const right = payload.slice(at + 3)
+    if (left.length > 0 && left === right) return right
+  }
+  return undefined
+}
+
+/**
+ * The repository-relative target path of one diff chunk.
+ *
+ * Understands unquoted headers (including paths with spaces and literal ` b/`),
+ * C-quoted sides, mixed quoted/unquoted renames, and falls back to the file
+ * metadata lines (`rename to`, `+++ b/...`, `--- a/...`, `rename from`) when
+ * the `diff --git` line alone is ambiguous. Header scanning stops at the first
+ * hunk or binary marker so added lines that happen to read `+++ b/...` can
+ * never masquerade as a path. Returns undefined when no reliable path exists.
+ * @param chunk - one diff chunk (or its first header line).
+ */
+export function diffChunkPath(chunk) {
+  const lines = String(chunk ?? '').split(/\r?\n/)
+  const fromHeader = parseDiffGitHeaderPath(lines[0] ?? '')
+  if (fromHeader !== undefined) return fromHeader
+
+  let target
+  let source
+  let plus
+  let minus
+  for (let index = 1; index < lines.length; index += 1) {
+    const line = lines[index]
+    if (line.startsWith('@@') || line.startsWith('GIT binary patch') || line.startsWith('Binary files ')) break
+    const renameTo = /^(?:rename|copy) to (.*)$/.exec(line)
+    if (renameTo !== null && target === undefined) {
+      target = decodeDiffHeaderToken(renameTo[1])
+      continue
+    }
+    const renameFrom = /^(?:rename|copy) from (.*)$/.exec(line)
+    if (renameFrom !== null && source === undefined) {
+      source = decodeDiffHeaderToken(renameFrom[1])
+      continue
+    }
+    if (line.startsWith('+++ ') && plus === undefined) {
+      const raw = decodeDiffHeaderToken(line.slice(4))
+      if (raw !== undefined && raw !== '/dev/null' && raw.startsWith('b/') && raw.length > 2) plus = raw.slice(2)
+      continue
+    }
+    if (line.startsWith('--- ') && minus === undefined) {
+      const raw = decodeDiffHeaderToken(line.slice(4))
+      if (raw !== undefined && raw !== '/dev/null' && raw.startsWith('a/') && raw.length > 2) minus = raw.slice(2)
+    }
+  }
+  return target ?? plus ?? minus ?? source
 }
 
 /**
@@ -255,9 +387,15 @@ export function splitDiffChunks(diffText) {
   const chunks = String(diffText ?? '').split(/^(?=diff --git )/m).filter(chunk => chunk.length > 0)
   const out = []
   for (const chunk of chunks) {
+    // Text before the first `diff --git` header is not a chunk; every header
+    // chunk is kept, even when its path cannot be parsed, so an unparseable
+    // path can never silently drop part of the change (REV-07).
+    if (!chunk.startsWith('diff --git ')) continue
     const file = diffChunkPath(chunk)
-    if (file === undefined) continue
-    out.push({ file, chunk, hash: createHash('sha256').update(chunk).digest('hex').slice(0, 16) })
+    const hash = createHash('sha256').update(chunk).digest('hex').slice(0, 16)
+    out.push(file === undefined
+      ? { file: undefined, unknownPath: true, chunk, hash }
+      : { file, chunk, hash })
   }
   return out
 }
@@ -265,31 +403,69 @@ export function splitDiffChunks(diffText) {
 /** A `Map<file, hash>` of one diff, for comparing a later round with this one. */
 export function diffFileDigests(diffText) {
   const map = new Map()
-  for (const { file, hash } of splitDiffChunks(diffText)) map.set(file, hash)
+  for (const { file, hash } of splitDiffChunks(diffText)) {
+    // An unparseable chunk has no file key to track; it is kept in the diff but
+    // cannot participate in per-file incremental comparison.
+    if (typeof file === 'string' && file.length > 0) map.set(file, hash)
+  }
   return map
 }
 
 /**
  * Compare the current diff's files against a previous review's digests.
- * @param chunks - `splitDiffChunks()` for the current diff.
+ *
+ * `chunks` are the chunks actually shown/reviewed this round. A clipped diff
+ * only shows part of the change, so the previous round's files that are not in
+ * it must not be reported as `reverted`, and files that were not shown must not
+ * be reported as `unchanged`. Pass `options.allChunks` (the complete, unclipped
+ * diff) when it is available: `reverted` is then computed against those chunks
+ * while `unchanged`/`changed` cover only what is actually shown. Without
+ * `allChunks`, an incomplete round suppresses the whole comparison and returns
+ * empty arrays with `suppressed: true` — callers must skip their incremental
+ * wording in that case rather than saying "no file changed".
+ *
+ * An unparseable chunk has no file name, so when one is present `reverted`
+ * cannot be proven for any previous file and is suppressed as well; `changed`
+ * and `unchanged` for the named shown files stay accurate.
+ *
+ * @param chunks - `splitDiffChunks()` for the shown diff.
  * @param previous - the previous review's `Map<file, hash>`, if any.
+ * @param options - `{ clipped?: boolean, complete?: boolean, allChunks?: Array }`.
+ * @returns `{ changed, unchanged, reverted, suppressed }`.
  */
-export function compareDiffSince(chunks, previous) {
+export function compareDiffSince(chunks, previous, options = {}) {
+  const opts = options !== null && typeof options === 'object' ? options : {}
+  const shown = Array.isArray(chunks) ? chunks : []
+  const hasAll = Array.isArray(opts.allChunks)
+  const all = hasAll ? opts.allChunks : shown
+  const complete = opts.complete !== false && opts.clipped !== true
+  if (!complete && !hasAll) return { changed: [], unchanged: [], reverted: [], suppressed: true }
+
   const changed = []
   const unchanged = []
   const reverted = []
-  const current = new Set()
-  for (const { file, hash } of Array.isArray(chunks) ? chunks : []) {
-    current.add(file)
-    if (previous instanceof Map && previous.get(file) === hash) unchanged.push(file)
+  for (const item of shown) {
+    const file = item?.file
+    if (typeof file !== 'string' || file.length === 0) continue
+    if (previous instanceof Map && previous.get(file) === item.hash) unchanged.push(file)
     else changed.push(file)
   }
-  if (previous instanceof Map) {
+  const hasUnknown = items => items.some((item) => typeof item?.file !== 'string' || item.file.length === 0)
+  const allHasUnknown = hasUnknown(all)
+  const shownHasUnknown = hasUnknown(shown)
+  if (previous instanceof Map && !allHasUnknown) {
+    const allFiles = new Set()
+    for (const item of all) {
+      const file = item?.file
+      if (typeof file === 'string' && file.length > 0) allFiles.add(file)
+    }
     for (const file of previous.keys()) {
-      if (!current.has(file)) reverted.push(file)
+      if (typeof file === 'string' && file.length > 0 && !allFiles.has(file)) reverted.push(file)
     }
   }
-  return { changed, unchanged, reverted }
+  // Reaching here means either the round was complete or `allChunks` was
+  // supplied; only an unparseable chunk leaves part of the comparison unproven.
+  return { changed, unchanged, reverted, suppressed: allHasUnknown || shownHasUnknown }
 }
 
 /** Count added and removed content lines in one unified diff. */
@@ -369,9 +545,13 @@ export function classifyAdaptiveReview(collected, options = {}) {
     }
     return [porcelainPath(line)]
   })
-  const fromDiff = splitDiffChunks(collected.diff).map(chunk => chunk.file)
-  const files = [...new Set([...fromStatus, ...fromDiff])].filter(path => path.length > 0)
-  if (files.length === 0 || files.some(isSensitiveReviewFile)) return { eligible: false, files }
+  const diffChunks = splitDiffChunks(collected.diff)
+  const unknownDiffPaths = diffChunks.filter(item => item.file === undefined).length
+  const fromDiff = diffChunks.map(chunk => chunk.file).filter(file => typeof file === 'string' && file.length > 0)
+  const files = [...new Set([...fromStatus, ...fromDiff])].filter(path => typeof path === 'string' && path.length > 0)
+  // An unparseable chunk could hold a sensitive file; never downgrade a diff we
+  // cannot attribute per file.
+  if (files.length === 0 || unknownDiffPaths > 0 || files.some(isSensitiveReviewFile)) return { eligible: false, files }
   const lines = countChangedLines(collected.diff)
   if (files.every(isDocFile)) {
     if (files.length > docsMaxFiles) return { eligible: false, reason: 'docs-too-many-files', lines, files }

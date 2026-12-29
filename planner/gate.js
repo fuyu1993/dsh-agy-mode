@@ -202,6 +202,9 @@ export function createGateRuntime({ ctx, config, settings, sharedRuntimeState, o
       if (!reset) throw new Error('this task has no review gate to reset')
       return { reset: true }
     },
+    confirmPreflight(rootId) {
+      return review.confirmPreflight(rootId)
+    },
   }
 
   function publishControls() {
@@ -447,8 +450,12 @@ export function createGateRuntime({ ctx, config, settings, sharedRuntimeState, o
       effort: meta.effort,
       ms: meta.ms,
       tokens: meta.tokens,
+      cost: meta.cost,
       preflight: meta.preflight,
       adaptive: meta.adaptive,
+      redactedCount: meta.redactedCount,
+      chunks: meta.chunks,
+      costEstimate: meta.costEstimate,
       partial: partial ? true : undefined,
       omittedFiles: partial ? (meta.omittedFiles ?? value.omittedFiles) : undefined,
     })

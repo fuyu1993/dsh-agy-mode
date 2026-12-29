@@ -218,7 +218,7 @@ export function checkPatch(options = {}) {
     if (!existsSync(join(root, target))) errors.push(`package.json export ${key} points at missing file ${target}`)
   }
   const files = Array.isArray(packageJson?.files) ? packageJson.files : []
-  for (const required of ['cordis.patch.yml', 'config.js', 'index.js', 'client.js', 'docs']) {
+  for (const required of ['cordis.patch.yml', 'config.js', 'index.js', 'client.js']) {
     if (!files.includes(required)) errors.push(`package.json files must include ${required}`)
   }
   for (const [key, target] of Object.entries(exportsMap)) {

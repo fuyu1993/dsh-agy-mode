@@ -56,7 +56,7 @@ export { liveDescendants }
 export const ORCHESTRATION_PATH = '/api/agy-mode/orchestration'
 
 /** Actions the panel may ask the planner runtime to perform. */
-export const ORCHESTRATION_ACTIONS = ['interrupt', 'reset-conversation', 'accept-stalled', 'reset-rounds']
+export const ORCHESTRATION_ACTIONS = ['interrupt', 'reset-conversation', 'accept-stalled', 'reset-rounds', 'confirm-preflight']
 
 /** Read a query parameter, ignoring empty values. */
 function param(url, name) {
@@ -194,6 +194,7 @@ export function createOrchestrationHandler(options) {
           else if (type === 'reset-conversation') result = controls.resetConversation?.(rootId)
           else if (type === 'accept-stalled') result = controls.acceptStalled?.(rootId, reason)
           else if (type === 'reset-rounds') result = controls.resetRounds?.(rootId)
+          else if (type === 'confirm-preflight') result = controls.confirmPreflight?.(rootId)
           if (result === undefined) throw new Error(`${type} is not available`)
         } catch (error) {
           sendJson(res, 500, { ok: false, error: 'action-failed', message: String(error?.message ?? error) })

@@ -139,6 +139,9 @@ export const Config = z.object({
   /** Whether the repository config file is read at all. */
   allowRepoConfig: z.boolean().default(true).volatile()
     .description('是否读取仓库根目录的 .dsh-agy.json（追加评审红线、默认 focus、忽略/降权 glob）。'),
+  /** SEC-01: redact secrets from review inputs before they reach agy. */
+  redactSecrets: z.boolean().default(true).volatile()
+    .description('送审前自动检测并脱敏 diff、非 Git 快照与产物中的密钥；敏感文件默认只报路径不发送内容。仓库配置只能追加规则，不能关闭内置规则。'),
   /** Extra directories the CLI may read, newline separated. */
   allowedRoots: z.string().default('').volatile()
     .description('额外允许 agy 读取的目录，每行一个（绝对路径或相对会话工作区）。会以 --add-dir 透传给 CLI。'),
@@ -146,6 +149,16 @@ export const Config = z.object({
     .description('是否把 allowedRoots 以 --add-dir 透传给 agy；旧版 CLI 会自动回退。'),
   disableSlashCommands: z.boolean().default(true).volatile()
     .description('提示词里透传 --disable-slash-commands，避免 diff 或 prompt 内容误触发 agy 的斜杠命令与 skill 展开。'),
+  /** SEC-03: official permission engine defense-in-depth. */
+  cliSandbox: z.boolean().default(false).volatile()
+    .description('调用 agy 时传入官方 --sandbox 并通过一次性 --settings 开启终端沙箱（不修改用户配置文件）；旧版 CLI 拒绝时自动回退。'),
+  cliPermissionDeny: z.boolean().default(false).volatile()
+    .description('通过一次性 --settings 注入会话级 permissions.deny 只读规则，即使开启 Turbo 也拦截写文件与危险命令。'),
+  cliTurbo: z.boolean().default(true).volatile()
+    .description('是否传入 --dangerously-skip-permissions（Turbo 预设）。受管 Workspace / Gemini Enterprise 锁定权限时请关闭；关闭后不再传递该参数。'),
+  /** REV-01: how an over-budget diff is reviewed. */
+  largeDiffMode: z.union([z.const('chunked'), z.const('strict')]).default('chunked').volatile()
+    .description('大改动超过 diff 预算时的评审方式：chunked 按目录/模块分片并汇总（默认）；strict 保留裁剪止血行为，缺文件时判为 PARTIAL REVIEW。'),
   /** Adaptive review routing for tiny/doc-only changes. */
   adaptiveReview: z.boolean().default(false).volatile()
     .description('允许仅文档改动在阈值内自动走快问档（Flash）评审，仍使用同一套 JSON Schema 与质量闸门。'),

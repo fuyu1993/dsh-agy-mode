@@ -864,6 +864,19 @@
 }
 
 /* Review tools: search, severity chips and copy; process issues-only filter. */
+.agy-orch-review-reportrow{display:flex;align-items:center;gap:var(--agy-space-2);flex-wrap:wrap}
+.agy-orch-review-export{height:24px;padding:0 var(--agy-space-2);border:1px solid var(--agy-border-1);border-radius:var(--agy-radius-pill);font-size:var(--agy-fs-2xs)}
+.agy-orch-review-export:hover:not(:disabled){border-color:var(--agy-brand-soft-border);background:var(--agy-bg-1);color:var(--agy-brand)}
+.agy-orch-preflight{color:var(--agy-text-2)}
+.agy-orch-redaction{color:var(--agy-warning-fg)}
+.agy-orch-chunks{display:flex;flex-direction:column;gap:var(--agy-space-1);padding:var(--agy-space-2);border:1px solid var(--agy-border-2);border-radius:var(--agy-radius-md);background:var(--agy-bg-2)}
+.agy-orch-chunk{display:flex;align-items:baseline;justify-content:space-between;gap:var(--agy-space-2);flex-wrap:wrap;font-size:var(--agy-fs-2xs);color:var(--agy-text-2)}
+.agy-orch-chunk-label{font-family:var(--agy-mono);min-width:0;overflow-wrap:anywhere}
+.agy-orch-chunk-meta{color:var(--agy-text-3);font-variant-numeric:tabular-nums}
+.agy-orch-chunk[data-verdict="fail"] .agy-orch-chunk-meta{color:var(--agy-danger-fg)}
+.agy-orch-preflight-pending{display:flex;flex-direction:column;align-items:flex-start;gap:var(--agy-space-1);flex:1 1 100%;padding:var(--agy-space-2) var(--agy-space-3);border:1px solid var(--agy-warning-border);border-radius:var(--agy-radius-md);background:var(--agy-warning-bg)}
+.agy-orch-preflight-title{font-weight:600;color:var(--agy-warning-fg)}
+.agy-orch-preflight-command{font-family:var(--agy-mono);font-size:var(--agy-fs-xs);color:var(--agy-text-1);overflow-wrap:anywhere}
 .agy-orch-review-tools{display:flex;flex-direction:column;gap:var(--agy-space-2);padding:var(--agy-space-2);border:1px solid var(--agy-border-2);border-radius:var(--agy-radius-md);background:var(--agy-bg-2)}
 .agy-orch-review-searchrow{display:flex;align-items:center;gap:var(--agy-space-2);flex-wrap:wrap}
 .agy-orch-review-search-icon{display:inline-flex;align-items:center;justify-content:center;flex:none;margin-inline-start:var(--agy-space-1);color:var(--agy-text-3)}
@@ -921,7 +934,9 @@
 .agy-tool-open-panel:hover:not(:disabled){background:var(--agy-brand-soft-2);border-color:var(--agy-brand-soft-border);color:var(--agy-brand)}
 .agy-tool-open-panel:focus-visible{outline:var(--agy-focus-ring);outline-offset:2px}
 .agy-tool-open-panel:disabled{opacity:.55;cursor:not-allowed}
-.agy-tool-actions{display:flex;justify-content:flex-end}
+.agy-tool-actions{display:flex;justify-content:flex-end;gap:var(--agy-space-2);flex-wrap:wrap}
+.agy-tool-export{height:24px;padding:0 var(--agy-space-2);font-size:var(--agy-fs-2xs);color:var(--agy-text-2)}
+.agy-tool-export:hover:not(:disabled){color:var(--agy-brand)}
 .agy-tool-copy{height:24px;padding:0 var(--agy-space-2);font-size:var(--agy-fs-2xs);color:var(--agy-text-2)}
 .agy-tool-copy:hover:not(:disabled){color:var(--agy-brand)}
 /* ===== v1.2.5: shared combobox, policy cards, settings filter, doctor filter and usage bars ===== */

@@ -4,7 +4,7 @@
 
 ## 自动化测试
 
-运行 `npm test`（或 `node --test`）会执行 `test/` 下的二十八个文件，覆盖：
+运行 `npm test`（或 `node --test`）会执行 `test/` 下的四十二个文件，覆盖：
 
 - 纯函数：`reconcileEffort`、`resolveVerdict`（含 `fail` 但无问题也锁闸门）、`parsePorcelainStatus`、`prioritizeAndClipDiff`（源码优先于锁文件）、`renderReview`、`authHint`、`transientHint`、`summarise`、`boundedSet`、`promptUnits`、`clipToUnits`（按字节预算且不切断字符）、`isUntrackedNoise`。
 - 子任务守卫的全部分支与 `agy_routes` 在主代理多轮及档位间的持久化；子代理在任意激活开关下始终隐藏并被拒绝调用全部 `agy_*` 工具、不注入协作提示词与启动策略，同时其改动仍标脏主闸门、并发改动仍判 `stale`、委派预算仍生效。
@@ -28,6 +28,7 @@
 - 闸门持久化：`gates` 在文档里往返、1.0.2 的旧文档照常加载、重新挂载后 `turn-stopping` 仍拦截、`nudgedTurn` 与进行中审核计数被刻意丢弃、失败评审的轮次/未解决项/增量提示词跨重启保留、stalled 闸门重启后可直接放行、面板快照与路由在记录缺失时回落到持久化闸门。
 - 仓库策略可见：摘要的字段/告警上限与归一、快照转发、`agy_review` 的可信与降级两条发布路径、自检从子目录找到仓库根并合并实时结论、关闭开关时显示停用、配置接口的 `session.repoPolicy`（有摘要 / `null` / 清空）与客户端单测/面板渲染。
 - 共享解析器：`parseReviewTextCore` 在预检前缀、PASS / PASS with notes / FAIL、位置提取开关与预算告警下的行为，服务端适配器与核心实现逐字段一致，客户端生成块与 `review-parser.js` 逐字节相等且两端对同一文本给出同一判定。
+- v1.4.0 安全与评审引擎：`test/security-v140.test.js` 20 项、`test/review-engine-v140.test.js` 24 项、`test/state-sync-v140.test.js` 与 `test/report-export-v140.test.js` 等状态/导出回归、`test/v140-integration.test.js` 10 项根集成（脱敏、预检确认与环境过滤、argv 安全参数、160KB 分片 map-reduce、尾部预算、特殊 Git 路径），以及 `test/client-bundle.test.js` 新增 2 项面板/工具卡导出与待确认预检 UI 回归；本地 `test/` 被 `.gitignore` 忽略，不随包发布或 Git 跟踪。
 
 ### 1.0.0
 
@@ -592,6 +593,15 @@ error: invalid model selection (--model "gemini-3.8-flash-low" --effort "high")
 - **验证命令**：`npm test` **550 通过 / 0 失败**；`npm run check:client`、`npm run check:patch`、`npm run check:schema` 通过；`npm run test:coverage` 550 项通过（97.49% 行 / 85.44% 分支 / 92.42% 函数）。未在真实 DSH 桌面宿主中重跑激活/工具交互，由既有 `index.test.js` + `dsh-compat` + `pack-smoke` 离线守卫覆盖。
 - **v1.3.1 补丁（2026-12-29 已发布）**：修复 `agy_review` 显式 `scope: "repo"` 且未传 `work` 被误拒；`wanted !== 'repo'` 才拦截空 diff，`work` 统一 trim 判空并同步 tail，显式 repo prompt 使用准确全仓审查首句，`git diff` 非零退出显式报错不静默回落；新增 4 项 `test/index.test.js` 回归，`npm test` **554 通过 / 0 失败**，`check:client` / `check:patch` / `check:schema` 通过。
 - **v1.3.2 功能版（2026-12-29 已发布）**：质量闸门新增「按目录 / 按文件」切换（`gate.unresolved` 按 `finding.file` 聚合计数，可点击经宿主打开首个行号，无文件归入「未指定文件」，旧快照无 `gate.dirs` 自动回退文件视图）；新增 `MarkdownDocument` / 零依赖安全 Markdown 渲染器，计划正文与 `agy_consult` / `agy_review` 工具卡回答支持「预览 / Markdown」切换（默认预览，结构化评审折叠原始输出默认源文可切预览；原始 HTML 仅文本、过滤 `javascript:` 等危险链接，`file://` 复用宿主 opener 并吞异常）；子代理无条件隐藏并经 guard / 入口拒绝全部 `agy_*` 工具、不注入协作提示词、`turn-stopping` 用共享 `isSubagent` 判定，主任务闸门与委派预算不变；`screenshots` / `artifacts` 允许 `os.tmpdir()` 与 POSIX `/tmp`（realpath 去重）并补齐 finding 卡片间距。验证：`npm test` **567 通过 / 0 失败**（新增 Markdown 预览、质量闸门视图、子代理收口等回归），`check:client`（14 modules）/ `check:patch` / `check:schema` 通过；`agy_review` 对质量闸门视图与 Markdown 预览均 PASS；Chrome 预览宽屏与 360px 窄栏截图无溢出。
+
+### v1.4.0 — 送审安全、官方权限引擎加固、大改动评审与多进程同步（✅ 2026-12-29 已发布）
+
+- **范围**：`SEC-01`（送审前密钥检测与脱敏）、`SEC-02`（预检最小环境 / 头尾截断 / 仓库预检一次性确认）、`SEC-03`（`--sandbox` + 一次性 `--settings` + `permissions.deny` + 可配 Turbo + `extraArgs` 护栏）、`REV-01`（分片 map-reduce 与成本预估）、`REV-02`（测试 / 预检证据结构化）、`REV-07`（Prompt 尾部预算、裁剪后增量保真、Git 特殊路径 diff）、`REL-01`（跨进程状态锁与多窗口磁盘同步）、`OBS-01`（评审报告 Markdown / JSON 导出）。实现细节见 [DETAIL.md](./DETAIL.md)。
+- **自动化**：`npm test` **645 项通过 / 0 失败**；新增 / 更新本地测试覆盖上述全部八项，包括根级集成：假 AWS / OpenAI / PEM / 仓库自定义规则脱敏与敏感文件省略、仓库预检未确认拦截 + 确认 + 最小环境 + TAP 结构化摘要、沙箱与 deny `--settings` argv、`extraArgs --mode auto` 启动前拒绝、160KB 八文件分片全量进入分片提示词与 reducer 去重、单 hunk 超预算分片 `partial` 标记进入 reducer 提示词、200KB evidence 尾部预算保留评分规则、含 ` b/` 与中文路径的 diff 保真 + `ignoreGlobs` 精确跳过。`npm run test:coverage` 645 项通过（**96.71% 行 / 84.54% 分支 / 92.59% 函数**，门槛 90 / 80 / 85 通过）。
+- **静态与构建检查**：`npm run check:client`（15 modules，包含 `report-export`；共享块同步且 `client.js` 由 `scripts/build-client.mjs` 生成）、`npm run check:patch`、`npm run check:schema` 均通过；`schema/dsh-agy.schema.json` 已加入 `redactionPatterns`；插件页新增配置项与字典已在 `client.js` 中重建。
+- **静态视觉复核**：`npm run preview:ui` 重新生成预览，包含待确认仓库预检卡片、评审区预检证据 / 脱敏计数 / 分片判定 / Markdown / JSON 导出按钮及工具卡导出按钮；本机 Chrome headless 截图 `review/ui-preview/v140-preview.png`、`review-v140.png`、`gate-v140.png`（`review/` 为本地预览目录，不随包发布），目视检查 1360px 全页与 800px 聚焦卡片无横向溢出、新按钮与分片行正常换行、待确认预检块与主控制行层次清晰。
+- **质量门检查**：`agy_review`（`scope: repo`，`xhigh`）首轮发现 1 项 major（`resolveLargeDiffMode` 未读取 `agyModeDefaults` 且 `createReader` 未发布 `.largeDiffMode()`）及 4 项 minor / 1 项 nit，已全部修复并补回归；复审 `PASS with notes`，仅余 1 项 minor（分片 worker 未把单 hunk 裁剪的 `chunk.partial` 传给 reducer），随后在成功 / 异常两个返回对象补 `partial: true`、新增根集成回归（单 hunk 超预算 -> reducer 提示词包含 `PARTIAL:`），最终 `agy_review` 结论 **`PASS`**（无剩余问题）。
+- **边界**：本轮未在真实 DSH 桌面宿主中逐项点击新按钮 / 新策略开关，交互由 hooks shim 客户端回归与静态预览覆盖；未执行真实 `agy` 二进制调用（全部通过 mock spawn 与真实临时 Git 仓库验证）；版本号更新为 `1.4.0`，提交由 `scripts/release.sh` 推送 `main`、打 `v1.4.0` tag、经 GitHub Actions OIDC 发布 npm 并创建 GitHub Release；`test/` 按 `.gitignore` 保持本地未跟踪。
 
 ## 未验证
 

@@ -14,12 +14,12 @@
  */
 
 import {
-  CLI_SAFETY,
   createReader,
   parseCliCapabilities,
   parseModelCatalog,
   readActivationDefaults,
   readAllConfig,
+  readCliSafety,
   resolveSessionActivation,
   unwrap,
 } from './config-model.js'
@@ -68,8 +68,32 @@ export function createRuntimeState(options = {}) {
     : options
   const store = options.store ?? createStateStore(storeOptions)
   const persisted = store.snapshot()
-  const routes = new Map(persisted.routes)
-  const budgets = new Map(persisted.budgets)
+  // Stable Map views kept for backward compatibility: planner modules captured
+  // these references once at mount. Getter reads go to the live store (which
+  // lazily refreshes from disk), and these views are resynced in place on every
+  // write/refresh where feasible (REL-01).
+  const routes = new Map(Array.isArray(persisted.routes) ? persisted.routes : [])
+  const budgets = new Map(Array.isArray(persisted.budgets) ? persisted.budgets : [])
+  const syncMap = (map, entries) => {
+    map.clear()
+    for (const entry of Array.isArray(entries) ? entries : []) {
+      if (Array.isArray(entry) && entry.length === 2) map.set(entry[0], entry[1])
+    }
+  }
+  const syncMapEntry = (map, key, value) => {
+    if (value === undefined) map.delete(key)
+    else map.set(key, value)
+  }
+  /** Pull a foreign disk update and resync the compatibility Map views when it changed. */
+  const refreshViews = () => {
+    const changed = typeof store.refresh === 'function' ? store.refresh() === true : false
+    if (changed && typeof store.snapshot === 'function') {
+      const current = store.snapshot()
+      syncMap(routes, current.routes)
+      syncMap(budgets, current.budgets)
+    }
+    return changed
+  }
   // ARCH-03: per-session activation overrides live in the state store, which
   // merges disk updates from other windows on every write. Reading through it
   // (instead of a one-time local copy) keeps this window in step after a merge.
@@ -87,30 +111,60 @@ export function createRuntimeState(options = {}) {
     // planner runtime writes calls and gate state here, and the Host panel route
     // reads the same object. One registry, so the two halves cannot disagree.
     ...createOrchestrationStore(),
-    getRoutes: rootId => (rootId === undefined ? undefined : routes.get(rootId)),
+    getRoutes: (rootId) => {
+      if (rootId === undefined) return undefined
+      refreshViews()
+      const value = store.getRoutes(rootId)
+      syncMapEntry(routes, rootId, value)
+      return value
+    },
     setRoutes: (rootId, value) => {
       if (rootId === undefined) return
-      if (value === undefined || value === null) routes.delete(rootId)
-      else boundedSet(routes, rootId, value)
+      if (value === undefined || value === null) {
+        routes.delete(rootId)
+        store.setRoutes(rootId, value)
+        return
+      }
+      boundedSet(routes, rootId, value)
       store.setRoutes(rootId, value)
+      // Keep the mirror on the store's live value: when another window moved
+      // the file, the store's merge may already have folded other fields in.
+      const live = store.getRoutes(rootId)
+      if (live !== undefined) syncMapEntry(routes, rootId, live)
     },
     clearRoutes: (rootId) => {
       if (rootId !== undefined) routes.delete(rootId)
       store.setRoutes(rootId, undefined)
     },
-    getBudget: rootId => (rootId === undefined ? undefined : budgets.get(rootId)),
+    getBudget: (rootId) => {
+      if (rootId === undefined) return undefined
+      refreshViews()
+      const value = store.getBudget(rootId)
+      syncMapEntry(budgets, rootId, value)
+      return value
+    },
     setBudget: (rootId, value) => {
       if (rootId === undefined) return
-      if (value === undefined || value === null) budgets.delete(rootId)
-      else boundedSet(budgets, rootId, value)
+      if (value === undefined || value === null) {
+        budgets.delete(rootId)
+        store.setBudget(rootId, value)
+        return
+      }
+      boundedSet(budgets, rootId, value)
       store.setBudget(rootId, value)
+      const live = store.getBudget(rootId)
+      if (live !== undefined) syncMapEntry(budgets, rootId, live)
     },
     clearBudget: (rootId) => {
       if (rootId !== undefined) budgets.delete(rootId)
       store.setBudget(rootId, undefined)
     },
     /** Per-session activation override, or undefined when defaults decide. */
-    getActivation: rootId => (typeof rootId === 'string' ? store.getActivation?.(rootId) : undefined),
+    getActivation: (rootId) => {
+      if (typeof rootId !== 'string') return undefined
+      refreshViews()
+      return store.getActivation?.(rootId)
+    },
     setActivation: (rootId, value) => {
       if (typeof rootId !== 'string' || rootId.length === 0) return
       store.setActivation?.(rootId, value === undefined || value === null ? undefined : value === true)
@@ -143,28 +197,84 @@ export function createRuntimeState(options = {}) {
       return () => activationListeners.delete(listener)
     },
     notifyActivationChange: (rootId) => notifyActivation(rootId),
+    /** SEC-02: persisted repo-preflight approval entry for one repo/hash key. */
+    getPreflightApproval: (key) => {
+      if (typeof key !== 'string' || key.length === 0) return undefined
+      refreshViews()
+      const value = store.getPreflightApproval?.(key)
+      return value === undefined ? undefined : cloneRuntimeValue(value)
+    },
+    setPreflightApproval: (key, entry) => {
+      if (typeof key !== 'string' || key.length === 0) return
+      store.setPreflightApproval?.(key, entry)
+    },
+    clearPreflightApproval: (key) => {
+      if (typeof key !== 'string' || key.length === 0) return
+      store.setPreflightApproval?.(key, undefined)
+    },
     // Task state survives a restart: these are the same values the preset fiber
     // kept in private maps before 1.0.0.
-    getConversation: rootId => store.getConversation(rootId),
+    getConversation: (rootId) => {
+      refreshViews()
+      return store.getConversation(rootId)
+    },
     setConversation: (rootId, value) => store.setConversation(rootId, value),
     deleteConversation: rootId => store.deleteConversation(rootId),
     // Review-gate state, so a restart in the middle of a rejected task does not
     // reopen the closing gate (V1-REL-01).
-    getGate: rootId => store.getGate(rootId),
+    getGate: (rootId) => {
+      refreshViews()
+      return store.getGate(rootId)
+    },
     setGate: (rootId, value) => store.setGate(rootId, value),
     deleteGate: rootId => store.deleteGate(rootId),
-    getBaseHead: key => store.getBaseHead(key),
+    getBaseHead: (key) => {
+      refreshViews()
+      return store.getBaseHead(key)
+    },
     setBaseHead: (key, value) => store.setBaseHead(key, value),
-    getSpend: rootId => store.getSpend(rootId),
+    getSpend: (rootId) => {
+      refreshViews()
+      return store.getSpend(rootId)
+    },
     recordUsage: (rootId, usage) => store.recordUsage(rootId, usage),
-    getStats: at => store.getStats(at),
-    getLastCliInit: () => store.getLastCliInit(),
+    getStats: (at) => {
+      refreshViews()
+      return store.getStats(at)
+    },
+    getLastCliInit: () => {
+      refreshViews()
+      return store.getLastCliInit()
+    },
     setLastCliInit: value => store.setLastCliInit(value),
+    /** Pull newer disk writes into the live state and the Map views. */
+    refreshState: () => {
+      if (typeof store.refresh === 'function') store.refresh()
+      if (typeof store.snapshot !== 'function') return undefined
+      const current = store.snapshot()
+      syncMap(routes, current.routes)
+      syncMap(budgets, current.budgets)
+      return current
+    },
     /** Every persisted conversation/baseHead/spend, for the preset to hydrate from. */
-    persistedState: () => store.snapshot(),
+    persistedState: () => {
+      const current = store.snapshot()
+      syncMap(routes, current.routes)
+      syncMap(budgets, current.budgets)
+      return current
+    },
     stateInfo: () => store.info(),
     flushState: () => store.flush(),
     disposeState: () => store.dispose(),
+  }
+}
+
+/** Deep-copy a plain state entry before handing it out (structuredClone fallback). */
+function cloneRuntimeValue(value) {
+  try {
+    return structuredClone(value)
+  } catch {
+    return value
   }
 }
 
@@ -442,7 +552,7 @@ export function mountConfig(ctx, config = {}, options = {}) {
       // What this build of the plugin actually enforces (UX-07). The values are
       // shared with the argv builder in `index.js`, so the self-check cannot
       // claim a protection the call does not use.
-      report.safety = { ...CLI_SAFETY }
+      report.safety = { ...readCliSafety(config) }
       report.server = { supported: report.capabilities.server === true, active: false, status: 'unsupported' }
       if (report.capabilities.server) {
         // Zero-quota: asks the local CLI server for its state only; it never

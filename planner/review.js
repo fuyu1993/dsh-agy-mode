@@ -5,7 +5,7 @@
  * receives workspace, consult and gate hooks from the composition root.
  */
 import { createHash } from 'node:crypto'
-import { readFile } from 'node:fs/promises'
+import { readFile, stat } from 'node:fs/promises'
 import { boundedSet, findRepoRootSync } from '../shared.js'
 import {
   LOW_PRIORITY_DIFF_RE,
@@ -24,6 +24,11 @@ import {
   workspaceSnapshot,
 } from '../agy-git.js'
 import { compileGlobs, matchesAny, readRepoConfig } from '../repo-config.js'
+import { MAX_ARTIFACT_SCAN_CHARS, compileExtraRedactionRules, isSensitiveSecretFile, redactArtifactText, redactDiff, redactText } from './redaction.js'
+import { buildPreflightEnv, clipPreflightOutput, hashPreflightCommand } from './preflight-security.js'
+import { parseTestEvidence } from './evidence-parser.js'
+import { budgetReviewTail } from './prompt-budget.js'
+import { buildChunkPrompt, buildReducePrompt, estimateChunkedReviewCost, mergeChunkResults, partitionDiffChunks, runBoundedPool } from './chunked-review.js'
 
 const PREFLIGHT_TAIL_CHARS = 1600
 const GIT_QUOTEPATH = ['-c', 'core.quotepath=false']
@@ -212,15 +217,21 @@ export function renderReview(review, { round, cost, scope, adaptive }) {
  */
 export function preflightSummary(preflight) {
   if (preflight === null || typeof preflight !== 'object' || typeof preflight.command !== 'string') return undefined
+  // REV-02: when the preflight output was parsed into structured evidence, use
+  // its compact summary (runner, passed/failed/skipped, coverage, duration).
+  if (preflight.evidence !== undefined && preflight.evidence !== null && preflight.evidence.parsed === true
+    && typeof preflight.evidence.summary === 'string' && preflight.evidence.summary.length > 0) {
+    return preflight.evidence.summary
+  }
   const ms = typeof preflight.ms === 'number' && Number.isFinite(preflight.ms) ? preflight.ms : undefined
   const took = ms === undefined ? '' : ` in ${ms < 1000 ? `${Math.round(ms)}ms` : `${(ms / 1000).toFixed(1)}s`}`
   return `✓ ${preflight.command}${took}`
 }
 
-export function createReviewRuntime({ ctx, config, settings, sharedRuntimeState, workspace, consult, getGate, rootIdOf, assertSessionActive, syncOrchestration }) {
+export function createReviewRuntime({ ctx, config, settings, sharedRuntimeState, workspace, consult, getGate, rootIdOf, assertSessionActive, syncOrchestration, delegation }) {
   const {
-    resolvePreflight, resolveRepoPolicy, resolveReviewPolicy, diffBudgetUnits,
-    argvPromptLimit, stdinPromptLimit, isTierEnabled, tierDisabledMessage,
+    resolvePreflight, resolveRepoPolicy, resolveReviewPolicy, resolveRedactionPolicy, resolveLargeDiffMode,
+    resolveGuardrails, diffBudgetUnits, argvPromptLimit, stdinPromptLimit, isTierEnabled, tierDisabledMessage,
   } = settings
   const {
     runCommand, canonicalCwd, assertAllowedCwd, assertAllowedFile, resolveCwd, dirtyKeyFor,
@@ -234,6 +245,42 @@ export function createReviewRuntime({ ctx, config, settings, sharedRuntimeState,
   const reviewMetaByValue = new WeakMap()
   /** Bounded repo-policy summary per task root. */
   const repoPolicies = new Map()
+  /** Repo-sourced preflight commands waiting for the user's one-time confirmation (SEC-02). */
+  const pendingPreflights = new Map()
+  /** Latest redaction summary per task root, for the panel (SEC-01). */
+  const redactions = new Map()
+  /** Fallback approvals when a bare runtime double has no durable store methods. */
+  const localPreflightApprovals = new Map()
+
+  /** SEC-01 options for one review: Host switch plus append-only repo patterns. */
+  function redactionOptionsFor(repoPolicy) {
+    const policy = typeof resolveRedactionPolicy === 'function' ? resolveRedactionPolicy() : { enabled: true }
+    const config = repoPolicy?.trusted === false ? undefined : repoPolicy?.config
+    const compiled = compileExtraRedactionRules(config?.redactionPatterns)
+    return {
+      enabled: policy?.enabled !== false,
+      extraRules: compiled.rules,
+      warnings: compiled.warnings,
+    }
+  }
+
+  function rememberRedaction(rootId, stats) {
+    if (rootId === undefined) return
+    const count = stats?.count ?? 0
+    const omittedSecretFiles = Array.isArray(stats?.omittedSecretFiles)
+      ? [...new Set(stats.omittedSecretFiles)].slice(0, 20)
+      : []
+    if (count === 0 && omittedSecretFiles.length === 0) {
+      redactions.delete(rootId)
+      return
+    }
+    boundedSet(redactions, rootId, {
+      count,
+      byType: stats?.byType ?? {},
+      omittedSecretFiles,
+      at: Date.now(),
+    })
+  }
 
   /**
    * Reduce the loaded repository policy to what the panel can honestly show.
@@ -257,7 +304,7 @@ export function createReviewRuntime({ ctx, config, settings, sharedRuntimeState,
     if (repoPolicy === undefined) return { status: 'absent' }
     const config = repoPolicy.config
     const warnings = Array.isArray(repoPolicy.warnings) ? repoPolicy.warnings : []
-    const known = ['rubric', 'focus', 'ignoreGlobs', 'downweightGlobs', 'preflightCommand']
+    const known = ['rubric', 'focus', 'ignoreGlobs', 'downweightGlobs', 'preflightCommand', 'redactionPatterns']
     const fields = config === undefined ? [] : known.filter(field => config[field] !== undefined)
     // No file at all is the ordinary case, not a broken one: `readRepoConfig`
     // reports absence as `{ path }` with no warnings. Only a file that exists but
@@ -385,7 +432,17 @@ export function createReviewRuntime({ ctx, config, settings, sharedRuntimeState,
         provenance = 'git-failed'
       }
     }
-    if (trusted) return { ...loaded, root, trusted: true, provenance }
+    const redactionCompiled = compileExtraRedactionRules(loaded.config?.redactionPatterns)
+    const redactionWarnings = redactionCompiled.warnings
+    if (trusted) {
+      return {
+        ...loaded,
+        root,
+        trusted: true,
+        provenance,
+        warnings: [...(Array.isArray(loaded.warnings) ? loaded.warnings : []), ...redactionWarnings],
+      }
+    }
     return {
       ...loaded,
       root,
@@ -393,6 +450,7 @@ export function createReviewRuntime({ ctx, config, settings, sharedRuntimeState,
       provenance,
       warnings: [
         ...loaded.warnings,
+        ...redactionWarnings,
         `.dsh-agy.json could not be proven unchanged by this task (${provenance}); its preflight, ignore and downweight rules are not applied`,
       ],
     }
@@ -413,6 +471,36 @@ export function createReviewRuntime({ ctx, config, settings, sharedRuntimeState,
   async function runPreflight(cwd, exec, repoPolicy) {
     const preflight = resolvePreflight(repoPolicy)
     if (preflight === undefined) return undefined
+    const preflightRootId = exec.agent === undefined ? undefined : rootIdOf(exec.agent)
+    // SEC-02: a repository-supplied command runs only after the user confirms
+    // this exact command hash once from the orchestration panel.
+    if (preflight.source === 'repo') {
+      const repoRoot = repoPolicy?.root ?? cwd
+      const { key, hash } = hashPreflightCommand(repoRoot, preflight.command)
+      const stored = sharedRuntimeState?.getPreflightApproval?.(key) ?? localPreflightApprovals.get(key)
+      const approved = stored !== undefined && stored !== null
+        && (stored.hash === undefined || stored.hash === hash)
+        && (stored.command === undefined || stored.command === preflight.command)
+      if (!approved) {
+        if (preflightRootId !== undefined) {
+          boundedSet(pendingPreflights, preflightRootId, {
+            command: preflight.command,
+            hash,
+            key,
+            repoRoot,
+            requestedAt: Date.now(),
+          })
+          syncOrchestration(preflightRootId)
+        }
+        throw new Error(
+          `Repository preflight command is not confirmed yet: ${preflight.command}\n`
+          + 'The repository .dsh-agy.json declares this command. For safety it will not run until the user confirms it once in the orchestration panel '
+          + '(remembered per repository + command hash). Ask the user to open the orchestration panel and confirm the preflight command, then call agy_review again. '
+          + 'No agy_review call was made.',
+        )
+      }
+      if (preflightRootId !== undefined) pendingPreflights.delete(preflightRootId)
+    }
     const startedAt = Date.now()
     const controller = new AbortController()
     const forwardAbort = () => {
@@ -436,6 +524,8 @@ export function createReviewRuntime({ ctx, config, settings, sharedRuntimeState,
       const handle = ctx.subprocess.spawn({
         argv: [executable, ...shell.slice(1), preflight.command],
         cwd,
+        // SEC-02: preflight never inherits DSH credentials or unrelated env.
+        env: buildPreflightEnv(),
         stdio: {
           stdin: 'ignore',
           stdout: { maxBytes: 256 * 1024 },
@@ -448,7 +538,12 @@ export function createReviewRuntime({ ctx, config, settings, sharedRuntimeState,
       const ms = Math.max(0, Date.now() - startedAt)
       const stdout = textOf(handle.collected?.stdout)
       const stderr = textOf(handle.collected?.stderr)
-      const tail = tailClipped([stdout.trim(), stderr.trim()].filter(Boolean).join('\n\n'), PREFLIGHT_TAIL_CHARS)
+      const fullOutput = [stdout.trim(), stderr.trim()].filter(Boolean).join('\n\n')
+      // REV-02: parse the full output before clipping so the summary footer
+      // (TAP / Jest / pytest / go test) is not lost at the tail boundary.
+      const parsedEvidence = parseTestEvidence(fullOutput, { command: preflight.command, ms, exitCode })
+      const clipped = clipPreflightOutput(stdout, stderr)
+      const tail = clipped.text
       if (timedOut) {
         throw new Error(`Preflight command timed out after ${preflight.timeoutSeconds}s: ${preflight.command}\n${tail}`)
       }
@@ -459,7 +554,15 @@ export function createReviewRuntime({ ctx, config, settings, sharedRuntimeState,
           + 'No agy_review call was made, so no review quota was spent. Fix the failure, then call agy_review again.',
         )
       }
-      return { command: preflight.command, ms, tail, exitCode }
+      return {
+        command: preflight.command,
+        ms,
+        tail,
+        exitCode,
+        source: preflight.source,
+        ...(parsedEvidence.parsed === true ? { evidence: parsedEvidence } : {}),
+        ...(clipped.clipped === true ? { clipped: true } : {}),
+      }
     } finally {
       clearTimeout(timer)
       exec.signal?.removeEventListener('abort', forwardAbort)
@@ -473,8 +576,11 @@ export function createReviewRuntime({ ctx, config, settings, sharedRuntimeState,
   async function collectNonGitDiff(cwd, baseSnapshot, budgetUnits, options = {}) {
     const snap = await workspaceSnapshot(cwd)
     const ignoreMatchers = Array.isArray(options.ignoreMatchers) ? options.ignoreMatchers : []
+    const redaction = options.redaction ?? { enabled: true, extraRules: [] }
+    const redactEnabled = redaction.enabled !== false
     const changed = []
     const files = []
+    const omittedSecretFiles = []
     const currentSet = new Set()
     let repoIgnored = 0
 
@@ -485,6 +591,14 @@ export function createReviewRuntime({ ctx, config, settings, sharedRuntimeState,
       }
       currentSet.add(item.relPath)
       const prev = baseSnapshot?.get(item.relPath)
+      // SEC-01: secret-named files never have their content read; only the
+      // path is reported so agy can flag the committed secret.
+      if (redactEnabled && isSensitiveSecretFile(item.relPath)) {
+        const marker = baseSnapshot !== undefined && prev !== undefined && prev.size === item.size && prev.mtimeMs === item.mtimeMs ? 'M' : (prev === undefined ? 'A' : 'M')
+        files.push(`${marker} ${item.relPath}`)
+        omittedSecretFiles.push(item.relPath)
+        continue
+      }
       if (baseSnapshot === undefined) {
         changed.push(item.relPath)
         files.push(`A ${item.relPath}`)
@@ -516,17 +630,21 @@ export function createReviewRuntime({ ctx, config, settings, sharedRuntimeState,
         omittedFiles: [],
         repoIgnored,
         baseLabel: 'non-git workspace snapshot',
+        redactedCount: 0,
+        redactedByType: {},
+        omittedSecretFiles: [],
       }
     }
 
     const collected = await collectUntrackedDiffs(cwd, changed, budgetUnits)
+    const redacted = redactText(collected.text, { enabled: redactEnabled, extraRules: redaction.extraRules })
     return {
       empty: false,
       files,
       untracked: changed,
       omittedUntracked: collected.omitted,
       skippedNoise: snap.skippedNoise + collected.skippedNoise,
-      diff: collected.text.trimEnd(),
+      diff: redacted.text.trimEnd(),
       stat: snap.truncated ? `Workspace snapshot capped at ${NON_GIT_MAX_FILES} files.` : '',
       commits: '',
       clipped: collected.omitted.length > 0,
@@ -535,6 +653,9 @@ export function createReviewRuntime({ ctx, config, settings, sharedRuntimeState,
       baseLabel: baseSnapshot === undefined
         ? 'non-git workspace files'
         : 'non-git workspace changes since task start',
+      redactedCount: redacted.count,
+      redactedByType: redacted.byType,
+      omittedSecretFiles,
     }
   }
 
@@ -597,6 +718,8 @@ export function createReviewRuntime({ ctx, config, settings, sharedRuntimeState,
     const { files, untracked } = parsePorcelainStatus(status.stdout)
     const ignoreMatchers = Array.isArray(options.ignoreMatchers) ? options.ignoreMatchers : []
     const downweightMatchers = Array.isArray(options.downweightMatchers) ? options.downweightMatchers : []
+    const redaction = options.redaction ?? { enabled: true, extraRules: [] }
+    const redactEnabled = redaction.enabled !== false
     let repoIgnored = 0
     let body = diff.stdout
     if (ignoreMatchers.length > 0 && body.length > 0) {
@@ -604,7 +727,7 @@ export function createReviewRuntime({ ctx, config, settings, sharedRuntimeState,
       // repo-declared vendored tree cannot crowd real code out of the review.
       const kept = []
       for (const chunk of splitDiffChunks(body)) {
-        if (matchesAny(ignoreMatchers, chunk.file)) {
+        if (chunk.file !== undefined && matchesAny(ignoreMatchers, chunk.file)) {
           repoIgnored += 1
           continue
         }
@@ -612,8 +735,33 @@ export function createReviewRuntime({ ctx, config, settings, sharedRuntimeState,
       }
       body = kept.join('')
     }
+    // SEC-01: sensitive files are omitted (path only) and every remaining
+    // secret occurrence is replaced before any budget is spent or prompt built.
+    const omittedSecretFiles = []
+    let redactedCount = 0
+    const redactedByType = {}
+    const addRedaction = (result) => {
+      redactedCount += result.count ?? 0
+      for (const [type, count] of Object.entries(result.byType ?? {})) {
+        redactedByType[type] = (redactedByType[type] ?? 0) + count
+      }
+    }
+    const redactedGit = redactDiff(body, {
+      enabled: redactEnabled,
+      extraRules: redaction.extraRules,
+      omitSecretFiles: redactEnabled,
+    })
+    body = redactedGit.diff
+    addRedaction(redactedGit)
+    for (const path of redactedGit.omittedSecretFiles ?? []) {
+      if (!omittedSecretFiles.includes(path)) omittedSecretFiles.push(path)
+    }
     let noiseSkipped = 0
     const keptUntracked = untracked.filter((path) => {
+      if (redactEnabled && isSensitiveSecretFile(path)) {
+        if (!omittedSecretFiles.includes(path)) omittedSecretFiles.push(path)
+        return false
+      }
       if (isUntrackedNoise(path)) {
         noiseSkipped += 1
         return false
@@ -625,7 +773,26 @@ export function createReviewRuntime({ ctx, config, settings, sharedRuntimeState,
       return true
     })
     if (body.trim().length === 0 && keptUntracked.length === 0) {
-      return { empty: true, files: [], untracked: keptUntracked, omittedUntracked: [], skippedNoise: 0, diff: '', stat: '', commits, clipped: false, omittedFiles: [], repoIgnored, baseLabel }
+      if (omittedSecretFiles.length === 0) {
+        return { empty: true, files: [], untracked: keptUntracked, omittedUntracked: [], skippedNoise: 0, diff: '', stat: '', commits, clipped: false, omittedFiles: [], repoIgnored, baseLabel, redactedCount, redactedByType, omittedSecretFiles }
+      }
+      return {
+        empty: false,
+        files: files.filter(line => !isUntrackedNoise(porcelainPath(line)) && !matchesAny(ignoreMatchers, porcelainPath(line))),
+        untracked: keptUntracked,
+        omittedUntracked: [],
+        skippedNoise: noiseSkipped,
+        diff: '',
+        stat: '',
+        commits,
+        clipped: false,
+        omittedFiles: [],
+        repoIgnored,
+        baseLabel,
+        redactedCount,
+        redactedByType,
+        omittedSecretFiles,
+      }
     }
 
     let statText = ''
@@ -642,12 +809,14 @@ export function createReviewRuntime({ ctx, config, settings, sharedRuntimeState,
     const highPriorityFiles = previousFiles === undefined
       ? []
       : splitDiffChunks(body)
-          .filter(chunk => previousFiles.get(chunk.file) !== chunk.hash)
+          .filter(chunk => chunk.file !== undefined && previousFiles.get(chunk.file) !== chunk.hash)
           .map(chunk => chunk.file)
     const clipped = prioritizeAndClipDiff(body, budgetUnits, promptUnits, { downweightMatchers, highPriorityFiles })
     const remainingBudget = Math.max(0, budgetUnits - promptUnits(clipped.diff))
     const untrackedResult = await collectUntrackedDiffs(cwd, keptUntracked, remainingBudget)
-    const combined = [clipped.diff.trimEnd(), untrackedResult.text.trimEnd()].filter(Boolean).join('\n\n')
+    const redactedUntracked = redactText(untrackedResult.text, { enabled: redactEnabled, extraRules: redaction.extraRules })
+    addRedaction(redactedUntracked)
+    const combined = [clipped.diff.trimEnd(), redactedUntracked.text.trimEnd()].filter(Boolean).join('\n\n')
 
     return {
       empty: false,
@@ -667,6 +836,9 @@ export function createReviewRuntime({ ctx, config, settings, sharedRuntimeState,
       omittedFiles: clipped.omittedFiles,
       repoIgnored,
       baseLabel,
+      redactedCount,
+      redactedByType,
+      omittedSecretFiles,
     }
   }
 
@@ -707,6 +879,7 @@ export function createReviewRuntime({ ctx, config, settings, sharedRuntimeState,
       // touches the file itself.
       const repoPolicy = await loadReviewRepoPolicy(cwd, baseHead, exec)
       const repoConfig = repoPolicy?.trusted === false ? undefined : repoPolicy?.config
+      const redaction = redactionOptionsFor(repoPolicy)
       // Publish before the preflight and the review run: which rules are in
       // force is most useful exactly when one of those steps is about to fail.
       if (rootId !== undefined) {
@@ -722,10 +895,44 @@ export function createReviewRuntime({ ctx, config, settings, sharedRuntimeState,
         }
       }
       const resolvedArtifacts = []
+      const omittedArtifacts = []
+      let artifactRedactionCount = 0
+      const artifactRedactedByType = {}
       for (const rawPath of Array.isArray(args.artifacts) ? args.artifacts : []) {
-        if (typeof rawPath === 'string' && rawPath.trim().length > 0) {
-          resolvedArtifacts.push(await assertAllowedFile(rawPath.trim(), cwd, exec))
+        if (typeof rawPath !== 'string' || rawPath.trim().length === 0) continue
+        const requested = rawPath.trim()
+        const item = await assertAllowedFile(requested, cwd, exec)
+        // SEC-01: never hand agy a secret-named artifact or one whose small text
+        // contains detected credentials; report the path/count only.
+        if (redaction.enabled && (isSensitiveSecretFile(item.path ?? requested) || isSensitiveSecretFile(requested))) {
+          omittedArtifacts.push(requested)
+          continue
         }
+        if (redaction.enabled && item.missing !== true && typeof item.path === 'string') {
+          try {
+            // Bound the read before loading the file: only small text artifacts
+            // are worth scanning for credentials.
+            const info = await stat(item.path)
+            if (info.isFile() && info.size <= MAX_ARTIFACT_SCAN_CHARS) {
+              const content = await readFile(item.path, 'utf8')
+              if (!content.includes('\0')) {
+                const scanned = redactArtifactText(content, requested, redaction)
+                if (scanned.omitted === true || scanned.count > 0) {
+                  artifactRedactionCount += scanned.count ?? 0
+                  for (const [type, count] of Object.entries(scanned.byType ?? {})) {
+                    artifactRedactedByType[type] = (artifactRedactedByType[type] ?? 0) + count
+                  }
+                  omittedArtifacts.push(requested)
+                  continue
+                }
+              }
+            }
+          } catch {
+            // Unreadable or binary artifacts are passed as paths as before; the
+            // file-name policy above still keeps secret-named ones out.
+          }
+        }
+        resolvedArtifacts.push(item)
       }
 
       // The local gate in front of the review. It runs here — before a single
@@ -764,37 +971,28 @@ export function createReviewRuntime({ ctx, config, settings, sharedRuntimeState,
       // things agy cannot infer from a diff. It is assembled before the diff so
       // the budget can be taken from what is left, because any truncation clips
       // the end.
+      let extraRedactedCount = 0
+      const extraRedactedByType = {}
+      const redactForPrompt = (value) => {
+        if (typeof value !== 'string' || value.length === 0) return value
+        if (redaction.enabled !== true) return value
+        const result = redactText(value, { enabled: true, extraRules: redaction.extraRules })
+        extraRedactedCount += result.count
+        for (const [type, count] of Object.entries(result.byType)) {
+          extraRedactedByType[type] = (extraRedactedByType[type] ?? 0) + count
+        }
+        return result.text
+      }
       const work = typeof args.work === 'string' && args.work.trim().length > 0
-        ? args.work.trim()
+        ? redactForPrompt(args.work.trim())
         : undefined
-      let tail = [
-        work === undefined ? undefined : `What the author says they did: ${work}`,
-        args.requirements === undefined ? undefined : `Must satisfy: ${args.requirements}`,
-        args.evidence === undefined ? undefined : `How they verified it: ${args.evidence}`,
-        preflight === undefined
-          ? undefined
-          : [
-              `The plugin itself already ran this project's preflight command before sending this review (exit 0, ${preflight.ms}ms):`,
-              `  $ ${preflight.command}`,
-              preflight.tail.length === 0 ? '  (no output)' : preflight.tail,
-              'Treat that command as genuinely passing rather than merely claimed.',
-            ].join('\n'),
-        Array.isArray(repoConfig?.rubric) && repoConfig.rubric.length > 0
-          ? ['Repository review rules (from .dsh-agy.json):', ...repoConfig.rubric.map(rule => `  - ${rule}`)].join('\n')
-          : undefined,
-        Array.isArray(repoPolicy?.warnings) && repoPolicy.warnings.length > 0
-          ? ['Repository configuration notices:', ...repoPolicy.warnings.map(warning => `  - ${warning}`)].join('\n')
-          : undefined,
-        visualLines.length > 0 ? visualLines.join('\n') : undefined,
-        // Incremental review: re-litigating findings already reported wastes a
-        // full call. Ask about what remains instead.
-        dirState !== undefined && dirState.findings !== undefined && dirState.rounds > 0
-          ? [
-            'A previous review already reported these. Check each against the code above and only repeat the ones that still stand:',
-            ...dirState.findings.map(finding => `  - [${finding.severity}] ${finding.problem}${finding.file === undefined ? '' : ` (${finding.file})`}`),
-          ].join('\n')
-          : undefined,
-        '',
+      const requirements = args.requirements === undefined ? undefined : redactForPrompt(String(args.requirements))
+      const evidence = args.evidence === undefined ? undefined : redactForPrompt(String(args.evidence))
+      const preflightTail = preflight === undefined ? undefined : redactForPrompt(preflight.tail)
+      // REV-07: the grading rules / verdict contract live in one protected
+      // section that `budgetReviewTail` never clips. Every other section has an
+      // independent cap, so oversized evidence or findings cannot push it out.
+      const gradingRulesText = [
         `Weigh hardest: ${focus}.`,
         '',
         'Report only defects you can point at: wrong behaviour, missed cases, broken callers, unclear error handling, missing or inadequate tests, and anything that does not meet the requirement. Do not restate the work back.',
@@ -802,7 +1000,52 @@ export function createReviewRuntime({ ctx, config, settings, sharedRuntimeState,
         'Judge the work against the requirement as stated, not against what you would have designed. A limitation the requirement never asked about is at most a minor note; never a blocker or major. When the requirement sets no contract for a case, say the case is uncovered rather than treating your assumed contract as broken.',
         'Blockers and major findings must be things that make the delivered work wrong, unsafe, or incomplete for what was asked.',
         'The verdict is "pass" when nothing at blocker or major severity remains; minor notes and nits may accompany a pass.',
-      ].filter(line => line !== undefined).join('\n')
+      ].join('\n')
+      const tailSectionsBase = [
+        work === undefined ? undefined : { id: 'work', text: `What the author says they did: ${work}` },
+        requirements === undefined ? undefined : { id: 'requirements', text: `Must satisfy: ${requirements}` },
+        evidence === undefined ? undefined : { id: 'evidence', text: `How they verified it: ${evidence}` },
+        preflight === undefined
+          ? undefined
+          : {
+              id: 'preflight',
+              text: [
+                `The plugin itself already ran this project's preflight command before sending this review (exit 0, ${preflight.ms}ms):`,
+                `  $ ${preflight.command}`,
+                preflight.evidence?.parsed === true && typeof preflight.evidence.summary === 'string'
+                  ? `Structured preflight evidence: ${preflight.evidence.summary}`
+                  : undefined,
+                preflightTail.length === 0 ? '  (no output)' : preflightTail,
+                'Treat that command as genuinely passing rather than merely claimed.',
+              ].filter(line => line !== undefined).join('\n'),
+            },
+        Array.isArray(repoConfig?.rubric) && repoConfig.rubric.length > 0
+          ? { id: 'rubric', text: ['Repository review rules (from .dsh-agy.json):', ...repoConfig.rubric.map(rule => `  - ${rule}`)].join('\n') }
+          : undefined,
+        Array.isArray(repoPolicy?.warnings) && repoPolicy.warnings.length > 0
+          ? { id: 'repoNotices', text: ['Repository configuration notices:', ...repoPolicy.warnings.map(warning => `  - ${warning}`)].join('\n') }
+          : undefined,
+        visualLines.length > 0 ? { id: 'visual', text: visualLines.join('\n') } : undefined,
+        // Incremental review: re-litigating findings already reported wastes a
+        // full call. Ask about what remains instead.
+        dirState !== undefined && dirState.findings !== undefined && dirState.rounds > 0
+          ? {
+              id: 'previousFindings',
+              text: [
+                'A previous review already reported these. Check each against the code above and only repeat the ones that still stand:',
+                ...dirState.findings.map(finding => `  - [${finding.severity}] ${finding.problem}${finding.file === undefined ? '' : ` (${finding.file})`}`),
+              ].join('\n'),
+            }
+          : undefined,
+      ].filter(Boolean)
+
+      const budgetCeiling = consult.isStdinPromptSupported() ? stdinPromptLimit : argvPromptLimit
+      const tailBudget = Math.max(2_000, budgetCeiling - 4_096)
+      const preliminaryTail = budgetReviewTail([
+        ...tailSectionsBase,
+        { id: 'spacer', text: '' },
+        { id: 'gradingRules', text: gradingRulesText, protected: true },
+      ], tailBudget).tail
 
       const preamble = 'You are the quality gate for work another engineer just finished. Judge the code, not the description.'
       // Everything that is not the diff. It is assembled first so the diff gets
@@ -819,19 +1062,19 @@ export function createReviewRuntime({ ctx, config, settings, sharedRuntimeState,
         '',
         ...head,
         '', 'DIFF',
-        tail,
+        preliminaryTail,
       ].join('\n')
       const nonDiffUnits = promptUnits(nonDiffProbe) - promptUnits('DIFF')
       // The room left in this call's prompt, on whichever transport is active.
       // `diffMaxBytes` still caps the diff itself: stdin removes the OS argv
       // ceiling, and without the cap a large change would send the whole budget
       // (up to 1 MB) to agy in a single review.
-      const budgetCeiling = consult.isStdinPromptSupported() ? stdinPromptLimit : argvPromptLimit
       const diffBudget = Math.min(diffBudgetUnits, Math.max(1024, budgetCeiling - nonDiffUnits - 512))
 
       // A diff is ground truth; a description is not. Collect one unless the
       // caller explicitly asks agy to explore the checkout instead.
       const wanted = args.scope ?? 'diff'
+      const largeDiffMode = typeof resolveLargeDiffMode === 'function' ? resolveLargeDiffMode() : 'chunked'
       const ignoreMatchers = repoConfig === undefined ? [] : compileGlobs(repoConfig.ignoreGlobs)
       const downweightMatchers = repoConfig === undefined ? [] : compileGlobs(repoConfig.downweightGlobs)
       // FEAT-07 needs the previous round *before* clipping, so files changed
@@ -843,11 +1086,16 @@ export function createReviewRuntime({ ctx, config, settings, sharedRuntimeState,
         && previousRound.cycle === (dirState?.cycle ?? 1)
         ? previousRound
         : undefined
+      // REV-01: in chunked mode collect the complete diff first (up to the git
+      // collector's 8 MB ceiling) so every file can be partitioned; strict mode
+      // keeps collecting only up to the single-call budget.
+      const collectBudget = largeDiffMode === 'chunked' ? Math.max(diffBudget, 8 * 1024 * 1024) : diffBudget
       const collected = wanted === 'diff'
-        ? await collectDiff(cwd, exec, baseHead, diffBudget, baseSnapshot, {
+        ? await collectDiff(cwd, exec, baseHead, collectBudget, baseSnapshot, {
             ignoreMatchers,
             downweightMatchers,
             previousFiles: previousReview?.files,
+            redaction,
           })
         : undefined
       if (wanted === 'diff' && collected === undefined) {
@@ -866,6 +1114,10 @@ export function createReviewRuntime({ ctx, config, settings, sharedRuntimeState,
         throw new Error('No working-tree diff was found and no `work` description was given. Describe what changed, or set scope "repo" to let agy explore.')
       }
 
+      const fullChunks = scope === 'diff' ? splitDiffChunks(collected.diff) : []
+      const chunked = largeDiffMode === 'chunked' && scope === 'diff'
+        && (promptUnits(collected.diff) > diffBudget || collected.clipped === true)
+
       // V1.1.1-FIX-05: an incomplete diff cannot sign the work off. Clipping
       // lockfiles and build artifacts is fine (they are low-signal), but a
       // clipped source/config file, an omitted non-noise untracked file, or a
@@ -883,11 +1135,78 @@ export function createReviewRuntime({ ctx, config, settings, sharedRuntimeState,
       let hasOmissions = scope === 'diff' && (omittedFiles.length > 0 || collected.clipped === true)
       let partialReview = hasOmissions && (omittedRelevant.length > 0 || omittedFiles.length === 0)
 
+      let partition
+      let costEstimate
+      if (chunked) {
+        // REV-01: partition the complete diff by directory/module into bounded
+        // slices. Any omitted file or clipped single hunk still makes the
+        // review partial; the gate never treats a slice as the whole change.
+        // Measure the chunk wrapper/context overhead and keep each chunk inside
+        // both the active transport ceiling and the diff budget (including the
+        // smaller argv fallback, in which chunk calls have no prompt rebuild).
+        const chunkTransportCeiling = Math.min(budgetCeiling, argvPromptLimit)
+        const chunkProbe = buildChunkPrompt(
+          { id: 'chunk-1', label: 'probe', files: ['(probe)'], diff: '' },
+          { totalFiles: fullChunks.length, coveredFiles: [], omittedFiles: [], chunkCount: 1 },
+          preliminaryTail,
+        )
+        const chunkPromptOverhead = promptUnits(chunkProbe)
+        // The final tail (with incremental/redaction notes) may grow beyond the
+        // preliminary tail, but is capped by tailBudget and the chunk context
+        // clip; reserve exactly that possible growth plus a small wrapper margin.
+        const tailGrowthReserve = Math.max(0, Math.min(tailBudget, 16_000) - Math.min(promptUnits(preliminaryTail), 16_000))
+        const chunkPromptRoom = Math.max(0, chunkTransportCeiling - chunkPromptOverhead - tailGrowthReserve - 256)
+        let chunkBudget = Math.max(128, Math.min(diffBudget, 96_000, chunkPromptRoom))
+        partition = partitionDiffChunks(fullChunks, chunkBudget, { maxChunks: 24 })
+        // The packed file list can add prompt weight beyond the empty probe;
+        // measure each slice's wrapper once and repartition tighter if any
+        // slice would exceed the active transport ceiling.
+        for (let attempt = 0; attempt < 2; attempt += 1) {
+          const maxOverhead = partition.chunks.reduce((max, chunk) => {
+            const overhead = promptUnits(buildChunkPrompt(
+              { ...chunk, diff: '' },
+              partition.coverageManifest,
+              preliminaryTail,
+            ))
+            return Math.max(max, overhead)
+          }, chunkPromptOverhead)
+          const safeDiffRoom = chunkTransportCeiling - maxOverhead - tailGrowthReserve - 64
+          const over = partition.chunks.some(chunk => chunk.units > safeDiffRoom)
+          if (!over) break
+          const nextBudget = Math.max(128, Math.min(chunkBudget, safeDiffRoom))
+          if (nextBudget >= chunkBudget) break
+          chunkBudget = nextBudget
+          partition = partitionDiffChunks(fullChunks, chunkBudget, { maxChunks: 24 })
+        }
+        const coverage = partition.coverageManifest
+        const partitionPartial = coverage.omittedFiles.length > 0 || partition.chunks.some(chunk => chunk.partial === true)
+        if (partitionPartial) {
+          for (const file of coverage.omittedFiles) {
+            if (!omittedFiles.includes(file)) omittedFiles.push(file)
+          }
+          for (const chunk of partition.chunks) {
+            if (chunk.partial !== true) continue
+            for (const file of chunk.files) {
+              if (!omittedFiles.includes(file)) omittedFiles.push(file)
+            }
+          }
+          omittedRelevant = omittedFiles.filter(file => !LOW_PRIORITY_DIFF_RE.test(String(file).replace(/\s+\([^()]*\)$/, '')))
+          hasOmissions = true
+          partialReview = omittedRelevant.length > 0 || omittedFiles.length === 0
+        }
+        costEstimate = estimateChunkedReviewCost(partition, {
+          spend: rootId === undefined ? undefined : consult.getSpend(rootId),
+          limits: typeof resolveGuardrails === 'function' ? resolveGuardrails() : {},
+        })
+      }
+
       // FEAT-08: opt-in adaptive routing. Only a first-round, diff-scoped,
       // unsupported-by-explicit-choice change is eligible; the tier switches,
-      // the schema and the gate all still apply.
+      // the schema and the gate all still apply. A chunked review always stays
+      // on the review tier.
       const reviewPolicy = resolveReviewPolicy()
       const adaptiveAllowed = reviewPolicy.adaptiveReview === true
+        && !chunked
         && args.model === undefined && args.effort === undefined
         && resolvedScreenshots.length === 0 && resolvedArtifacts.length === 0
         && (dirState?.rounds ?? 0) === 0
@@ -906,25 +1225,69 @@ export function createReviewRuntime({ ctx, config, settings, sharedRuntimeState,
       const adaptiveLabel = adaptive.eligible ? `consult (${adaptive.reason})` : undefined
 
       // FEAT-07: compare this round's per-file digests with the previous round
-      // of the same acceptance cycle.
-      const incremental = scope === 'diff' && previousReview !== undefined
-        ? compareDiffSince(splitDiffChunks(collected.diff), previousReview.files)
-        : undefined
-      if (incremental !== undefined) {
-        tail = [
-          `Compared with the previous review of this acceptance cycle (round ${previousReview.round}):`,
-          incremental.changed.length === 0
-            ? '  No file changed since that review; re-check only what is still broken.'
-            : `  Changed since then: ${incremental.changed.join(', ')}`,
-          ...incremental.unchanged.length > 0
-            ? [`  Unchanged since then (already judged; do not re-litigate): ${incremental.unchanged.join(', ')}`]
-            : [],
-          ...incremental.reverted.length > 0 ? [`  No longer present: ${incremental.reverted.join(', ')}`] : [],
-          'Judge the changed files against the whole requirement; call out anything the earlier round missed.',
-          '',
-          tail,
-        ].join('\n')
+      // of the same acceptance cycle. A clipped or partial round (or one whose
+      // predecessor was incomplete) never claims reverted/unchanged for files
+      // it did not actually compare.
+      let incremental
+      if (scope === 'diff' && previousReview !== undefined && previousReview.incomplete !== true) {
+        const shownChunks = chunked ? fullChunks : splitDiffChunks(collected.diff)
+        // REV-07: a clipped/partial collection must not compare a subset of
+        // files and call the missing ones "reverted" or "unchanged". Chunked
+        // mode can compare the complete chunk set; if collection itself was
+        // clipped, suppress incremental wording entirely.
+        const incompleteCollection = collected.clipped === true || partialReview
+        incremental = compareDiffSince(shownChunks, previousReview.files, chunked
+          ? (incompleteCollection ? { clipped: true } : { allChunks: fullChunks })
+          : { clipped: incompleteCollection })
+        if (incremental.suppressed === true) incremental = undefined
       }
+      const incrementalSection = incremental === undefined
+        ? undefined
+        : {
+            id: 'incremental',
+            text: [
+              `Compared with the previous review of this acceptance cycle (round ${previousReview.round}):`,
+              incremental.changed.length === 0
+                ? '  No file changed since that review; re-check only what is still broken.'
+                : `  Changed since then: ${incremental.changed.join(', ')}`,
+              ...incremental.unchanged.length > 0
+                ? [`  Unchanged since then (already judged; do not re-litigate): ${incremental.unchanged.join(', ')}`]
+                : [],
+              ...incremental.reverted.length > 0 ? [`  No longer present: ${incremental.reverted.join(', ')}`] : [],
+              'Judge the changed files against the whole requirement; call out anything the earlier round missed.',
+            ].join('\n'),
+          }
+
+      const totalRedacted = (collected?.redactedCount ?? 0) + artifactRedactionCount + extraRedactedCount
+      const redactedByType = {}
+      for (const source of [collected?.redactedByType, artifactRedactedByType, extraRedactedByType]) {
+        for (const [type, count] of Object.entries(source ?? {})) {
+          if (typeof count === 'number' && Number.isFinite(count) && count > 0) {
+            redactedByType[type] = (redactedByType[type] ?? 0) + count
+          }
+        }
+      }
+      const omittedSecretFiles = [...new Set([...(collected?.omittedSecretFiles ?? []), ...omittedArtifacts])]
+      rememberRedaction(rootId, { count: totalRedacted, byType: redactedByType, omittedSecretFiles })
+      if (rootId !== undefined && (totalRedacted > 0 || omittedSecretFiles.length > 0)) syncOrchestration(rootId)
+      const redactionNotice = totalRedacted > 0 || omittedSecretFiles.length > 0
+        ? [
+            `Secret redaction (SEC-01): ${totalRedacted} secret occurrence(s) were replaced with [REDACTED:<TYPE>] before sending this review.`,
+            omittedSecretFiles.length > 0
+              ? `Sensitive files omitted from the diff/artifacts (path only): ${omittedSecretFiles.slice(0, 20).join(', ')}${omittedSecretFiles.length > 20 ? ', …' : ''}`
+              : undefined,
+            'Treat any committed or exposed secret as a blocker even though the raw value is redacted.',
+          ].filter(Boolean).join('\n')
+        : undefined
+      const tailSections = [
+        ...(incrementalSection === undefined ? [] : [incrementalSection, { id: 'spacer', text: '' }]),
+        ...tailSectionsBase,
+        ...(redactionNotice === undefined ? [] : [{ id: 'redaction', text: redactionNotice, budget: 2_000 }]),
+        { id: 'spacer', text: '' },
+        { id: 'gradingRules', text: gradingRulesText, protected: true },
+      ]
+      const tailBudgeted = budgetReviewTail(tailSections, tailBudget)
+      const tail = tailBudgeted.tail
 
       // The parts of the prompt that never depend on the diff budget. The
       // assembled prompt is rebuilt per transport from a copy of this.
@@ -1011,18 +1374,116 @@ export function createReviewRuntime({ ctx, config, settings, sharedRuntimeState,
         return lines.join('\n')
       }
 
-      const result = await runAgy(args, exec, {
-        purpose: 'review',
-        mode: 'review',
-        schema: REVIEW_SCHEMA,
-        prompt: assembleReview(budgetCeiling),
-        rebuildPrompt: assembleReview,
-        ...adaptive.eligible ? { route: 'consult' } : {},
-      })
-      if (result.structured === undefined) {
-        // Without a structured answer there is no verdict to trust: report the
-        // prose so the caller can judge, and say the gate did not run.
-        throw new Error(`agy did not return a structured verdict. Its answer:\n${result.plain}`)
+      let result
+      let structured
+      let chunksMeta
+      let reduceError
+      if (chunked) {
+        // REV-01 map-reduce: one review-tier call per slice, bounded by the
+        // task's subagent concurrency budget, then one lightweight reducer.
+        const startedChunkedAt = Date.now()
+        const maxChildren = delegation?.effectiveDelegationBudget?.(rootId)?.maxChildren
+        const concurrency = Math.max(1, Math.min(4, Number.isFinite(maxChildren) ? Math.trunc(maxChildren) : 2))
+        const chunkResults = await runBoundedPool(partition.chunks, concurrency, async (chunk) => {
+          const startedAt = Date.now()
+          try {
+            const response = await runAgy(args, exec, {
+              purpose: 'review',
+              mode: 'review',
+              schema: REVIEW_SCHEMA,
+              prompt: buildChunkPrompt(chunk, partition.coverageManifest, tail),
+              stateless: true,
+            })
+            return {
+              id: chunk.id,
+              label: chunk.label,
+              files: chunk.files,
+              ...(chunk.partial === true ? { partial: true } : {}),
+              ...(response.structured === undefined
+                ? { invalid: true, error: 'agy did not return a structured verdict' }
+                : { structured: response.structured }),
+              ms: response.durationMs ?? Math.max(0, Date.now() - startedAt),
+              ...(response.model === undefined ? {} : { model: response.model }),
+              ...(response.effort === undefined ? {} : { effort: response.effort }),
+              ...(response.tokens === undefined ? {} : { tokens: response.tokens }),
+              ...(response.cost === undefined ? {} : { cost: response.cost }),
+            }
+          } catch (error) {
+            return {
+              id: chunk.id,
+              label: chunk.label,
+              files: chunk.files,
+              ...(chunk.partial === true ? { partial: true } : {}),
+              error: String(error?.message ?? error),
+              ms: Math.max(0, Date.now() - startedAt),
+            }
+          }
+        })
+        let reduceResponse
+        try {
+          reduceResponse = await runAgy(args, exec, {
+            purpose: 'review',
+            mode: 'review',
+            schema: REVIEW_SCHEMA,
+            prompt: buildReducePrompt(chunkResults, partition.coverageManifest, tail, {
+              maxUnits: Math.min(budgetCeiling, argvPromptLimit),
+            }),
+            stateless: true,
+          })
+        } catch (error) {
+          reduceError = String(error?.message ?? error)
+        }
+        // A missing or malformed reducer answer must fail closed; an all-pass
+        // chunk set with no reducer cannot silently pass the whole review.
+        const reduceStructured = reduceResponse?.structured ?? { verdict: 'invalid', summary: '', findings: [] }
+        const merged = mergeChunkResults(chunkResults, reduceStructured)
+        structured = validateStructuredReview({
+          verdict: merged.verdict,
+          summary: merged.summary,
+          findings: merged.findings,
+        })
+        chunksMeta = merged.chunks
+        const sumTokens = (list) => {
+          let total
+          for (const tokens of list) {
+            if (tokens === undefined || tokens === null) continue
+            if (total === undefined) total = { input: 0, output: 0, cached: 0, thinking: 0 }
+            total.input += tokens.input ?? 0
+            total.output += tokens.output ?? 0
+            total.cached += tokens.cached ?? 0
+            total.thinking += tokens.thinking ?? 0
+          }
+          return total
+        }
+        const aggregateTokens = sumTokens([...chunkResults.map(item => item.tokens), reduceResponse?.tokens])
+        const fallbackModel = chunkResults.find(item => typeof item.model === 'string')?.model
+        const fallbackEffort = chunkResults.find(item => typeof item.effort === 'string')?.effort
+        result = {
+          structured,
+          plain: '',
+          model: reduceResponse?.model ?? fallbackModel,
+          effort: reduceResponse?.effort ?? fallbackEffort,
+          tokens: aggregateTokens,
+          cost: [reduceResponse?.cost, ...chunkResults.map(item => item.cost)].filter(Boolean).join('\n') || undefined,
+          durationMs: Math.max(0, Date.now() - startedChunkedAt),
+        }
+      } else {
+        result = await runAgy(args, exec, {
+          purpose: 'review',
+          mode: 'review',
+          schema: REVIEW_SCHEMA,
+          prompt: assembleReview(budgetCeiling),
+          rebuildPrompt: assembleReview,
+          ...adaptive.eligible ? { route: 'consult' } : {},
+        })
+        if (result.structured === undefined) {
+          // Without a structured answer there is no verdict to trust: report the
+          // prose so the caller can judge, and say the gate did not run.
+          throw new Error(`agy did not return a structured verdict. Its answer:\n${result.plain}`)
+        }
+        // V1.1.1-FIX-01: the shape is checked before any verdict is derived, so a
+        // malformed answer fails the call instead of opening the gate.
+        structured = validateStructuredReview(result.structured)
       }
 
       // The prompt that was actually sent clipped the diff (V1.1.1-FIX-05):
@@ -1037,9 +1498,6 @@ export function createReviewRuntime({ ctx, config, settings, sharedRuntimeState,
         partialReview = omittedRelevant.length > 0 || omittedFiles.length === 0
       }
 
-      // V1.1.1-FIX-01: the shape is checked before any verdict is derived, so a
-      // malformed answer fails the call instead of opening the gate.
-      const structured = validateStructuredReview(result.structured)
       const findings = structured.findings
       const verdict = resolveVerdict(structured)
       const summary = structured.summary
@@ -1054,19 +1512,35 @@ export function createReviewRuntime({ ctx, config, settings, sharedRuntimeState,
 
       // The next round in this cycle compares against exactly what this call
       // sent; a pass clears the cycle's baseline because the accepted state is
-      // the new baseline (advanceBase already moved HEAD).
+      // the new baseline (advanceBase already moved HEAD). An incomplete round
+      // is marked so the next one suppresses incremental wording instead of
+      // reporting false reverted/unchanged files.
       if (scope === 'diff' && reviewKey !== undefined) {
         if (verdict === 'fail' || partialReview) {
-          boundedSet(lastReviewedDiffs, reviewKey, { cycle, round, files: diffFileDigests(collected.diff) })
-        }
-        else lastReviewedDiffs.delete(reviewKey)
+          boundedSet(lastReviewedDiffs, reviewKey, {
+            cycle,
+            round,
+            files: diffFileDigests(collected.diff),
+            incomplete: collected.clipped === true || partialReview || promptClipped,
+          })
+        } else lastReviewedDiffs.delete(reviewKey)
       }
 
       const preflightLine = preflightSummary(preflight)
       const guard = rootId === undefined ? undefined : guardLine(rootId)
-      const costText = [result.cost, guard].filter(Boolean).join('\n') || undefined
-      // V1.1.1-FIX-05: say plainly that the verdict does not cover the whole
-      // change. The middleware reads `partial` and refuses to open the gate.
+      const costText = [result.cost, guard, costEstimate?.warning].filter(Boolean).join('\n') || undefined
+      const redactionLine = totalRedacted > 0 || omittedSecretFiles.length > 0
+        ? `Redaction: ${totalRedacted} secret occurrence(s) replaced; ${omittedSecretFiles.length} sensitive file(s) omitted (path only)${omittedSecretFiles.length > 0 ? `: ${omittedSecretFiles.slice(0, 20).join(', ')}` : ''}.`
+        : undefined
+      const chunkLines = chunksMeta === undefined
+        ? undefined
+        : [
+            `Chunked review (${chunksMeta.length} chunk(s), ${costEstimate.estimatedCalls} call(s) including reduce):`,
+            ...chunksMeta.map(chunk => `- ${chunk.id} ${chunk.label}: ${chunk.verdict} · ${Math.round(chunk.ms ?? 0)}ms · ${chunk.findingsCount} finding(s)${chunk.error === undefined ? '' : ' · error'}${chunk.invalid === true ? ' · invalid' : ''}`),
+          ].join('\n')
+      const estimateLine = costEstimate === undefined
+        ? undefined
+        : `Cost estimate: ~${costEstimate.estimatedCalls} call(s), ~${costEstimate.estimatedInputTokens} input tokens${costEstimate.wouldExceedSoftLimit ? ' · exceeds soft limit (warn only)' : ''}.`
       const partialNote = partialReview
         ? [
             'PARTIAL REVIEW — not signed off: '
@@ -1086,11 +1560,41 @@ export function createReviewRuntime({ ctx, config, settings, sharedRuntimeState,
         scope,
         round,
         review: renderReview(review, { round, cost: costText, scope, adaptive: adaptiveLabel })
+          + (redactionLine === undefined ? '' : `\n\n${redactionLine}`)
+          + (chunkLines === undefined ? '' : `\n\n${chunkLines}`)
+          + (estimateLine === undefined ? '' : `\n\n${estimateLine}`)
           + (partialNote === undefined ? '' : `\n\n${partialNote}`),
         ...preflightLine === undefined ? {} : { preflight: preflightLine },
         ...adaptiveLabel === undefined ? {} : { adaptive: adaptiveLabel },
         ...costText === undefined ? {} : { cost: costText },
         ...partialReview ? { partial: true, omittedFiles } : {},
+        ...totalRedacted > 0 ? { redactedCount: totalRedacted } : {},
+        ...omittedSecretFiles.length > 0 ? { omittedSecretFiles } : {},
+        ...chunksMeta === undefined
+          ? {}
+          : {
+              chunks: chunksMeta.map(chunk => ({
+                ...(typeof chunk.id === 'string' ? { id: chunk.id } : {}),
+                ...(typeof chunk.label === 'string' ? { label: chunk.label } : {}),
+                ...(Array.isArray(chunk.files) ? { files: chunk.files } : {}),
+                verdict: chunk.verdict,
+                ...(typeof chunk.ms === 'number' ? { ms: chunk.ms } : {}),
+                ...(typeof chunk.findingsCount === 'number' ? { findingsCount: chunk.findingsCount } : {}),
+                ...(typeof chunk.error === 'string' && chunk.error.length > 0 ? { error: chunk.error.slice(0, 400) } : {}),
+                ...(chunk.invalid === true ? { invalid: true } : {}),
+              })),
+            },
+        ...costEstimate === undefined
+          ? {}
+          : {
+              costEstimate: {
+                chunkCount: costEstimate.chunkCount,
+                estimatedCalls: costEstimate.estimatedCalls,
+                estimatedInputTokens: costEstimate.estimatedInputTokens,
+                wouldExceedSoftLimit: costEstimate.wouldExceedSoftLimit,
+                ...(costEstimate.warning === undefined ? {} : { warning: costEstimate.warning }),
+              },
+            },
       }
       // Hand the settlement transition what only this call knows: model,
       // effort, duration, tokens, preflight timing and the adaptive/routing
@@ -1105,9 +1609,23 @@ export function createReviewRuntime({ ctx, config, settings, sharedRuntimeState,
         effort: result.effort,
         ms: result.durationMs,
         tokens: result.tokens,
-        preflight: preflight === undefined ? undefined : { command: preflight.command, ms: preflight.ms },
+        cost: result.cost ?? costText,
+        preflight: preflight === undefined
+          ? undefined
+          : {
+              command: preflight.command,
+              ms: preflight.ms,
+              ...(preflightLine === undefined ? {} : { summary: preflightLine }),
+              ...(preflight.evidence === undefined ? {} : { evidence: preflight.evidence }),
+              ...(preflight.clipped === true ? { clipped: true } : {}),
+            },
         adaptive: adaptive.eligible ? { reason: adaptive.reason, tier: 'consult', lines: adaptive.lines } : undefined,
         omittedFiles: partialReview ? omittedFiles.slice(0, 40) : undefined,
+        redactedCount: totalRedacted,
+        chunks: chunksMeta,
+        costEstimate,
+        chunked: chunked || undefined,
+        reduceError,
       })
       return value
   }
@@ -1122,6 +1640,30 @@ export function createReviewRuntime({ ctx, config, settings, sharedRuntimeState,
     }
   }
 
+  /** SEC-02: the repo preflight command waiting for the user's confirmation, if any. */
+  function getPendingPreflight(rootId) {
+    return rootId === undefined ? undefined : pendingPreflights.get(rootId)
+  }
+
+  /** SEC-02: remember one repository command hash as user-approved. */
+  function confirmPreflight(rootId) {
+    const pending = rootId === undefined ? undefined : pendingPreflights.get(rootId)
+    if (pending === undefined) throw new Error('no repository preflight command is waiting for confirmation')
+    const approval = {
+      hash: pending.hash,
+      command: pending.command,
+      repoRoot: pending.repoRoot,
+      approvedAt: Date.now(),
+    }
+    localPreflightApprovals.set(pending.key, approval)
+    if (typeof sharedRuntimeState?.setPreflightApproval === 'function') {
+      sharedRuntimeState.setPreflightApproval(pending.key, approval)
+    }
+    pendingPreflights.delete(rootId)
+    syncOrchestration(rootId)
+    return { approved: true, command: pending.command, hash: pending.hash }
+  }
+
   return {
     executeReview,
     loadReviewRepoPolicy,
@@ -1130,6 +1672,9 @@ export function createReviewRuntime({ ctx, config, settings, sharedRuntimeState,
     collectNonGitDiff,
     collectDiff,
     getRepoPolicy: rootId => rootId === undefined ? undefined : repoPolicies.get(rootId),
+    getPendingPreflight,
+    confirmPreflight,
+    getLastRedaction: rootId => (rootId === undefined ? undefined : redactions.get(rootId)),
     clearReviewedDiffs,
     deleteReviewedDiff,
     getReviewMeta: value => reviewMetaByValue.get(value),

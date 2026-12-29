@@ -5,7 +5,7 @@
  * is read through ctx.get() at call time so volatile plugin-page edits stay live.
  */
 import { isAbsolute, resolve } from 'node:path'
-import { readCliOptions, readGuardrails, readReviewPolicy } from '../config-model.js'
+import { readCliOptions, readCliSafety, readGuardrails, readLargeDiffMode, readRedactionPolicy, readReviewPolicy } from '../config-model.js'
 import { PROMPT_LIMIT_BYTES, STDIN_PROMPT_LIMIT_BYTES } from '../agy-git.js'
 
 export function createSettings(ctx, config = {}, sharedRuntimeState) {
@@ -121,6 +121,7 @@ export function createSettings(ctx, config = {}, sharedRuntimeState) {
       : undefined
     const command = fromPage ?? own ?? fromRepo
     if (command === undefined) return undefined
+    const source = fromPage !== undefined ? 'host' : own !== undefined ? 'config' : 'repo'
     const hostedTimeout = hosted?.timeoutSeconds
     const ownTimeout = config.preflightTimeoutSeconds
     const timeoutSeconds = typeof hostedTimeout === 'number' && Number.isFinite(hostedTimeout)
@@ -128,7 +129,7 @@ export function createSettings(ctx, config = {}, sharedRuntimeState) {
       : typeof ownTimeout === 'number' && Number.isFinite(ownTimeout)
         ? ownTimeout
         : 180
-    return { command, timeoutSeconds: Math.max(1, Math.min(3600, Math.trunc(timeoutSeconds))) }
+    return { command, timeoutSeconds: Math.max(1, Math.min(3600, Math.trunc(timeoutSeconds))), source }
   }
 
   /** Repo-config switches from the Host row. */
@@ -151,6 +152,24 @@ export function createSettings(ctx, config = {}, sharedRuntimeState) {
   function resolveCliOptions() {
     const hosted = ctx.get('agyModeDefaults')?.cli?.()
     return hosted ?? readCliOptions(config)
+  }
+
+  /** SEC-03: official permission posture (sandbox / deny / Turbo) from the Host row. */
+  function resolveCliSafety() {
+    const hosted = ctx.get('agyModeDefaults')?.safety?.()
+    return hosted ?? readCliSafety(config)
+  }
+
+  /** REV-01: chunked map-reduce (default) or strict clipping for over-budget diffs. */
+  function resolveLargeDiffMode() {
+    const hosted = ctx.get('agyModeDefaults')?.largeDiffMode?.()
+    return hosted === 'strict' || hosted === 'chunked' ? hosted : readLargeDiffMode(config)
+  }
+
+  /** SEC-01: secret redaction switch (default on; repo config cannot turn it off). */
+  function resolveRedactionPolicy() {
+    const hosted = ctx.get('agyModeDefaults')?.redaction?.()
+    return hosted ?? readRedactionPolicy(config)
   }
 
   /**
@@ -204,7 +223,7 @@ export function createSettings(ctx, config = {}, sharedRuntimeState) {
       // Missing (older row / bare fixture) means enabled.
       enabled: hosted.enabled !== false,
     }
-    const override = rootId === undefined ? undefined : routes.get(rootId)
+    const override = rootId === undefined ? undefined : (sharedRuntimeState?.getRoutes?.(rootId) ?? routes.get(rootId))
     if (override === undefined) return tierBase
     const specific = override[purpose]
     const fallback = purpose === 'review' ? override.plan : undefined
@@ -265,6 +284,9 @@ export function createSettings(ctx, config = {}, sharedRuntimeState) {
     resolveRepoPolicy,
     resolveReviewPolicy,
     resolveCliOptions,
+    resolveCliSafety,
+    resolveLargeDiffMode,
+    resolveRedactionPolicy,
     configuredAllowedRoots,
     resolveGuardrails,
   }

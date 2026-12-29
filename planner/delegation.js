@@ -33,7 +33,7 @@ export function createDelegationRuntime({ ctx, sharedRuntimeState, rootIdOf, ass
 
   /** Read the effective delegation budget for a task root (per-task override, else persisted default). */
   function effectiveDelegationBudget(rootId) {
-    const override = rootId === undefined ? undefined : budgets.get(rootId)
+    const override = rootId === undefined ? undefined : (sharedRuntimeState?.getBudget?.(rootId) ?? budgets.get(rootId))
     if (override !== undefined) return override
     const hosted = ctx.get('agyModeDefaults')?.delegation?.()
     if (hosted !== undefined) return hosted

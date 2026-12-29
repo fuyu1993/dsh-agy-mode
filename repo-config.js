@@ -60,6 +60,13 @@ export const REPO_CONFIG_SPEC = Object.freeze({
     default: Object.freeze([]),
     description: 'Globs whose diff hunks are deprioritized when the diff must be clipped.',
   }),
+  redactionPatterns: Object.freeze({
+    type: 'string-list',
+    maxItems: 16,
+    maxLength: 160,
+    default: Object.freeze([]),
+    description: 'Extra regular expressions appended to the built-in secret redaction detectors; built-ins cannot be disabled.',
+  }),
   preflightCommand: Object.freeze({
     type: 'string',
     maxLength: 500,
@@ -74,6 +81,8 @@ const MAX_FOCUS = REPO_CONFIG_SPEC.focus.maxItems
 const MAX_FOCUS_CHARS = REPO_CONFIG_SPEC.focus.maxLength
 const MAX_GLOBS = REPO_CONFIG_SPEC.ignoreGlobs.maxItems
 const MAX_GLOB_CHARS = REPO_CONFIG_SPEC.ignoreGlobs.maxLength
+const MAX_REDACTION_PATTERNS = REPO_CONFIG_SPEC.redactionPatterns.maxItems
+const MAX_REDACTION_PATTERN_CHARS = REPO_CONFIG_SPEC.redactionPatterns.maxLength
 const MAX_PREFLIGHT_CHARS = REPO_CONFIG_SPEC.preflightCommand.maxLength
 
 /** Escape one glob segment for a regular expression. */
@@ -164,6 +173,8 @@ function strings(value, maxItems, maxChars) {
  * Unknown keys are ignored; `allowedRoots` is deliberately *dropped* with a
  * warning: this file is agent-writable, and letting it widen the directories
  * `agy` may read would be a sandbox escape. Roots come from the Host row only.
+ * `redactSecrets` is likewise ignored: repository config may append redaction
+ * patterns, never disable the built-in detectors.
  * @param raw - parsed JSON value.
  * @returns `{ config?, warnings }`.
  */
@@ -175,6 +186,9 @@ export function normalizeRepoConfig(raw) {
   if (raw.allowedRoots !== undefined) {
     warnings.push('allowedRoots in .dsh-agy.json is ignored on purpose; configure it on the Plugins page')
   }
+  if (raw.redactSecrets !== undefined) {
+    warnings.push('redactSecrets in .dsh-agy.json is ignored on purpose; built-in secret redaction cannot be disabled from the repository')
+  }
   const config = {}
   const rubric = strings(raw.rubric, MAX_RUBRIC, MAX_RUBRIC_CHARS)
   if (rubric.length > 0) config.rubric = rubric
@@ -184,6 +198,8 @@ export function normalizeRepoConfig(raw) {
   if (ignoreGlobs.length > 0) config.ignoreGlobs = ignoreGlobs
   const downweightGlobs = strings(raw.downweightGlobs, MAX_GLOBS, MAX_GLOB_CHARS)
   if (downweightGlobs.length > 0) config.downweightGlobs = downweightGlobs
+  const redactionPatterns = strings(raw.redactionPatterns, MAX_REDACTION_PATTERNS, MAX_REDACTION_PATTERN_CHARS)
+  if (redactionPatterns.length > 0) config.redactionPatterns = redactionPatterns
   if (typeof raw.preflightCommand === 'string') {
     const command = raw.preflightCommand.trim()
     if (command.length > 0) config.preflightCommand = command.slice(0, MAX_PREFLIGHT_CHARS)

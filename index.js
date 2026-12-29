@@ -145,6 +145,7 @@ export function apply(ctx, config = {}) {
     rootIdOf: activation.rootIdOf,
     assertSessionActive: activation.assertSessionActive,
     syncOrchestration: rootId => syncOrchestration(rootId),
+    delegation,
   })
   gate = createGateRuntime({
     ctx,
@@ -176,6 +177,8 @@ export function apply(ctx, config = {}) {
       requireReview: effectiveRequireReview,
       conversation: known === undefined ? null : { turns: known.turns, maxTurns: settings.maxConversationTurns },
       repoPolicy: review.getRepoPolicy(rootId) ?? null,
+      pendingPreflight: review.getPendingPreflight(rootId) ?? null,
+      redaction: review.getLastRedaction(rootId) ?? null,
     })
   }
 

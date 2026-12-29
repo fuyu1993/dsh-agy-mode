@@ -4,6 +4,7 @@
     import { postOrchestrationAction } from './api.js'
     import { cancelLater, clampReviewIndex, configStore, findHostFileOpener, later, openHostFile, serviceOf, useConfigState, useCopyFeedback, useStoreVersion } from './store.js'
     import { MarkdownDocument } from './markdown.js'
+    import { buildReviewReport, formatReviewReportJson, formatReviewReportMarkdown, triggerJsonDownload } from './report-export.js'
     import { useOrchestrationSnapshot } from './snapshot-hub.js'
     import { UsageBars } from './settings.js'
     import { QuickConfigDialogHost } from './quick-dialog.js'
@@ -612,7 +613,7 @@
          * must never be able to make them on the user's behalf. Every button here
          * posts one action; the Host route calls the planner runtime directly.
          */
-        function GateControls({ gate, live, conversation, onAction, busy, error, sessionId }) {
+        function GateControls({ gate, live, conversation, pendingPreflight, onAction, busy, error, sessionId }) {
           const [reason, setReason] = useState('')
           const [confirming, setConfirming] = useState(false)
           const [confirmResetAction, setConfirmResetAction] = useState(undefined)
@@ -643,7 +644,8 @@
           const turns = typeof conversation?.turns === 'number' ? conversation.turns : undefined
           const maxTurns = typeof conversation?.maxTurns === 'number' ? conversation.maxTurns : undefined
           const hasConversation = turns !== undefined
-          if (!running && !stalled && !hasConversation) return null
+          const hasPendingPreflight = typeof pendingPreflight?.command === 'string' && pendingPreflight.command.length > 0
+          if (!running && !stalled && !hasConversation && !hasPendingPreflight) return null
           const disabled = busy === true
           const reasonText = typeof reason === 'string' ? reason.trim() : ''
           const canAccept = !disabled && reasonText.length > 0
@@ -676,6 +678,14 @@
               ? t('orchResetRoundsConfirm')
               : undefined
           return h('div', { className: 'agy-orch-controls' }, [
+            hasPendingPreflight
+              ? h('div', { className: 'agy-orch-preflight-pending', key: 'pending-preflight' }, [
+                  h('span', { className: 'agy-orch-sub agy-orch-preflight-title', key: 'title' }, t('orchPreflightPending')),
+                  h('code', { className: 'agy-orch-preflight-command', key: 'command' }, pendingPreflight.command),
+                  h('span', { className: 'agy-orch-sub', key: 'hint' }, t('orchPreflightPendingHint')),
+                  control('confirm-preflight', t('orchPreflightConfirm'), 'confirm-preflight'),
+                ])
+              : null,
             hasConversation
               ? h('span', { className: 'agy-orch-fact', key: 'conv' },
                   `${t('orchConversation')} ${formatCount(turns)}/${formatCount(maxTurns)}`)
@@ -776,6 +786,7 @@
           const [query, setQuery] = useState('')
           const { copied: copiedAll, markCopied: markAllCopied, reset: resetCopiedAll } = useCopyFeedback()
           const { copied: copiedFixPrompt, markCopied: markFixPromptCopied, reset: resetFixPromptCopied } = useCopyFeedback()
+          const { copied: reportCopied, markCopied: markReportCopied, reset: resetReportCopied } = useCopyFeedback()
           const list = Array.isArray(history) ? history : []
           const index = typeof selected === 'number' ? selected : list.length - 1
           // A filter belongs to the round it was chosen in: switching rounds or
@@ -787,6 +798,7 @@
             setQuery('')
             resetCopiedAll()
             resetFixPromptCopied()
+            resetReportCopied()
           }, [index, sessionId])
           const active = list[index]
           const findings = Array.isArray(active?.findings) ? active.findings : []
@@ -800,6 +812,7 @@
           useEffect(() => {
             resetCopiedAll()
             resetFixPromptCopied()
+            resetReportCopied()
           }, [filter, severity, query, index, sessionId, sourceKey])
           if (active === undefined || active === null) return null
           const severityOrder = ['blocker', 'major', 'minor', 'nit']
@@ -877,15 +890,85 @@
               () => {},
             )
           }
+          const reviewRecordMeta = typeof sessionId === 'string' && sessionId.length > 0 ? { sessionId } : {}
+          const copyReportMarkdown = () => {
+            const clipboard = typeof navigator !== 'undefined' && navigator !== null ? navigator.clipboard : undefined
+            if (clipboard === undefined || typeof clipboard.writeText !== 'function') return
+            const payload = formatReviewReportMarkdown(buildReviewReport(active, reviewRecordMeta), t)
+            void Promise.resolve(clipboard.writeText(payload)).then(
+              () => markReportCopied(),
+              () => {},
+            )
+          }
+          const exportReportJson = () => {
+            const report = buildReviewReport(active, reviewRecordMeta)
+            const suffix = report.round === undefined ? '' : `-round-${report.round}`
+            triggerJsonDownload(`agy-review-${typeof sessionId === 'string' && sessionId.length > 0 ? sessionId : 'report'}${suffix}.json`, formatReviewReportJson(report))
+          }
+          const chunks = Array.isArray(active.chunks) ? active.chunks : []
+          const preflightText = typeof active.preflight?.summary === 'string' && active.preflight.summary.length > 0
+            ? active.preflight.summary
+            : (typeof active.preflight?.command === 'string' && active.preflight.command.length > 0
+                ? `✓ ${active.preflight.command}${typeof active.preflight.ms === 'number' ? ` · ${duration(active.preflight.ms)}` : ''}`
+                : undefined)
           return h('div', { className: 'agy-orch-review' }, [
             h('div', { className: 'agy-orch-review-head', key: 'head' }, [
               verdictChip(active),
               ...meta.map((part, metaIndex) => h('span', { className: 'agy-orch-meta', key: `m${metaIndex}` }, part)),
               active.derived === true ? h('span', { className: 'agy-orch-derived', key: 'derived' }, t('orchDerived')) : null,
             ]),
+            h('div', { className: 'agy-orch-review-reportrow', key: 'report' }, [
+              h('button', {
+                type: 'button',
+                className: 'agy-orch-copy agy-orch-review-export agy-orch-review-export-md',
+                key: 'export-md',
+                title: t('orchExportMarkdown'),
+                onClick: copyReportMarkdown,
+              }, reportCopied === true ? t('orchCopied') : t('orchExportMarkdown')),
+              h('button', {
+                type: 'button',
+                className: 'agy-orch-copy agy-orch-review-export agy-orch-review-export-json',
+                key: 'export-json',
+                title: t('orchExportJson'),
+                onClick: exportReportJson,
+              }, t('orchExportJson')),
+            ]),
             typeof active.summary === 'string' && active.summary.length > 0
               ? h('div', { className: 'agy-orch-review-summary', key: 'summary' }, active.summary)
               : null,
+            preflightText === undefined
+              ? null
+              : h('div', { className: 'agy-orch-sub agy-orch-preflight', key: 'preflight' }, preflightText),
+            typeof active.redactedCount === 'number' && active.redactedCount > 0
+              ? h('div', { className: 'agy-orch-sub agy-orch-redaction', key: 'redaction' },
+                  fillTemplate(t('orchRedactedNotice'), { count: formatCount(active.redactedCount) }))
+              : null,
+            chunks.length === 0
+              ? null
+              : h('div', { className: 'agy-orch-chunks', key: 'chunks' }, [
+                  h('div', { className: 'agy-orch-sub agy-orch-chunks-title', key: 'title' },
+                    fillTemplate(t('orchChunksTitle'), { count: chunks.length })),
+                  ...chunks.map((chunk, chunkIndex) => {
+                    const chunkLabel = [typeof chunk?.id === 'string' ? chunk.id : `#${chunkIndex + 1}`, typeof chunk?.label === 'string' ? chunk.label : '']
+                      .filter(Boolean).join(' ')
+                    const verdictText = chunk?.verdict === 'pass' ? t('orchChunkPass') : t('orchChunkFail')
+                    const chunkMeta = [
+                      verdictText,
+                      typeof chunk?.ms === 'number' ? duration(chunk.ms) : undefined,
+                      typeof chunk?.findingsCount === 'number' ? `${chunk.findingsCount} ${t('toolFindings')}` : undefined,
+                      typeof chunk?.error === 'string' && chunk.error.length > 0 ? t('toolError') : undefined,
+                      chunk?.invalid === true ? t('toolError') : undefined,
+                    ].filter(Boolean).join(' · ')
+                    return h('div', {
+                      className: 'agy-orch-chunk',
+                      key: `chunk-${typeof chunk?.id === 'string' ? chunk.id : chunkIndex}`,
+                      'data-verdict': chunk?.verdict === 'pass' ? 'pass' : 'fail',
+                    }, [
+                      h('span', { className: 'agy-orch-chunk-label', key: 'label' }, chunkLabel),
+                      h('span', { className: 'agy-orch-chunk-meta', key: 'meta' }, chunkMeta),
+                    ])
+                  }),
+                ]),
             findings.length === 0
               ? null
               : h('div', { key: 'findings' }, [
@@ -1574,6 +1657,7 @@
                     gate,
                     live: snapshot.live,
                     conversation: snapshot.conversation,
+                    pendingPreflight: snapshot.pendingPreflight,
                     onAction,
                     busy: actionBusy,
                     error: actionError,

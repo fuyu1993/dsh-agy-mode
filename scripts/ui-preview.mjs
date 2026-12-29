@@ -244,6 +244,12 @@ const conclusionPanel = `
               <span class="agy-orch-repo-policy-text">仓库策略：.dsh-agy.json 已生效（2 个字段，忽略 3 条路径）</span>
             </div>
             <div class="agy-orch-controls">
+              <div class="agy-orch-preflight-pending">
+                <span class="agy-orch-sub agy-orch-preflight-title">仓库预检待确认</span>
+                <code class="agy-orch-preflight-command">pnpm test</code>
+                <span class="agy-orch-sub">来自 .dsh-agy.json；确认一次后按命令哈希记住，命令变化时需重新确认。</span>
+                <button type="button" class="agy-orch-control">确认并允许执行</button>
+              </div>
               <span class="agy-orch-fact">会话 1/5</span>
               <button type="button" class="agy-orch-control">重置会话</button>
               <button type="button" class="agy-orch-control">中止运行</button>
@@ -266,6 +272,23 @@ const conclusionPanel = `
               <span class="agy-orch-verdict" data-verdict="fail">未通过</span>
               <span class="agy-orch-fact">第 1 轮 · 第 2 次评审</span>
               <span class="agy-orch-fact">gemini-4-hydrogen · high</span>
+            </div>
+            <div class="agy-orch-review-reportrow">
+              <button type="button" class="agy-orch-copy agy-orch-review-export agy-orch-review-export-md">复制为 Markdown</button>
+              <button type="button" class="agy-orch-copy agy-orch-review-export agy-orch-review-export-json">导出 JSON</button>
+            </div>
+            <div class="agy-orch-sub agy-orch-preflight">✓ pnpm test · 349 passed · 0 failed · 3.2s</div>
+            <div class="agy-orch-sub agy-orch-redaction">已脱敏 2 处密钥</div>
+            <div class="agy-orch-chunks">
+              <div class="agy-orch-sub agy-orch-chunks-title">分片评审（2 片）</div>
+              <div class="agy-orch-chunk" data-verdict="pass">
+                <span class="agy-orch-chunk-label">chunk-1 src/client</span>
+                <span class="agy-orch-chunk-meta">通过 · 2.1s · 0 项问题</span>
+              </div>
+              <div class="agy-orch-chunk" data-verdict="fail">
+                <span class="agy-orch-chunk-label">chunk-2 src/planner</span>
+                <span class="agy-orch-chunk-meta">未通过 · 3.4s · 2 项问题</span>
+              </div>
             </div>
             <div class="agy-orch-review-summary">两个阻塞项位于会话恢复路径；补齐参数校验后重新送审即可。</div>
             <div class="agy-orch-review-tools">
@@ -864,7 +887,11 @@ const toolCards = `
           </div>
         </div>
       </div>
-      <div class="agy-tool-actions"><button type="button" class="agy-btn agy-btn-sm agy-tool-copy">复制输出</button></div>
+      <div class="agy-tool-actions">
+        <button type="button" class="agy-orch-copy agy-tool-export">复制为 Markdown</button>
+        <button type="button" class="agy-orch-copy agy-tool-export">导出 JSON</button>
+        <button type="button" class="agy-orch-copy agy-tool-copy">复制输出</button>
+      </div>
     </div>
 
     <div class="agy-tool agy-tool-running" data-running="true">

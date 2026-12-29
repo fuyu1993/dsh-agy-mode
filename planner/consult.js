@@ -13,6 +13,7 @@ import { AGY_EFFORTS, CLI_SAFETY, evaluateCostGuard } from '../config-model.js'
 import { boundedSet } from '../shared.js'
 import { clipToUnits } from '../agy-git.js'
 import { createStreamParser, netUsage, normaliseResult } from '../stream-parser.js'
+import { buildSafetyArgv, isUnsupportedFlagError, turboPolicyHint, validateExtraArgs } from './cli-policy.js'
 
 export { AGY_EFFORTS }
 
@@ -152,7 +153,8 @@ export function accountRestrictionHint(output) {
  * @param output - stderr and/or stream text of a failed call.
  */
 export function failureHint(output) {
-  return workspaceHint(output)
+  return turboPolicyHint(output)
+    ?? workspaceHint(output)
     ?? accountRestrictionHint(output)
     ?? authHint(output)
     ?? entitlementHint(output)
@@ -186,7 +188,7 @@ export function createConsultRuntime({ ctx, config, settings, sharedRuntimeState
   const {
     timeoutSeconds, extraArgs, resolveCommand, resolveTierRoute, isTierEnabled,
     tierDisabledMessage, reuseConversations, maxConversationTurns, argvPromptLimit,
-    stdinPromptLimit, resolveCliOptions, configuredAllowedRoots, resolveGuardrails, routes, retries,
+    stdinPromptLimit, resolveCliOptions, resolveCliSafety, configuredAllowedRoots, resolveGuardrails, routes, retries,
   } = settings
   const { assertAllowedCwd, resolveCwd, canonicalCwd } = workspace
 
@@ -213,6 +215,20 @@ export function createConsultRuntime({ ctx, config, settings, sharedRuntimeState
   /** Whether this CLI accepts --disable-slash-commands / --add-dir. */
   let slashDisableSupported = true
   let addDirSupported = true
+  /** SEC-03: optional safety flags; older CLIs that reject one are retried without it. */
+  let sandboxSupported = true
+  let settingsSupported = true
+
+  /** Normalized CLI safety posture; older settings objects fall back to CLI_SAFETY. */
+  function currentCliSafety() {
+    const raw = (typeof resolveCliSafety === 'function' ? resolveCliSafety() : undefined) ?? CLI_SAFETY
+    return {
+      readOnlyMode: raw.readOnlyMode !== false,
+      sandbox: raw.sandbox === true,
+      permissionDeny: raw.permissionDeny === true,
+      turbo: raw.turbo !== false,
+    }
+  }
 
   /** Remember one task's agy conversation, locally and on disk. */
   function rememberConversation(rootId, value) {
@@ -311,10 +327,18 @@ export function createConsultRuntime({ ctx, config, settings, sharedRuntimeState
     return count
   }
 
-  async function runAgy(args, exec, { purpose, mode, schema, prompt: initialPrompt, rebuildPrompt, route }) {
+  async function runAgy(args, exec, { purpose, mode, schema, prompt: initialPrompt, rebuildPrompt, route, stateless = false }) {
     if (args.effort !== undefined && !AGY_EFFORTS.includes(args.effort)) {
       throw new Error(`unknown reasoning effort ${JSON.stringify(args.effort)}; use one of ${AGY_EFFORTS.join(', ')}`)
     }
+    // SEC-03: validate extraArgs before resolving or spawning anything, so a
+    // rejected mode override / internal flag never reaches the CLI.
+    const safety = currentCliSafety()
+    const checkedExtraArgs = validateExtraArgs(extraArgs, safety)
+    if (checkedExtraArgs.rejected.length > 0) {
+      throw new Error(`extraArgs rejected by the CLI safety policy: ${checkedExtraArgs.rejected.map(entry => entry.message).join('; ')}`)
+    }
+    const safeExtraArgs = checkedExtraArgs.args
     let prompt = initialPrompt
     // Validate the directory only when the caller named one: the default is the
     // session's own workspace, which the user already scoped. Checking it here
@@ -419,10 +443,11 @@ export function createConsultRuntime({ ctx, config, settings, sharedRuntimeState
     )
     const wasInterrupted = () => controllerEntry.interrupted || callController.signal.aborted
 
-    return withRootLock(rootId, async () => {
-      // Canonical here, after the lock: the symlink form is what a session's
-      // header carries, and two calls must be serialized in the order they were
-      // made, not in the order their `realpath` syscalls happened to finish.
+    const runOnce = async () => {
+      // Canonical here, inside the root lock for stateful calls: the symlink
+      // form is what a session's header carries, and two calls must be
+      // serialized in the order they were made, not in the order their
+      // `realpath` syscalls happened to finish.
       const cwd = args.cwd === undefined ? await canonicalCwd(requestedCwd) : requestedCwd
       try {
         // Cancelled while queued: do not spend a turn on it anyway.
@@ -464,12 +489,15 @@ export function createConsultRuntime({ ctx, config, settings, sharedRuntimeState
             // prompt for the smaller argv budget (`rebuildPrompt`).
             argv.push('--print', clipToUnits(prompt, argvPromptLimit, `\n…[prompt truncated at ${argvPromptLimit} units to fit the CLI argv limit]`))
           }
-          // One shared safety policy with the doctor (UX-07): what the
-          // self-check reports as in effect is exactly what the argv carries.
-          if (CLI_SAFETY.turbo) argv.push('--dangerously-skip-permissions')
+          // SEC-03: official safety flags from one shared builder. Turbo stays
+          // before --output-format and the rest after it so the default argv
+          // matches v1.3.2 byte-for-byte; sandbox/settings are opt-in.
+          const safetyFlags = buildSafetyArgv(safety, { sandbox: sandboxSupported, settings: settingsSupported })
+          if (safetyFlags.includes('--dangerously-skip-permissions')) argv.push('--dangerously-skip-permissions')
           argv.push('--output-format', useStream ? 'stream-json' : 'json')
-          // The CLI's own plan mode is read-only: it may inspect, never modify.
-          if (CLI_SAFETY.readOnlyMode) argv.push('--mode', 'plan')
+          for (const flag of safetyFlags) {
+            if (flag !== '--dangerously-skip-permissions') argv.push(flag)
+          }
           if (model !== undefined) argv.push('--model', model)
           if (effort !== undefined) argv.push('--effort', effort)
           // Slash/skill expansion in print mode can turn diff text into a
@@ -481,7 +509,7 @@ export function createConsultRuntime({ ctx, config, settings, sharedRuntimeState
           if (timeoutSeconds > 0) argv.push('--print-timeout', `${timeoutSeconds}s`)
           if (schema !== undefined) argv.push('--json-schema', JSON.stringify(schema))
           if (resume !== undefined) argv.push('--conversation', resume)
-          if (extraArgs.length > 0) argv.push(...extraArgs)
+          if (safeExtraArgs.length > 0) argv.push(...safeExtraArgs)
           // Per-call log outside the checkout so concurrent runs never contend.
           argv.push('--log-file', logFile)
 
@@ -570,13 +598,13 @@ export function createConsultRuntime({ ctx, config, settings, sharedRuntimeState
         // `invocations`-only reading would keep resuming a conversation whose
         // reported turn count is already over the limit.
         const key = rootId
-        const known = reuseConversations && key !== undefined ? conversations.get(key) : undefined
+        const known = reuseConversations && !stateless && key !== undefined ? conversations.get(key) : undefined
         const counterOf = (value) => (typeof value === 'number' && Number.isFinite(value) ? value : 0)
         const turnsUsed = known === undefined
           ? 0
           : Math.max(counterOf(known.turns), counterOf(known.invocations))
         let resume = known !== undefined && known.cwd === cwd && turnsUsed < maxConversationTurns ? known.id : undefined
-        if (key !== undefined && resume === undefined) {
+        if (!stateless && key !== undefined && resume === undefined) {
           forgetConversation(key)
           syncOrchestration(key)
         }
@@ -629,6 +657,17 @@ export function createConsultRuntime({ ctx, config, settings, sharedRuntimeState
             if (addDirSupported && /add-dir/i.test(haystack)
               && /(?:unknown|unrecognized|invalid|unsupported|not defined|unexpected)/i.test(haystack)) {
               addDirSupported = false
+              continue
+            }
+            // SEC-03 flags are optional: an older CLI that rejects --sandbox or
+            // --settings is retried once without that capability. Each flag is
+            // disabled at most once, so this cannot loop.
+            if (safety.sandbox && sandboxSupported && isUnsupportedFlagError(haystack, '--sandbox')) {
+              sandboxSupported = false
+              continue
+            }
+            if ((safety.sandbox || safety.permissionDeny) && settingsSupported && isUnsupportedFlagError(haystack, '--settings')) {
+              settingsSupported = false
               continue
             }
             // An older CLI that does not know the format must not fail the task.
@@ -739,7 +778,7 @@ export function createConsultRuntime({ ctx, config, settings, sharedRuntimeState
           // recorded for that same conversation belongs to this call
           // (V1-FIX-06). The watermark lives on the conversation entry, which is
           // already persisted, so a restart does not re-count either.
-          const priorConversation = key === undefined ? undefined : conversations.get(key)
+          const priorConversation = stateless || key === undefined ? undefined : conversations.get(key)
           const cumulative = tokenSummary(result.usage)
           const continued = priorConversation !== undefined
             && resume !== undefined
@@ -749,7 +788,7 @@ export function createConsultRuntime({ ctx, config, settings, sharedRuntimeState
           // the next resumed call would then lack a baseline and count the whole
           // cumulative total again.
           const nextWatermark = cumulative ?? (continued ? priorConversation.usage : undefined)
-          if (reuseConversations && key !== undefined && typeof result.conversationId === 'string') {
+          if (!stateless && reuseConversations && key !== undefined && typeof result.conversationId === 'string') {
             const priorCalls = continued
               ? (typeof priorConversation.invocations === 'number' && Number.isFinite(priorConversation.invocations)
                 ? priorConversation.invocations
@@ -810,9 +849,14 @@ export function createConsultRuntime({ ctx, config, settings, sharedRuntimeState
       } finally {
         releaseController()
       }
+    }
+    // `stateless` (SEC-03 / REV-01 chunked review) skips the per-root mutex and
+    // conversation reuse so independent chunks can run concurrently; spend,
+    // activity and abort handling still apply.
+    const running = stateless ? runOnce() : withRootLock(rootId, runOnce)
     // A rejected attempt is one recorded call that errored, so the panel never
     // leaves it spinning; the success paths close their own entry.
-    }).catch((error) => {
+    return running.catch((error) => {
       finishCall({ ok: false, error: String(error?.message ?? error) })
       throw error
     })
@@ -876,7 +920,7 @@ export function createConsultRuntime({ ctx, config, settings, sharedRuntimeState
     }
   }
   const rootId = rootIdOf(exec.agent)
-  const prev = routes.get(rootId) ?? {}
+  const prev = (sharedRuntimeState?.getRoutes?.(rootId) ?? routes.get(rootId)) ?? {}
   const next = {
     plan: {
       model: args.planModel ?? prev.plan?.model,

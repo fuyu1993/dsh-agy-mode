@@ -37,6 +37,7 @@ export const CLIENT_MODULES = [
   'styles',
   'formatters',
   'markdown',
+  'report-export',
   'api',
   'store',
   'snapshot-hub',

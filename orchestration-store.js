@@ -769,6 +769,22 @@ export function createOrchestrationStore(options = {}) {
         ...typeof review.effort === 'string' && review.effort.length > 0 ? { effort: review.effort } : {},
         ...typeof review.ms === 'number' ? { ms: review.ms } : {},
         ...review.tokens !== undefined ? { tokens: review.tokens } : {},
+        ...typeof review.cost === 'string' && review.cost.trim().length > 0 ? { cost: oneLine(review.cost, 400) } : {},
+        ...typeof review.redactedCount === 'number' && review.redactedCount > 0 ? { redactedCount: review.redactedCount } : {},
+        ...Array.isArray(review.chunks) && review.chunks.length > 0
+          ? {
+              chunks: review.chunks.slice(0, 24).map((chunk) => ({
+                ...typeof chunk?.id === 'string' ? { id: chunk.id.slice(0, 40) } : {},
+                ...typeof chunk?.label === 'string' ? { label: oneLine(chunk.label, 160) } : {},
+                ...Array.isArray(chunk?.files) ? { files: chunk.files.filter(file => typeof file === 'string').slice(0, 20).map(file => oneLine(file, 240)) } : {},
+                ...chunk?.verdict === 'pass' || chunk?.verdict === 'fail' ? { verdict: chunk.verdict } : {},
+                ...typeof chunk?.ms === 'number' ? { ms: chunk.ms } : {},
+                ...typeof chunk?.findingsCount === 'number' ? { findingsCount: chunk.findingsCount } : {},
+                ...typeof chunk?.error === 'string' && chunk.error.length > 0 ? { error: oneLine(chunk.error, 200) } : {},
+                ...chunk?.invalid === true ? { invalid: true } : {},
+              })),
+            }
+          : {},
         ...review.adaptive !== undefined && review.adaptive !== null && typeof review.adaptive === 'object'
           ? {
               adaptive: {
@@ -787,6 +803,13 @@ export function createOrchestrationStore(options = {}) {
                   ? { command: oneLine(review.preflight.command, 300) }
                   : {},
                 ...typeof review.preflight.ms === 'number' ? { ms: review.preflight.ms } : {},
+                ...typeof review.preflight.summary === 'string' && review.preflight.summary.length > 0
+                  ? { summary: oneLine(review.preflight.summary, 400) }
+                  : {},
+                ...review.preflight.evidence !== undefined && review.preflight.evidence !== null && typeof review.preflight.evidence === 'object'
+                  ? { evidence: review.preflight.evidence }
+                  : {},
+                ...review.preflight.clipped === true ? { clipped: true } : {},
               },
             }
           : {},
@@ -804,7 +827,7 @@ export function createOrchestrationStore(options = {}) {
     syncRoot(rootId, patch = {}) {
       if (patch === null || typeof patch !== 'object') return undefined
       const clean = {}
-      for (const key of ['gate', 'usage', 'budget', 'maxRounds', 'requireReview', 'conversation']) {
+      for (const key of ['gate', 'usage', 'budget', 'maxRounds', 'requireReview', 'conversation', 'pendingPreflight', 'redaction']) {
         if (patch[key] !== undefined) clean[key] = patch[key]
       }
       // Normalize here rather than only on the snapshot path: the config route

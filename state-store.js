@@ -46,11 +46,14 @@
 
 import { randomUUID } from 'node:crypto'
 import {
+  closeSync,
   copyFileSync,
   mkdirSync,
+  openSync,
   readdirSync,
   readFileSync,
   renameSync,
+  statSync,
   unlinkSync,
   writeFileSync,
 } from 'node:fs'
@@ -90,6 +93,27 @@ const RETRYABLE_REPLACE_CODES = new Set(['EPERM', 'EACCES', 'EBUSY'])
 const LOCK_RETRY_DELAY_MS = 50
 /** How many asynchronous retries follow a locked target before giving up. */
 const LOCK_RETRY_LIMIT = 3
+
+/**
+ * Waits before a hot-path write gives up on the state lock and hands off to
+ * the asynchronous retry. Four attempts stay within a few tens of ms so a
+ * contended write never freezes the Host UI's event loop.
+ */
+const LOCK_HOT_RETRY_DELAYS_MS = [4, 8, 16, 24]
+/**
+ * Longer bounded waits an explicit `flush()` / `dispose()` may spend on the
+ * lock: the caller asked to persist before returning, so waiting a few hundred
+ * milliseconds is better than losing a pending write.
+ */
+const LOCK_FLUSH_RETRY_DELAYS_MS = [8, 16, 24, 32, 48, 64, 80, 100]
+/** A lock older than this is stale even when its PID still resolves. */
+const LOCK_STALE_MS = 10_000
+/** How long a corrupt lock file is given to become readable before it is reaped. */
+const LOCK_CORRUPT_GRACE_MS = 25
+/** How many locks one acquire attempt may reap before it backs off. */
+const LOCK_MAX_REAPS = 3
+/** Short sync retries while another process's copy fallback leaves a partial read. */
+const READ_RETRY_DELAYS_MS = [2, 4, 8, 12]
 
 /** Block this thread for `ms`, without a timer and without yielding. */
 function sleepSync(ms) {
@@ -159,6 +183,81 @@ function normalizeUsage(value) {
   return addUsage(emptyUsage(), { ...value, calls: value?.calls ?? 0 })
 }
 
+/** Whether a value is a non-array object (a JSON record). */
+function isPlainRecord(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+/** JSON-normalize a value, dropping undefined fields and refusing cycles. */
+function jsonClone(value) {
+  if (value === undefined) return undefined
+  try {
+    const text = JSON.stringify(value)
+    return text === undefined ? undefined : JSON.parse(text)
+  } catch {
+    return undefined
+  }
+}
+
+/** Structural equality over JSON-normalized values, ignoring key order. */
+function jsonEqual(left, right) {
+  if (left === right) return true
+  if (left === null || right === null || typeof left !== 'object' || typeof right !== 'object') return false
+  if (Array.isArray(left) || Array.isArray(right)) {
+    if (!Array.isArray(left) || !Array.isArray(right) || left.length !== right.length) return false
+    return left.every((item, index) => jsonEqual(item, right[index]))
+  }
+  const leftKeys = Object.keys(left)
+  const rightKeys = Object.keys(right)
+  if (leftKeys.length !== rightKeys.length) return false
+  return leftKeys.every(key => Object.hasOwn(right, key) && jsonEqual(left[key], right[key]))
+}
+
+/**
+ * Apply one field-level intent on top of the current disk value.
+ *
+ * `base` is what this instance last knew was on disk and `local` is what it
+ * wants now: only fields whose values differ are touched, and fields the caller
+ * never knew about (written by another window meanwhile) survive. Nested plain
+ * objects merge recursively; arrays and scalars replace whole. `undefined`
+ * means the field or key is deleted.
+ */
+function mergeFieldValue(disk, base, local) {
+  return mergeJsonField(jsonClone(disk), jsonClone(base), jsonClone(local))
+}
+
+/** Recursive half of `mergeFieldValue`, over already JSON-normalized values. */
+function mergeJsonField(disk, base, local) {
+  if (jsonEqual(base, local)) return disk
+  if (local === undefined) return undefined
+  if (isPlainRecord(base) && isPlainRecord(local)) {
+    const out = isPlainRecord(disk) ? { ...disk } : {}
+    for (const key of new Set([...Object.keys(base), ...Object.keys(local)])) {
+      const hasBase = Object.hasOwn(base, key)
+      const hasLocal = Object.hasOwn(local, key)
+      if (!hasLocal) {
+        if (hasBase) delete out[key]
+        continue
+      }
+      const merged = mergeJsonField(out[key], hasBase ? base[key] : undefined, local[key])
+      if (merged === undefined) delete out[key]
+      else out[key] = merged
+    }
+    return out
+  }
+  if (isPlainRecord(local)) {
+    if (!isPlainRecord(disk)) return local
+    const out = { ...disk }
+    for (const key of Object.keys(local)) {
+      const merged = mergeJsonField(out[key], undefined, local[key])
+      if (merged === undefined) delete out[key]
+      else out[key] = merged
+    }
+    return out
+  }
+  return local
+}
+
 /**
  * Share of all input tokens that came from the cache, as a whole percent.
  *
@@ -186,32 +285,53 @@ export function cacheHitPct(usage) {
  * by another process and must be merged first.
  * @param file - the document path, or `undefined` for an in-memory store.
  */
-function readDocument(file) {
+function readDocument(file, sleep = sleepSync) {
   if (file === undefined) return { status: 'missing' }
-  let text
-  try {
-    text = readFileSync(file, 'utf8')
-  } catch (error) {
-    // V1.1.1-FIX-11: only ENOENT is "nothing written yet". A permission error,
-    // a busy file or a directory in the way says the document exists but could
-    // not be read — treating that as missing made the next flush silently
-    // overwrite the user's data with this process's empty view of it.
-    if (error?.code === 'ENOENT') return { status: 'missing' }
-    return {
-      status: 'error',
-      ...typeof error?.code === 'string' ? { code: error.code } : {},
-      message: String(error?.message ?? error),
+  for (let attempt = 0; ; attempt += 1) {
+    let text
+    try {
+      text = readFileSync(file, 'utf8')
+    } catch (error) {
+      // V1.1.1-FIX-11: only ENOENT is "nothing written yet". A permission error,
+      // a busy file or a directory in the way says the document exists but could
+      // not be read — treating that as missing made the next flush silently
+      // overwrite the user's data with this process's empty view of it.
+      if (error?.code === 'ENOENT') return { status: 'missing' }
+      // REL-01: Windows readers can meet a transient lock or a half-copied
+      // document while another process replaces it. Retry briefly and bounded
+      // before classifying the read as a permanent error.
+      if (RETRYABLE_REPLACE_CODES.has(error?.code) && attempt < READ_RETRY_DELAYS_MS.length) {
+        sleep(READ_RETRY_DELAYS_MS[attempt])
+        continue
+      }
+      return {
+        status: 'error',
+        ...typeof error?.code === 'string' ? { code: error.code } : {},
+        message: String(error?.message ?? error),
+      }
     }
+    if (text.trim().length === 0) {
+      // An in-place copy fallback temporarily truncates the target; wait for
+      // the bytes to arrive before calling a zero-byte file "missing".
+      if (attempt < READ_RETRY_DELAYS_MS.length) {
+        sleep(READ_RETRY_DELAYS_MS[attempt])
+        continue
+      }
+      return { status: 'missing' }
+    }
+    let parsed
+    try {
+      parsed = JSON.parse(text)
+    } catch {
+      if (attempt < READ_RETRY_DELAYS_MS.length) {
+        sleep(READ_RETRY_DELAYS_MS[attempt])
+        continue
+      }
+      return { status: 'corrupt' }
+    }
+    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return { status: 'corrupt' }
+    return { status: 'ok', data: parsed }
   }
-  if (text.trim().length === 0) return { status: 'missing' }
-  let parsed
-  try {
-    parsed = JSON.parse(text)
-  } catch {
-    return { status: 'corrupt' }
-  }
-  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return { status: 'corrupt' }
-  return { status: 'ok', data: parsed }
 }
 
 /** Hydrate one bounded Map from an array-of-pairs document field. */
@@ -289,7 +409,8 @@ export function createStateStore(options = {}) {
   const copyFile = typeof options.copyFile === 'function' ? options.copyFile : copyFileSync
   const sleep = typeof options.sleep === 'function' ? options.sleep : sleepSync
 
-  const initial = readDocument(stateFile)
+  const lockFile = stateFile === undefined ? undefined : `${stateFile}.lock`
+  const initial = readDocument(stateFile, sleep)
   const document = initial.status === 'ok' ? initial.data : undefined
   /** Why the last read failed, if it did: exposed through `info()` for diagnosis. */
   let lastReadError = initial.status === 'error'
@@ -304,6 +425,9 @@ export function createStateStore(options = {}) {
   // ARCH-03: additive field. A v1.0.x document has no `activation` array and
   // loads as an empty map; no migration step is needed.
   const activation = loadBooleanMap(document?.activation, maxRoots)
+  // SEC-02: repo-preflight approvals, keyed by a caller-chosen string
+  // (repo root / command hash) and kept as opaque plain JSON entries.
+  const approvedPreflights = loadMap(document?.approvedPreflights, maxRoots)
   const dailyStats = loadDays(document?.dailyStats, maxDays)
   let lastCliInit = document?.lastCliInit !== null && typeof document?.lastCliInit === 'object'
     ? {
@@ -316,6 +440,17 @@ export function createStateStore(options = {}) {
   const writerId = randomUUID().slice(0, 8)
   /** The revision this instance last wrote or read at load time. */
   let lastRevision = revisionOf(document)
+  /** File signature (mtime/size/ctime/inode) of the last document this instance read or wrote. */
+  const statSignatureOf = (stat) => `${stat.mtimeMs}:${stat.size}:${stat.ctimeMs ?? 0}:${stat.ino ?? 0}`
+  const currentSignature = () => {
+    if (stateFile === undefined) return undefined
+    try {
+      return statSignatureOf(statSync(stateFile))
+    } catch {
+      return undefined
+    }
+  }
+  let lastSignature = currentSignature()
 
   /**
    * Keys this instance changed since its last successful write.
@@ -331,6 +466,7 @@ export function createStateStore(options = {}) {
     gates: new Set(),
     baseHeads: new Set(),
     activation: new Set(),
+    approvedPreflights: new Set(),
   }
   /** Keys this instance deleted since its last successful write. */
   const deletedMaps = {
@@ -340,6 +476,7 @@ export function createStateStore(options = {}) {
     gates: new Set(),
     baseHeads: new Set(),
     activation: new Set(),
+    approvedPreflights: new Set(),
   }
   /** Usage this instance has counted locally but not yet written. */
   const pendingSpends = new Map()
@@ -367,8 +504,24 @@ export function createStateStore(options = {}) {
     }
   }
 
-  /** The whole document, in the array-of-pairs shape `Map` round-trips through JSON. */
-  const snapshot = (revision = lastRevision) => ({
+  const cloneMapEntries = (source) => {
+    const out = new Map()
+    for (const [key, value] of source) out.set(key, cloneValue(value))
+    return out
+  }
+
+  /**
+   * The last disk value this instance saw for `routes` / `budgets`.
+   *
+   * Field-level merges diff the live local map against this base, so a write
+   * carries only the fields this instance actually changed rather than a
+   * whole-root object that could erase another window's fields.
+   */
+  const baseRoutes = cloneMapEntries(routes)
+  const baseBudgets = cloneMapEntries(budgets)
+
+  /** Serialize the whole document, in the array-of-pairs shape `Map` round-trips through JSON. */
+  const serializeDocument = (revision = lastRevision) => ({
     version: 1,
     revision,
     writerId,
@@ -379,6 +532,7 @@ export function createStateStore(options = {}) {
     baseHeads: [...baseHeads.entries()],
     spends: [...spends.entries()].map(([key, value]) => [key, cloneValue(value)]),
     activation: [...activation.entries()].map(([key, value]) => [key, value === true]),
+    approvedPreflights: [...approvedPreflights.entries()].map(([key, value]) => [key, cloneValue(value)]),
     dailyStats: Object.fromEntries([...dailyStats.entries()].map(([key, value]) => [key, cloneValue(value)])),
     ...lastCliInit === undefined ? {} : { lastCliInit: cloneValue(lastCliInit) },
   })
@@ -402,8 +556,27 @@ export function createStateStore(options = {}) {
       }
       replaceMap(target, merged)
     }
-    mergeEntries('routes', disk.routes, routes, maxRoots)
-    mergeEntries('budgets', disk.budgets, budgets, maxRoots)
+    /**
+     * Fold one field-merged map: apply this instance's per-field intent (local
+     * vs. the base it last saw) on top of the freshest disk copy, preserving
+     * fields the local view never knew about. Whole-root deletes stay explicit
+     * in `deletedMaps` so a document-cap eviction cannot masquerade as one.
+     */
+    const mergeFieldMap = (name, entries, target, base, max) => {
+      const diskMap = loadMap(entries, max)
+      const diskSnapshot = cloneMapEntries(diskMap)
+      const result = new Map(diskMap)
+      for (const key of deletedMaps[name]) result.delete(key)
+      for (const [key, localValue] of target) {
+        const merged = mergeFieldValue(diskMap.get(key), base.has(key) ? base.get(key) : undefined, localValue)
+        if (merged === undefined) result.delete(key)
+        else boundedSet(result, key, merged, max)
+      }
+      replaceMap(target, result)
+      replaceMap(base, diskSnapshot)
+    }
+    mergeFieldMap('routes', disk.routes, routes, baseRoutes, maxRoots)
+    mergeFieldMap('budgets', disk.budgets, budgets, baseBudgets, maxRoots)
     mergeEntries('conversations', disk.conversations, conversations, maxRoots)
     mergeEntries('gates', disk.gates, gates, maxRoots)
     mergeEntries('baseHeads', disk.baseHeads, baseHeads, maxBaseHeads)
@@ -411,6 +584,7 @@ export function createStateStore(options = {}) {
       ? disk.activation.filter(entry => Array.isArray(entry) && typeof entry[0] === 'string' && typeof entry[1] === 'boolean')
       : disk.activation
     mergeEntries('activation', diskActivation, activation, maxRoots)
+    mergeEntries('approvedPreflights', disk.approvedPreflights, approvedPreflights, maxRoots)
 
     const mergeCounters = (entries, target, pending, max, validKey) => {
       const merged = loadMap(entries, max)
@@ -445,6 +619,93 @@ export function createStateStore(options = {}) {
     pendingSpends.clear()
     pendingDaily.clear()
     lastCliInitDirty = false
+    // The verified write landed exactly what the local maps now hold; the
+    // field-merge baseline moves forward with it.
+    replaceMap(baseRoutes, cloneMapEntries(routes))
+    replaceMap(baseBudgets, cloneMapEntries(budgets))
+  }
+
+  /**
+   * Lazily pull a newer disk document into the working maps.
+   *
+   * Getters call this before reading, so another window's write becomes visible
+   * without a fragile `fs.watch`. The file's mtime/size/ctime/inode signature
+   * gates the read: an unchanged file costs one stat, not a parse. Local
+   * pending changes survive because mergeFromDisk applies this instance's
+   * intent (dirty keys, field base, additive deltas) on top of the disk copy.
+   */
+  const refreshIfChanged = () => {
+    if (stateFile === undefined) return false
+    let stat
+    try {
+      stat = statSync(stateFile)
+    } catch {
+      return false
+    }
+    let before = statSignatureOf(stat)
+    if (lastSignature !== undefined && before === lastSignature) return false
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      if (attempt > 0) {
+        try {
+          stat = statSync(stateFile)
+        } catch {
+          return false
+        }
+        before = statSignatureOf(stat)
+        if (lastSignature !== undefined && before === lastSignature) return false
+      }
+      const disk = readDocument(stateFile, sleep)
+      if (disk.status === 'ok') {
+        const after = currentSignature()
+        if (after !== undefined && after !== before && attempt < 2) {
+          // The writer replaced the file while we were reading; read again so
+          // the signature and the bytes belong to the same revision.
+          sleep(READ_RETRY_DELAYS_MS[attempt])
+          continue
+        }
+        if (disk.data.writerId === writerId && disk.data.revision === lastRevision) {
+          lastSignature = after ?? before
+          return false
+        }
+        const diskRevision = revisionOf(disk.data)
+        mergeFromDisk(disk.data)
+        if (diskRevision > lastRevision) lastRevision = diskRevision
+        lastReadError = undefined
+        lastSignature = after ?? before
+        return true
+      }
+      if (disk.status === 'missing') {
+        // Vanished between stat and read (or a persistent zero-byte file):
+        // leave local state alone; a later stat signature change triggers a read.
+        lastSignature = before
+        return false
+      }
+      if (disk.status === 'corrupt') {
+        const after = currentSignature()
+        if (after !== undefined && after !== before && attempt < 2) {
+          sleep(READ_RETRY_DELAYS_MS[attempt])
+          continue
+        }
+        // Do not back up or overwrite from a read-only getter; writeNow still
+        // handles a corrupt document under the lock on the next flush.
+        lastSignature = after ?? before
+        return false
+      }
+      lastReadError = {
+        ...typeof disk.code === 'string' ? { code: disk.code } : {},
+        message: disk.message,
+        at: now(),
+      }
+      lastSignature = before
+      return false
+    }
+    return false
+  }
+
+  /** Public snapshot: refresh from disk first so callers see the latest state. */
+  const snapshot = (revision) => {
+    refreshIfChanged()
+    return serializeDocument(revision === undefined ? lastRevision : revision)
   }
 
   /**
@@ -486,6 +747,128 @@ export function createStateStore(options = {}) {
     }
   }
 
+  /** Read and parse the lock file, or undefined when unreadable/corrupt. */
+  const readLockData = () => {
+    if (lockFile === undefined) return undefined
+    try {
+      const parsed = JSON.parse(readFileSync(lockFile, 'utf8'))
+      return isPlainRecord(parsed) ? parsed : undefined
+    } catch {
+      return undefined
+    }
+  }
+
+  /**
+   * Decide whether an existing lock is stale.
+   *
+   * A valid PID is tested with `process.kill(pid, 0)`: ESRCH is a dead owner,
+   * EPERM is a live owner (and on Windows also what a live process can
+   * report), and a lock older than LOCK_STALE_MS is reaped using the file's
+   * mtime fallback so a recycled PID or hung process cannot wedge the file. A
+   * corrupt lock is given a short grace period to finish being written before
+   * it is treated as stale.
+   */
+  const inspectLock = () => {
+    if (lockFile === undefined) return { state: 'missing' }
+    let stat
+    let text
+    try {
+      stat = statSync(lockFile)
+      text = readFileSync(lockFile, 'utf8')
+    } catch (error) {
+      return error?.code === 'ENOENT' ? { state: 'missing' } : { state: 'held' }
+    }
+    const mtime = typeof stat.mtimeMs === 'number' && Number.isFinite(stat.mtimeMs) ? stat.mtimeMs : Date.now()
+    if (Date.now() - mtime > LOCK_STALE_MS) return { state: 'stale', reason: 'old', text }
+    let data
+    try {
+      data = JSON.parse(text)
+    } catch {
+      return { state: 'corrupt', text }
+    }
+    if (!isPlainRecord(data) || typeof data.pid !== 'number' || !Number.isInteger(data.pid) || data.pid <= 0) {
+      return { state: 'corrupt', text }
+    }
+    if (data.pid === process.pid) return { state: 'held', reason: 'own-process' }
+    try {
+      process.kill(data.pid, 0)
+      return { state: 'held' }
+    } catch (error) {
+      if (error?.code === 'ESRCH') return { state: 'stale', reason: 'dead', text }
+      if (error?.code === 'EPERM') return { state: 'held', reason: 'alive' }
+      if (error?.code === 'EINVAL') return { state: 'stale', reason: 'invalid-pid', text }
+      return { state: 'held' }
+    }
+  }
+
+  /** Remove a stale lock only if its bytes are still the ones inspected. */
+  const removeStaleLock = (inspected) => {
+    if (lockFile === undefined) return false
+    try {
+      const current = readFileSync(lockFile, 'utf8')
+      if (typeof inspected?.text === 'string' && current !== inspected.text) return false
+      unlinkSync(lockFile)
+      return true
+    } catch (error) {
+      return error?.code === 'ENOENT'
+    }
+  }
+
+  /** Acquire the state lock, waiting at most through `delays`. */
+  const acquireLock = (delays) => {
+    if (lockFile === undefined) return { ok: true }
+    const payload = `${JSON.stringify({ pid: process.pid, createdAt: Date.now(), writerId })}\n`
+    let waited = 0
+    let reaps = 0
+    for (let attempt = 0; attempt < 64; attempt += 1) {
+      let fd
+      try {
+        fd = openSync(lockFile, 'wx', 0o600)
+      } catch (error) {
+        if (error?.code !== 'EEXIST') return { ok: false, locked: RETRYABLE_REPLACE_CODES.has(error?.code) }
+        const inspected = inspectLock()
+        if (inspected.state === 'missing') continue
+        const reapable = inspected.state === 'stale'
+          || (inspected.state === 'corrupt' && waited >= LOCK_CORRUPT_GRACE_MS)
+        if (reapable && reaps < LOCK_MAX_REAPS && removeStaleLock(inspected)) {
+          reaps += 1
+          continue
+        }
+        if (attempt < delays.length) {
+          const delay = delays[attempt]
+          sleep(delay)
+          waited += delay
+          continue
+        }
+        return { ok: false, locked: true }
+      }
+      try {
+        writeFileSync(fd, payload, { encoding: 'utf8' })
+      } catch {
+        try { closeSync(fd) } catch {}
+        try {
+          const current = readLockData()
+          if (current?.pid === process.pid && current?.writerId === writerId) unlinkSync(lockFile)
+        } catch {}
+        return { ok: false, locked: false }
+      }
+      try { closeSync(fd) } catch {}
+      return { ok: true }
+    }
+    return { ok: false, locked: true }
+  }
+
+  /** Release the lock only when the bytes on disk still belong to this store. */
+  const releaseLock = () => {
+    if (lockFile === undefined) return
+    try {
+      const current = readLockData()
+      if (current?.pid === process.pid && current?.writerId === writerId) unlinkSync(lockFile)
+    } catch {
+      // Already released or reaped: nothing of ours is left to remove.
+    }
+  }
+
   /** Retry a write that lost to a lock, off the current call stack. */
   const scheduleLockRetry = () => {
     if (stateFile === undefined || disposed || retryTimer !== undefined || retryCount >= LOCK_RETRY_LIMIT) return
@@ -523,60 +906,89 @@ export function createStateStore(options = {}) {
     }
   }
 
-  /** Write the document atomically after merging any newer disk copy. Failure is silent. */
-  const writeNow = () => {
+  /**
+   * Write the document atomically after merging any newer disk copy under the
+   * cross-process lock. Failure is silent; pending intent is kept for retry.
+   * @param options.flush - wait longer (explicit flush/dispose) instead of the
+   *   bounded hot-path window.
+   */
+  const writeNow = (options = {}) => {
     if (stateFile === undefined || disposed) return false
-    const disk = readDocument(stateFile)
-    if (disk.status === 'error') {
-      // The document exists but could not be read (EACCES, EBUSY, …). Writing
-      // now would replace data this process never saw with its empty or stale
-      // view of it, so refuse and keep the diagnostic for `info()`.
-      lastReadError = {
-        ...typeof disk.code === 'string' ? { code: disk.code } : {},
-        message: disk.message,
-        at: now(),
-      }
+    // The parent directory must exist before the lock file beside the document
+    // can be created.
+    try { mkdirSync(dirname(stateFile), { recursive: true }) } catch {}
+    const delays = options.flush === true ? LOCK_FLUSH_RETRY_DELAYS_MS : LOCK_HOT_RETRY_DELAYS_MS
+    const lock = acquireLock(delays)
+    if (!lock.ok) {
+      if (lock.locked) scheduleLockRetry()
       return false
     }
-    lastReadError = undefined
-    if (disk.status === 'corrupt') {
-      // Isolate the unreadable document before the self-healing overwrite.
-      backUpCorrupt(stateFile)
-    }
-    let diskRevision = 0
-    if (disk.status === 'ok') {
-      diskRevision = revisionOf(disk.data)
-      // A different revision or writer means the file moved since this instance
-      // last touched it. A corrupt document is nobody's data: overwriting it is
-      // the self-healing path rather than a merge.
-      if (disk.data.revision !== lastRevision || disk.data.writerId !== writerId) mergeFromDisk(disk.data)
-    }
-    const revision = Math.max(lastRevision, diskRevision) + 1
-    const temp = `${stateFile}.${process.pid}.${randomUUID().slice(0, 8)}.tmp`
     try {
-      mkdirSync(dirname(stateFile), { recursive: true })
-      writeFileSync(temp, `${JSON.stringify(snapshot(revision))}\n`, { encoding: 'utf8', mode: 0o600 })
-    } catch {
-      try { unlinkSync(temp) } catch {}
-      return false
+      // The whole read-merge-write (including corrupt backup) runs while this
+      // instance owns the lock, so two processes cannot interleave revisions.
+      const disk = readDocument(stateFile, sleep)
+      if (disk.status === 'error') {
+        // The document exists but could not be read (EACCES, EBUSY, …). Writing
+        // now would replace data this process never saw with its empty or stale
+        // view of it, so refuse and keep the diagnostic for `info()`.
+        lastReadError = {
+          ...typeof disk.code === 'string' ? { code: disk.code } : {},
+          message: disk.message,
+          at: now(),
+        }
+        return false
+      }
+      lastReadError = undefined
+      if (disk.status === 'corrupt') {
+        // Isolate the unreadable document before the self-healing overwrite.
+        backUpCorrupt(stateFile)
+      }
+      let diskRevision = 0
+      if (disk.status === 'ok') {
+        diskRevision = revisionOf(disk.data)
+        // Always merge: the field/intent merge is idempotent against a document
+        // this instance already wrote, and it is required whenever another
+        // window moved the file (including a same-revision unlocked writer).
+        mergeFromDisk(disk.data)
+      }
+      const revision = Math.max(lastRevision, diskRevision) + 1
+      const temp = `${stateFile}.${process.pid}.${randomUUID().slice(0, 8)}.tmp`
+      try {
+        writeFileSync(temp, `${JSON.stringify(serializeDocument(revision))}\n`, { encoding: 'utf8', mode: 0o600 })
+      } catch {
+        try { unlinkSync(temp) } catch {}
+        return false
+      }
+      const replaced = replaceFile(temp, stateFile)
+      if (!replaced.ok) {
+        try { unlinkSync(temp) } catch {}
+        // Only a target somebody else is holding open is worth retrying; a
+        // cross-device or permission failure will fail the same way in 50 ms.
+        if (replaced.locked) scheduleLockRetry()
+        return false
+      }
+      // Verify what actually landed while still owning the lock: a partial
+      // Windows copy fallback or an unlocked writer must not clear pending
+      // intent when the file does not carry this exact revision.
+      const verified = readDocument(stateFile, sleep)
+      if (verified.status !== 'ok' || revisionOf(verified.data) !== revision || verified.data.writerId !== writerId) {
+        scheduleLockRetry()
+        return false
+      }
+      // This write supersedes any retry armed for the previous failure.
+      if (retryTimer !== undefined) {
+        clearTimeout(retryTimer)
+        retryTimer = undefined
+      }
+      lastRevision = revision
+      retryCount = 0
+      lastReadError = undefined
+      clearPending()
+      lastSignature = currentSignature()
+      return true
+    } finally {
+      releaseLock()
     }
-    const replaced = replaceFile(temp, stateFile)
-    if (!replaced.ok) {
-      try { unlinkSync(temp) } catch {}
-      // Only a target somebody else is holding open is worth retrying; a
-      // cross-device or permission failure will fail the same way in 50 ms.
-      if (replaced.locked) scheduleLockRetry()
-      return false
-    }
-    // This write supersedes any retry armed for the previous failure.
-    if (retryTimer !== undefined) {
-      clearTimeout(retryTimer)
-      retryTimer = undefined
-    }
-    lastRevision = revision
-    retryCount = 0
-    clearPending()
-    return true
   }
 
   /** Flush now, cancelling a pending debounce. */
@@ -591,7 +1003,10 @@ export function createStateStore(options = {}) {
       clearTimeout(retryTimer)
       retryTimer = undefined
     }
-    return writeNow()
+    // The caller explicitly asked to persist: give the lock a longer bounded
+    // wait and a fresh async retry budget if it still loses.
+    retryCount = 0
+    return writeNow({ flush: true })
   }
 
   /** Coalesce writes; a timer per task call would be a write per task call. */
@@ -640,7 +1055,10 @@ export function createStateStore(options = {}) {
 
   return {
     stateFile,
-    getRoutes: rootId => routes.get(rootId),
+    getRoutes: rootId => {
+      refreshIfChanged()
+      return routes.get(rootId)
+    },
     setRoutes(rootId, value) {
       if (typeof rootId !== 'string' || rootId.length === 0) return
       if (value === undefined || value === null) {
@@ -652,7 +1070,10 @@ export function createStateStore(options = {}) {
       }
       scheduleFlush()
     },
-    getBudget: rootId => budgets.get(rootId),
+    getBudget: rootId => {
+      refreshIfChanged()
+      return budgets.get(rootId)
+    },
     setBudget(rootId, value) {
       if (typeof rootId !== 'string' || rootId.length === 0) return
       if (value === undefined || value === null) {
@@ -664,7 +1085,10 @@ export function createStateStore(options = {}) {
       }
       scheduleFlush()
     },
-    getConversation: rootId => conversations.get(rootId),
+    getConversation: rootId => {
+      refreshIfChanged()
+      return conversations.get(rootId)
+    },
     setConversation(rootId, value) {
       if (typeof rootId !== 'string' || rootId.length === 0 || value === null || typeof value !== 'object') return
       boundedSet(conversations, rootId, value, maxRoots)
@@ -680,7 +1104,10 @@ export function createStateStore(options = {}) {
       markDeleted('conversations', rootId)
       scheduleFlush()
     },
-    getGate: rootId => (typeof rootId === 'string' ? gates.get(rootId) : undefined),
+    getGate: rootId => {
+      refreshIfChanged()
+      return typeof rootId === 'string' ? gates.get(rootId) : undefined
+    },
     setGate(rootId, value) {
       if (typeof rootId !== 'string' || rootId.length === 0 || value === null || typeof value !== 'object') return
       boundedSet(gates, rootId, value, maxRoots)
@@ -693,7 +1120,10 @@ export function createStateStore(options = {}) {
       markDeleted('gates', rootId)
       scheduleFlush()
     },
-    getBaseHead: key => baseHeads.get(key),
+    getBaseHead: key => {
+      refreshIfChanged()
+      return baseHeads.get(key)
+    },
     setBaseHead(key, value) {
       if (typeof key !== 'string' || key.length === 0) return
       if (typeof value !== 'string' || value.length === 0) return
@@ -701,10 +1131,16 @@ export function createStateStore(options = {}) {
       markDirty('baseHeads', key)
       scheduleFlush()
     },
-    getSpend: rootId => spends.get(rootId),
+    getSpend: rootId => {
+      refreshIfChanged()
+      return spends.get(rootId)
+    },
     recordUsage,
     /** Per-session activation override (`true`/`false`), or undefined when none (ARCH-03). */
-    getActivation: rootId => (typeof rootId === 'string' ? activation.get(rootId) : undefined),
+    getActivation: rootId => {
+      refreshIfChanged()
+      return typeof rootId === 'string' ? activation.get(rootId) : undefined
+    },
     setActivation(rootId, value) {
       if (typeof rootId !== 'string' || rootId.length === 0) return
       if (typeof value !== 'boolean') {
@@ -716,7 +1152,29 @@ export function createStateStore(options = {}) {
       }
       scheduleFlush()
     },
+    /** SEC-02: repo-preflight approval entry for a repoRoot/hash key, if any. */
+    getPreflightApproval: key => {
+      refreshIfChanged()
+      return typeof key === 'string' && key.length > 0 ? approvedPreflights.get(key) : undefined
+    },
+    setPreflightApproval(key, entry) {
+      if (typeof key !== 'string' || key.length === 0) return
+      if (entry === undefined || entry === null) {
+        approvedPreflights.delete(key)
+        markDeleted('approvedPreflights', key)
+      } else {
+        // Preserve whatever plain JSON shape the caller stores (`hash`,
+        // `command`, `approvedAt`, plus unknown future fields) without sharing
+        // a mutable reference with the caller or accepting cycles.
+        const stored = jsonClone(entry)
+        if (stored === undefined) return
+        boundedSet(approvedPreflights, key, stored, maxRoots)
+        markDirty('approvedPreflights', key)
+      }
+      scheduleFlush()
+    },
     getStats(at = now()) {
+      refreshIfChanged()
       const today = dayKey(at)
       const totals = { today: emptyUsage(), week: emptyUsage() }
       const base = new Date(at)
@@ -737,7 +1195,10 @@ export function createStateStore(options = {}) {
       })
       return { today: withRate(totals.today), week: withRate(totals.week) }
     },
-    getLastCliInit: () => lastCliInit,
+    getLastCliInit: () => {
+      refreshIfChanged()
+      return lastCliInit
+    },
     setLastCliInit(value) {
       if (value === null || typeof value !== 'object') return
       lastCliInit = {
@@ -749,21 +1210,36 @@ export function createStateStore(options = {}) {
     },
     /** Everything the preset fiber hydrates its local maps from. */
     snapshot,
-    conversations: () => [...conversations.entries()].map(([key, value]) => [key, cloneValue(value)]),
-    baseHeads: () => [...baseHeads.entries()],
-    spends: () => [...spends.entries()].map(([key, value]) => [key, cloneValue(value)]),
-    info: () => ({
-      path: stateFile,
-      persisted: stateFile !== undefined,
-      revision: lastRevision,
-      writerId,
-      roots: spends.size,
-      gates: gates.size,
-      baseHeads: baseHeads.size,
-      activation: activation.size,
-      days: dailyStats.size,
-      ...lastReadError === undefined ? {} : { readError: lastReadError },
-    }),
+    conversations: () => {
+      refreshIfChanged()
+      return [...conversations.entries()].map(([key, value]) => [key, cloneValue(value)])
+    },
+    baseHeads: () => {
+      refreshIfChanged()
+      return [...baseHeads.entries()]
+    },
+    spends: () => {
+      refreshIfChanged()
+      return [...spends.entries()].map(([key, value]) => [key, cloneValue(value)])
+    },
+    info: () => {
+      refreshIfChanged()
+      return {
+        path: stateFile,
+        persisted: stateFile !== undefined,
+        revision: lastRevision,
+        writerId,
+        roots: spends.size,
+        gates: gates.size,
+        baseHeads: baseHeads.size,
+        activation: activation.size,
+        approvedPreflights: approvedPreflights.size,
+        days: dailyStats.size,
+        ...lastReadError === undefined ? {} : { readError: lastReadError },
+      }
+    },
+    /** Pull any newer disk document into the working maps; true when merged. */
+    refresh: () => refreshIfChanged(),
     flush,
     dispose() {
       if (disposed) return

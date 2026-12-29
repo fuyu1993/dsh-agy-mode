@@ -1089,6 +1089,7 @@
         h('span', { className: 'agy-row-label', key: 'title' }, t('strategyTitle')),
         card('trust', 'policyTrustTitle', [
           check('allowRepoConfig', t('repoConfigAllow'), true),
+          check('redactSecrets', t('redactSecrets'), true),
           check('allowRepoPreflight', t('repoPreflightAllow'), false, {
             badge: t('policyRepoPreflightBadge'),
             note: t('policyRepoPreflightWarn'),
@@ -1097,6 +1098,9 @@
         ]),
         card('cli', 'policyCliTitle', [
           check('disableSlashCommands', t('cliDisableSlash'), true),
+          check('cliSandbox', t('cliSandbox'), false),
+          check('cliPermissionDeny', t('cliPermissionDeny'), false),
+          check('cliTurbo', t('cliTurbo'), true, { note: t('cliTurboOffHint') }),
           check('passAllowedRootsToCli', t('cliPassRoots'), true),
           h(TextInputField, {
             id: 'agy-policy-allowedRoots',
@@ -1114,6 +1118,22 @@
           }),
         ]),
         card('adaptive', 'policyAdaptiveTitle', [
+          h('div', { className: 'agy-field', key: 'large-diff-mode' },
+            h('div', { className: 'agy-field-row' },
+              h('label', { className: 'agy-hint', htmlFor: 'agy-policy-largeDiffMode' }, t('largeDiffMode')),
+              h(FieldStatus, { t, state: statuses?.largeDiffMode }),
+            ),
+            h('select', {
+              id: 'agy-policy-largeDiffMode',
+              className: 'agy-select',
+              disabled: !writable,
+              value: value?.largeDiffMode === 'strict' ? 'strict' : 'chunked',
+              onChange: (event) => { void save('largeDiffMode', event.target.value === 'strict' ? 'strict' : 'chunked') },
+            }, [
+              h('option', { key: 'chunked', value: 'chunked' }, t('largeDiffChunked')),
+              h('option', { key: 'strict', value: 'strict' }, t('largeDiffStrict')),
+            ]),
+          ),
           check('adaptiveReview', t('adaptiveReview'), false),
           // Separate from the docs switch: a few changed lines in an auth check
           // is not a low-risk change (V1-FIX-02).
@@ -2033,7 +2053,7 @@
         overview: ['groupOverview', 'groupOverviewHint', 'overviewActivation', 'overviewDoctor', 'overviewUsage', 'overviewActiveOn', 'overviewActiveOff', 'overviewUnknown', 'overviewDoctorNone', 'overviewDoctorSummary', 'overviewUsageSummary', 'statsEmpty'],
         models: ['groupModels', 'groupModelsHint', 'matrixTier', 'model', 'effort', 'tierPlan', 'tierConsult', 'tierReview', 'tierPlanHint', 'tierConsultHint', 'tierReviewHint', 'modelPlaceholder', 'effortDefault', 'modelHint', 'modelPickerHint', 'listModels', 'presetTitle', 'presetHint', 'presetFrugal', 'presetBalanced', 'presetStrict', 'presetTaglineFrugal', 'presetTaglineBalanced', 'presetTaglineStrict', 'settingsSceneApply', 'settingsSceneActive', 'catalogAt', 'modelsEmpty'],
         behavior: ['groupBehavior', 'groupBehaviorHint', 'activationTitle', 'activationHint', 'activationGlobal', 'activationPresets', 'delegationTitle', 'delegationDesc', 'allowSubagents', 'maxChildren', 'maxDepth', 'behaviorTitle', 'skipStartup', 'skipStartupHint', 'interruptOnMsg', 'interruptOnMsgHint', 'behaviorGlobalHint'],
-        review: ['groupReview', 'groupReviewHint', 'preflightTitle', 'preflightHint', 'preflightCommand', 'preflightPlaceholder', 'preflightTimeout', 'preflightNote', 'strategyTitle', 'policyTrustTitle', 'policyCliTitle', 'policyAdaptiveTitle', 'policyCostTitle', 'policyRepoPreflightBadge', 'policyRepoPreflightWarn', 'policyUnlimited', 'policyLinkedHint', 'repoConfigAllow', 'repoPreflightAllow', 'cliDisableSlash', 'cliPassRoots', 'cliAllowedRoots', 'adaptiveReview', 'adaptiveTinyCode', 'adaptiveMaxLines', 'adaptiveDocsMaxLines', 'softCallLimit', 'softTokenLimit'],
+        review: ['groupReview', 'groupReviewHint', 'preflightTitle', 'preflightHint', 'preflightCommand', 'preflightPlaceholder', 'preflightTimeout', 'preflightNote', 'strategyTitle', 'policyTrustTitle', 'policyCliTitle', 'policyAdaptiveTitle', 'policyCostTitle', 'policyRepoPreflightBadge', 'policyRepoPreflightWarn', 'policyUnlimited', 'policyLinkedHint', 'repoConfigAllow', 'redactSecrets', 'repoPreflightAllow', 'cliSandbox', 'cliPermissionDeny', 'cliTurbo', 'cliTurboOffHint', 'largeDiffMode', 'largeDiffChunked', 'largeDiffStrict', 'cliDisableSlash', 'cliPassRoots', 'cliAllowedRoots', 'adaptiveReview', 'adaptiveTinyCode', 'adaptiveMaxLines', 'adaptiveDocsMaxLines', 'softCallLimit', 'softTokenLimit'],
         diagnostics: ['groupDiagnostics', 'groupDiagnosticsHint', 'doctorTitle', 'doctorHint', 'doctorRun', 'doctorRunning', 'statsTitle', 'statsHint', 'statsRefresh', 'statsRefreshing', 'statsToday', 'statsWeek', 'statsCached', 'statsInput', 'statsOutput', 'statsThinking'],
       }
       const groupMatches = {}
@@ -2083,7 +2103,8 @@
       const allGroupsOpen = SETTINGS_SECTIONS.every(section => groupOpen(section.id))
       const tierFields = TIERS.flatMap(tier => [`${tier.id}Model`, `${tier.id}Effort`, `${tier.id}Enabled`])
       const reviewFields = [
-        'preflightCommand', 'preflightTimeoutSeconds', 'allowRepoConfig', 'allowRepoPreflight',
+        'preflightCommand', 'preflightTimeoutSeconds', 'allowRepoConfig', 'redactSecrets', 'allowRepoPreflight',
+        'cliSandbox', 'cliPermissionDeny', 'cliTurbo', 'largeDiffMode',
         'disableSlashCommands', 'passAllowedRootsToCli', 'allowedRoots', 'adaptiveReview',
         'adaptiveTinyCode', 'adaptiveMaxLines', 'adaptiveDocsMaxLines', 'softCallLimit', 'softTokenLimit',
       ]

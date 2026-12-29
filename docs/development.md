@@ -1,6 +1,7 @@
 # 开发与演进规划 / Development Roadmap（v1.1.0 → v2.0.0）
 
-> 当前已发布版本：`v1.3.2`（2026-12-29 发布到 npm 与 GitHub），`npm test` **567 项通过**  
+> 当前已发布版本：`v1.4.0`（2026-12-29 发布到 npm 与 GitHub），`npm test` **645 项通过**  
+> 上一版本：`v1.3.2`（2026-12-29 发布到 npm 与 GitHub），`npm test` **567 项通过**  
 > 上一版本：`v1.3.1`（repo scope 补丁，2026-12-29 已发布），`npm test` **554 项通过**  
 > 上一版本：`v1.3.0`（结构拆分与契约测试，2026-12-29 已发布），`npm test` **550 项通过**  
 > 上一版本：`v1.2.6`（编排交互收口与步骤、调用单行列表，2026-12-29 已发布），`npm test` **538 项通过**  
@@ -11,8 +12,9 @@
 > 上一版本：`v1.2.1`（编排面板与工具卡，2026-12-25 已发布），`npm test` **458 项通过**  
 > 上一版本：`v1.2.0`（UI 优化①：样式基座与插件页信息架构，2026-12-25 已发布），`npm test` **436 项通过**  
 > 上一版本：`v1.1.2`（发布守卫、CI、真机基线与 `agy` 1.6 对齐，2026-12-25 已发布），`npm test` **423 项通过**  
-> 下一个目标版本：`v1.4.0`（送审安全、官方权限引擎加固、大改动评审与多进程同步）  
-> 最近更新：2026-12-29（发布 `v1.3.2`：质量闸门支持按目录 / 按文件切换（按 `finding.file` 聚合、可点击定位）；计划正文与 `agy_consult` / `agy_review` 工具卡回答支持安全 Markdown「预览 / Markdown」切换；禁止子代理调用全部 `agy_*` 工具并保留根闸门、stale 检测与委派预算；放行临时目录送审产物并补齐评审卡片间距；`npm test` **567 项通过**，`check:client` / `check:patch` / `check:schema` 通过）  
+> 下一个规划版本：`v1.5.0`（评审闭环、计划驱动与交互体验）  
+> 最近更新：2026-12-29（发布 `v1.4.0`：送审前密钥脱敏、预检最小环境与仓库预检一次性确认、官方 `--sandbox` / `--settings permissions.deny` / 可配 Turbo / `extraArgs` 护栏、大改动分片 map-reduce 评审、测试预检证据结构化、Prompt 尾部预算与特殊路径 diff 保真、状态存储跨进程锁与多窗口同步、Markdown/JSON 评审报告导出；`npm test` **645 项通过 / 0 失败**，`check:client` / `check:patch` / `check:schema` 通过）  
+> 上一版更新：2026-12-29（发布 `v1.3.2`：质量闸门支持按目录 / 按文件切换（按 `finding.file` 聚合、可点击定位）；计划正文与 `agy_consult` / `agy_review` 工具卡回答支持安全 Markdown「预览 / Markdown」切换；禁止子代理调用全部 `agy_*` 工具并保留根闸门、stale 检测与委派预算；放行临时目录送审产物并补齐评审卡片间距；`npm test` **567 项通过**，`check:client` / `check:patch` / `check:schema` 通过）  
 > 上一版更新：2026-12-29（发布 `v1.3.1` 补丁：修复 `agy_review` 显式 `scope: "repo"` 且未传 `work` 时误抛 `No working-tree diff was found` 的 bug；空 diff 拦截限定为 `wanted !== 'repo'`，`work` 统一 trim 判空并用于 tail，显式 `repo` 模式使用准确的全仓审查 prompt 文案，`git diff` 非零退出显式报错不静默回落；补充 4 项回归，`npm test` **554 项通过**，`check:client` / `check:patch` / `check:schema` 通过）  
 > 上一版更新：2026-12-29（完成并发布 `v1.3.0` 的 `ENG-01` ~ `ENG-03` 与 `QA-05`：`client.js` 拆为 13 个 `src/client/*` 模块并由零依赖 `scripts/build-client.mjs` 生成（10,416 行产物、预览哈希不变）、`index.js` 拆为 8 个 `planner/*` 模块并保持 47 个导出不变、由 `REPO_CONFIG_SPEC` 生成并发布 `.dsh-agy.json` JSON Schema、落地 agy 1.5.17 / 1.5.28 / 1.6.4 离线契约夹具与 `doctor` 能力漂移提示；`npm test` **550 项通过**，覆盖率 97.49% 行 / 85.44% 分支 / 92.42% 函数）  
 > 上一版更新：2026-12-29（完成并发布 `v1.2.6` 的 `UI-28` ~ `UI-31`：胶囊轻浮层与三色图例、窄栏元数据叠放与吸顶头收紧、步骤区与调用轨迹卡片化编号单行列表（角色 / 层级徽章、单行省略、状态勾叉、分隔线、调用用量内联、仅失败调用可点击）、运行中卡片回归普通卡片仅保留小绿点闪动、深蓝鲸胶囊开关、手风琴与滑动指示器、宽容器 6 档强度分段条、模型下拉悬浮层与 modal portal、预览与文档基线；`npm test` **538 项通过**，覆盖率 97.36% 行 / 84.96% 分支 / 92.42% 函数；详见 [VERIFICATION.md](./VERIFICATION.md)）  
@@ -92,7 +94,7 @@
 | **v1.3.0** | 结构拆分与契约测试（不改行为；✅ 2026-12-29 已发布） | `ENG-01` ~ `ENG-03`、`QA-05` |
 | **v1.3.1** | 修复 `agy_review` 显式 `scope: "repo"` 无 `work` 被误拒与 diff 失败静默回落（✅ 2026-12-29 已发布） | — |
 | **v1.3.2** | 质量闸门按目录 / 按文件、计划与评审卡片 Markdown 预览、子代理禁用 `agy_*`、临时目录送审产物（✅ 2026-12-29 已发布） | — |
-| **v1.4.0** | 送审安全、官方权限引擎加固、大改动评审与多进程同步 | `SEC-01` ~ `SEC-03`、`REV-01`、`REV-02`、`REV-07`、`REL-01`、`OBS-01` |
+| **v1.4.0** | 送审安全、官方权限引擎加固、大改动评审与多进程同步（✅ 2026-12-29 已发布） | `SEC-01` ~ `SEC-03`、`REV-01`、`REV-02`、`REV-07`、`REL-01`、`OBS-01` |
 | **v1.5.0** | 评审闭环、计划驱动与交互体验 | `REV-03` ~ `REV-06`、`REV-08`、`UX-02`、`UX-05`、`UX-06` |
 | **v1.6.0** | 官方共享服务降冷启动、工具裁剪、成本与质量趋势 | `PERF-01` ~ `PERF-05`、`OBS-02`、`OBS-03` |
 | **v1.7.0** | 团队化与合规 CI 闸门 | `ECO-01` ~ `ECO-04`、`UX-03`、`UX-04` |
@@ -689,9 +691,11 @@ flowchart LR
 
 ### v1.4.0 — 送审安全、官方权限引擎加固、大改动评审与多进程同步
 
+> 状态：已实现并发布（`v1.4.0`，2026-12-29）。`SEC-01` ~ `SEC-03`、`REV-01`、`REV-02`、`REV-07`、`REL-01`、`OBS-01` 均已落地；`npm test` **645 项通过 / 0 失败**（全部测试在本地未跟踪的 `test/` 中），`check:client`（15 modules）/ `check:patch` / `check:schema` 通过，详见 [VERIFICATION.md](./VERIFICATION.md)。
+
 目标：在模块化拆分之上解决四类深层风险：送审 diff 的密钥泄露、预检隔离、`agy` 权限边界纵深加固（脱离硬编码 Turbo）、大改动分片全量评审与 diff/prompt 保真，以及多窗口并开时的跨进程互斥与运行态同步。
 
-- [ ] **SEC-01：送审前密钥检测与脱敏**
+- [x] **SEC-01：送审前密钥检测与脱敏**
   - 现状：`collectDiff`、非 Git 快照、`artifacts` 内容会原样进入提示词；仓库若误改 `.env` 或硬编码 token，都会发给 agy。
   - 方案：
     1. 在 `agy-git.js` 出口统一过一道扫描：私钥块、AWS / GCP / GitHub / OpenAI 等常见 token 形状、高熵 `KEY=`/`SECRET=` 赋值、JWT；
@@ -700,14 +704,14 @@ flowchart LR
     4. `.dsh-agy.json` 只能**追加**检测规则，不能关闭内置规则；插件页提供总开关（默认开）。
   - 验收：写入假 AWS key 与私钥，送审提示词里看不到原文，评审结果出现对应 blocker，面板显示脱敏计数。
 
-- [ ] **SEC-02：预检命令执行加固**
+- [x] **SEC-02：预检命令执行加固**
   - 方案：
     1. 预检子进程使用最小环境变量白名单（`PATH`、`HOME`、语言相关），不继承 DSH 进程里的令牌类变量；
     2. 输出捕获设上限（只保留头尾），防止测试刷屏占满内存；
     3. 仓库来源的 `preflightCommand` 首次执行或内容变化时，需要用户在面板确认一次（按命令哈希记住），不只依赖「允许仓库预检」总开关。
   - 验收：未确认的新仓库预检不会执行并在面板给出确认按钮；预检里 `env` 看不到被过滤的变量。
 
-- [ ] **SEC-03：官方权限引擎纵深防御（`--sandbox` + `--settings permissions.deny` + 可配 Turbo + `extraArgs` 护栏）**
+- [x] **SEC-03：官方权限引擎纵深防御（`--sandbox` + `--settings permissions.deny` + 可配 Turbo + `extraArgs` 护栏）**
   - 现状：[index.js](../index.js#L2907-L2923) 每次调用无条件硬编码 `--dangerously-skip-permissions`（对应官方 **Turbo** 预设，会禁用终端沙箱），且 `extraArgs` 未校验即直接透传。这在 Workspace / Gemini Enterprise 管理员锁定权限上限为 `Auto` / `Request Review` 时会产生策略冲突，也缺少 OS 级沙箱与权限引擎层面的只读兜底。
   - 方案：
     1. **三层纵深只读防御**：
@@ -718,7 +722,7 @@ flowchart LR
     3. **`extraArgs` 安全与合规校验**：拒绝覆盖 `--mode` 为可写模式（`auto` / `accept-edits`），拦截内部未公开 flag（`--cloud_code_endpoint`、`--override_user_agent_name`、`--use_stubby_auth`、`--is_google3_workspace` 等），保持严格处于 Google 官方合规参数面内。
   - 验收：开启沙箱与 deny 后命令行携带 `--sandbox` 与一次性 `--settings`；模拟旧 CLI 拒绝时自动回退一次；传入 `--mode auto` 或内部 flag 到 `extraArgs` 会被拒绝或过滤并有回归测试。
 
-- [ ] **REV-01：大改动分片评审（map-reduce）**（衔接 `V1.1.1-FIX-05`）
+- [x] **REV-01：大改动分片评审（map-reduce）**（衔接 `V1.1.1-FIX-05`）
   - 现状：`V1.1.1-FIX-05` 已兜底防止裁剪 diff 静默 pass，但大改动仍需手工走 `scope: "repo"` 或拆分提交。
   - 方案：
     1. 超限时按目录 / 模块把 diff 切成若干片，每片单独走一次 `review` 档（并发数受子任务预算 `maxChildren` 约束）并维护覆盖清单；
@@ -728,11 +732,11 @@ flowchart LR
   - 依赖：`ENG-02`、`V1.1.1-FIX-05`。
   - 验收：200KB 改动在分片模式下所有文件均进入评审；面板评审区可见每片判定与耗时。
 
-- [ ] **REV-02：预检证据结构化**
+- [x] **REV-02：预检证据结构化**
   - 方案：解析常见测试输出（`node --test` TAP 汇总、Jest / Vitest、pytest、`go test`），提取通过 / 失败 / 跳过数与覆盖率，以结构化字段进评审提示词、工具结果与面板（`✓ pnpm test · 349 passed · 0 failed · 3.2s`）。
   - 验收：四种主流输出各有固定样例回归；解析失败时回落到现有退出码摘要。
 
-- [ ] **REV-07：Prompt 尾部预算、裁剪后增量对比与 Git 特殊路径 diff 保真**（原 P2-3 / P2-4）
+- [x] **REV-07：Prompt 尾部预算、裁剪后增量对比与 Git 特殊路径 diff 保真**（原 P2-3 / P2-4）
   - 现状：review tail 中 `work`/`requirements`/`evidence`/`gate.findings` 无长度上限，超限时 `runAgy` 兜底从末尾硬切会裁掉评分规则；增量对比用裁剪后的 `collected.diff` 会误报 `reverted`；`diffChunkPath` 只匹配未引号化的 `diff --git a/... b/...`，开启 `ignoreGlobs` 时含 tab/反斜杠/引号（或路径含 ` b/`）的 chunk 会在 `splitDiffChunks` 中被丢弃。
   - 方案：
     1. 给 tail 各段设独立上限，优先裁剪长 evidence 与规范化 findings，为评分规则与 diff 保留最小预算；
@@ -741,7 +745,7 @@ flowchart LR
   - 依赖：`ENG-02`。
   - 验收：超长 evidence 仍保留评分规则并注明截断；裁剪后下一轮不出现假 `reverted` / 假 `unchanged`；特殊字符路径完整保留或精确忽略。
 
-- [ ] **REL-01：状态存储跨进程互斥锁与多窗口运行态磁盘同步**（原 P1-2 / P2-2）
+- [x] **REL-01：状态存储跨进程互斥锁与多窗口运行态磁盘同步**（原 P1-2 / P2-2）
   - 现状：`writeNow` 的读-合并-写无跨进程锁，双窗口并发写会互相覆盖 revision；Windows `copyFile` 回退可能让读者读到半截文件；`createRuntimeState` 与 `index.js` 启动时一次性拷贝独立 Map，另一窗口提交的激活态/路由/预算/会话/花费本进程看不到，回写时还可能用旧对象整值覆盖。
   - 方案：
     1. 用 `stateFile.lock`（`open(..., 'wx')` 写入 `{ pid, createdAt }`）包裹读-合并-写并在写后校验 revision；热路径仅做几十毫秒有界同步退避，抢不到锁立即交给异步 `scheduleLockRetry()`，POSIX 通过 `process.kill(pid, 0)` 快速回收死进程残留锁，仅 `dispose()` 允许稍长同步等待；Windows 同步处理写锁与读端容错；
@@ -749,7 +753,7 @@ flowchart LR
   - 依赖：`V1.1.1-FIX-11`。
   - 验收：barrier 并发双写不同 key 与 additive usage，两边 key 均保留且计数相加不丢；窗口 B 改激活态/路由/预算后窗口 A 立即读到新值，A 只改预算不抹掉 B 的路由。
 
-- [ ] **OBS-01：评审报告导出**
+- [x] **OBS-01：评审报告导出**
   - 方案：面板评审区与工具卡加「复制为 Markdown」与「导出 JSON」：判定、摘要、findings（含 `file:line`）、预检证据、轮次、模型与成本。Markdown 可直接贴进 PR 描述。
   - 验收：导出内容与面板一致；JSON 带版本号字段，便于 `ECO-01` 复用。
 

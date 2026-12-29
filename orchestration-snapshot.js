@@ -987,6 +987,12 @@ export function buildOrchestrationSnapshot(input = {}) {
     ...record?.repoPolicy === undefined || record?.repoPolicy === null
       ? {}
       : { repoPolicy: normalizeRepoPolicy(record.repoPolicy) },
+    ...record?.pendingPreflight === undefined || record?.pendingPreflight === null
+      ? {}
+      : { pendingPreflight: record.pendingPreflight },
+    ...record?.redaction === undefined || record?.redaction === null
+      ? {}
+      : { redaction: record.redaction },
     derived,
     updatedAt: typeof input.now === 'number' ? input.now : Date.now(),
   }

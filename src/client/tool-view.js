@@ -1,6 +1,7 @@
     import { AgyIcon, h, useEffect, useRef, useState } from './ui.js'
     import { classifyToolError, duration, fillTemplate, formatActivity, formatCount, parseReviewText, parseToolResultText, severityLabel, toolResultMetrics, toolSeverityCounts } from './formatters.js'
     import { MarkdownDocument } from './markdown.js'
+    import { buildReviewReport, formatReviewReportJson, formatReviewReportMarkdown, triggerJsonDownload } from './report-export.js'
     import { postOrchestrationAction } from './api.js'
     import { configStore, useCopyFeedback } from './store.js'
     import { useOrchestrationSnapshot } from './snapshot-hub.js'
@@ -21,9 +22,14 @@
       // keep a poll alive, and the request goes through the Host's revision
       // cache when the panel is polling too.
       const live = useOrchestrationSnapshot(running ? sessionId : undefined, running)
+      // OBS-01: a passive read of the cached snapshot lets a finished review
+      // card reuse the richer runtime review record (preflight evidence, cost,
+      // chunks, actual model/effort) without starting a poll of its own.
+      const reviewSnapshot = useOrchestrationSnapshot(!running && toolName === 'agy_review' ? sessionId : undefined, false)
       const { copied: outputCopied, markCopied: markOutputCopied, reset: resetOutputCopied } = useCopyFeedback()
+      const { copied: reportCopied, markCopied: markReportCopied, reset: resetReportCopied } = useCopyFeedback()
       const rawOut = parseToolResultText(block)
-      useEffect(() => { resetOutputCopied() }, [rawOut, block?.kind, block?.isError])
+      useEffect(() => { resetOutputCopied(); resetReportCopied() }, [rawOut, block?.kind, block?.isError])
 
       const parsedArgs = (() => {
         if (!done) {
@@ -179,6 +185,38 @@
         void Promise.resolve(clipboard.writeText(rawOut)).then(() => markOutputCopied(), () => {})
       }
 
+      // OBS-01: export the same review the card shows; enrich it from the
+      // cached snapshot record only when that record clearly matches this card.
+      const latestReviewRecord = reviewSnapshot?.current === true ? reviewSnapshot.snapshot?.review : undefined
+      const headRoundMatch = /\(round (\d+)\)/.exec(parsedReview?.head ?? '')
+      const headRound = headRoundMatch === null ? undefined : Number(headRoundMatch[1])
+      const latestSummary = typeof latestReviewRecord?.summary === 'string' ? latestReviewRecord.summary.trim() : ''
+      const parsedSummary = typeof parsedReview?.summary === 'string' ? parsedReview.summary.trim() : ''
+      const recordMatches = latestReviewRecord !== undefined && latestReviewRecord !== null
+        && ((headRound !== undefined && latestReviewRecord.round === headRound)
+          || (latestSummary.length > 0 && parsedSummary.startsWith(latestSummary)))
+      const reportMeta = {
+        ...(recordMatches ? latestReviewRecord : {}),
+        ...(typeof sessionId === 'string' && sessionId.length > 0 ? { sessionId } : {}),
+        ...(metrics.tokens !== undefined && (!recordMatches || latestReviewRecord?.tokens === undefined)
+          ? { tokens: metrics.tokens } : {}),
+        ...(metrics.durationMs !== undefined && (!recordMatches || latestReviewRecord?.ms === undefined)
+          ? { ms: metrics.durationMs } : {}),
+      }
+      const copyReviewMarkdown = () => {
+        if (parsedReview === undefined) return
+        const clipboard = typeof navigator !== 'undefined' ? navigator?.clipboard : undefined
+        if (clipboard === undefined || typeof clipboard.writeText !== 'function') return
+        const markdown = formatReviewReportMarkdown(buildReviewReport(parsedReview, reportMeta), t)
+        void Promise.resolve(clipboard.writeText(markdown)).then(() => markReportCopied(), () => {})
+      }
+      const exportReviewJson = () => {
+        if (parsedReview === undefined) return
+        const report = buildReviewReport(parsedReview, reportMeta)
+        const suffix = report.round === undefined ? '' : `-round-${report.round}`
+        triggerJsonDownload(`agy-review-${typeof sessionId === 'string' && sessionId.length > 0 ? sessionId : 'report'}${suffix}.json`, formatReviewReportJson(report))
+      }
+
       const headTone = isError
         ? 'danger'
         : parsedReview === undefined
@@ -239,14 +277,33 @@
               : null,
             rawOut.length === 0
               ? null
-              : h('div', { className: 'agy-tool-actions', key: 'actions' },
+              : h('div', { className: 'agy-tool-actions', key: 'actions' }, [
+                  parsedReview === undefined
+                    ? null
+                    : h('button', {
+                        type: 'button',
+                        className: 'agy-orch-copy agy-tool-export agy-tool-export-md',
+                        key: 'export-md',
+                        title: t('toolExportMarkdown'),
+                        onClick: copyReviewMarkdown,
+                      }, reportCopied === true ? t('orchCopied') : t('toolExportMarkdown')),
+                  parsedReview === undefined
+                    ? null
+                    : h('button', {
+                        type: 'button',
+                        className: 'agy-orch-copy agy-tool-export agy-tool-export-json',
+                        key: 'export-json',
+                        title: t('toolExportJson'),
+                        onClick: exportReviewJson,
+                      }, t('toolExportJson')),
                   h('button', {
                     type: 'button',
                     className: 'agy-orch-copy agy-tool-copy',
+                    key: 'copy',
                     title: t('toolCopyOutput'),
                     onClick: copyOutput,
                   }, outputCopied === true ? t('orchCopied') : t('toolCopyOutput')),
-                ),
+                ]),
             isError || (parsedReview !== undefined && parsedReview.findings.length > 0)
               // UI-08 / UI-26: raw stderr/output and a structured review's
               // full output stay available for copy and inspection, folded

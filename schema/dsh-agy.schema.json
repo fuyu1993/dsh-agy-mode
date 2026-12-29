@@ -55,6 +55,17 @@
         "maxLength": 160
       }
     },
+    "redactionPatterns": {
+      "type": "array",
+      "maxItems": 16,
+      "default": [],
+      "description": "Extra regular expressions appended to the built-in secret redaction detectors; built-ins cannot be disabled.",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 160
+      }
+    },
     "preflightCommand": {
       "type": "string",
       "minLength": 1,

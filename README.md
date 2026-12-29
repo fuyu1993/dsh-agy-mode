@@ -143,6 +143,11 @@ dsh plugin --profile <你的 profile> add /绝对路径/dsh-agy-mode
   - 若 `agy` 未返回有效结构化输出，工具直接报错，绝不猜测放行。
 - **默认送 diff 而非盲探**：`scope: "diff"`（默认）由插件直接收集真实改动与文件列表送审，既节省重复探索，也避免 `agy` 未读文件就给结论；需要跨文件追踪调用方时可使用 `scope: "repo"`。
 - **送审前本地预检（`preflightCommand`）**：配置后每次 `agy_review` 都会先在目标目录执行预检（如 `pnpm test`）。失败或超时（默认 180 秒）直接退回日志尾部，**不启动 `agy`、不消耗额度**；通过后将真实执行摘要注入送审提示词，作为可信验证证据。
+- **送审前密钥脱敏（`redactSecrets`，默认开启）**：收集 diff、非 Git 快照、`artifacts` 与送审附加文本时，自动识别私钥块、AWS / GCP / GitHub / OpenAI token、JWT 与高熵 `KEY=` / `SECRET=` 赋值并替换为 `[REDACTED:<类型>]`；`.env*`、`*.pem`、`id_rsa*` 等敏感文件默认不进 diff，只报路径。提示词会说明已脱敏 N 处并要求把暴露密钥当作 blocker，面板与评审记录显示脱敏计数。仓库 `.dsh-agy.json` 的 `redactionPatterns` 只能追加规则，不能关闭内置规则。
+- **预检加固（`preflightCommand`）**：预检子进程只继承最小环境变量白名单（`PATH`、`HOME`、语言工具链等，令牌类变量一律过滤），输出捕获保留头尾并标注截断；仓库来源的预检命令首次执行或命令变化时需在面板确认一次（按仓库路径 + 命令哈希记住）。预检输出会解析 `node --test` TAP、Jest / Vitest、pytest 与 `go test` 的通过 / 失败 / 跳过 / 覆盖率摘要，写入提示词、工具结果与面板。
+- **官方权限引擎纵深防御**：`cliSandbox` 启用官方 `--sandbox` 与一次性 `--settings '{"enableTerminalSandbox":true}'`；`cliPermissionDeny` 在同一个一次性 `--settings` 中注入会话级 `permissions.deny` 只读规则；`cliTurbo` 控制是否传 `--dangerously-skip-permissions`（受管 Workspace 策略拒绝时给出关闭 Turbo 的诊断）。旧版 CLI 不支持 `--sandbox` / `--settings` 时各自动回退一次；`extraArgs` 会拒绝覆盖 `--mode` 为可写模式、内部未公开 flag 及与安全策略冲突的参数。
+- **大改动分片评审（默认）**：`largeDiffMode: 'chunked'` 将超预算 diff 按目录 / 模块切片并维护覆盖清单，每片走 `review` 档且并发受任务 `maxChildren` 约束，最后汇总去重、任意一片 blocker / major 即 fail；工具结果在调用前预估调用数与输入 token 并提示软上限，面板列出每片判定与耗时。也可切回 `'strict'` 保留原严格裁剪止血模式。
+- **评审报告导出**：面板评审区与 `agy_review` 工具卡均提供「复制为 Markdown」与「导出 JSON」；Markdown 可直接贴入 PR 描述，JSON 带 `schemaVersion: 1`，包含判定、摘要、findings（`file:line`）、预检证据、分片、轮次、模型、成本与脱敏计数。
 - **增量复审与上限保护**：复审时自动携带上一轮 findings 聚焦核验；评审期间若有并发改动，此次 `pass` 作废并要求重审；连续失败达到 `maxReviewRounds`（默认 3）后停止自动循环，交由用户人工决策。
 
 #### 三档路由、一键场景与成本护栏
@@ -178,13 +183,15 @@ dsh plugin --profile <你的 profile> add /绝对路径/dsh-agy-mode
   "focus": ["安全", "错误处理"],
   "ignoreGlobs": ["vendor/**", "fixtures/**"],
   "downweightGlobs": ["**/*.generated.ts"],
-  "preflightCommand": "pnpm test"
+  "preflightCommand": "pnpm test",
+  "redactionPatterns": ["CORP-[0-9]{6}"]
 }
 ```
 
 安全护栏采用 **fail-closed** 策略：
 - 若本次任务修改了 `.dsh-agy.json`（或无法取得任务基线），该文件的预检、忽略、降权、rubric 与 focus 规则**全部失效**并在送审提示词与面板中告警，防止 agent 篡改评审标准。
-- `preflightCommand` 仅在插件页显式开启 `allowRepoPreflight` 且文件可信时才执行。
+- `preflightCommand` 仅在插件页显式开启 `allowRepoPreflight`、文件可信且用户在面板确认过该命令哈希后才执行；命令变化需重新确认。
+- `redactionPatterns` 只能**追加**内置脱敏规则（最多 16 条、每条 160 字符，校验非法 / 高风险正则），仓库配置中的 `redactSecrets` 被忽略，不能关闭内置检测。
 - `allowedRoots` 在仓库配置中被**永久忽略**，放宽只读目录权限只能由用户在插件页配置。
 
 #### 任务状态持久化
@@ -262,6 +269,7 @@ open review/ui-preview/index.html
 | **子代理预算** | `defaultAllowSubagents` (`true`), `defaultMaxChildren` (`2`), `defaultMaxDepth` (`1`) | 默认是否允许子代理、并发数与递归深度 |
 | **启动与打断** | `skipStartupQuestions` (`true`), `interruptOnUserMessage` (`true`) | 默认直接沿用配置开工；用户发新消息时中止运行中的 `agy` |
 | **预检与仓库** | `preflightCommand` (`""`), `preflightTimeoutSeconds` (`180`), `allowRepoConfig` (`true`), `allowRepoPreflight` (`false`) | 本地预检命令与超时；是否读取 `.dsh-agy.json` 及是否信任仓库预检 |
+| **送审安全与权限** | `redactSecrets` (`true`), `cliSandbox` (`false`), `cliPermissionDeny` (`false`), `cliTurbo` (`true`), `largeDiffMode` (`chunked`) | 送审前密钥脱敏；官方沙箱 / 会话级权限拒绝规则 / Turbo 开关；大改动分片或严格裁剪 |
 | **自适应快审** | `adaptiveReview` (`false`), `adaptiveDocsMaxLines` (`400`), `adaptiveTinyCode` (`false`), `adaptiveMaxLines` (`30`) | 纯文档与极小源码改动的降档评审策略 |
 | **成本护栏** | `softCallLimit` (`0`), `softTokenLimit` (`0`) | 单任务调用次数与总 token（输入+输出+思考）软上限，`0` 为关闭 |
 | **CLI 联动** | `command` (`""`), `allowedRoots` (`""`), `passAllowedRootsToCli` (`true`), `disableSlashCommands` (`true`) | 自定义 `agy` 路径、额外可读目录（`--add-dir`）与禁用斜杠展开 |
@@ -450,6 +458,11 @@ Two guardrails are enforced only when collaboration is active:
   - Missing structured output results in an explicit tool error rather than guessing a pass.
 - **Diff-First by Default**: `scope: "diff"` (default) sends the real working-tree diff directly in the prompt—ground truth at roughly the same token cost as letting `agy` explore blindly. Use `scope: "repo"` when cross-file caller tracing is needed.
 - **Local Preflight (`preflightCommand`)**: Optionally runs a local verification command (e.g. `pnpm test`) before invoking `agy`. Non-zero exit or timeout (default 180s) returns the log tail immediately **without invoking `agy` or spending quota**; passing runs attach trusted verification evidence to the review prompt.
+- **Pre-Review Secret Redaction (`redactSecrets`, on by default)**: Diff, non-Git snapshot, `artifacts`, and review context text are scanned for private-key blocks, AWS / GCP / GitHub / OpenAI tokens, JWTs, and high-entropy `KEY=` / `SECRET=` assignments, replaced with `[REDACTED:<TYPE>]`. Sensitive filenames (`.env*`, `*.pem`, `id_rsa*`, etc.) stay out of the diff with only their paths reported; the prompt says how many occurrences were redacted and instructs `agy` to treat exposed secrets as blockers, while the panel and review record show the redaction count. `.dsh-agy.json` `redactionPatterns` can only append rules and cannot disable built-ins.
+- **Hardened Preflight (`preflightCommand`)**: Preflight subprocesses get only a minimal environment allowlist (`PATH`, `HOME`, toolchain variables; token-like variables are dropped) and head+tail bounded output with a truncation marker. Repository-sourced preflight commands must be confirmed once in the panel by command hash (repo path + command) and require re-confirmation when the command changes. Output is parsed for `node --test` TAP, Jest / Vitest, pytest, and `go test` pass / fail / skip / coverage summaries, shown in the prompt, tool result, and panel.
+- **Official Permission-Engine Hardening**: `cliSandbox` adds official `--sandbox` plus a one-shot `--settings '{"enableTerminalSandbox":true}'`; `cliPermissionDeny` injects session-scoped `permissions.deny` read-only rules in the same one-shot `--settings`; `cliTurbo` controls `--dangerously-skip-permissions` with a diagnostic when managed Workspace policy refuses Turbo. Older CLIs that reject `--sandbox` / `--settings` fall back once per capability; `extraArgs` rejects writable `--mode` overrides, undocumented internal flags, and safety-policy conflicts.
+- **Chunked Large-Diff Review (default)**: `largeDiffMode: 'chunked'` partitions over-budget diffs by directory/module with a coverage manifest, reviews each slice on the `review` tier with concurrency bounded by the task `maxChildren`, then deduplicates and merges findings; any blocker/major or failed chunk fails the whole review. The tool result includes a pre-call cost estimate and soft-limit warning, and the panel lists each chunk verdict and duration. `'strict'` preserves the legacy clip-only gate behavior.
+- **Review Report Export**: The panel review section and `agy_review` tool card offer **Copy as Markdown** and **Export JSON**. Markdown is PR-ready; JSON carries `schemaVersion: 1` with verdict, summary, findings (`file:line`), preflight evidence, chunks, round, model, effort, cost, and redaction count.
 - **Incremental Re-Review & Round Cap**: Follow-up reviews include previous findings so `agy` focuses on verification; concurrent workspace edits during a review invalidate a `pass`; hitting `maxReviewRounds` (default 3) stops automatic loops and hands the decision to you.
 
 #### Three-Tier Routing, Scenes & Cost Guardrails
@@ -485,13 +498,15 @@ Place `.dsh-agy.json` in the repository root to version team review rules alongs
   "focus": ["security", "error handling"],
   "ignoreGlobs": ["vendor/**", "fixtures/**"],
   "downweightGlobs": ["**/*.generated.ts"],
-  "preflightCommand": "pnpm test"
+  "preflightCommand": "pnpm test",
+  "redactionPatterns": ["CORP-[0-9]{6}"]
 }
 ```
 
 Security is **fail-closed**:
 - If `.dsh-agy.json` was modified in the current task (or no trusted task baseline exists), its preflight, ignore, downweight, rubric, and focus rules are **all disabled** with a warning in both the review prompt and the UI.
-- `preflightCommand` executes only when `allowRepoPreflight` is explicitly enabled on the plugin page and the file is untampered.
+- `preflightCommand` executes only when `allowRepoPreflight` is explicitly enabled on the plugin page, the file is untampered, and the user has confirmed that command hash in the panel; changing the command requires confirmation again.
+- `redactionPatterns` only **appends** to built-in redaction (up to 16 patterns of 160 chars, unsafe/invalid regexes rejected); `redactSecrets` in the repo file is ignored so built-ins cannot be disabled.
 - `allowedRoots` inside `.dsh-agy.json` is **always ignored** so a repository file cannot widen read access outside the workspace sandbox.
 
 #### Durable Task State
@@ -569,6 +584,7 @@ Effective precedence (highest first): **Per-call arguments > Per-task `agy_route
 | **Subagents** | `defaultAllowSubagents` (`true`), `defaultMaxChildren` (`2`), `defaultMaxDepth` (`1`) | Default delegation toggle, concurrency cap, and max recursion depth |
 | **Behavior** | `skipStartupQuestions` (`true`), `interruptOnUserMessage` (`true`) | Start immediately with saved defaults; abort in-flight `agy` on new user messages |
 | **Preflight & Repo** | `preflightCommand` (`""`), `preflightTimeoutSeconds` (`180`), `allowRepoConfig` (`true`), `allowRepoPreflight` (`false`) | Local preflight command & timeout; `.dsh-agy.json` loading and repo preflight trust switch |
+| **Safety & Permissions** | `redactSecrets` (`true`), `cliSandbox` (`false`), `cliPermissionDeny` (`false`), `cliTurbo` (`true`), `largeDiffMode` (`chunked`) | Pre-review secret redaction; official sandbox / session deny rules / Turbo switch; chunked or strict large-diff mode |
 | **Adaptive Review** | `adaptiveReview` (`false`), `adaptiveDocsMaxLines` (`400`), `adaptiveTinyCode` (`false`), `adaptiveMaxLines` (`30`) | Opt-in fast-tier routing for bounded docs-only or tiny source diffs |
 | **Cost Guardrails** | `softCallLimit` (`0`), `softTokenLimit` (`0`) | Per-task call and total token (`input + output + thinking`) soft warning limits (`0` = off) |
 | **CLI Integration** | `command` (`""`), `allowedRoots` (`""`), `passAllowedRootsToCli` (`true`), `disableSlashCommands` (`true`) | Custom `agy` binary path, extra read roots (`--add-dir`), and slash-command suppression |

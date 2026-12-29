@@ -2,7 +2,7 @@
 
 一份可重跑的冒烟脚本：在**隔离的 `DSH_HOME`** 里，用**真实 DSH 二进制**验证本包能装上、能加载、`agy-planner` 真的激活了、配置接口能用、跨模式激活正确、重载后状态还在、编排快照完整。
 
-> **本套件会随 npm 包发布**：`package.json#files` 含整个 `scripts/` 目录，所以 `npm pack` / `npm publish` 产出的包里就有 `scripts/smoke-dsh04/`（含 `smoke.mjs`、`probe/index.js`、`prepare-dsh-version.sh`、本 README）。这是**有意保留**的：装上本包的用户可以用它对自己的 DSH 做一次真实自检（换 DSH 版本、换平台、怀疑插件没加载时最有用），不需要从仓库另取脚本。它只依赖 `node:` 内置模块，跑在自己的隔离 `DSH_HOME` 里，不会碰用户正在用的 profile。
+> **本套件仅在源码仓库提供**：为给 npm 发布包减负，`scripts/`（含本目录）已不随 `npm pack` / `npm publish` 打包；请在仓库检出目录内运行本套件（含 `smoke.mjs`、`probe/index.js`、`prepare-dsh-version.sh`）。它只依赖 `node:` 内置模块，跑在自己的隔离 `DSH_HOME` 里，不会碰用户正在用的 profile。
 
 它不碰运行中 DSH 的真实 profile（`~/.dsh`、`~/.dsh/profiles/desktop`），不改仓库源码，不依赖任何第三方包（只用 `node:` 内置模块）。跑完自动清理临时目录（`--keep` 可保留现场）。
 
