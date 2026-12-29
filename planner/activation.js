@@ -9,7 +9,7 @@ import { AGY_TOOLS, DELEGATION_TOOLS } from './tools.js'
 
 const COLLABORATION_OPENING = "An external Antigravity planning and quality-gate layer (`agy`) is active for this session, layered on top of the current Agent mode. The host mode's own persona, tool set, and workflow remain in charge; use the tools your current mode provides, and treat this layer as an addition rather than a replacement."
 const COLLABORATION_SPLIT = 'Work is split in two. The local Antigravity CLI (`agy`) owns judgement — inspecting the repository, writing the implementation plan, deciding between approaches, and signing off on quality. You own execution — every edit, command, test run, and commit is your work, done with your own tools. Do not plan by yourself and do not ask agy to change files; it runs read-only.'
-const COLLABORATION_ROUTES_WITH_DELEGATION = 'Routes (`plan`, `consult`, `review`) and the subagent delegation budget are configured and persisted by the layer, and the user can change them before or during a conversation through the quick config control, `/agy`, or the Plugins page. Do NOT block the start of a task by asking the user about agy models, your own model, or delegation limits unless startup confirmation is explicitly enabled or the user asks to change them. Use `ask_user_question` only for genuine task ambiguities or user-owned decisions that inspecting the workspace cannot answer. If the user does ask to change routes or delegation limits in chat, call `agy_routes` or `agy_delegation_budget` so they are enforced across turns and subagents.'
+const COLLABORATION_ROUTES_WITH_DELEGATION = 'Routes (`plan`, `consult`, `review`) and the subagent delegation budget are configured and persisted by the layer, and the user can change them before or during a conversation through the quick config control, `/agy`, or the Plugins page. Do NOT block the start of a task by asking the user about agy models, your own model, or delegation limits unless startup confirmation is explicitly enabled or the user asks to change them. Use `ask_user_question` only for genuine task ambiguities or user-owned decisions that inspecting the workspace cannot answer. If the user does ask to change routes or delegation limits in chat, call `agy_routes` or `agy_delegation_budget` so they apply across subsequent root-agent turns and delegated subagents. Only the root agent may call `agy_*` tools; subagents must never call them, and instead complete their assigned execution work for the root agent to plan and review.'
 const COLLABORATION_ROUTES_SOLO = 'Routes (`plan`, `consult`, `review`) are configured and persisted by the layer, and the user can change them before or during a conversation through the quick config control, `/agy`, or the Plugins page. This host mode exposes no subagent tools, so carry the work out directly rather than delegating it, and do not wait on a delegation budget. Do NOT block the start of a task by asking the user about agy models or your own model unless startup confirmation is explicitly enabled or the user asks to change them. Use `ask_user_question` only for genuine task ambiguities or user-owned decisions that inspecting the workspace cannot answer. If the user does ask to change routes in chat, call `agy_routes` so they are enforced across turns.'
 const COLLABORATION_TASK = 'For every task: gather the facts you need by inspection, hand agy a self-contained brief through `agy_consult` (goal, relevant paths, constraints, success criteria), and make its plan the basis of your work. Where the plan is ambiguous, ask agy a follow-up rather than guessing. Implement it with your own tools and verify it the way the project expects.'
 const COLLABORATION_COST = 'Spend agy thoughtfully, because the user is paying for it. `agy_consult` has three modes: the default `plan` runs at the planning tier, `quick` runs at the cheap consult tier for a lookup or small decision, and `review` runs at the review tier for prose critique. Use `quick` for anything that is one question with a short answer — do not spend a planning-tier call asking which file defines a function. Follow-ups in one task resume the same agy conversation, so a short question stays short; do not restate context it already has.'
@@ -88,6 +88,31 @@ export function buildCollaborationGuidance(input = {}) {
 }
 
 export const INACTIVE_SESSION_MESSAGE = 'Antigravity collaboration is off for this session. Enable it from the `agy` capsule in the header or home screen, or with `/agy`, and try again. The host mode itself is unchanged.'
+
+/**
+ * Refusal shown when a subagent tries to call any `agy_*` tool.
+ *
+ * Planning and quality review belong to the root agent; a subagent only
+ * carries out its assigned execution work and hands the result back.
+ */
+export const SUBAGENT_AGY_DENIED_MESSAGE = 'Subagents may not call any agy_* tool (agy_consult, agy_review, agy_models, agy_routes, agy_delegation_budget); only the root agent may plan and request agy reviews. Complete the assigned execution task directly and hand the result back to the root agent for unified planning and review.'
+
+/**
+ * Whether an Agent (or a bare Session) belongs to a delegated subagent.
+ *
+ * Accepts either `{ session }` / an agent-like object or a Session itself so
+ * callers holding only the session header can share the same rule. A root
+ * session has neither a parent nor a positive delegation depth.
+ */
+export function isSubagent(agentOrSession) {
+  if (agentOrSession === undefined || agentOrSession === null || typeof agentOrSession !== 'object') return false
+  const session = agentOrSession.session !== undefined && agentOrSession.session !== null && typeof agentOrSession.session === 'object'
+    ? agentOrSession.session
+    : agentOrSession
+  const header = session.header
+  if (header === undefined || header === null || typeof header !== 'object') return false
+  return header.parentSession !== undefined || (header.delegationDepth ?? 0) > 0
+}
 
 /**
  * Bridge a v1.0.x session that records the retired `agy` preset on the
@@ -292,14 +317,17 @@ export function createActivationRuntime({ ctx, config, settings, sharedRuntimeSt
   const agentToolRestrictions = new Map()
 
   /**
-   * Hide the five `agy_*` tools from one inactive Agent (ARCH-05).
+   * Hide the five `agy_*` tools from inactive Agents and from every subagent
+   * (ARCH-05).
    *
    * DSH's scoped tool registry lets a context restrict inherited tools. The
    * agent scope's own context is such a scope, so an inactive session's tool
    * catalog is exactly the host preset's catalog — no `agy_*` schemas and no
-   * tool-guidance tokens. The guard and tool-entry refusal stay in place as
-   * the defence for hosts without this API (and for a stale step that declared
-   * the tool before the session was switched off).
+   * tool-guidance tokens. Subagents are always restricted too: they may never
+   * plan or request agy reviews, even while the root session is active or
+   * toggles its activation switch. The guard and tool-entry refusal stay in
+   * place as the defence for hosts without this API (and for a stale step that
+   * declared the tool before the session was switched off).
    */
   function syncAgentTools(agent) {
     if (agent === undefined || agent === null) return
@@ -309,8 +337,9 @@ export function createActivationRuntime({ ctx, config, settings, sharedRuntimeSt
     // Unknown identity fails closed: without a root we cannot prove the session
     // is active, so hiding the tools is the safe (zero-intrusion) default.
     const active = rootId === undefined ? false : sessionIsActive(rootId, agent)
+    const hidden = !active || isSubagent(agent)
     const existing = agentToolRestrictions.get(agent)
-    if (active) {
+    if (!hidden) {
       if (existing !== undefined) {
         agentToolRestrictions.delete(agent)
         try { existing.dispose?.() } catch {}
@@ -358,6 +387,7 @@ export function createActivationRuntime({ ctx, config, settings, sharedRuntimeSt
   function assertSessionActive(exec) {
     const agent = exec?.agent
     if (agent === undefined) return
+    if (isSubagent(agent)) throw new Error(SUBAGENT_AGY_DENIED_MESSAGE)
     const rootId = rootIdOf(agent)
     if (!sessionIsActive(rootId, agent)) throw new Error(INACTIVE_SESSION_MESSAGE)
   }
@@ -525,11 +555,21 @@ export function createActivationRuntime({ ctx, config, settings, sharedRuntimeSt
       }
     }
     /**
-     * ARCH-04: inactive sessions receive no collaboration guidance and no
-     * startup-policy context. Pure registry inspection (no argument at all)
-     * keeps the global view so the policy can be rendered directly.
+     * ARCH-04: inactive sessions and all subagents receive no collaboration
+     * guidance, startup policy or startup-policy variable. Pure registry
+     * inspection (no argument at all) keeps the global view so the policy can
+     * be rendered directly.
      */
+    const isSubagentAssembly = (assemblyContext) => {
+      if (assemblyContext === undefined || assemblyContext === null) return false
+      const agent = agentForAssembly(assemblyContext)
+      if (agent !== undefined) return isSubagent(agent)
+      const session = assemblyContext?.session
+      if (session !== undefined && session !== null && typeof session === 'object') return isSubagent(session)
+      return false
+    }
     const activeForAssembly = (assemblyContext) => {
+      if (isSubagentAssembly(assemblyContext)) return false
       // Pure registry inspection (no argument at all) still renders the
       // global policy. Any supplied assembly context must prove the session
       // is active; missing identity fails closed.
@@ -658,6 +698,7 @@ export function createActivationRuntime({ ctx, config, settings, sharedRuntimeSt
     rootIdOf,
     rootIdByHeaders,
     depthOf,
+    isSubagent,
     activationFor,
     sessionIsActive,
     assertSessionActive,

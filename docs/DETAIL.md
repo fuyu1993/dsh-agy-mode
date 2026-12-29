@@ -53,7 +53,7 @@ v1.1.0 起 `cordis.patch.yml` 只在 Host/profile 层插入两行，不再声明
 - `agy-mode-collaboration`（order 120，`required: true`）：泛化的协作规范——判断与执行分离、`agy_consult` 三档成本策略、`agy_review` 质量签收与闸门规则；明确声明「叠加在当前 Agent 模式之上」，尊重宿主 persona、工具清单与工作流。文本由纯函数 `buildCollaborationGuidance({ planModeActive, delegationAvailable })` 按当前宿主能力组装：只有宿主 plan mode 激活时才加入「用 `agy_consult` 产方案」段（优先从 `agentPresets.serviceFor(agent, 'planMode')` 读取预设隔离域中的服务，`get()` 的 `pending` 优先于已提交状态，Minimal / Chat 无服务时安全为 false）；没有子代理工具时改用直接执行的措辞，PTC 顶层只有 `run_code` 但程序内可调用 `subagent` 绑定，因此 `run_code` 也视为具备委派能力；
 - `agy-mode-startup-policy`（order 125，`required: true`）与变量 `agy_startup_policy`：沿用已保存路由/预算的启动策略；变量注册保留给依赖它的调用方与测试。
 
-两个 context 的文本提供者与变量提供者都先检查会话激活态：未开启会话返回空内容/跳过注入，宿主预设自身的 persona 与提示词保持不变。注册顺序为全局层，不覆盖任何同名宿主 section。`COLLABORATION_GUIDANCE` 常量仍导出为完整历史文本（含 plan-mode 段），不破坏既有引用。
+两个 context 的文本提供者与变量提供者都先检查会话激活态：未开启会话返回空内容/跳过注入，宿主预设自身的 persona 与提示词保持不变。子代理装配同样返回空字符串（包括 `agy_startup_policy` 变量）；只有主代理会收到协作指引与启动策略，且全部 `agy_*` 工具仅主代理可调用。注册顺序为全局层，不覆盖任何同名宿主 section。`COLLABORATION_GUIDANCE` 常量仍导出为完整历史文本（含 plan-mode 段），不破坏既有引用。
 
 ## DSH 0.3 运行时兼容修复（v1.1.0 边界审计）
 
@@ -244,7 +244,7 @@ config-runtime.js（Host 配置行）┘                 │
 - 面板（v1.2.3）：`.agy-orch-top` 把摘要与「结论 / 过程 / 配置」三个页签一起粘在顶部（`role=tablist/tab/tabpanel`、roving tabIndex、方向键 / Home / End、隐藏 panel 用 `hidden`、轮询保持页签、每页签恢复 `scrollTop`、`aria-live=polite` 状态行）；`.agy-orch` 顶部 padding 0、top 顶部 margin 0 防止 sticky 漏缝；容器 ≤560px 隐藏顶部用量摘要，≥720px 结论与配置页两列。闸门未解决项改为跳转评审的链接；计划与清单合并为带 `progressbar` 的「计划与进度」并折叠完整计划（`details`）；空态带「打开快捷配置」CTA。详见 `docs/VERIFICATION.md` 的 UI-16~20 小节。
 - 面板（v1.2.2）：`.agy-orch` 为容器查询上下文（`container-type:inline-size`），480 / 360 / 280px 三档 `@container` 规则与基础 flex 换行回退；长模型 ID / 路径用 `middleEllipsis` 中间省略并在 `title` 给全文。面板（v1.2.1）：吸顶摘要头展示运行态、闸门一句话、成本告警与本任务用量；八节可折叠（`localStorage['dsh-agy-mode:orch-panel-fold:v1']`）并带计数，调用默认最近 8 条 / 步骤最近 12 条（运行中与失败始终可见）；闸门卡片给出下一步提示、`gate.dirs` 按目录展开（快照加法字段：`{ dir, state, rounds, unresolved }`，`snapshotGate` 仅对带非空目录 Map 的运行时闸门输出，旧 / 派生闸门省略，最多 32 行，按 fail → stale → dirty → clean 排序），放行为危险按钮且必须填写原因并二次确认；评审 finding 按严重度分组、可按 new / persisted 筛选、轮次为判定配色时间线、长文本两行截断可展开、宿主提供打开文件服务时 `file:line` 可点；工具卡结束态头部给出判定 + 严重度计数 + 耗时 / tokens（仅使用 block 实际携带的字段），失败卡先给 `classifyToolError` 的分类提示与建议并把原始 stderr 收进折叠区，运行中活动行限高；面板加载 / 空 / 未启用 / 不可用 / 轮询失败统一走 `StatusView`（骨架占位、`data-state`），轮询失败显示倒计时与「立即重试」（`refresh` 只发一次完整请求并清除错误态），hub 数据加法 `error` / `retryAt`。
 - 编排页按会话激活态显隐，不绑定宿主预设：关闭协同且无历史数据时提示未启用并关闭；有历史时保留可读；切换宿主预设不会误判失效。
-- 未开启反重力协同的会话零侵入：不注入提示词、不执行 git/fs 采样、不写基线、不拦收尾与子代理、不抢打断，`agy_*` 工具隐藏（旧宿主无按会话隐藏 API 时由守卫拒绝）。
+- 未开启反重力协同的会话零侵入：不注入提示词、不执行 git/fs 采样、不写基线、不拦收尾与子代理、不抢打断，`agy_*` 工具隐藏（旧宿主无按会话隐藏 API 时由守卫拒绝）。子代理无论主任务是否激活都隐藏全部 `agy_*` 工具并由守卫与工具入口拒绝调用，不注入协作提示词；其文件/命令改动仍由主任务闸门标脏，委派预算也继续作用于嵌套子代理。
 
 ## 验证
 

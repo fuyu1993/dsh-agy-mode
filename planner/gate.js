@@ -96,7 +96,7 @@ export function createGateRuntime({ ctx, config, settings, sharedRuntimeState, o
     canonicalCwd, resolveCwd, workspaceFor, resolveFileTargetCwds, dirtyKeyFor,
     ensureBaseHead, repoFingerprint, advanceBase,
   } = workspace
-  const { rootIdOf, sessionIsActive, depthOf } = activation
+  const { rootIdOf, sessionIsActive, isSubagent } = activation
 
   /** Per-task-root review gate state. */
   const gates = new Map()
@@ -475,7 +475,10 @@ export function createGateRuntime({ ctx, config, settings, sharedRuntimeState, o
   function registerTurnStopping() {
     if (!requireReview) return
     ctx.effect(() => ctx.on('agent/turn-stopping', async ({ agent, turn }) => {
-      if (agent.session.header.parentSession !== undefined && depthOf(agent) > 0) return
+      // Subagents must never be nudged to call agy_review: only the root agent
+      // plans and requests reviews. Use the same predicate as tool denial so a
+      // header carrying only parentSession or only delegationDepth agrees.
+      if (isSubagent(agent)) return
       const rootId = rootIdOf(agent)
       // ARCH-05: inactive sessions are never nudged, and no gate is created.
       if (!sessionIsActive(rootId, agent)) return

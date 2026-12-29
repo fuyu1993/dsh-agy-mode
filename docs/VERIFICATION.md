@@ -7,7 +7,7 @@
 运行 `npm test`（或 `node --test`）会执行 `test/` 下的二十八个文件，覆盖：
 
 - 纯函数：`reconcileEffort`、`resolveVerdict`（含 `fail` 但无问题也锁闸门）、`parsePorcelainStatus`、`prioritizeAndClipDiff`（源码优先于锁文件）、`renderReview`、`authHint`、`transientHint`、`summarise`、`boundedSet`、`promptUnits`、`clipToUnits`（按字节预算且不切断字符）、`isUntrackedNoise`。
-- 子任务守卫的全部分支，以及 `agy_routes` 在子会话与档位之间的继承。
+- 子任务守卫的全部分支与 `agy_routes` 在主代理多轮及档位间的持久化；子代理在任意激活开关下始终隐藏并被拒绝调用全部 `agy_*` 工具、不注入协作提示词与启动策略，同时其改动仍标脏主闸门、并发改动仍判 `stale`、委派预算仍生效。
 - 审核闸门：根节点与子代理的改动、空 `fail` 锁闸门、`stalled` 在新改动后重新武装、只读 shell 命令对真实临时 git 仓库的指纹验证。
 - `collectDiff`：未跟踪文本文件的纳入、二进制与符号链接的跳过、任务内提交的 `baseHead..HEAD` diff。
 - `runAgy`：按根节点串行、过期会话恢复、瞬时失败重试，以及 `agy_models` 的登录提示。

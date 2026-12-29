@@ -177,7 +177,7 @@ export function createToolDefinitions(handlers) {
     },
     {
     name: 'agy_routes',
-    description: 'Record the user\'s chosen agy model and reasoning effort for this task (planning, quick consult, and review), so every later call and subagent inherits them automatically instead of relying on memory.',
+    description: 'Record the user\'s chosen agy model and reasoning effort for this task (planning, quick consult, and review) for every later root-agent call instead of relying on memory. Only the root agent may call agy_* tools; subagents execute assigned work and remain governed by the delegation budget.',
     parameters: objectSchema({
       planModel: { type: 'string', description: 'Model id for planning (and review fallback if reviewModel is omitted).' },
       planEffort: { type: 'string', enum: AGY_EFFORTS, description: 'Reasoning effort for planning (and review fallback).' },

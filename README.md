@@ -120,14 +120,14 @@ dsh plugin --profile <你的 profile> add /绝对路径/dsh-agy-mode
 
 #### 五个内置工具与两道强制护栏
 
-开启协同后，当前会话获得五个工具（未开启时通过作用域限制隐藏；旧宿主不支持按会话隐藏时由守卫拒绝并提示开启）：
+开启协同后，主代理获得五个工具（未开启时通过作用域限制隐藏；旧宿主不支持按会话隐藏时由守卫拒绝并提示开启）。子代理始终看不到这些工具且调用会被拒绝，只负责直接完成分配的执行任务并交回主代理统一规划与评审：
 
 | 工具 | 作用 |
 |---|---|
 | `agy_consult` | 以只读方式向 `agy` 咨询：`mode: plan`（默认，规划档）产出方案，`mode: quick`（快问档）低成本快答，`mode: review`（审核档）产出文字批评。 |
 | `agy_review` | 质量闸门：默认收集工作区真实 diff（含新增未跟踪文件与任务内提交；非 Git 目录自动切为有界文件快照）直送 `agy`，返回结构化 `verdict` 与按严重度分级的 findings；支持可选 `screenshots` / `artifacts` 进行视觉与产物审校。 |
 | `agy_models` | 列出本机 `agy` 可用的模型 ID、思考强度档位与当前生效路由。 |
-| `agy_routes` | 记录本任务的 `agy` 模型与强度覆盖，供后续轮次与子会话自动继承。 |
+| `agy_routes` | 记录本任务的 `agy` 模型与强度覆盖，供主代理后续轮次使用（子代理不可调用 `agy_*` 工具，仅继续受委派预算约束）。 |
 | `agy_delegation_budget` | 记录本任务的子代理预算（是否允许、最大并发数、最大递归深度）；未覆盖时沿用插件页默认值。 |
 
 两道强制护栏仅在会话开启协同后生效：
@@ -425,14 +425,14 @@ Switching host presets mid-session (e.g. Standard → PTC) preserves activation 
 
 #### Five Built-In Tools & Two Enforced Guardrails
 
-When active, the session gains five tools (hidden via scoped tool restriction when off, or rejected by guard on older hosts):
+When active, the root agent gains five tools (hidden via scoped tool restriction when off, or rejected by guard on older hosts). Subagents never see these tools and any call is refused; they only execute assigned work and hand results back to the root agent for unified planning and review:
 
 | Tool | Purpose |
 |---|---|
 | `agy_consult` | Runs one read-only `agy` turn: `mode: plan` (default, plan tier) for implementation plans, `mode: quick` (consult tier) for cheap lookups, `mode: review` (review tier) for prose critique. |
 | `agy_review` | Quality gate: collects the real working-tree diff (including untracked files and in-task commits; bounded file snapshot for non-Git directories) and returns a structured `verdict` with severity-ranked findings. Supports optional `screenshots` / `artifacts` for visual inspection. |
 | `agy_models` | Lists model IDs supported by the local `agy` CLI, available reasoning efforts, and current effective routes. |
-| `agy_routes` | Records per-task `agy` model and effort overrides inherited across subsequent turns and subagents. |
+| `agy_routes` | Records per-task `agy` model and effort overrides for subsequent root-agent calls; subagents may not call `agy_*` tools and remain governed by the delegation budget. |
 | `agy_delegation_budget` | Records per-task subagent rules (allow/deny, max concurrency, max recursion depth); falls back to plugin defaults when unset. |
 
 Two guardrails are enforced only when collaboration is active:

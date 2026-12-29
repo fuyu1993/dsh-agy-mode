@@ -18,6 +18,7 @@ import { createDelegationRuntime, evaluateDelegationGuard } from './planner/dele
 import {
   createActivationRuntime,
   INACTIVE_SESSION_MESSAGE,
+  SUBAGENT_AGY_DENIED_MESSAGE,
 } from './planner/activation.js'
 import { AGY_TOOL_NAMES, DELEGATION_TOOLS, registerTools } from './planner/tools.js'
 
@@ -70,8 +71,10 @@ export {
 export {
   COLLABORATION_GUIDANCE,
   INACTIVE_SESSION_MESSAGE,
+  SUBAGENT_AGY_DENIED_MESSAGE,
   buildCollaborationGuidance,
   installLegacyPresetBridge,
+  isSubagent,
 } from './planner/activation.js'
 export { AGY_TOOLS } from './planner/tools.js'
 
@@ -190,6 +193,9 @@ export function apply(ctx, config = {}) {
     const active = activation.sessionIsActive(rootId, execution.agent)
     if (!active) {
       return AGY_TOOL_NAMES.has(execution.name) ? INACTIVE_SESSION_MESSAGE : undefined
+    }
+    if (AGY_TOOL_NAMES.has(execution.name) && activation.isSubagent(execution.agent)) {
+      return SUBAGENT_AGY_DENIED_MESSAGE
     }
     if (!DELEGATION_TOOLS.has(execution.name)) return undefined
     const budget = delegation.effectiveDelegationBudget(rootId)
