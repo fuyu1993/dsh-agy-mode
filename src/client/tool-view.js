@@ -221,13 +221,13 @@
             parsedReview !== undefined && parsedReview.findings.length > 0
               ? h('div', null,
                 h('div', { className: 'agy-tool-sec' }, `${t('toolFindingsLabel')} (${parsedReview.findings.length})`),
-                ...parsedReview.findings.map((item, idx) => h('div', { key: idx, className: 'agy-tool-finding' },
+                h('div', { className: 'agy-tool-findings' }, ...parsedReview.findings.map((item, idx) => h('div', { key: idx, className: 'agy-tool-finding' },
                   h('div', { className: 'agy-tool-finding-head' },
                     h('span', { className: `agy-tool-sev agy-tool-sev-${item.severity}` }, severityLabel(item.severity, key => t(key))),
                     h('span', null, item.problem),
                   ),
                   item.fix ? h('div', { className: 'agy-tool-fix' }, `${t('toolFixLabel')}${item.fix}`) : null,
-                )),
+                ))),
               )
               : null,
             parsedArgs.prompt

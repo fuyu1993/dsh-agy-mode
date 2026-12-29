@@ -6,6 +6,7 @@
  */
 import { createHash } from 'node:crypto'
 import { lstat, realpath, stat } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { boundedSet, findRepoRootSync } from '../shared.js'
 import { isUntrackedNoise, parsePorcelainStatus, workspaceSnapshot } from '../agy-git.js'
@@ -471,6 +472,21 @@ export function createWorkspaceRuntime({ ctx, config, settings, sharedRuntimeSta
   }
 
   /**
+   * Extra read-only roots accepted for `agy_review` screenshots and artifacts.
+   *
+   * Preview pages and screenshots are commonly written to the system temp
+   * directory. On macOS `/tmp` (`/private/tmp`) is separate from
+   * `os.tmpdir()`'s per-user `/var/folders/...` directory, so both are
+   * included. Only `assertAllowedFile` consults these; `cwd` validation and
+   * `--add-dir` keep the stricter workspace boundary.
+   */
+  function reviewTempRoots() {
+    const roots = [tmpdir()]
+    if (process.platform !== 'win32') roots.push('/tmp')
+    return roots
+  }
+
+  /**
    * Resolve and validate a file path (screenshot or deliverable artifact) for
    * `agy_review` so callers cannot point agy outside allowed workspace roots.
    */
@@ -497,10 +513,17 @@ export function createWorkspaceRuntime({ ctx, config, settings, sharedRuntimeSta
       }
       workspace ??= session?.header.cwd ?? cwd
       const roots = []
+      const seen = new Set()
       const extraRoots = configuredAllowedRoots(workspace ?? cwd ?? process.cwd())
-      for (const candidate of [workspace, cwd, ...extraRoots]) {
+      for (const candidate of [workspace, cwd, ...extraRoots, ...reviewTempRoots()]) {
         if (candidate === undefined) continue
-        try { roots.push(await realpath(candidate)) } catch {}
+        try {
+          const root = await realpath(candidate)
+          if (!seen.has(root)) {
+            seen.add(root)
+            roots.push(root)
+          }
+        } catch {}
       }
       const inside = roots.some((root) => {
         const rel = relative(root, target)

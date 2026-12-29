@@ -781,9 +781,11 @@ const toolCards = `
       <div class="agy-tool-body">
         <div>
           <div class="agy-tool-sec">问题 (3)</div>
-          ${finding('阻塞', 'blocker', 'src/session.js:142', '恢复会话时未校验工作区参数，可能读取越界路径。', '在 resolve 前校验路径必须位于 allowedRoots 内。')}
-          ${finding('严重', 'major', 'src/panel.js:88', '轮询在窗口隐藏后仍会继续发送请求。', '监听 visibilitychange 并在隐藏时中止计时器。')}
-          ${finding('次要', 'minor', 'src/quick.js:21', '保存按钮缺少禁用态的 aria-disabled 提示。', '')}
+          <div class="agy-tool-findings">
+            ${finding('阻塞', 'blocker', 'src/session.js:142', '恢复会话时未校验工作区参数，可能读取越界路径。', '在 resolve 前校验路径必须位于 allowedRoots 内。')}
+            ${finding('严重', 'major', 'src/panel.js:88', '轮询在窗口隐藏后仍会继续发送请求。', '监听 visibilitychange 并在隐藏时中止计时器。')}
+            ${finding('次要', 'minor', 'src/quick.js:21', '保存按钮缺少禁用态的 aria-disabled 提示。', '')}
+          </div>
         </div>
         <div>
           <div class="agy-tool-sec">送审内容</div>

@@ -92,12 +92,12 @@ export function createToolDefinitions(handlers) {
       screenshots: {
         type: 'array',
         items: { type: 'string' },
-        description: 'Optional paths (workspace-relative or inside allowed roots) to rendered screenshots/images that agy should open and inspect for visual quality.',
+        description: 'Optional paths (workspace-relative, inside allowed roots, or under the system temp directory) to rendered screenshots/images that agy should open and inspect for visual quality.',
       },
       artifacts: {
         type: 'array',
         items: { type: 'string' },
-        description: 'Optional paths to generated deliverables (HTML, SVG, PDF, logs, reports) for agy to inspect alongside the diff.',
+        description: 'Optional paths (workspace-relative, inside allowed roots, or under the system temp directory) to generated deliverables (HTML, SVG, PDF, logs, reports) for agy to inspect alongside the diff.',
       },
       model: {
         type: 'string',
