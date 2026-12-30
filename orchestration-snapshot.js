@@ -21,7 +21,6 @@
  */
 
 import { effectiveTier, evaluateCostGuard } from './config-model.js'
-import { buildPlanDag, normalizeDagRecord } from './planner/dag.js'
 import { mergeHistoryIntoRecord } from './orchestration-history.js'
 import { parseReviewTextCore } from './review-parser.js'
 import {
@@ -964,21 +963,6 @@ export function buildOrchestrationSnapshot(input = {}) {
     derived.plan = planHistory.length > 0
   }
   const plan = planHistory[planHistory.length - 1]
-  let dag
-  if (record?.dag !== undefined && record?.dag !== null) {
-    dag = normalizeDagRecord(record.dag)
-  }
-  if (dag === undefined && plan !== undefined && Array.isArray(plan.steps) && plan.steps.length > 0) {
-    try {
-      const built = normalizeDagRecord(buildPlanDag(plan, {
-        planVersion: plan.version,
-        ...typeof input.now === 'number' ? { now: input.now } : {},
-      }))
-      if (built !== undefined) dag = { ...built, derived: true }
-    } catch {
-      // An invalid legacy plan (cycle/unknown dependency) simply has no DAG view.
-    }
-  }
 
   // Review switched off must read as "closing gate off" even before the
   // runtime's next sync publishes it. An omitted input.requireReview (the
@@ -1034,7 +1018,6 @@ export function buildOrchestrationSnapshot(input = {}) {
     || reviews.length > 0
     || plan !== undefined
     || planHistory.length > 0
-    || dag !== undefined
     || falsePositives !== undefined
     || record?.gate !== undefined
     || input.persistedGate !== undefined
@@ -1062,7 +1045,6 @@ export function buildOrchestrationSnapshot(input = {}) {
     ...todos === undefined ? {} : { todos },
     ...plan === undefined ? {} : { plan },
     ...planHistory.length === 0 ? {} : { planHistory },
-    ...dag === undefined ? {} : { dag },
     ...review === undefined ? {} : { review },
     ...reviewHistory.length === 0 ? {} : { reviewHistory },
     ...gate === undefined ? {} : { gate },

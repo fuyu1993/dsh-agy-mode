@@ -24,9 +24,8 @@
   - [三档路由、一键场景与成本护栏](#三档路由一键场景与成本护栏)
   - [仓库级评审策略（`.dsh-agy.json`）](#仓库级评审策略dsh-agyjson)
   - [任务状态持久化](#任务状态持久化)
-  - [Headless CLI 与合规 CI 双轨（ECO-01）](#headless-cli-与合规-ci-双轨eco-01)
   - [Monorepo 分包策略继承（ECO-02）](#monorepo-分包策略继承eco-02)
-  - [计划驱动的 DAG 编排与兼容层清理（ORC-01 / ENG-04）](#计划驱动的-dag-编排与兼容层清理orc-01--eng-04)
+  - [兼容层清理（ENG-04）](#兼容层清理eng-04)
 - [交互入口与编排面板](#交互入口与编排面板)
   - [三处统一配置入口](#三处统一配置入口)
   - [右侧栏编排面板](#右侧栏编排面板)
@@ -216,27 +215,6 @@ Monorepo 子包可在自身目录再放置 `.dsh-agy.json`，与根配置按「�
 - **跨重启保留**：`agy` 会话 ID 与轮数、任务起始 `HEAD` 基线、累计花费与每日用量、30 天质量趋势计数（首轮通过率 / 平均轮数 / 停滞 / 人工放行 / 严重度分布 / 每任务平均成本）、单会话模型/预算覆盖、跨模式激活覆盖、质量闸门状态（脏目录、未解决项、轮次、停滞与人工放行原因）；评审/调用精确元信息另存于 `${stateFile}.history/` 独立目录。
 - **不落盘**：运行中的瞬时调用与非 Git 大目录快照。删掉该文件即可彻底重置状态。
 
-#### Headless CLI 与合规 CI 双轨（ECO-01）
-
-包内提供可执行 `bin/dsh-agy`（npm `bin`: `dsh-agy`），不依赖 DSH 运行时，复用同一套 diff 收集、仓库策略 / 脱敏、预检、评审 Schema、判定与渲染模块：
-
-```bash
-# 本机个人模式（使用本机已登录 agy；单人单机）
-dsh-agy review --base origin/main --format text
-
-# 四种输出：text / json / sarif / github
-dsh-agy review --base origin/main --format sarif > review.sarif
-
-# CI 团队自动化模式（官方 API / GCP 计费）
-GEMINI_API_KEY=... dsh-agy review --base origin/main --auth-mode api --format github
-```
-
-- **认证双轨与合规护栏**：`CI=1|true|yes` 或 `--auth-mode api` 默认走 API 计费路径；每次调用附带一次性 `--settings '{"modelProvider":"gemini"}'`，仅检查官方凭据环境变量是否存在（`GEMINI_API_KEY` / `GOOGLE_API_KEY` / `VERTEX_API_KEY`、`GOOGLE_CLOUD_PROJECT` / `GCLOUD_PROJECT` / `CLOUDSDK_CORE_PROJECT`、`GOOGLE_APPLICATION_CREDENTIALS`），绝不读取 / 打印凭据值或本机 OAuth 文件。`CI=true` 缺少合规凭据、或 CI 中显式 `--auth-mode local` 时，明确告警并以退出码 `3` 拒绝，绝不回落到个人 OAuth。官方 Google Antigravity Python SDK / Gemini API 可作为另一条无 OAuth runner 路线，插件本身不内置裸模型代理。
-- **与 DSH 一致的判定与大 diff**：默认采用 `largeDiffMode: repo`，按 8MB 收集上限读取完整 diff；超过 160000 单位、收集被裁剪或未跟踪文件被省略时，自动改为一次 `scope: "repo"` 评审（保留变更清单、`git diff --stat`、commits 与上下文，不标 partial，可正常 pass 并 exit 0）。`--large-diff-mode strict` 或环境变量 `DSH_AGY_LARGE_DIFF_MODE=strict` 保留严格裁剪与 `PARTIAL REVIEW` 锁门。
-- **预检与脱敏**：始终启用 SEC-01 内置脱敏与敏感文件省略（仓库 `redactionPatterns` 只能追加）；默认执行可信仓库层合并后的 `preflightCommand`（最小环境变量与头尾有界输出，失败在启动 `agy` 前退出），`--no-preflight` 可关闭。DSH 运行时仍保留 `allowRepoPreflight` 与一次性命令确认。
-- **输出与退出码**：`text`；`json`（`schemaVersion: 1` 稳定字段）；`sarif`（SARIF 2.1.0，含 driver / rules / results / level / 文件 URI / 行号 / 指纹，可被 GitHub Code Scanning 识别）；`github`（正确转义的 Actions workflow commands）。stdout 只写所选格式，警告写 stderr。退出码：`0` 通过或无变更，`1` 评审失败 / 预检失败 / 执行与解析错误，`2` 参数错误，`3` 认证合规拒绝。
-- **pre-push 示例**：在 `.git/hooks/pre-push` 或团队 hook 中运行 `npx --no-install dsh-agy review --base origin/main --format text`，与 DSH 内 `agy_review` 共用同一判定语义。
-
 #### Monorepo 分包策略继承（ECO-02）
 
 仓库根与子包目录（如 `packages/web/.dsh-agy.json`）都可放置 `.dsh-agy.json`；评审时从仓库根沿路径逐层读取并叠加：
@@ -244,13 +222,10 @@ GEMINI_API_KEY=... dsh-agy review --base origin/main --auth-mode api --format gi
 - `rubric` / `focus` / `redactionPatterns` 按根 → 叶追加并去重，遵守原有数量与长度上限；
 - 子包的 `ignoreGlobs` / `downweightGlobs` 自动限定在自身目录内，拒绝绝对路径、`..` 穿越、`!` 否定、控制字符与 Windows 盘符 / UNC / 反斜杠逃逸；根层 glob 保持历史仓库相对写法；
 - `profile` 与 `preflightCommand` 取最深可信层显式设置的值，未设置则继承上层；
-- 信任仍按基线 blob 逐层比对：改动子包配置只让该层降级并告警，不连坐根层或其他层；解析失败 / 超限 / 符号链接 / 被 `.gitignore` 隐藏的新配置同样只影响自身。最多读取 32 层，超出时保留根与最深若干层并告警。DSH 运行时与 `dsh-agy review` 共用 `review-core.js` 的同一套合并与信任实现。
+- 信任仍按基线 blob 逐层比对：改动子包配置只让该层降级并告警，不连坐根层或其他层；解析失败 / 超限 / 符号链接 / 被 `.gitignore` 隐藏的新配置同样只影响自身。最多读取 32 层，超出时保留根与最深若干层并告警。DSH 运行时统一使用 `review-core.js` 的合并与信任实现。
 
-#### 计划驱动的 DAG 编排与兼容层清理（ORC-01 / ENG-04）
+#### 兼容层清理（ENG-04）
 
-- **结构化计划 DAG（ORC-01）**：`agy_consult` 的 `structured: true` 计划步骤新增可选 `dependsOn`（省略时默认依赖上一步；显式 `[]` 表示可并行根节点）与 `files`（该步骤的文件/目录范围）。插件按依赖构建并校验 DAG（最多 40 步，拒绝重复 ID、未知依赖、自依赖与环），在编排面板「计划与进度」中显示层级、步骤、子代理与分段评审状态；用户点击「启动 DAG 编排」后，运行时按任务委派预算（`maxChildren` / `maxDepth`）通过 DSH `subagents.startActivation` 并行派发子代理，并以 `delivery: 'caller'` 避免额外根会话通知。
-- **分段评审与集成评审**：每个子代理完成后，插件按该步骤的 `files` 范围裁剪 diff 并执行一次不直接结算闸门的分段评审，结果记录到 DAG 节点；全部步骤通过后再执行一次聚焦跨步骤接口、冲突与整体验收标准的集成评审，并由正常质量闸门结算。任一步骤失败或分段评审未通过会阻塞其下游节点并跳过集成评审；运行结束后通知根代理汇总结果。
-- **成本守卫**：记录节点、分段评审与集成评审的 token 用量，以「节点 + 集成评审」为串行基线计算 `ratio`；`≤ 1.2x` 标为达标，超过时在 DAG 视图给出警告（不静默失败）。面板可回看每步子代理与评审状态、集成评审与成本比。
 - **兼容层清理（ENG-04）**：v1.8.0 移除 `diffMaxChars` / `maxPromptChars` 旧字段别名、`index.js` 与 `orchestration-http.js` 的历史转发导出、`secondOpinion` / `secondOpinionModel` 与 `largeDiffMode: 'chunked'` 兼容读取，以及 `agentPreset: 'agy'` 的 `legacy-preset` 自动激活与运行时桥接；`index.js` 只导出 Cordis 插件契约 `name` / `inject` / `apply`。旧配置首次挂载会给出一次性迁移说明（`onMigration` / 日志、`GET /api/agy-mode/config` 的 `migration` 摘要与 doctor 报告的 `migration` 字段），提示把 `diffMaxChars` 改为 `diffMaxBytes`、`maxPromptChars` 改为 `maxPromptBytes`、`largeDiffMode` 使用 `repo` 或 `strict` 并移除已废弃字段；旧的 `agy` 预设会话不再自动激活，需通过胶囊 / `/agy` 显式开启或配置宿主预设默认启用。
 
 ---
@@ -364,7 +339,6 @@ open review/ui-preview/index.html
 - **收尾拦截是软引导**：未审拦截通过注入引导指令实现，用户在对话中明确要求跳过审核时，模型可说明后正常结束。
 - **噪声与非 Git 限制**：`.idea/`、`.vscode/`、`node_modules/`、`dist/` 等构建与编辑器目录默认排除在 diff 之外；非 Git 目录的文件快照上限为 200 个文件、深度 6 层。
 - **宿主权限保持独立**：本插件不修改 DSH profile 自身的沙箱与审批策略。
-- **Headless CLI 边界**：`dsh-agy` 不读取 DSH Host 配置，使用静态只读参数（`--mode plan --dangerously-skip-permissions`）；API 模式仅检测官方凭据信号是否存在，实际 ADC / 账务与权限由 `agy` / Google 强制。可信仓库预检默认执行、`--no-preflight` 可关；Windows 上 `.cmd` / `.bat` 启动器暂未做 shell 解析。
 
 ---
 
@@ -407,9 +381,8 @@ Standalone English version: [README.en.md](https://github.com/fuyu1993/dsh-agy-m
   - [Three-Tier Routing, Scenes & Cost Guardrails](#three-tier-routing-scenes--cost-guardrails)
   - [Repository-Level Review Policy (`.dsh-agy.json`)](#repository-level-review-policy-dsh-agyjson)
   - [Durable Task State](#durable-task-state)
-  - [Headless CLI & Compliant CI Dual Track (ECO-01)](#headless-cli--compliant-ci-dual-track-eco-01)
   - [Monorepo Layered Policy Inheritance (ECO-02)](#monorepo-layered-policy-inheritance-eco-02)
-  - [Plan-Driven DAG Orchestration & Compatibility Cleanup (ORC-01 / ENG-04)](#plan-driven-dag-orchestration--compatibility-cleanup-orc-01--eng-04)
+  - [Compatibility Cleanup (ENG-04)](#compatibility-cleanup-eng-04)
 - [Entry Points & Orchestration Panel](#entry-points--orchestration-panel)
   - [Three Unified Configuration Entry Points](#three-unified-configuration-entry-points)
   - [Right-Sidebar Orchestration Panel](#right-sidebar-orchestration-panel)
@@ -599,27 +572,6 @@ Task state persists to `$DSH_HOME/agy-mode-state.json` using atomic read-merge-w
 - **Survives restarts**: `agy` conversation ID & turn counts, task baseline `HEAD`, cumulative spend & daily stats, 30-day quality-trend counters (first-round pass rate / average rounds / stalls / manual accepts / severity mix / average cost per task), per-session route/budget/activation overrides, and durable quality-gate state (dirty dirs, unresolved findings, rounds, stalled state, and manual bypass reason); precise call/review metadata is kept separately under `${stateFile}.history/`.
 - **Transient**: In-flight calls and non-Git file snapshots. Deleting the file performs a clean reset.
 
-#### Headless CLI & Compliant CI Dual Track (ECO-01)
-
-The package ships an executable `bin/dsh-agy` (npm `bin`: `dsh-agy`) that runs without the DSH runtime and reuses the same diff collection, repository policy/redaction, preflight, review schema, verdict and rendering modules:
-
-```bash
-# Local personal mode (uses the signed-in agy on this machine; one person, one machine)
-dsh-agy review --base origin/main --format text
-
-# Four output formats: text / json / sarif / github
-dsh-agy review --base origin/main --format sarif > review.sarif
-
-# CI/team automation mode (official API/GCP billing)
-GEMINI_API_KEY=... dsh-agy review --base origin/main --auth-mode api --format github
-```
-
-- **Dual auth tracks and compliance guard**: `CI=1|true|yes` or `--auth-mode api` selects API billing; every call passes a one-shot `--settings '{"modelProvider":"gemini"}'`. Only the presence of official credential environment variables is checked (`GEMINI_API_KEY` / `GOOGLE_API_KEY` / `VERTEX_API_KEY`, `GOOGLE_CLOUD_PROJECT` / `GCLOUD_PROJECT` / `CLOUDSDK_CORE_PROJECT`, `GOOGLE_APPLICATION_CREDENTIALS`); values and local OAuth files are never read or printed. Under `CI=true`, missing compliant credentials or an explicit `--auth-mode local` produces a clear warning and exits `3`—it never falls back to personal OAuth. The official Google Antigravity Python SDK / Gemini API can serve as a separate OAuth-free runner path; the plugin itself never ships a raw model proxy.
-- **Consistent verdicts and large diffs**: defaults to `largeDiffMode: repo` with an 8 MB collection ceiling; when the diff exceeds 160000 units, collection was clipped, or untracked files were omitted, it automatically switches to one `scope: "repo"` review (manifest, `git diff --stat`, commits and context; not partial; can pass and exit 0). `--large-diff-mode strict` or `DSH_AGY_LARGE_DIFF_MODE=strict` keeps strict clipping and the `PARTIAL REVIEW` lock.
-- **Preflight and redaction**: built-in SEC-01 redaction and sensitive-file omission are always enabled (repository `redactionPatterns` only append). By default the trusted, merged repository `preflightCommand` runs with a minimal environment and bounded head/tail output, failing before `agy` starts; `--no-preflight` disables it. The DSH runtime keeps its `allowRepoPreflight` switch and one-time command confirmation.
-- **Outputs and exit codes**: `text`; `json` (`schemaVersion: 1`, stable fields); `sarif` (SARIF 2.1.0 with driver / rules / results / level / file URI / line / fingerprint, consumable by GitHub Code Scanning); `github` (properly escaped Actions workflow commands). stdout carries only the selected format; warnings go to stderr. Exit codes: `0` pass or no changes, `1` failed review / preflight / execution or parse error, `2` usage error, `3` auth/compliance refusal.
-- **Pre-push example**: in `.git/hooks/pre-push` or a team hook run `npx --no-install dsh-agy review --base origin/main --format text` to reach the same decision as DSH `agy_review`.
-
 #### Monorepo Layered Policy Inheritance (ECO-02)
 
 Both the repository root and package directories (e.g. `packages/web/.dsh-agy.json`) may contain `.dsh-agy.json`. A review reads and overlays layers from repository root down the path:
@@ -627,13 +579,10 @@ Both the repository root and package directories (e.g. `packages/web/.dsh-agy.js
 - `rubric` / `focus` / `redactionPatterns` append root → leaf, deduplicate, and obey the original count/length caps;
 - nested `ignoreGlobs` / `downweightGlobs` are scoped to the package directory and reject absolute paths, `..` traversal, `!` negation, control characters and Windows drive / UNC / backslash escapes; root globs keep their historical repository-relative syntax;
 - `profile` and `preflightCommand` take the deepest trusted explicit value, otherwise inherit upward;
-- trust remains a per-layer baseline blob comparison: changing a package config degrades and warns for that layer only without discarding trusted ancestors or siblings; invalid, oversized, symlinked or gitignored-new configs also affect only themselves. At most 32 layers are read; beyond that the root and deepest layers are kept with a warning. The DSH runtime and `dsh-agy review` share the same merge/trust implementation in `review-core.js`.
+- trust remains a per-layer baseline blob comparison: changing a package config degrades and warns for that layer only without discarding trusted ancestors or siblings; invalid, oversized, symlinked or gitignored-new configs also affect only themselves. At most 32 layers are read; beyond that the root and deepest layers are kept with a warning. The DSH runtime uses the merge/trust implementation in `review-core.js`.
 
-#### Plan-Driven DAG Orchestration & Compatibility Cleanup (ORC-01 / ENG-04)
+#### Compatibility Cleanup (ENG-04)
 
-- **Structured plan DAG (ORC-01)**: `agy_consult` with `structured: true` may return optional `dependsOn` on plan steps (omitted = depend on the previous step; explicit `[]` = an independent parallel root) and `files` (the step's file/directory scope). The plugin builds and validates a DAG (at most 40 steps; duplicate ids, unknown dependencies, self-dependencies and cycles are rejected) and renders layers, steps, subagents and segmented-review status in the panel's Plan & Progress section. After the user clicks **Start DAG orchestration**, the runtime dispatches subagents in parallel through DSH `subagents.startActivation`, bounded by the task's delegation budget (`maxChildren` / `maxDepth`), using `delivery: 'caller'` so no extra root notices are injected.
-- **Segmented and integration reviews**: after each subagent completes, the plugin filters the collected diff to that step's `files` scope and runs a segmented review that does not settle the gate directly; the result is stored on the DAG node. Once every step passes, one integration review focuses on cross-step interfaces, conflicts and overall acceptance criteria, then settles through the normal quality gate. A failed step or failed segmented review blocks its downstream nodes and skips the integration review. The root agent receives a completion notice with the summary.
-- **Cost guard**: node, segmented-review and integration-review token usage are recorded and compared with the serial baseline of nodes + integration review. A ratio `≤ 1.2x` is marked within target; higher ratios show a warning in the DAG view rather than failing silently. The panel keeps each step's subagent/review state, integration review and cost ratio available for review.
 - **Compatibility cleanup (ENG-04)**: v1.8.0 removes the `diffMaxChars` / `maxPromptChars` legacy aliases, historical forwarding exports from `index.js` and `orchestration-http.js`, compatibility reads for `secondOpinion` / `secondOpinionModel` and `largeDiffMode: 'chunked'`, and the `agentPreset: 'agy'` `legacy-preset` auto-activation/runtime bridge. `index.js` exports only the Cordis plugin contract (`name` / `inject` / `apply`). Legacy configuration emits a one-time migration notice on first mount (`onMigration` / log, the `migration` summary in `GET /api/agy-mode/config`, and `migration` in the doctor report): rename `diffMaxChars` to `diffMaxBytes` and `maxPromptChars` to `maxPromptBytes`, use `largeDiffMode` `repo` or `strict`, and remove deprecated fields. Historical `agy` preset sessions no longer auto-activate; enable them explicitly with the capsule / `/agy` or configure host-preset defaults.
 
 ---
@@ -747,7 +696,6 @@ The reader methods on `agy-planner-config` (`preflight` / `repo` / `reviewPolicy
 - **Soft turn-closing guidance**: The review gate injects a steering instruction rather than crashing the session, so a user who explicitly opts out of review can still close the task.
 - **Noise filtering & non-Git limits**: `.idea/`, `.vscode/`, `node_modules/`, and `dist/` are excluded from diffs; non-Git workspace snapshots are capped at 200 files and depth 6.
 - **Host permissions stay intact**: This plugin never relaxes the DSH profile's own sandbox or approval policy.
-- **Headless CLI boundary**: `dsh-agy` does not read DSH Host config and uses static read-only flags (`--mode plan --dangerously-skip-permissions`). API mode checks only the presence of official credential signals; ADC, billing and authorization remain enforced by `agy`/Google. Trusted repository preflight runs by default and can be disabled with `--no-preflight`; Windows `.cmd` / `.bat` shims are not shell-resolved yet.
 
 ---
 

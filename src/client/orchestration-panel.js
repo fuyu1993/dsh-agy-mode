@@ -1511,146 +1511,7 @@
          * conclusion tab stays about the current outcome; the evidence remains
          * one click away and is still in the DOM for the existing tests.
          */
-        const DAG_NODE_GLYPHS = {
-          pending: '○',
-          running: '◌',
-          reviewing: '◐',
-          completed: '✓',
-          review_failed: '✗',
-          failed: '✗',
-          blocked: '⊘',
-          cancelled: '–',
-        }
-
-        /** Wrapper without hooks so existing panels keep their hook order when no DAG exists. */
-        function DagView({ dag, onAction }) {
-          if (dag === undefined || dag === null || !Array.isArray(dag.nodes) || dag.nodes.length === 0) return null
-          return h(DagViewBody, { dag, onAction })
-        }
-
-        /** Plan-driven DAG view: step → subagent → segmented review, plus integration review. */
-        function DagViewBody({ dag, onAction }) {
-          const [rawState, setState] = useState({ busy: false, error: undefined })
-          const state = rawState ?? { busy: false, error: undefined }
-          const status = typeof dag.status === 'string' ? dag.status : 'ready'
-          const running = status === 'running' || status === 'reviewing'
-          const summary = dag.summary !== null && typeof dag.summary === 'object' ? dag.summary : {}
-          const nodesById = new Map(dag.nodes.map(node => [node.id, node]))
-          const layers = Array.isArray(dag.layers) && dag.layers.length > 0
-            ? dag.layers.map(layer => (Array.isArray(layer) ? layer : []).map(id => nodesById.get(id)).filter(Boolean))
-            : dag.nodes.reduce((rows, node) => {
-                const layer = Number.isInteger(node.layer) && node.layer >= 0 ? node.layer : 0
-                while (rows.length <= layer) rows.push([])
-                rows[layer].push(node)
-                return rows
-              }, [])
-          const statusKey = status === 'running' ? 'orchDagRunning' : status === 'reviewing' ? 'orchDagReviewing' : status === 'completed' ? 'orchDagCompleted' : status === 'failed' ? 'orchDagFailed' : status === 'cancelled' ? 'orchDagCancelled' : 'orchDagReady'
-          const nodeStatusKey = (value) => ({
-            pending: 'orchDagNodePending', running: 'orchDagNodeRunning', reviewing: 'orchDagNodeReviewing',
-            completed: 'orchDagNodeCompleted', review_failed: 'orchDagNodeReviewFailed', failed: 'orchDagNodeFailed',
-            blocked: 'orchDagNodeBlocked', cancelled: 'orchDagNodeCancelled',
-          }[value] ?? 'orchDagNodePending')
-          const start = async () => {
-            if (state.busy || running || typeof onAction !== 'function') return
-            setState({ busy: true, error: undefined })
-            try {
-              await onAction('start-dag')
-            } catch (error) {
-              setState({ busy: false, error: String(error?.message ?? error) })
-              return
-            }
-            setState({ busy: false, error: undefined })
-          }
-          const cost = dag.cost !== null && typeof dag.cost === 'object' ? dag.cost : undefined
-          const reviewLine = (review, labelKey) => {
-            if (review === undefined || review === null || typeof review !== 'object') return null
-            const verdict = review.verdict === 'pass' ? t('orchDagPass') : t('orchDagFail')
-            return h('div', { className: 'agy-orch-dag-review', 'data-verdict': review.verdict === 'pass' ? 'pass' : 'fail' }, [
-              h('span', { className: 'agy-orch-dag-review-label', key: 'label' }, t(labelKey)),
-              h('span', { className: 'agy-orch-dag-review-verdict', key: 'verdict' }, verdict),
-              typeof review.summary === 'string' && review.summary.length > 0
-                ? h('span', { className: 'agy-orch-dag-review-summary', key: 'summary' }, review.summary)
-                : null,
-            ])
-          }
-          return h('div', { className: 'agy-orch-dag', 'data-status': status }, [
-            h('div', { className: 'agy-orch-dag-head', key: 'head' }, [
-              h('div', { className: 'agy-orch-dag-title-row', key: 'title-row' }, [
-                h('span', { className: 'agy-orch-dag-title', key: 'title' }, t('orchDagTitle')),
-                h('span', { className: 'agy-orch-dag-status', key: 'status', 'data-status': status }, t(statusKey)),
-                h('span', { className: 'agy-orch-dag-meta', key: 'meta' }, [
-                  `${Number.isFinite(summary.completed) ? summary.completed : 0}/${Number.isFinite(summary.total) ? summary.total : dag.nodes.length}`,
-                  Number.isFinite(dag.maxParallel) && dag.maxParallel > 1 ? ` · ${t('orchDagParallel')} ${dag.maxParallel}` : '',
-                ].join('')),
-              ]),
-              h('div', { className: 'agy-orch-dag-actions', key: 'actions' }, [
-                h('button', {
-                  type: 'button',
-                  className: 'agy-btn agy-btn-sm agy-orch-dag-start',
-                  key: 'start',
-                  disabled: running || state.busy || typeof onAction !== 'function',
-                  onClick: () => { void start() },
-                }, state.busy ? t('orchDagStarting') : (status === 'ready' ? t('orchDagStart') : t('orchDagRerun'))),
-              ]),
-            ]),
-            h('div', { className: 'agy-orch-dag-hint', key: 'hint' }, t('orchDagHint')),
-            cost === undefined
-              ? null
-              : h('div', { className: 'agy-orch-dag-cost', key: 'cost', 'data-budget': cost.withinBudget === true ? 'ok' : 'warn' }, [
-                  h('span', { key: 'label' }, `${t('orchDagCost')}: ${Number.isFinite(cost.totalTokens) ? cost.totalTokens : 0} tok · ${Number.isFinite(cost.ratio) ? cost.ratio : 0}x`),
-                  h('span', { key: 'limit' }, cost.withinBudget === true ? t('orchDagCostOk') : t('orchDagCostWarn')),
-                ]),
-            dag.error !== undefined && dag.error !== null
-              ? h('div', { className: 'agy-orch-dag-error', key: 'error', role: 'alert' }, String(dag.error))
-              : null,
-            Array.isArray(dag.warnings) && dag.warnings.length > 0
-              ? h('div', { className: 'agy-orch-dag-warnings', key: 'warnings' }, dag.warnings.map((warning, index) => h('div', { key: `w${index}` }, String(warning))))
-              : null,
-            h('div', { className: 'agy-orch-dag-layers', key: 'layers' }, layers.map((layer, layerIndex) => h('div', {
-              className: 'agy-orch-dag-layer',
-              key: `layer-${layerIndex}`,
-            }, [
-              h('div', { className: 'agy-orch-dag-layer-label', key: 'label' }, `${t('orchDagLayer')} ${layerIndex + 1}`),
-              h('div', { className: 'agy-orch-dag-nodes', key: 'nodes' }, layer.map(node => h('div', {
-                className: 'agy-orch-dag-node',
-                key: node.id,
-                'data-status': node.status,
-              }, [
-                h('div', { className: 'agy-orch-dag-node-head', key: 'head' }, [
-                  h('span', { className: 'agy-orch-dag-node-glyph', key: 'glyph', 'aria-hidden': 'true' }, DAG_NODE_GLYPHS[node.status] ?? '○'),
-                  h('span', { className: 'agy-orch-dag-node-id', key: 'id' }, String(node.id)),
-                  h('span', { className: 'agy-orch-dag-node-title', key: 'title' }, String(node.title ?? '')),
-                  h('span', { className: 'agy-orch-dag-node-status', key: 'status' }, t(nodeStatusKey(node.status))),
-                ]),
-                Array.isArray(node.dependsOn) && node.dependsOn.length > 0
-                  ? h('div', { className: 'agy-orch-dag-node-meta', key: 'deps' }, `${t('orchDagDepends')}: ${node.dependsOn.join(', ')}`)
-                  : null,
-                Array.isArray(node.files) && node.files.length > 0
-                  ? h('div', { className: 'agy-orch-dag-node-meta', key: 'files', title: node.files.join('\n') }, `${t('orchDagFiles')}: ${node.files.join(', ')}`)
-                  : null,
-                h('div', { className: 'agy-orch-dag-node-agent', key: 'agent' }, `${t('orchDagAgent')}: ${node.childName ?? node.childId ?? t('orchDagNoAgent')}`),
-                reviewLine(node.review, 'orchDagSegmentReview'),
-                typeof node.resultSummary === 'string' && node.resultSummary.length > 0
-                  ? h('div', { className: 'agy-orch-dag-node-summary', key: 'summary' }, node.resultSummary)
-                  : null,
-                typeof node.error === 'string' && node.error.length > 0
-                  ? h('div', { className: 'agy-orch-dag-node-error', key: 'error', role: 'alert' }, node.error)
-                  : null,
-              ]))),
-            ]))),
-            dag.integrationReview !== undefined && dag.integrationReview !== null
-              ? h('div', { className: 'agy-orch-dag-integration', key: 'integration' }, [
-                  h('div', { className: 'agy-orch-dag-block-title', key: 'title' }, t('orchDagIntegrationReview')),
-                  reviewLine(dag.integrationReview, 'orchDagIntegrationReview'),
-                ])
-              : null,
-            state.error === undefined
-              ? null
-              : h('div', { className: 'agy-orch-dag-error', key: 'action-error', role: 'alert' }, state.error),
-          ])
-        }
-
-        function PlanProgress({ plan, history, todos, sessionId, planVisible, onAction, dag }) {
+        function PlanProgress({ plan, history, todos, sessionId, planVisible, onAction }) {
           const list = Array.isArray(todos) ? todos : []
           const done = list.filter(todo => todo?.status === 'completed').length
           const pct = list.length === 0 ? 0 : Math.round((done / list.length) * 100)
@@ -1658,7 +1519,6 @@
           const current = versions[versions.length - 1] ?? plan
           const versionText = typeof current?.version === 'number' ? ` v${current.version}` : ''
           return h('div', { className: 'agy-orch-plan-progress' }, [
-            h(DagView, { key: 'dag', dag, onAction }),
             list.length === 0
               ? null
               : h('div', { className: 'agy-orch-todo-progress', key: 'progress' }, [
@@ -2023,8 +1883,6 @@
             : undefined
           const planVisible = snapshot?.plan !== undefined && snapshot?.plan !== null
             && typeof snapshot?.plan?.text === 'string' && snapshot.plan.text.length > 0
-          const dag = snapshot?.dag
-          const dagVisible = dag !== undefined && dag !== null
           const todos = Array.isArray(snapshot?.todos) ? snapshot.todos : []
           const completedTodos = todos.filter(todo => todo?.status === 'completed').length
           const copySummary = () => {
@@ -2144,7 +2002,7 @@
                 ],
               })
 
-          const planSection = !planVisible && todos.length === 0 && !dagVisible
+          const planSection = !planVisible && todos.length === 0
             ? null
             : h(PanelSection, {
                 key: 'plan',
@@ -2161,7 +2019,6 @@
                     todos,
                     sessionId: snapshot.sessionId,
                     planVisible,
-                    dag,
                     onAction,
                   }),
                 ],

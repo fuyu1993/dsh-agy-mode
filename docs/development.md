@@ -43,7 +43,6 @@
 | 安全与评审 | `planner/{redaction,preflight-security,cli-policy,evidence-parser,prompt-budget}.js`、`review-core.js`、`review-profiles.js` | 脱敏、预检隔离与证据解析、官方只读参数、提示词预算、共享评审核心 |
 | 编排与观测 | `orchestration-{store,history,snapshot,http}.js`、`planner/account.js` | 内存记录、持久化历史、快照组装、HTTP / SSE 路由、额度查询 |
 | 共享纯函数 | `shared.js`、`agy-git.js`、`repo-config.js`、`review-parser.js`、`stream-parser.js`、`agy-contracts.js` | 通用工具、Git diff / 指纹、仓库策略与 schema 源、评审文本解析、流式解析、CLI 能力契约 |
-| Headless CLI | `bin/dsh-agy`、`headless-review.js` | 不依赖 DSH 运行时的评审入口，复用 `review-core.js` |
 
 ### 客户端与生成物
 
@@ -84,9 +83,9 @@ npm run release       -- --notes notes.md
 
 ## 6. 当前状态与暂缓事项
 
-- v1.8.0 的规划条目已全部完成并归档，当前没有进行中的版本条目。
+- v1.8.0 的规划条目已全部完成并归档。当前分支已移除 DAG 编排与 Headless CLI/CI 双轨，其余能力不变。
 - **暂缓**：`PERF-01` 第二阶段——常驻 `--input-format stream-json` NDJSON 会话。原因是输入协议尚无现有夹具定义；第一阶段 `serverMode` 已发布。
-- **已知验证边界**：DAG 运行时的并行子代理派发仅用模拟 `subagents` / `review` 上下文验证，未在真实 DSH 会话中派发真实模型子代理；DAG 状态只在内存，重启后只能从计划重新派生 ready 视图；v1.8.0 未重跑 `scripts/smoke-dsh04`。详见 [VERIFICATION.md](./VERIFICATION.md)。
+- **验证状态**：`test/` 不随 Git 跟踪；功能移除后需在本地测试环境重新运行完整测试套件，并更新 [VERIFICATION.md](./VERIFICATION.md) 的基线。
 
 新工作项请直接在本文件新增当前计划小节；完成后将实现细节移入归档，主文档保持当前状态。
 
