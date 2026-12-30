@@ -50,6 +50,9 @@ import {
   TIERS,
   effectiveTier,
   normalizeDefaultPresets,
+  readNotificationSettings,
+  readProject,
+  readRemoteAgent,
   resolveScenePresets,
   resolveSessionActivation,
 } from './config-model.js'
@@ -346,6 +349,7 @@ function buildConfigPayload(ctx, configBridge, sessionId) {
       cli: defaults.cli,
       repo: defaults.repo,
       activation: defaults.activation ?? { enabledByDefault: false, defaultPresets: [] },
+      notifications: defaults.notifications ?? readNotificationSettings({}),
     },
     session: {
       hasRoutes: sessionRoutes !== undefined,
@@ -373,6 +377,9 @@ function buildConfigPayload(ctx, configBridge, sessionId) {
     efforts: [...AGY_EFFORTS],
     ...defaults.serverMode === undefined ? {} : { serverMode: defaults.serverMode },
     ...defaults.agents === undefined ? {} : { agents: defaults.agents },
+    project: defaults.project ?? '',
+    remoteAgent: defaults.remoteAgent === true,
+    ...defaults.notifications ?? readNotificationSettings({}),
     ...typeof configBridge.capabilities !== 'function'
       ? {}
       : configBridge.capabilities() === undefined ? {} : { capabilities: configBridge.capabilities() },
@@ -746,6 +753,29 @@ export function createConfigHandler(options) {
           if (typeof body.behavior.interruptOnUserMessage === 'boolean') {
             patch.interruptOnUserMessage = body.behavior.interruptOnUserMessage
           }
+        }
+        // ECO-03 / UX-04: process-wide CLI context and hidden-window
+        // notification preferences. Sanitizers are the same readers used by
+        // the planner runtime, so the HTTP route cannot persist an unsafe flag
+        // or an out-of-range notification threshold.
+        const notificationInput = body.notifications !== undefined && body.notifications !== null
+          && typeof body.notifications === 'object' ? body.notifications : undefined
+        if (body.project !== undefined) {
+          patch.project = readProject({ project: body.project })
+        }
+        if (typeof body.remoteAgent === 'boolean') {
+          patch.remoteAgent = readRemoteAgent({ remoteAgent: body.remoteAgent })
+        }
+        if (typeof body.desktopNotifications === 'boolean' || typeof notificationInput?.desktopNotifications === 'boolean') {
+          const wanted = typeof body.desktopNotifications === 'boolean'
+            ? body.desktopNotifications
+            : notificationInput.desktopNotifications
+          patch.desktopNotifications = readNotificationSettings({ desktopNotifications: wanted }).desktopNotifications
+        }
+        const thresholdWanted = body.notificationThresholdSeconds !== undefined
+          ? body.notificationThresholdSeconds : notificationInput?.notificationThresholdSeconds
+        if (thresholdWanted !== undefined) {
+          patch.notificationThresholdSeconds = readNotificationSettings({ notificationThresholdSeconds: thresholdWanted }).notificationThresholdSeconds
         }
         if (Object.keys(patch).length > 0) {
           const saved = await configBridge.updateGlobal?.(patch)

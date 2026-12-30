@@ -3,9 +3,9 @@
     import { en, zh } from './dict.js'
     import { GLOBAL_STYLE } from './styles.js'
     import { activeSourceLabel, classifyToolError, compactSceneSummary, doctorAdviceCommand, doctorLines, fillTemplate, findingClipboardText, fixPromptMarkdown, formatActivity, formatCount, formatReviewCycleLabel, formatTokenBits, hostModeLabel, hostPresetLabel, isSessionMissing404, middleEllipsis, modelEffortSuffix, modelListPosition, nextPopoverFocusIndex, orderTierCatalog, parseReviewText, popoverPosition, presetLabel, presetMatchesTiers, repoPolicyLine, sceneTierPayload, scopeLabel, severityLabel, snapshotHasHistory, toggleOnKey, toolResultMetrics, toolSeverityCounts, usageBarTone } from './formatters.js'
-    import { COPY_FEEDBACK_MS, bindStores, clampReviewIndex, configStore, createConfigStore, findHostFileOpener, later, openHostFile, pickDialogHost, snapshotHub, useCopyFeedback } from './store.js'
+    import { COPY_FEEDBACK_MS, bindStores, clampReviewIndex, configStore, createConfigStore, findHostFileOpener, later, openHostFile, pickDialogHost, serviceOf, snapshotHub, useCopyFeedback } from './store.js'
     import { MarkdownDocument, renderMarkdownBlocks } from './markdown.js'
-    import { createSnapshotHub } from './snapshot-hub.js'
+    import { createDesktopNotifier, createSnapshotHub, requestDesktopNotificationPermission } from './snapshot-hub.js'
     import { FOLD_STORAGE_KEY, SAVE_DEBOUNCE_MS, SAVE_NOTE_FADE_MS, SETTINGS_GROUP_OPEN, SettingsCard, doctorSections, scrollSettingsSection, usageOver } from './settings.js'
     import { QuickConfigDialogHost, QuickConfigPill } from './quick-dialog.js'
     import { AgyToolView } from './tool-view.js'
@@ -33,6 +33,7 @@
         scrollSettingsSection,
         popoverPosition, nextPopoverFocusIndex, modelListPosition,
         createConfigStore,
+        createSnapshotHub, createDesktopNotifier, requestDesktopNotificationPermission,
         // A getter, not a snapshot: the hub is created later in `apply`'s setup
         // and this object literal is evaluated first.
         get snapshotHub() { return snapshotHub },
@@ -47,6 +48,30 @@
         bindStores(createConfigStore(ctx), createSnapshotHub())
         const orchestration = createOrchestrationPanel({ t, ctx })
 
+        // UX-04: prefer a Host notification capability when one is exposed;
+        // otherwise the notifier falls back to the browser Notification API.
+        const hostNotificationService = serviceOf(ctx, 'notifications') ?? serviceOf(ctx, 'notification') ?? serviceOf(ctx, 'desktopNotifications')
+        let hostNotify
+        if (hostNotificationService !== undefined && hostNotificationService !== null) {
+          for (const method of ['notify', 'show', 'send']) {
+            if (typeof hostNotificationService[method] === 'function') {
+              hostNotify = payload => hostNotificationService[method](payload)
+              break
+            }
+          }
+        }
+        const syncNotificationConfig = (snapshotValue) => {
+          const value = snapshotValue ?? form?.getSnapshot?.()?.value
+          if (value === undefined || value === null || typeof value !== 'object') return
+          snapshotHub?.configureNotifications?.({
+            desktopNotifications: value.desktopNotifications !== false,
+            thresholdSeconds: typeof value.notificationThresholdSeconds === 'number' ? value.notificationThresholdSeconds : 30,
+            t,
+            hostNotify,
+          })
+        }
+        syncNotificationConfig()
+
         // The Plugins page writes volatile fields through the settings form,
         // not the HTTP config route. Refresh cached session snapshots when that
         // form changes so capsules and /agy follow the new activation policy.
@@ -57,8 +82,11 @@
             // A global default change also invalidates live orchestration
             // snapshots (and any idle channel that cached the old answer).
             snapshotHub?.refreshAll?.()
+            syncNotificationConfig()
           })
         }, 'agy-mode: config-form-sync')
+
+        ctx.effect(() => () => { snapshotHub?.dispose?.() }, 'agy-mode: snapshot-hub-lifecycle')
 
         // React immediately when the user switches agent presets in the hero or session.
         try {
@@ -79,7 +107,7 @@
           key: 'dsh-agy-mode',
           locale: NS,
         }, (props) => h(React.Fragment, null,
-          h(SettingsCard, { ...props, t: { ...t, t, form } }),
+          h(SettingsCard, { ...props, t: { ...t, t, form }, hasHostNotify: typeof hostNotify === 'function' }),
           h(orchestration.OrchestrationSettingsFooter),
         )))
 

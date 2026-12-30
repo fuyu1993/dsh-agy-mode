@@ -58,6 +58,11 @@ export const ORCHESTRATION_PATH = '/api/agy-mode/orchestration'
 /** How many task snapshots one handler keeps in its poll cache. */
 export const ORCHESTRATION_CACHE_LIMIT = 32
 
+/** Default cadence for server-side SSE change detection and idle heartbeats. */
+export const ORCHESTRATION_SSE_POLL_MS = 1_000
+export const ORCHESTRATION_SSE_HEARTBEAT_MS = 15_000
+export const ORCHESTRATION_SSE_BACKPRESSURE_MS = 15_000
+
 /** Actions the panel may ask the planner runtime to perform. */
 export const ORCHESTRATION_ACTIONS = [
   'interrupt',
@@ -149,6 +154,11 @@ function sendNotModified(res, revision) {
  */
 export function createOrchestrationHandler(options) {
   const { ctx, configBridge } = options
+  const sseOptions = options.sse ?? {}
+  const positiveMs = (value, fallback) => (typeof value === 'number' && Number.isFinite(value) && value > 0 ? Math.max(10, Math.trunc(value)) : fallback)
+  const ssePollMs = positiveMs(options.ssePollMs ?? sseOptions.pollMs, ORCHESTRATION_SSE_POLL_MS)
+  const sseHeartbeatMs = positiveMs(options.sseHeartbeatMs ?? sseOptions.heartbeatMs, ORCHESTRATION_SSE_HEARTBEAT_MS)
+  const sseBackpressureMs = positiveMs(options.sseBackpressureMs ?? sseOptions.backpressureMs, ORCHESTRATION_SSE_BACKPRESSURE_MS)
   /**
    * PERF-05: per-root poll cache.
    *
@@ -168,7 +178,14 @@ export function createOrchestrationHandler(options) {
     cacheMisses: 0,
     notModified: 0,
     eventReads: 0,
+    sseOpened: 0,
+    sseClosed: 0,
+    sseSnapshots: 0,
+    sseHeartbeats: 0,
+    sseBackpressure: 0,
   }
+  /** Live SSE connections, tracked so disconnect/lifecycle cleanup is deterministic. */
+  const streams = new Set()
 
   /**
    * The state controls the planner runtime published, if it is mounted.
@@ -180,6 +197,279 @@ export function createOrchestrationHandler(options) {
   const controlsOf = (runtimeState) => {
     const controls = runtimeState?.controls
     return controls !== undefined && controls !== null && typeof controls === 'object' ? controls : undefined
+  }
+
+  /** Resolve one request's session and its task root, matching the poll path. */
+  const resolveTarget = (sessionId) => {
+    const sessions = serviceOf(ctx, 'sessions')
+    const session = sessions?.get?.(sessionId)
+    if (session === undefined) return undefined
+    const info = inspectSession(ctx, sessionId)
+    const rootId = info.rootId ?? rootSessionIdOf(ctx, session) ?? sessionId
+    const rootSession = rootId === sessionId ? session : sessions?.get?.(rootId) ?? session
+    const rootPreset = rootId === sessionId ? info.preset : inspectSession(ctx, rootId).preset
+    return { sessions, session, info, rootId, rootSession, rootPreset }
+  }
+
+  /**
+   * Project (or reuse) one snapshot for a root the request already authorized.
+   *
+   * GET, POST and SSE all pass through here, so the light input signature,
+   * revision digest, serialized GET body and LRU cache stay one implementation
+   * (PERF-05 / UX-03). `allowCache: false` is used for POST, whose answer must
+   * carry the action result rather than a cached GET body.
+   */
+  const computeSnapshot = ({ rootId, rootPreset, rootSession, action, allowCache = true }) => {
+    const runtimeState = configBridge.runtimeState
+    const defaults = configBridge.read?.() ?? { tiers: {}, delegation: { allow: true, maxChildren: 2, maxDepth: 1 } }
+    const previous = cache.get(rootId)
+    const seq = typeof rootSession?.seq === 'number' ? rootSession.seq : undefined
+    let events
+    let eventsSig
+    if (allowCache && previous !== undefined && previous.session === rootSession && seq !== undefined && previous.seq === seq) {
+      events = previous.events
+      eventsSig = previous.eventsSig
+    } else {
+      stats.eventReads += 1
+      events = readSessionEvents(rootSession)
+      const last = lastEventSignature(events)
+      eventsSig = `${seq === undefined ? '' : `seq:${seq}:`}ev:${events.length}:${last}`
+    }
+    const activation = typeof configBridge.resolveActivation === 'function'
+      ? configBridge.resolveActivation(rootId, rootPreset)
+      : resolveSessionActivation({
+          override: runtimeState?.getActivation?.(rootId),
+          preset: rootPreset,
+          defaults: defaults.activation,
+        })
+    const record = runtimeState?.getRecord?.(rootId)
+    const routes = runtimeState?.getRoutes?.(rootId)
+    const budget = runtimeState?.getBudget?.(rootId)
+    const liveChildren = liveDescendants(ctx, rootId)
+    const maxRounds = typeof record?.maxRounds === 'number' ? record.maxRounds : undefined
+    const requireReview = typeof record?.requireReview === 'boolean' ? record.requireReview : undefined
+    const persistedGate = typeof runtimeState?.getGate === 'function' ? runtimeState.getGate(rootId) : undefined
+    const falsePositives = typeof runtimeState?.getFalsePositives === 'function'
+      ? runtimeState.getFalsePositives(rootId)
+      : undefined
+    const history = typeof runtimeState?.getHistory === 'function' ? runtimeState.getHistory(rootId) : undefined
+    let signature
+    try {
+      signature = JSON.stringify([
+        rootId,
+        rootPreset,
+        activation.active,
+        activation.source,
+        record?.revision ?? 0,
+        record?.updatedAt ?? 0,
+        routes ?? null,
+        budget ?? null,
+        defaults ?? null,
+        liveChildren ?? null,
+        maxRounds ?? null,
+        requireReview ?? null,
+        persistedGate ?? null,
+        falsePositives ?? null,
+        history?.updatedAt ?? 0,
+        Array.isArray(history?.calls) ? history.calls.length : 0,
+        Array.isArray(history?.reviews) ? history.reviews.length : 0,
+        eventsSig,
+      ])
+    } catch {
+      signature = undefined
+    }
+    const entry = cache.get(rootId)
+    if (allowCache && signature !== undefined && entry !== undefined && entry.signature === signature) {
+      stats.cacheHits += 1
+      return { entry, revision: entry.revision, body: entry.body, cacheHit: true }
+    }
+
+    stats.cacheMisses += 1
+    stats.projections += 1
+    const payload = buildOrchestrationSnapshot({
+      sessionId: rootId,
+      preset: rootPreset,
+      active: activation.active,
+      activeSource: activation.source,
+      events,
+      record,
+      defaults,
+      routes,
+      budget,
+      liveChildren,
+      maxRounds,
+      requireReview,
+      persistedGate,
+      falsePositives,
+      history,
+    })
+    const { updatedAt, ...stablePayload } = payload
+    const stableJson = JSON.stringify(stablePayload)
+    stats.serializations += 1
+    const digest = createHash('sha256').update(stableJson).digest('hex').slice(0, 16)
+    stats.digests += 1
+    const revision = `${record?.revision ?? 0}-${digest}`
+    const getBody = appendJsonFields(stableJson, [['updatedAt', updatedAt], ['revision', revision]])
+    const responseBody = action === undefined
+      ? getBody
+      : appendJsonFields(stableJson, [['updatedAt', updatedAt], ['revision', revision], ['action', action]])
+    if (cache.size >= ORCHESTRATION_CACHE_LIMIT && !cache.has(rootId)) {
+      const oldest = cache.keys().next().value
+      if (oldest !== undefined) cache.delete(oldest)
+    }
+    const nextEntry = {
+      signature,
+      revision,
+      payload,
+      body: getBody,
+      events,
+      eventsSig,
+      seq,
+      session: rootSession,
+    }
+    cache.set(rootId, nextEntry)
+    return { entry: nextEntry, revision, body: responseBody, cacheHit: false }
+  }
+
+  /**
+   * Serve one live snapshot channel. A slow consumer is cut off after the
+   * backpressure deadline; while blocked no more events are buffered, and the
+   * next drain recomputes the latest revision instead of replaying a backlog.
+   */
+  const openStream = (req, res, target, url) => {
+    if (typeof res.writeHead !== 'function' || typeof res.write !== 'function') {
+      sendJson(res, 501, { ok: false, error: 'sse-unsupported', message: 'EventSource is not supported by this HTTP transport' })
+      return
+    }
+    let initial
+    try {
+      initial = computeSnapshot({ ...target, allowCache: true })
+    } catch (error) {
+      sendJson(res, 500, { ok: false, error: 'internal', message: String(error?.message ?? error) })
+      return
+    }
+    const sinceRev = param(url, 'sinceRev')
+    const state = {
+      closed: false,
+      blocked: false,
+      blockedSince: 0,
+      lastRevision: sinceRev === initial.revision ? initial.revision : undefined,
+      rootId: target.rootId,
+      timers: [],
+      cleanup: undefined,
+      onDrain: undefined,
+    }
+    const cleanup = () => {
+      if (state.closed) return
+      state.closed = true
+      for (const timer of state.timers) clearInterval(timer)
+      state.timers.length = 0
+      streams.delete(state)
+      try { req?.off?.('close', cleanup) } catch {}
+      try { req?.off?.('aborted', cleanup) } catch {}
+      try { req?.off?.('error', cleanup) } catch {}
+      try { res?.off?.('close', cleanup) } catch {}
+      try { res?.off?.('error', cleanup) } catch {}
+      try { if (state.onDrain) res?.off?.('drain', state.onDrain) } catch {}
+      stats.sseClosed += 1
+    }
+    const destroy = () => {
+      cleanup()
+      try { res.destroy?.() } catch {}
+    }
+    state.cleanup = cleanup
+    state.destroy = destroy
+    const write = (text) => {
+      if (state.closed) return false
+      let ok
+      try {
+        ok = res.write(text)
+      } catch {
+        destroy()
+        return false
+      }
+      if (ok === false) {
+        if (!state.blocked) {
+          state.blocked = true
+          state.blockedSince = Date.now()
+          stats.sseBackpressure += 1
+        }
+      }
+      return ok !== false
+    }
+    const tick = () => {
+      if (state.closed) return
+      if (state.blocked) {
+        if (Date.now() - state.blockedSince >= sseBackpressureMs) destroy()
+        return
+      }
+      try {
+        const current = resolveTarget(state.rootId)
+        if (current === undefined) {
+          cleanup()
+          try { res.end?.() } catch {}
+          return
+        }
+        const next = computeSnapshot({ rootId: current.rootId, rootPreset: current.rootPreset, rootSession: current.rootSession, allowCache: true })
+        if (next.revision === state.lastRevision) return
+        const delivered = write(`event: snapshot\ndata: ${next.body}\n\n`)
+        state.lastRevision = next.revision
+        if (!delivered) return
+        stats.sseSnapshots += 1
+      } catch {
+        destroy()
+      }
+    }
+    const heartbeat = () => {
+      if (state.closed) return
+      if (state.blocked) {
+        if (Date.now() - state.blockedSince >= sseBackpressureMs) destroy()
+        return
+      }
+      if (write(`: heartbeat ${Date.now()}\n\n`)) stats.sseHeartbeats += 1
+    }
+    state.onDrain = () => {
+      if (state.closed) return
+      state.blocked = false
+      state.blockedSince = 0
+      tick()
+    }
+    try {
+      res.writeHead(200, {
+        'content-type': 'text/event-stream; charset=utf-8',
+        'cache-control': 'no-cache, no-transform',
+        connection: 'keep-alive',
+        'x-accel-buffering': 'no',
+        'x-content-type-options': 'nosniff',
+        etag: `"${initial.revision}"`,
+      })
+      res.flushHeaders?.()
+    } catch {
+      cleanup()
+      return
+    }
+    stats.sseOpened += 1
+    streams.add(state)
+    req?.on?.('close', cleanup)
+    req?.on?.('aborted', cleanup)
+    req?.on?.('error', cleanup)
+    res?.on?.('close', cleanup)
+    res?.on?.('error', cleanup)
+    res?.on?.('drain', state.onDrain)
+    try {
+      const ready = `event: ready\ndata: ${JSON.stringify({ revision: initial.revision, changed: sinceRev !== initial.revision })}\n\n`
+      if (write(ready)) {
+        if (state.lastRevision === undefined) tick()
+      }
+    } catch {
+      destroy()
+      return
+    }
+    const pollTimer = setInterval(tick, ssePollMs)
+    pollTimer.unref?.()
+    const heartbeatTimer = setInterval(heartbeat, sseHeartbeatMs)
+    heartbeatTimer.unref?.()
+    state.timers.push(pollTimer, heartbeatTimer)
   }
 
   const handler = async (req, res, peer) => {
@@ -224,52 +514,13 @@ export function createOrchestrationHandler(options) {
         return
       }
 
-      const sessions = serviceOf(ctx, 'sessions')
-      const session = sessions?.get?.(sessionId)
-      if (session === undefined) {
+      const target = resolveTarget(sessionId)
+      if (target === undefined) {
         sendJson(res, 404, { ok: false, error: 'session not found' })
         return
       }
-
-      // A subagent's request is answered for the whole task: the panel is a view
-      // of one orchestration, and a child shares its root's gate and budget.
-      const info = inspectSession(ctx, sessionId)
-      const rootId = info.rootId ?? rootSessionIdOf(ctx, session) ?? sessionId
-      const rootSession = rootId === sessionId ? session : sessions?.get?.(rootId) ?? session
-      // The mode is the *task's*, not the child's: a subagent session may carry
-      // no preset of its own, and answering "inactive" for it would close a panel
-      // its root legitimately owns.
-      const rootPreset = rootId === sessionId ? info.preset : inspectSession(ctx, rootId).preset
-
+      const { rootId } = target
       const runtimeState = configBridge.runtimeState
-      const defaults = configBridge.read?.() ?? { tiers: {}, delegation: { allow: true, maxChildren: 2, maxDepth: 1 } }
-      const previous = cache.get(rootId)
-      const seq = typeof rootSession?.seq === 'number' ? rootSession.seq : undefined
-      let events
-      let eventsSig
-      if (method === 'GET' && previous !== undefined && previous.session === rootSession && seq !== undefined && previous.seq === seq) {
-        // An append-only session's seq proves the tail window is unchanged: the
-        // cache entry's event array is still exactly what readSessionEvents
-        // would return, so a cached poll does not even walk the event log.
-        events = previous.events
-        eventsSig = previous.eventsSig
-      } else {
-        stats.eventReads += 1
-        events = readSessionEvents(rootSession)
-        const last = lastEventSignature(events)
-        eventsSig = `${seq === undefined ? '' : `seq:${seq}:`}ev:${events.length}:${last}`
-      }
-      // ARCH-03/06: activation is orthogonal to the host preset. A session
-      // switched on under Standard/PTC/Creator/Minimal stays active, a legacy
-      // preset === 'agy' session remains active, and switching the preset of
-      // an explicitly enabled session never turns it off.
-      const activation = typeof configBridge.resolveActivation === 'function'
-        ? configBridge.resolveActivation(rootId, rootPreset)
-        : resolveSessionActivation({
-            override: runtimeState?.getActivation?.(rootId),
-            preset: rootPreset,
-            defaults: defaults.activation,
-          })
 
       // Manual control runs before the snapshot is assembled, so the answer
       // already reflects the ruling the user just made.
@@ -321,134 +572,40 @@ export function createOrchestrationHandler(options) {
         }
         action = { type, result }
       }
-      // Read the record after the action: a stalled ruling rewrites the gate, and
-      // answering with the pre-action copy would make the button look ignored.
-      const record = runtimeState?.getRecord?.(rootId)
-      const routes = runtimeState?.getRoutes?.(rootId)
-      const budget = runtimeState?.getBudget?.(rootId)
-      const liveChildren = liveDescendants(ctx, rootId)
-      // These two live on the preset row, which the Host cannot read; the
-      // runtime publishes what it was configured with on every sync.
-      const maxRounds = typeof record?.maxRounds === 'number' ? record.maxRounds : undefined
-      const requireReview = typeof record?.requireReview === 'boolean' ? record.requireReview : undefined
-      // The durable gate, read only when the in-memory record has none: a
-      // panel opened right after a restart must show the task that was left
-      // blocked, not a clean slate (V1-REL-01).
-      const persistedGate = typeof runtimeState?.getGate === 'function' ? runtimeState.getGate(rootId) : undefined
-      const falsePositives = typeof runtimeState?.getFalsePositives === 'function'
-        ? runtimeState.getFalsePositives(rootId)
-        : undefined
-      // OBS-03: optional persisted history. The store normally merges it into
-      // getRecord already; passing it to the snapshot too keeps a runtime that
-      // exposes getHistory without merging equally faithful.
-      const history = typeof runtimeState?.getHistory === 'function' ? runtimeState.getHistory(rootId) : undefined
-
-      // The light signature names every input that can change the projection.
-      // It is intentionally not the payload hash: a poll that matches it can
-      // skip the projection, the payload serialization and the SHA-256 digest.
-      let signature
-      try {
-        signature = JSON.stringify([
-          rootId,
-          rootPreset,
-          activation.active,
-          activation.source,
-          record?.revision ?? 0,
-          record?.updatedAt ?? 0,
-          routes ?? null,
-          budget ?? null,
-          defaults ?? null,
-          liveChildren ?? null,
-          maxRounds ?? null,
-          requireReview ?? null,
-          persistedGate ?? null,
-          falsePositives ?? null,
-          history?.updatedAt ?? 0,
-          Array.isArray(history?.calls) ? history.calls.length : 0,
-          Array.isArray(history?.reviews) ? history.reviews.length : 0,
-          eventsSig,
-        ])
-      } catch {
-        signature = undefined
-      }
-
-      const entry = cache.get(rootId)
-      if (method === 'GET' && signature !== undefined && entry !== undefined && entry.signature === signature) {
-        stats.cacheHits += 1
-        if (param(url, 'sinceRev') === entry.revision) {
-          stats.notModified += 1
-          sendNotModified(res, entry.revision)
-          return
-        }
-        sendSerializedJson(res, 200, entry.body)
+      const wantsSse = method === 'GET' && (param(url, 'stream') === '1' || param(url, 'sse') === '1'
+        || /\btext\/event-stream\b/i.test(String(req?.headers?.accept ?? '')))
+      if (wantsSse) {
+        openStream(req, res, target, url)
         return
       }
-
-      stats.cacheMisses += 1
-      stats.projections += 1
-      const payload = buildOrchestrationSnapshot({
-        sessionId: rootId,
-        preset: rootPreset,
-        active: activation.active,
-        activeSource: activation.source,
-        events,
-        record,
-        defaults,
-        routes,
-        budget,
-        liveChildren,
-        maxRounds,
-        requireReview,
-        persistedGate,
-        falsePositives,
-        history,
+      const result = computeSnapshot({
+        rootId,
+        rootPreset: target.rootPreset,
+        rootSession: target.rootSession,
+        action,
+        allowCache: method === 'GET',
       })
-
-      // The revision names everything the panel polls, so it is a digest of the
-      // assembled snapshot rather than of one input: the record (calls, gate,
-      // activity, conversation), the session event log (steps, verdicts) *and*
-      // the inputs the Host assembles from — preset/mode, routes, budget, global
-      // defaults and live child count. Hashing only the record made the panel
-      // answer 304 forever after a seat edit, a mode switch or a subagent change.
-      const { updatedAt, ...stablePayload } = payload
-      const stableJson = JSON.stringify(stablePayload)
-      stats.serializations += 1
-      const digest = createHash('sha256').update(stableJson).digest('hex').slice(0, 16)
-      stats.digests += 1
-      const revision = `${record?.revision ?? 0}-${digest}`
-      // One serialization feeds both the digest and the response: the cached
-      // GET body is the stable payload with the volatile fields appended.
-      const getBody = appendJsonFields(stableJson, [['updatedAt', updatedAt], ['revision', revision]])
-      const responseBody = action === undefined
-        ? getBody
-        : appendJsonFields(stableJson, [['updatedAt', updatedAt], ['revision', revision], ['action', action]])
-
-      if (cache.size >= ORCHESTRATION_CACHE_LIMIT && !cache.has(rootId)) {
-        const oldest = cache.keys().next().value
-        if (oldest !== undefined) cache.delete(oldest)
-      }
-      cache.set(rootId, {
-        signature,
-        revision,
-        payload,
-        body: getBody,
-        events,
-        eventsSig,
-        seq,
-        session: rootSession,
-      })
-
-      if (method === 'GET' && param(url, 'sinceRev') === revision) {
+      if (method === 'GET' && param(url, 'sinceRev') === result.revision) {
         stats.notModified += 1
-        sendNotModified(res, revision)
+        sendNotModified(res, result.revision)
         return
       }
-      sendSerializedJson(res, 200, responseBody)
+      sendSerializedJson(res, 200, result.body)
     } catch (error) {
       const message = String(error?.message ?? error)
       if (!res.headersSent) sendJson(res, 500, { ok: false, error: 'internal', message })
       else res.destroy()
     }
+  }
+
+  // Close long-lived timers/sockets with the Host row instead of leaving them
+  // behind after a profile reload. Older test contexts have no `effect`.
+  if (typeof ctx?.effect === 'function') {
+    try {
+      ctx.effect(() => () => {
+        for (const state of [...streams]) state.destroy?.()
+      }, 'agy-mode.orchestration-sse')
+    } catch {}
   }
 
   return {
@@ -459,6 +616,12 @@ export function createOrchestrationHandler(options) {
      * number of cached roots. Tests use these instead of fragile timing
      * thresholds to prove an unchanged poll is a cache hit.
      */
-    cacheStats: () => ({ ...stats, entries: cache.size }),
+    cacheStats: () => ({ ...stats, entries: cache.size, sseConnections: streams.size }),
+    /** Close every live SSE channel; the Host lifecycle calls this on unload. */
+    closeStreams() {
+      for (const state of [...streams]) {
+        state.destroy?.()
+      }
+    },
   }
 }

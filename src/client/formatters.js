@@ -518,14 +518,18 @@
      */
     function classifyToolError(text, lookup) {
       const raw = String(text ?? '')
-      const workspace = (/ai\s+credits?/i.test(raw)
-        && /(?:exhaust|exceed|reach|insufficient|used\s*up|out\s+of|depleted|empty|limit)/i.test(raw))
+      const hostedRemote = /(?:hosted\s+)?remote[-_\s]+agents?/i.test(raw)
+        && /(?:disabled?|blocked|forbidden|denied|unauthori[sz]ed|not\s+(?:authori[sz]ed|enabled|available|allowed|permitted|supported)|off\s+by\s+default|default\s+(?:off|disabled)|unavailable|\b403\b)/i.test(raw)
+      const workspace = !hostedRemote && (
+        (/ai\s+credits?/i.test(raw)
+          && /(?:exhaust|exceed|reach|insufficient|used\s*up|out\s+of|depleted|empty|limit)/i.test(raw))
         || /spending\s+(?:limit|cap)|credit\s+(?:limit|balance)|workspace\s+(?:limit|quota|budget)/i.test(raw)
         || (/gemini\s+enterprise/i.test(raw)
           && /(?:disabled?|blocked|not\s+(?:enabled|available|allowed|permitted)|restricted|denied|disallowed|policy|limit|quota|budget)/i.test(raw))
         || (/(?:admins?(?:istrator)?|google\s+workspace|workspace|organi[sz]ation|enterprise)/i.test(raw)
           && /(?:disabled?|blocked|not\s+(?:enabled|available|allowed|permitted)|restricted|denied|disallowed|policy)/i.test(raw)
           && /(?:model|feature|access|ai\s+credits?|usage|request|service|account|tool)/i.test(raw))
+      )
       const explicitTerms = /terms?\s+of\s+(?:service|use)|terms?\s+violation|\btos\b/i.test(raw)
       const workspaceContext = /google\s+workspace|workspace|organi[sz]ation|enterprise|administrator|\badmin\b/i.test(raw)
       const accountPolicy = /(?:account|user|subscription)[^\n]{0,60}(?:violat(?:e|ed|es|ion|ing)[^\n]{0,30}(?:terms|polic(?:y|ies))|policy\s+violation)/i.test(raw)
@@ -538,8 +542,9 @@
       const auth = /not\s+logged\s+in(?:to)?|logged\s+out|not\s+(?:authenticated|signed\s+in)|unauthenticated|authentication\s+(?:required|failed)|login\s+required|sign\s+in\s+(?:required|to\s+continue)|invalid\s+(?:credentials|token)|auth(?:orization)?\s+(?:required|failed|expired)|please\s+(?:sign|log)\s+in/i.test(raw)
       const entitlement = /\bentitlement\b|not\s+entitled|no\s+entitlement|permission\s+denied|access\s+denied|not\s+authori[sz]ed|forbidden|\b403\b|(?:model|feature)[^\n]{0,40}(?:not\s+(?:available|enabled|found)|disabled|unavailable|not\s+included)|not\s+(?:available|included)\s+(?:on|in)\s+(?:your|this)\s+(?:plan|account|subscription)|upgrade\s+(?:your\s+)?(?:plan|subscription)/i.test(raw)
       const rateLimit = /rate[-\s]?limit|too\s+many\s+requests|\b429\b|resource[_\s-]?exhausted|quota\s+(?:exceeded|exhausted)/i.test(raw)
-      const category = workspace ? 'workspace' : account ? 'account' : auth ? 'auth' : entitlement ? 'entitlement' : rateLimit ? 'rate-limit' : 'generic'
+      const category = hostedRemote ? 'remote-agents' : workspace ? 'workspace' : account ? 'account' : auth ? 'auth' : entitlement ? 'entitlement' : rateLimit ? 'rate-limit' : 'generic'
       const keys = {
+        'remote-agents': ['toolErrorRemoteAgentsLabel', 'toolErrorRemoteAgentsHint', 'toolErrorRemoteAgentsAdvice'],
         workspace: ['toolErrorWorkspaceLabel', 'toolErrorWorkspaceHint', 'toolErrorWorkspaceAdvice'],
         account: ['toolErrorAccountLabel', 'toolErrorAccountHint', 'toolErrorAccountAdvice'],
         auth: ['toolErrorAuthLabel', 'toolErrorAuthHint', 'toolErrorAuthAdvice'],

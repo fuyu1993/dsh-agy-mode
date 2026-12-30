@@ -9,11 +9,11 @@ import { randomUUID } from 'node:crypto'
 import { homedir, tmpdir } from 'node:os'
 import { realpath, stat, unlink } from 'node:fs/promises'
 import { join } from 'node:path'
-import { AGY_EFFORTS, CLI_SAFETY, evaluateCostGuard, readAgents, readServerMode } from '../config-model.js'
+import { AGY_EFFORTS, CLI_SAFETY, evaluateCostGuard, readAgents, readProject, readRemoteAgent, readServerMode } from '../config-model.js'
 import { boundedSet } from '../shared.js'
 import { clipToUnits } from '../agy-git.js'
 import { createStreamParser, netUsage, normaliseResult } from '../stream-parser.js'
-import { buildSafetyArgv, isUnsupportedFlagError, turboPolicyHint, validateExtraArgs } from './cli-policy.js'
+import { buildContextArgv, buildSafetyArgv, isUnsupportedFlagError, turboPolicyHint, validateExtraArgs } from './cli-policy.js'
 
 export { AGY_EFFORTS }
 
@@ -274,6 +274,25 @@ export function workspaceHint(output) {
 }
 
 /**
+ * Actionable diagnosis when Hosted Remote Agents is unavailable (ECO-03).
+ *
+ * Google Workspace accounts have Hosted Remote Agents off by default, and only
+ * an administrator can enable the feature. The hint is static: raw CLI output
+ * can include request details or credentials, so none of it is echoed here.
+ * @param output - stderr and/or stream text of a failed call.
+ */
+export function hostedRemoteAgentsHint(output) {
+  const text = String(output ?? '')
+  if (!/(?:hosted\s+)?remote[-_\s]+agents?/i.test(text)) return undefined
+  const denied = /(?:disabled?|blocked|forbidden|denied|unauthori[sz]ed|not\s+(?:authori[sz]ed|enabled|available|allowed|permitted|supported)|off\s+by\s+default|default\s+(?:off|disabled)|unavailable|\b403\b)/i.test(text)
+  if (!denied) return undefined
+  const workspaceContext = /google\s+workspace|\bworkspace\b|organi[sz]ation|enterprise|admin(?:istrator)?|account|policy/i.test(text)
+    || /hosted\s+remote\s+agents?/i.test(text)
+  if (!workspaceContext) return undefined
+  return 'Hosted Remote Agents is off by default for Google Workspace accounts. Ask your Workspace administrator to enable Hosted Remote Agents at gemini.admin.google.com, then retry (or disable remoteAgent in the plugin settings to run locally).'
+}
+
+/**
  * Whether an account looks restricted or flagged for a Terms of Service issue
  * (UX-01). This is a fast failure: retries cannot lift an account restriction
  * and could make the situation worse. The advice points at official guidance
@@ -314,6 +333,7 @@ export function accountRestrictionHint(output) {
  */
 export function failureHint(output) {
   return turboPolicyHint(output)
+    ?? hostedRemoteAgentsHint(output)
     ?? workspaceHint(output)
     ?? accountRestrictionHint(output)
     ?? authHint(output)
@@ -400,7 +420,7 @@ export function createConsultRuntime({ ctx, config, settings, sharedRuntimeState
   const {
     timeoutSeconds, extraArgs, resolveCommand, resolveTierRoute, isTierEnabled,
     tierDisabledMessage, reuseConversations, maxConversationTurns, argvPromptLimit,
-    stdinPromptLimit, resolveCliOptions, resolveCliSafety, resolveServerMode, resolveAgents, configuredAllowedRoots, resolveGuardrails, routes, retries,
+    stdinPromptLimit, resolveCliOptions, resolveCliSafety, resolveServerMode, resolveAgents, resolveProject, resolveRemoteAgent, configuredAllowedRoots, resolveGuardrails, routes, retries,
   } = settings
   const { assertAllowedCwd, resolveCwd, canonicalCwd } = workspace
 
@@ -440,6 +460,9 @@ export function createConsultRuntime({ ctx, config, settings, sharedRuntimeState
   let agentFlagSupported = true
   /** PERF-02: agent names reported unknown/missing are never retried. */
   const unavailableAgents = new Set()
+  /** ECO-03: older CLIs that reject --project / --remote-agent are remembered. */
+  let projectFlagSupported = true
+  let remoteAgentFlagSupported = true
 
   /** Normalized CLI safety posture; older settings objects fall back to CLI_SAFETY. */
   function currentCliSafety() {
@@ -689,13 +712,34 @@ export function createConsultRuntime({ ctx, config, settings, sharedRuntimeState
         }
         const agents = readAgents(typeof resolveAgents === 'function' ? resolveAgents() : config)
         const agentName = purpose === 'plan' ? agents.planAgent : (purpose === 'review' ? agents.reviewAgent : '')
+        const project = typeof resolveProject === 'function' ? resolveProject() : readProject(config)
+        const remoteAgent = typeof resolveRemoteAgent === 'function' ? resolveRemoteAgent() : readRemoteAgent(config)
         let serverFallback = false
         let agentFallback = false
+        let projectFallback = false
+        let remoteAgentFallback = false
+        const fallbackNotice = () => {
+          const lines = []
+          if (project.length > 0 && (!projectFlagSupported || projectFallback)) {
+            lines.push('installed agy does not support --project; this call ran without the configured project')
+          }
+          if (remoteAgent && (!remoteAgentFlagSupported || remoteAgentFallback)) {
+            lines.push('installed agy does not support --remote-agent; this call ran without Hosted Remote Agents')
+          }
+          return lines.length === 0 ? undefined : `Notice: ${lines.join('; ')}.`
+        }
         const fallbackMarkers = () => ({
           ...serverFallback || (serverMode === 'attach' && !serverAttachAvailable) ? { serverFallback: true } : {},
           ...agentFallback || (agentName.length > 0 && (!agentFlagSupported || unavailableAgents.has(agentName)))
             ? { agentFallback: true, agentFallbackName: agentName }
             : {},
+          ...project.length > 0 && (!projectFlagSupported || projectFallback)
+            ? { projectFallback: true, projectFallbackName: project }
+            : {},
+          ...remoteAgent && (!remoteAgentFlagSupported || remoteAgentFallback)
+            ? { remoteAgentFallback: true }
+            : {},
+          ...fallbackNotice() === undefined ? {} : { notice: fallbackNotice() },
         })
 
         // Extra readable roots for the CLI (FEAT-05). Resolved once per call:
@@ -751,6 +795,12 @@ export function createConsultRuntime({ ctx, config, settings, sharedRuntimeState
           if (agentName.length > 0 && agentFlagSupported && !unavailableAgents.has(agentName)) {
             argv.push('--agent', agentName)
           }
+          // ECO-03: optional project context and Hosted Remote Agents. These
+          // are additive to the read-only plan flags and cwd allow-list above.
+          argv.push(...buildContextArgv({
+            project: projectFlagSupported && !projectFallback ? project : '',
+            remoteAgent: remoteAgent && remoteAgentFlagSupported && !remoteAgentFallback,
+          }))
           if (model !== undefined) argv.push('--model', model)
           if (effort !== undefined) argv.push('--effort', effort)
           // Slash/skill expansion in print mode can turn diff text into a
@@ -950,6 +1000,21 @@ export function createConsultRuntime({ ctx, config, settings, sharedRuntimeState
               agentFallback = true
               continue
             }
+            // ECO-03: optional flags fall back once, exactly like serverMode /
+            // agent. A Workspace policy refusal is deliberately excluded by
+            // isUnsupportedFlagError so it surfaces with administrator advice.
+            if (project.length > 0 && projectFlagSupported && !projectFallback
+              && flagErrorMentions(haystack, 'project') && isUnsupportedFlagError(haystack, '--project')) {
+              projectFlagSupported = false
+              projectFallback = true
+              continue
+            }
+            if (remoteAgent && remoteAgentFlagSupported && !remoteAgentFallback
+              && flagErrorMentions(haystack, 'remote-agent') && isUnsupportedFlagError(haystack, '--remote-agent')) {
+              remoteAgentFlagSupported = false
+              remoteAgentFallback = true
+              continue
+            }
             // An older CLI that does not know the format must not fail the task.
             if (useStream && /(?:invalid|unknown|unsupported|unrecognized).*(?:stream-json|output-format)|(?:stream-json).*(?:invalid|unknown|unsupported)/i.test(haystack)) {
               useStream = false
@@ -1029,7 +1094,7 @@ export function createConsultRuntime({ ctx, config, settings, sharedRuntimeState
               plain,
               model,
               effort,
-              cost: rootId === undefined ? undefined : costLine(rootId),
+              cost: [rootId === undefined ? undefined : costLine(rootId), fallbackNotice()].filter(Boolean).join('\n') || undefined,
               durationMs: Math.max(0, Date.now() - startedAt),
               ...fallbackMarkers(),
             }
@@ -1110,7 +1175,7 @@ export function createConsultRuntime({ ctx, config, settings, sharedRuntimeState
             syncOrchestration(rootId)
           }
           const usage = accountedUsage === undefined ? undefined : JSON.stringify(accountedUsage)
-          const cost = rootId === undefined ? undefined : costLine(rootId)
+          const cost = [rootId === undefined ? undefined : costLine(rootId), fallbackNotice()].filter(Boolean).join('\n') || undefined
           const tokens = tokenSummary(accountedUsage)
           finishCall({
             ok: true,

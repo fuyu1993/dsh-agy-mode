@@ -5,7 +5,7 @@
  * is read through ctx.get() at call time so volatile plugin-page edits stay live.
  */
 import { isAbsolute, resolve } from 'node:path'
-import { readAgents, readCliOptions, readCliSafety, readGuardrails, readLargeDiffMode, readRedactionPolicy, readRepoPolicy, readReviewPolicy, readServerMode } from '../config-model.js'
+import { readAgents, readCliOptions, readCliSafety, readGuardrails, readLargeDiffMode, readNotificationSettings, readProject, readRedactionPolicy, readRemoteAgent, readRepoPolicy, readReviewPolicy, readServerMode } from '../config-model.js'
 import { PROMPT_LIMIT_BYTES, STDIN_PROMPT_LIMIT_BYTES } from '../agy-git.js'
 
 export function createSettings(ctx, config = {}, sharedRuntimeState) {
@@ -202,6 +202,24 @@ export function createSettings(ctx, config = {}, sharedRuntimeState) {
     return readAgents(hosted.present ? hosted.value : config)
   }
 
+  /** ECO-03: optional agy project name; the Host row wins over legacy config. */
+  function resolveProject() {
+    const hosted = hostedMethod('project')
+    return readProject(hosted.present ? { project: hosted.value } : config)
+  }
+
+  /** ECO-03: whether Hosted Remote Agents is explicitly opted in. */
+  function resolveRemoteAgent() {
+    const hosted = hostedMethod('remoteAgent')
+    return readRemoteAgent(hosted.present ? { remoteAgent: hosted.value } : config)
+  }
+
+  /** UX-04: desktop notification preferences (default on, 30 second threshold). */
+  function resolveNotificationSettings() {
+    const hosted = hostedMethod('notifications')
+    return readNotificationSettings(hosted.present ? hosted.value : config)
+  }
+
   /** REV-01: automatic repo fallback (default) or strict clipping for over-budget diffs. */
   function resolveLargeDiffMode() {
     const hosted = hostedMethod('largeDiffMode')
@@ -330,6 +348,9 @@ export function createSettings(ctx, config = {}, sharedRuntimeState) {
     resolveCliSafety,
     resolveServerMode,
     resolveAgents,
+    resolveProject,
+    resolveRemoteAgent,
+    resolveNotificationSettings,
     resolveLargeDiffMode,
     resolveRedactionPolicy,
     configuredAllowedRoots,

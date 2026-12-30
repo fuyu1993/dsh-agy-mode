@@ -3,6 +3,7 @@
     import { activeSourceLabel, doctorAdviceCommand, doctorLines, fillTemplate, formatCount, middleEllipsis, modelEffortSuffix, modelListPosition, presetLabel, sceneTierPayload, usageBarTone } from './formatters.js'
     import { fetchConfig, postAgents, postConversations, postDoctor, postUsage } from './api.js'
     import { cancelLater, configStore, later, useCopyFeedback } from './store.js'
+    import { currentDesktopNotificationPermission, requestDesktopNotificationPermission } from './snapshot-hub.js'
 
     /**
      * Subscribe one component to the entry's config form.
@@ -1129,6 +1130,21 @@
           check('cliTurbo', t('cliTurbo'), true, { note: t('cliTurboOffHint') }),
           check('passAllowedRootsToCli', t('cliPassRoots'), true),
           h(TextInputField, {
+            id: 'agy-policy-project',
+            field: 'project',
+            label: t('project'),
+            value: typeof value?.project === 'string' ? value.project : '',
+            placeholder: t('projectPlaceholder'),
+            writable,
+            save,
+            status: statuses?.project,
+            t,
+            trim: true,
+            hint: t('projectHint'),
+            highlight: match(`${t('project')} ${t('projectPlaceholder')} ${t('projectHint')}`),
+          }),
+          check('remoteAgent', t('remoteAgent'), false, { note: t('remoteAgentHint') }),
+          h(TextInputField, {
             id: 'agy-policy-allowedRoots',
             field: 'allowedRoots',
             label: t('cliAllowedRoots'),
@@ -1262,6 +1278,88 @@
           }),
           h('span', { className: 'agy-hint' }, t('policyAgentsHint')),
         ]),
+      )
+    }
+
+    /** UX-04: hidden-window desktop notification policy (global). */
+    function NotificationFields({ t, value, writable, save, statuses, matches, hasHostNotify }) {
+      const enabled = value?.desktopNotifications !== false
+      const thresholdWritable = writable && enabled
+      const [permission, setPermission] = useState(() => currentDesktopNotificationPermission())
+      const match = (text) => (typeof matches === 'function' ? matches(text) === true : false)
+      const thresholdHint = enabled ? t('notificationThresholdHint') : fillTemplate(t('policyLinkedHint'), { label: t('desktopNotifications') })
+      const syncPermission = () => setPermission(currentDesktopNotificationPermission())
+      useEffect(() => {
+        if (hasHostNotify === true) return undefined
+        syncPermission()
+        const view = typeof window !== 'undefined' ? window : undefined
+        const doc = typeof document !== 'undefined' ? document : undefined
+        view?.addEventListener?.('focus', syncPermission)
+        doc?.addEventListener?.('visibilitychange', syncPermission)
+        return () => {
+          view?.removeEventListener?.('focus', syncPermission)
+          doc?.removeEventListener?.('visibilitychange', syncPermission)
+        }
+      }, [hasHostNotify])
+      const askPermission = async () => {
+        const result = await requestDesktopNotificationPermission()
+        if (result === 'granted' || result === 'denied' || result === 'unsupported') setPermission(result)
+        else syncPermission()
+      }
+      const showPermissionRequest = enabled && hasHostNotify !== true && permission === 'default'
+      return h('div', { className: match(`${t('notificationsTitle')} ${t('notificationsHint')}`) ? 'agy-tier agy-filter-hit' : 'agy-tier' },
+        h('div', { className: 'agy-row' },
+          h('span', { className: 'agy-row-label' }, t('notificationsTitle')),
+          h('span', { className: 'agy-hint' }, t('notificationsHint')),
+        ),
+        h('label', {
+          className: match(`${t('desktopNotifications')} ${t('desktopNotificationsHint')}`) ? 'agy-check agy-switch agy-filter-hit' : 'agy-check agy-switch',
+          key: 'desktopNotifications',
+        },
+          h('input', {
+            id: 'agy-behavior-desktopNotifications',
+            type: 'checkbox',
+            role: 'switch',
+            checked: enabled,
+            disabled: !writable,
+            onChange: (event) => {
+              const next = event.target.checked
+              // Permission is requested only from this explicit user gesture;
+              // loading the page or receiving snapshots never prompts.
+              if (next && hasHostNotify !== true) void askPermission()
+              void save('desktopNotifications', next)
+            },
+          }),
+          h('span', null, t('desktopNotifications')),
+          h(FieldStatus, { t, state: statuses?.desktopNotifications }),
+        ),
+        h('span', { className: 'agy-hint' }, t('desktopNotificationsHint')),
+        showPermissionRequest
+          ? h('div', { className: 'agy-notify-permission', key: 'notification-permission' }, [
+              h('button', {
+                id: 'agy-behavior-requestNotificationPermission',
+                type: 'button',
+                className: 'agy-btn agy-btn-sm',
+                onClick: () => { void askPermission() },
+              }, t('requestNotificationPermission')),
+              h('span', { className: 'agy-hint' }, t('requestNotificationPermissionHint')),
+            ])
+          : null,
+        h(NumberInput, {
+          id: 'agy-behavior-notificationThresholdSeconds',
+          field: 'notificationThresholdSeconds',
+          label: t('notificationThreshold'),
+          value: value?.notificationThresholdSeconds,
+          min: 1,
+          max: 3600,
+          fallback: 30,
+          writable: thresholdWritable,
+          save,
+          status: statuses?.notificationThresholdSeconds,
+          t,
+          hint: thresholdHint,
+          highlight: match(`${t('notificationThreshold')} ${thresholdHint}`),
+        }),
       )
     }
 
@@ -2090,7 +2188,7 @@
      * save feedback from one page-wide note to each field (and a group summary
      * in the header), with debounced writes and rollback on failure.
      */
-    function SettingsCard({ t, sessionId }) {
+    function SettingsCard({ t, sessionId, hasHostNotify }) {
       const form = t.form
       const snapshot = useForm(form)
       const [remote, setRemote] = useState(undefined)
@@ -2459,8 +2557,8 @@
       const groupSearchKeys = {
         overview: ['groupOverview', 'groupOverviewHint', 'overviewActivation', 'overviewDoctor', 'overviewUsage', 'overviewActiveOn', 'overviewActiveOff', 'overviewUnknown', 'overviewDoctorNone', 'overviewDoctorSummary', 'overviewUsageSummary', 'statsEmpty'],
         models: ['groupModels', 'groupModelsHint', 'matrixTier', 'model', 'effort', 'tierPlan', 'tierConsult', 'tierReview', 'tierPlanHint', 'tierConsultHint', 'tierReviewHint', 'modelPlaceholder', 'effortDefault', 'modelHint', 'modelPickerHint', 'listModels', 'presetTitle', 'presetHint', 'presetFrugal', 'presetBalanced', 'presetStrict', 'presetTaglineFrugal', 'presetTaglineBalanced', 'presetTaglineStrict', 'settingsSceneApply', 'settingsSceneActive', 'catalogAt', 'modelsEmpty'],
-        behavior: ['groupBehavior', 'groupBehaviorHint', 'activationTitle', 'activationHint', 'activationGlobal', 'activationPresets', 'delegationTitle', 'delegationDesc', 'allowSubagents', 'maxChildren', 'maxDepth', 'behaviorTitle', 'skipStartup', 'skipStartupHint', 'interruptOnMsg', 'interruptOnMsgHint', 'behaviorGlobalHint'],
-        review: ['groupReview', 'groupReviewHint', 'preflightTitle', 'preflightHint', 'preflightCommand', 'preflightPlaceholder', 'preflightTimeout', 'preflightNote', 'strategyTitle', 'policyTrustTitle', 'policyCliTitle', 'policyAdaptiveTitle', 'policyCostTitle', 'policyAgentsTitle', 'policyRepoPreflightBadge', 'policyRepoPreflightWarn', 'policyUnlimited', 'policyLinkedHint', 'repoConfigAllow', 'redactSecrets', 'repoPreflightAllow', 'cliSandbox', 'cliPermissionDeny', 'cliTurbo', 'cliTurboOffHint', 'serverMode', 'serverModeStandalone', 'serverModeAttach', 'serverModeNoServer', 'serverModeHint', 'largeDiffMode', 'largeDiffRepo', 'largeDiffStrict', 'cliDisableSlash', 'cliPassRoots', 'cliAllowedRoots', 'cliAllowedRootsHint', 'adaptiveReview', 'adaptiveTinyCode', 'adaptiveMaxLines', 'adaptiveDocsMaxLines', 'softCallLimit', 'softTokenLimit', 'planAgent', 'planAgentHint', 'reviewAgent', 'reviewAgentHint', 'policyAgentsHint'],
+        behavior: ['groupBehavior', 'groupBehaviorHint', 'activationTitle', 'activationHint', 'activationGlobal', 'activationPresets', 'delegationTitle', 'delegationDesc', 'allowSubagents', 'maxChildren', 'maxDepth', 'behaviorTitle', 'skipStartup', 'skipStartupHint', 'interruptOnMsg', 'interruptOnMsgHint', 'behaviorGlobalHint', 'notificationsTitle', 'notificationsHint', 'desktopNotifications', 'desktopNotificationsHint', 'requestNotificationPermission', 'requestNotificationPermissionHint', 'notificationThreshold', 'notificationThresholdHint'],
+        review: ['groupReview', 'groupReviewHint', 'preflightTitle', 'preflightHint', 'preflightCommand', 'preflightPlaceholder', 'preflightTimeout', 'preflightNote', 'strategyTitle', 'policyTrustTitle', 'policyCliTitle', 'policyAdaptiveTitle', 'policyCostTitle', 'policyAgentsTitle', 'policyRepoPreflightBadge', 'policyRepoPreflightWarn', 'policyUnlimited', 'policyLinkedHint', 'repoConfigAllow', 'redactSecrets', 'repoPreflightAllow', 'cliSandbox', 'cliPermissionDeny', 'cliTurbo', 'cliTurboOffHint', 'serverMode', 'serverModeStandalone', 'serverModeAttach', 'serverModeNoServer', 'serverModeHint', 'project', 'projectPlaceholder', 'projectHint', 'remoteAgent', 'remoteAgentHint', 'largeDiffMode', 'largeDiffRepo', 'largeDiffStrict', 'cliDisableSlash', 'cliPassRoots', 'cliAllowedRoots', 'cliAllowedRootsHint', 'adaptiveReview', 'adaptiveTinyCode', 'adaptiveMaxLines', 'adaptiveDocsMaxLines', 'softCallLimit', 'softTokenLimit', 'planAgent', 'planAgentHint', 'reviewAgent', 'reviewAgentHint', 'policyAgentsHint'],
         diagnostics: ['groupDiagnostics', 'groupDiagnosticsHint', 'doctorTitle', 'doctorHint', 'doctorRun', 'doctorRunning', 'statsTitle', 'statsHint', 'statsRefresh', 'statsRefreshing', 'statsToday', 'statsWeek', 'statsCached', 'statsInput', 'statsOutput', 'statsThinking', 'quotaTitle', 'quotaHint', 'conversationsTitle', 'conversationsHint', 'qualityTrendTitle', 'qualityTrendHint'],
       }
       const groupMatches = {}
@@ -2511,7 +2609,7 @@
       const tierFields = TIERS.flatMap(tier => [`${tier.id}Model`, `${tier.id}Effort`, `${tier.id}Enabled`])
       const reviewFields = [
         'preflightCommand', 'preflightTimeoutSeconds', 'allowRepoConfig', 'redactSecrets', 'allowRepoPreflight',
-        'cliSandbox', 'cliPermissionDeny', 'cliTurbo', 'serverMode', 'largeDiffMode', 'planAgent', 'reviewAgent',
+        'cliSandbox', 'cliPermissionDeny', 'cliTurbo', 'serverMode', 'project', 'remoteAgent', 'largeDiffMode', 'planAgent', 'reviewAgent',
         'disableSlashCommands', 'passAllowedRootsToCli', 'allowedRoots', 'adaptiveReview',
         'adaptiveTinyCode', 'adaptiveMaxLines', 'adaptiveDocsMaxLines', 'softCallLimit', 'softTokenLimit',
       ]
@@ -2694,12 +2792,13 @@
           onToggle: toggleGroup,
           hidden: groupHidden('behavior'),
           highlighted: groupHighlighted('behavior'),
-          status: groupStatus(['enabledByDefault', 'defaultPresets', 'defaultAllowSubagents', 'defaultMaxChildren', 'defaultMaxDepth', 'skipStartupQuestions', 'interruptOnUserMessage']),
+          status: groupStatus(['enabledByDefault', 'defaultPresets', 'defaultAllowSubagents', 'defaultMaxChildren', 'defaultMaxDepth', 'skipStartupQuestions', 'interruptOnUserMessage', 'desktopNotifications', 'notificationThresholdSeconds']),
           t: t.t,
           children: [
           h(ActivationFields, { t: t.t, value, writable, save, statuses, matches: matchesText }),
           h(DelegationFields, { t: t.t, value, writable, save, statuses, matches: matchesText }),
           h(BehaviorFields, { t: t.t, value, writable, save, statuses, matches: matchesText }),
+          h(NotificationFields, { t: t.t, value, writable, save, statuses, matches: matchesText, hasHostNotify }),
           ],
         }),
 

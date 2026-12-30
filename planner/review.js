@@ -9,26 +9,26 @@ import { readFile, stat } from 'node:fs/promises'
 import { boundedSet, findRepoRootSync } from '../shared.js'
 import {
   LOW_PRIORITY_DIFF_RE,
-  NON_GIT_MAX_FILES,
   classifyAdaptiveReview,
   clipToUnits,
-  collectUntrackedDiffs,
   compareDiffSince,
   diffFileDigests,
-  isUntrackedNoise,
-  parsePorcelainStatus,
-  porcelainPath,
   prioritizeAndClipDiff,
   promptUnits,
   splitDiffChunks,
-  workspaceSnapshot,
 } from '../agy-git.js'
-import { compileGlobs, matchesAny, readRepoConfig } from '../repo-config.js'
+import { compileGlobs } from '../repo-config.js'
 import { getReviewProfile, isReviewProfileId, mergeReviewProfile } from '../review-profiles.js'
-import { MAX_ARTIFACT_SCAN_CHARS, compileExtraRedactionRules, isSensitiveSecretFile, redactArtifactText, redactDiff, redactText } from './redaction.js'
+import { MAX_ARTIFACT_SCAN_CHARS, compileExtraRedactionRules, isSensitiveSecretFile, redactArtifactText, redactText } from './redaction.js'
 import { buildPreflightEnv, clipPreflightOutput, hashPreflightCommand } from './preflight-security.js'
 import { parseTestEvidence } from './evidence-parser.js'
 import { budgetReviewTail } from './prompt-budget.js'
+import {
+  collectDiffCore,
+  collectNonGitDiffCore,
+  fetchDiffStatCore,
+  loadReviewRepoPolicyCore,
+} from '../review-core.js'
 
 const PREFLIGHT_TAIL_CHARS = 1600
 const GIT_QUOTEPATH = ['-c', 'core.quotepath=false']
@@ -39,7 +39,7 @@ const textOf = reader => reader?.readFrom(0).text ?? ''
 export const BLOCKING = new Set(['blocker', 'major'])
 
 /** Schema agy fills for one review, so the verdict is machine-readable. */
-const REVIEW_SCHEMA = {
+export const REVIEW_SCHEMA = {
   type: 'object',
   additionalProperties: false,
   properties: {
@@ -401,6 +401,24 @@ export function preflightSummary(preflight) {
   return `✓ ${preflight.command}${took}`
 }
 
+/**
+ * The verdict/grading contract shared by the in-DSH review prompt and the
+ * headless CLI. Kept in one place so both surfaces ask the model for exactly
+ * the same pass/fail semantics.
+ * @param focus - comma-separated focus areas.
+ */
+export function gradingRulesFor(focus) {
+  return [
+    `Weigh hardest: ${focus}.`,
+    '',
+    'Report only defects you can point at: wrong behaviour, missed cases, broken callers, unclear error handling, missing or inadequate tests, and anything that does not meet the requirement. Do not restate the work back.',
+    '',
+    'Judge the work against the requirement as stated, not against what you would have designed. A limitation the requirement never asked about is at most a minor note; never a blocker or major. When the requirement sets no contract for a case, say the case is uncovered rather than treating your assumed contract as broken.',
+    'Blockers and major findings must be things that make the delivered work wrong, unsafe, or incomplete for what was asked.',
+    'The verdict is "pass" when nothing at blocker or major severity remains; minor notes and nits may accompany a pass.',
+  ].join('\n')
+}
+
 export function createReviewRuntime({ ctx, config, settings, sharedRuntimeState, workspace, consult, getGate, rootIdOf, assertSessionActive, syncOrchestration, delegation }) {
   const {
     resolvePreflight, resolveRepoPolicy, resolveReviewPolicy, resolveRedactionPolicy, resolveLargeDiffMode,
@@ -430,7 +448,10 @@ export function createReviewRuntime({ ctx, config, settings, sharedRuntimeState,
   /** SEC-01 options for one review: Host switch plus append-only repo patterns. */
   function redactionOptionsFor(repoPolicy) {
     const policy = typeof resolveRedactionPolicy === 'function' ? resolveRedactionPolicy() : { enabled: true }
-    const config = repoPolicy?.trusted === false ? undefined : repoPolicy?.config
+    // `config` is already the effective merge of trusted layers only
+    // (ECO-02); an untrusted layer contributes neither rules nor redaction
+    // patterns, while trusted sibling layers keep theirs.
+    const config = repoPolicy?.config
     const compiled = compileExtraRedactionRules(config?.redactionPatterns)
     return {
       enabled: policy?.enabled !== false,
@@ -479,32 +500,61 @@ export function createReviewRuntime({ ctx, config, settings, sharedRuntimeState,
     if (repoPolicy === undefined) return { status: 'absent' }
     const config = repoPolicy.config
     const warnings = Array.isArray(repoPolicy.warnings) ? repoPolicy.warnings : []
+    const layers = Array.isArray(repoPolicy.layers) ? repoPolicy.layers : []
     const known = ['rubric', 'focus', 'profile', 'ignoreGlobs', 'downweightGlobs', 'preflightCommand', 'redactionPatterns']
-    const fields = config === undefined ? [] : known.filter(field => config[field] !== undefined)
+    // When a layer is degraded its rules are not applied, but the panel still
+    // reports which fields the file declared. Read them from the parsed layer
+    // configs so one degraded layer does not hide trusted root fields.
+    const fieldConfigs = config === undefined
+      ? layers.map(layer => layer?.config).filter(item => item !== undefined)
+      : [config]
+    const fields = known.filter(field => fieldConfigs.some(item => item?.[field] !== undefined))
+    const present = config !== undefined || fieldConfigs.length > 0 || layers.length > 0
     // No file at all is the ordinary case, not a broken one: `readRepoConfig`
     // reports absence as `{ path }` with no warnings. Only a file that exists but
     // could not be parsed is `invalid` — misreporting absence as invalid painted
     // a false warning on every checkout without a `.dsh-agy.json`.
-    const status = repoPolicy.trusted === true
+    const status = repoPolicy.invalid === true
+      ? 'invalid'
+      : repoPolicy.trusted === true
       ? 'trusted'
-      : config === undefined
-        ? (warnings.length > 0 ? 'invalid' : 'absent')
-        : 'degraded'
+      : present ? 'degraded' : (warnings.length > 0 ? 'invalid' : 'absent')
+    const ignoreSource = config?.ignoreGlobs !== undefined
+      ? config
+      : fieldConfigs.find(item => Array.isArray(item?.ignoreGlobs) && item.ignoreGlobs.length > 0)
+    const preflightConfig = config ?? fieldConfigs.find(item => typeof item?.preflightCommand === 'string')
     return {
       status,
-      present: config !== undefined,
+      present,
       ...typeof repoPolicy.trusted === 'boolean' ? { trusted: repoPolicy.trusted } : {},
       ...typeof repoPolicy.provenance === 'string' ? { provenance: repoPolicy.provenance } : {},
       ...typeof repoPolicy.path === 'string' ? { path: repoPolicy.path } : {},
       ...fields.length === 0 ? {} : { fields },
-      ...Array.isArray(config?.ignoreGlobs) && config.ignoreGlobs.length > 0
-        ? { ignoreGlobsCount: config.ignoreGlobs.length }
+      ...Array.isArray(ignoreSource?.ignoreGlobs) && ignoreSource.ignoreGlobs.length > 0
+        ? { ignoreGlobsCount: ignoreSource.ignoreGlobs.length }
         : {},
       ...typeof ignoredPaths === 'number' && ignoredPaths > 0 ? { ignoredPaths } : {},
-      ...repoPolicy.trusted === true && policy.allowRepoPreflight === true
-        && typeof config?.preflightCommand === 'string' && config.preflightCommand.length > 0
+      ...(repoPolicy.trusted === true || repoPolicy.preflightTrusted === true)
+        && policy.allowRepoPreflight === true
+        && typeof preflightConfig?.preflightCommand === 'string' && preflightConfig.preflightCommand.length > 0
         ? { preflightActive: true }
         : {},
+      ...layers.length === 0 ? {} : {
+        layers: layers.map((layer) => {
+          const layerConfig = layer?.config
+          const layerFields = layerConfig === undefined
+            ? []
+            : known.filter(field => layerConfig[field] !== undefined)
+          return {
+            ...typeof layer?.label === 'string' ? { path: layer.label } : {},
+            present: layer?.present !== false,
+            ...typeof layer?.trusted === 'boolean' ? { trusted: layer.trusted } : {},
+            ...typeof layer?.provenance === 'string' ? { provenance: layer.provenance } : {},
+            ...layerFields.length === 0 ? {} : { fields: layerFields },
+            ...Array.isArray(layer?.warnings) && layer.warnings.length > 0 ? { warnings: layer.warnings } : {},
+          }
+        }),
+      },
       ...warnings.length === 0 ? {} : { warnings },
     }
   }
@@ -523,112 +573,15 @@ export function createReviewRuntime({ ctx, config, settings, sharedRuntimeState,
   async function loadReviewRepoPolicy(cwd, baseHead, exec) {
     const policy = resolveRepoPolicy()
     if (policy.allowRepoConfig === false) return undefined
-    // Read the review directory first; walk up to the nearest `.git` marker only
-    // when that misses, so a subdirectory review still finds the repo policy
-    // without spending a subprocess on every review.
-    let root = cwd
-    let loaded = await readRepoConfig(cwd)
-    // A directory's own answer is final when it found a policy *or* a reason to
-    // reject one. Walking past a broken `.dsh-agy.json` to a valid one at the
-    // root would apply rules the panel is simultaneously reporting as invalid —
-    // the doctor checks the same condition, so the two surfaces agree.
-    if (loaded.config === undefined && !(Array.isArray(loaded.warnings) && loaded.warnings.length > 0)) {
-      const repoRoot = findRepoRootSync(cwd)
-      if (repoRoot !== undefined && repoRoot !== cwd) {
-        const fromRoot = await readRepoConfig(repoRoot)
-        // Adopt the root's answer when it found a policy *or* a reason it was
-        // rejected: an unparseable file at the checkout root must not read as
-        // "no policy" just because the review ran from a subdirectory.
-        if (fromRoot.config !== undefined || (Array.isArray(fromRoot.warnings) && fromRoot.warnings.length > 0)) {
-          root = repoRoot
-          loaded = fromRoot
-        }
-      }
-    }
-    if (loaded.config === undefined) return { ...loaded, root }
-    // Fail closed: `trusted` requires positive Git provenance. A non-Git
-    // directory, a missing git binary or a failing command cannot prove the
-    // file was not written by this task, so its executable/ignore rules stay off.
-    //
-    // "No baseline" is not trust (V1-FIX-01). The previous revision answered
-    // `trusted = true` whenever `baseHead` was unknown, so a task that committed
-    // a `.dsh-agy.json` edit at the repository root and then reviewed from a
-    // subdirectory — whose key never held a baseline — had that file accepted as
-    // policy. Without a baseline there is no way to prove the file predates the
-    // task, so the rules are dropped and the warning says so.
-    let trusted = false
-    // No baseline means no provenance either: the task may have committed the
-    // edit, and the review directory alone cannot prove otherwise.
-    let provenance = 'no-task-baseline'
-    if (typeof baseHead === 'string') {
-      provenance = 'git-failed'
-      try {
-        // The baseline commit's blob is the only authority (V1.1.1-FIX-02).
-        // `git status` + `git diff <base> -- .dsh-agy.json` both stay empty for a
-        // `.dsh-agy.json` hidden by `.gitignore`: untracked files are invisible
-        // to diff, and a path-explicit status does not report ignored ones. The
-        // agent could therefore write its own policy and have it trusted.
-        //
-        // Locate the policy inside the repository first. `git ls-tree` resolves
-        // its pathspec relative to `root`, which is exactly the directory the
-        // policy was read from, so the literal name below names this file at the
-        // baseline commit whether it sits at the top level or in a subdirectory.
-        // `ls-tree` answers both questions at once: is there an entry at the
-        // baseline, and is it a blob (not a directory or a submodule)?
-        const entry = await runCommand(
-          ['git', 'ls-tree', baseHead, '--', ':(literal).dsh-agy.json'],
-          root,
-          exec.signal,
-          8 * 1024,
-        )
-        const blob = entry.exitCode === 0 ? /^\d+ blob ([0-9a-f]+)\t/.exec(entry.stdout) : null
-        if (entry.exitCode !== 0) {
-          provenance = 'git-failed'
-        } else if (blob === null) {
-          // Not in the baseline (new or gitignored) — nothing proves it predates
-          // the task, so the policy is not trusted.
-          provenance = 'not-in-baseline'
-        } else {
-          // Byte-for-byte against the baseline blob, computed from the working
-          // tree file rather than from the index: `assume-unchanged`,
-          // `skip-worktree` or a staged copy cannot disguise different content.
-          const format = await runCommand(['git', 'rev-parse', '--show-object-format'], root, exec.signal, 4096)
-          const algorithm = format.exitCode === 0 && format.stdout.trim() === 'sha256' ? 'sha256' : 'sha1'
-          const raw = await readFile(loaded.path)
-          const digest = createHash(algorithm).update(`blob ${raw.length}\0`).update(raw).digest('hex')
-          if (digest === blob[1]) {
-            trusted = true
-            provenance = 'clean'
-          } else {
-            provenance = 'changed-since-baseline'
-          }
-        }
-      } catch {
-        provenance = 'git-failed'
-      }
-    }
-    const redactionCompiled = compileExtraRedactionRules(loaded.config?.redactionPatterns)
-    const redactionWarnings = redactionCompiled.warnings
-    if (trusted) {
-      return {
-        ...loaded,
-        root,
-        trusted: true,
-        provenance,
-        warnings: [...(Array.isArray(loaded.warnings) ? loaded.warnings : []), ...redactionWarnings],
-      }
-    }
-    return {
-      ...loaded,
-      root,
-      trusted: false,
-      provenance,
-      warnings: [
-        ...loaded.warnings,
-        ...redactionWarnings,
-        `.dsh-agy.json could not be proven unchanged by this task (${provenance}); its preflight, ignore and downweight rules are not applied`,
-      ],
-    }
+    // ECO-02: the shared core walks root -> review directory, verifies every
+    // layer independently against baseHead and merges only trusted layers.
+    return loadReviewRepoPolicyCore({
+      cwd,
+      baseHead,
+      signal: exec?.signal,
+      runCommand,
+      allowRepoConfig: true,
+    })
   }
 
   /**
@@ -644,7 +597,16 @@ export function createReviewRuntime({ ctx, config, settings, sharedRuntimeState,
    * @returns `{ command, ms, tail, exitCode }` or undefined when unset.
    */
   async function runPreflight(cwd, exec, repoPolicy) {
-    const preflight = resolvePreflight(repoPolicy)
+    // ECO-02: effective config only contains trusted layers. A degraded
+    // sibling layer must not disable a trusted layer's preflight, so present
+    // settings with `trusted` reflecting the effective preflight source.
+    const preflightPolicy = repoPolicy === undefined
+      ? undefined
+      : {
+          ...repoPolicy,
+          trusted: repoPolicy.trusted === true || repoPolicy.preflightTrusted === true,
+        }
+    const preflight = resolvePreflight(preflightPolicy)
     if (preflight === undefined) return undefined
     const preflightRootId = exec.agent === undefined ? undefined : rootIdOf(exec.agent)
     // SEC-02: a repository-supplied command runs only after the user confirms
@@ -749,313 +711,27 @@ export function createReviewRuntime({ ctx, config, settings, sharedRuntimeState,
    * no HEAD: both the staged and unstaged views are part of the change.
    */
   async function fetchDiffStat(cwd, { hasHead, diffRef }, exec) {
-    if (hasHead) {
-      const res = await runCommand(['git', ...GIT_QUOTEPATH, '--no-pager', 'diff', '--stat', diffRef], cwd, exec.signal, 128 * 1024)
-      return res.exitCode === 0 ? res.stdout.trim() : ''
-    }
-    const unstaged = await runCommand(['git', ...GIT_QUOTEPATH, '--no-pager', 'diff', '--stat'], cwd, exec.signal, 128 * 1024)
-    const staged = await runCommand(['git', ...GIT_QUOTEPATH, '--no-pager', 'diff', '--stat', '--cached'], cwd, exec.signal, 128 * 1024)
-    return [
-      unstaged.exitCode === 0 ? unstaged.stdout.trim() : '',
-      staged.exitCode === 0 ? staged.stdout.trim() : '',
-    ].filter(Boolean).join('\n')
+    return fetchDiffStatCore({ cwd, hasHead, diffRef, signal: exec.signal, runCommand })
   }
 
-  /**
-   * Lightweight non-Git change collector so prototype folders (HTML/SVG/scripts)
-   * still get diff-first reviews instead of forcing a cold-start `scope: "repo"`.
-   */
+  /** Reusable non-Git collector shared with the headless CLI (ECO-01). */
   async function collectNonGitDiff(cwd, baseSnapshot, budgetUnits, options = {}) {
-    const snap = await workspaceSnapshot(cwd)
-    const ignoreMatchers = Array.isArray(options.ignoreMatchers) ? options.ignoreMatchers : []
-    const redaction = options.redaction ?? { enabled: true, extraRules: [] }
-    const redactEnabled = redaction.enabled !== false
-    const changed = []
-    const files = []
-    const omittedSecretFiles = []
-    const currentSet = new Set()
-    let repoIgnored = 0
-
-    for (const item of snap.entries) {
-      if (matchesAny(ignoreMatchers, item.relPath)) {
-        repoIgnored += 1
-        continue
-      }
-      currentSet.add(item.relPath)
-      const prev = baseSnapshot?.get(item.relPath)
-      // SEC-01: secret-named files never have their content read; only the
-      // path is reported so agy can flag the committed secret.
-      if (redactEnabled && isSensitiveSecretFile(item.relPath)) {
-        const marker = baseSnapshot !== undefined && prev !== undefined && prev.size === item.size && prev.mtimeMs === item.mtimeMs ? 'M' : (prev === undefined ? 'A' : 'M')
-        files.push(`${marker} ${item.relPath}`)
-        omittedSecretFiles.push(item.relPath)
-        continue
-      }
-      if (baseSnapshot === undefined) {
-        changed.push(item.relPath)
-        files.push(`A ${item.relPath}`)
-      } else if (prev === undefined) {
-        changed.push(item.relPath)
-        files.push(`A ${item.relPath}`)
-      } else if (prev.size !== item.size || prev.mtimeMs !== item.mtimeMs) {
-        changed.push(item.relPath)
-        files.push(`M ${item.relPath}`)
-      }
-    }
-    if (baseSnapshot !== undefined) {
-      for (const relPath of baseSnapshot.keys()) {
-        if (!currentSet.has(relPath)) files.push(`D ${relPath}`)
-      }
-    }
-
-    if (files.length === 0) {
-      return {
-        empty: true,
-        files: [],
-        untracked: [],
-        omittedUntracked: [],
-        skippedNoise: snap.skippedNoise,
-        diff: '',
-        stat: '',
-        commits: '',
-        clipped: false,
-        omittedFiles: [],
-        repoIgnored,
-        baseLabel: 'non-git workspace snapshot',
-        redactedCount: 0,
-        redactedByType: {},
-        omittedSecretFiles: [],
-      }
-    }
-
-    const collected = await collectUntrackedDiffs(cwd, changed, budgetUnits)
-    const redacted = redactText(collected.text, { enabled: redactEnabled, extraRules: redaction.extraRules })
-    return {
-      empty: false,
-      files,
-      untracked: changed,
-      omittedUntracked: collected.omitted,
-      skippedNoise: snap.skippedNoise + collected.skippedNoise,
-      diff: redacted.text.trimEnd(),
-      stat: snap.truncated ? `Workspace snapshot capped at ${NON_GIT_MAX_FILES} files.` : '',
-      commits: '',
-      clipped: collected.omitted.length > 0,
-      omittedFiles: collected.omitted,
-      repoIgnored,
-      baseLabel: baseSnapshot === undefined
-        ? 'non-git workspace files'
-        : 'non-git workspace changes since task start',
-      redactedCount: redacted.count,
-      redactedByType: redacted.byType,
-      omittedSecretFiles,
-    }
+    return collectNonGitDiffCore({ cwd, baseSnapshot, budgetUnits, options })
   }
 
-  /**
-   * Collect what actually changed in the repository (working tree + any commits
-   * created since the task's base HEAD + non-binary untracked files), or fall
-   * back to a lightweight directory snapshot when `cwd` is not a Git checkout.
-   * @param cwd - repository or workspace root.
-   * @param exec - tool run context.
-   * @param baseHead - HEAD captured before the task's first mutation.
-   * @param budgetUnits - cap for the diff body, in `promptUnits`.
-   * @param baseSnapshot - non-Git baseline snapshot, if captured.
-   */
+  /** Reusable diff collector shared with the headless CLI (ECO-01). */
   async function collectDiff(cwd, exec, baseHead, budgetUnits = diffBudgetUnits, baseSnapshot = undefined, options = {}) {
-    let status
-    try {
-      status = await runCommand(['git', ...GIT_QUOTEPATH, 'status', '--porcelain', '-uall'], cwd, exec.signal)
-    } catch {
-      return collectNonGitDiff(cwd, baseSnapshot, budgetUnits, options)
-    }
-    if (status.exitCode !== 0) return collectNonGitDiff(cwd, baseSnapshot, budgetUnits, options)
-
-    let diffRef = 'HEAD'
-    let commits = ''
-    let baseLabel = 'working tree against HEAD'
-    const headCheck = await runCommand(['git', 'rev-parse', '--verify', 'HEAD'], cwd, exec.signal, 4096)
-    const hasHead = headCheck.exitCode === 0
-    const currentHead = hasHead ? headCheck.stdout.trim() : undefined
-
-    if (hasHead && baseHead !== undefined && baseHead !== currentHead) {
-      const checkBase = await runCommand(['git', 'cat-file', '-e', `${baseHead}^{commit}`], cwd, exec.signal, 4096)
-      if (checkBase.exitCode === 0) {
-        diffRef = baseHead
-        baseLabel = `working tree + commits since ${baseHead.slice(0, 7)}`
-        const logRes = await runCommand(['git', ...GIT_QUOTEPATH, '--no-pager', 'log', '--oneline', `${baseHead}..HEAD`], cwd, exec.signal, 64 * 1024)
-        if (logRes.exitCode === 0) commits = logRes.stdout.trim()
-      }
-    }
-
-    let diff
-    if (hasHead) {
-      diff = await runCommand(['git', ...GIT_QUOTEPATH, '--no-pager', 'diff', diffRef], cwd, exec.signal, 8 * 1024 * 1024)
-    } else {
-      // No HEAD yet: plain `git diff` reports unstaged changes only, so a file
-      // staged in a fresh repository would look unchanged. Both are the change.
-      const unstaged = await runCommand(['git', ...GIT_QUOTEPATH, '--no-pager', 'diff'], cwd, exec.signal, 8 * 1024 * 1024)
-      const staged = await runCommand(['git', ...GIT_QUOTEPATH, '--no-pager', 'diff', '--cached'], cwd, exec.signal, 8 * 1024 * 1024)
-      diff = unstaged.exitCode === 0 && staged.exitCode === 0
-        ? { ...unstaged, stdout: `${unstaged.stdout}${staged.stdout}` }
-        : unstaged
-    }
-    if (diff.exitCode !== 0 && hasHead && diffRef !== 'HEAD') {
-      diff = await runCommand(['git', ...GIT_QUOTEPATH, '--no-pager', 'diff', 'HEAD'], cwd, exec.signal, 8 * 1024 * 1024)
-      diffRef = 'HEAD'
-      baseLabel = 'working tree against HEAD'
-      commits = ''
-    }
-    if (diff.exitCode !== 0) return undefined
-
-    const { files, untracked } = parsePorcelainStatus(status.stdout)
-    const ignoreMatchers = Array.isArray(options.ignoreMatchers) ? options.ignoreMatchers : []
-    const downweightMatchers = Array.isArray(options.downweightMatchers) ? options.downweightMatchers : []
-    const redaction = options.redaction ?? { enabled: true, extraRules: [] }
-    const redactEnabled = redaction.enabled !== false
-    let repoIgnored = 0
-    let body = diff.stdout
-    if (ignoreMatchers.length > 0 && body.length > 0) {
-      // Strip ignored file chunks before the budget is spent on them, so one
-      // repo-declared vendored tree cannot crowd real code out of the review.
-      const kept = []
-      for (const chunk of splitDiffChunks(body)) {
-        if (chunk.file !== undefined && matchesAny(ignoreMatchers, chunk.file)) {
-          repoIgnored += 1
-          continue
-        }
-        kept.push(chunk.chunk)
-      }
-      body = kept.join('')
-    }
-    // Complete touched-file list: porcelain status only names uncommitted
-    // paths, while changes committed during the task only appear in the diff
-    // against the task baseline. Merge both, preferring status markers.
-    const diffFileEntries = []
-    for (const chunk of splitDiffChunks(body)) {
-      if (typeof chunk.file !== 'string' || chunk.file.length === 0) continue
-      if (isUntrackedNoise(chunk.file) || matchesAny(ignoreMatchers, chunk.file)) continue
-      const marker = /^--- \/dev\/null$/m.test(chunk.chunk)
-        ? 'A'
-        : /^\+\+\+ \/dev\/null$/m.test(chunk.chunk) ? 'D' : 'M'
-      diffFileEntries.push(`${marker} ${chunk.file}`)
-    }
-    const changedFiles = files.filter(line => !isUntrackedNoise(porcelainPath(line)) && !matchesAny(ignoreMatchers, porcelainPath(line)))
-    const knownChangedPaths = new Set(changedFiles.map(line => porcelainPath(line)))
-    for (const entry of diffFileEntries) {
-      const path = entry.slice(2)
-      if (knownChangedPaths.has(path)) continue
-      knownChangedPaths.add(path)
-      changedFiles.push(entry)
-    }
-    // SEC-01: sensitive files are omitted (path only) and every remaining
-    // secret occurrence is replaced before any budget is spent or prompt built.
-    const omittedSecretFiles = []
-    let redactedCount = 0
-    const redactedByType = {}
-    const addRedaction = (result) => {
-      redactedCount += result.count ?? 0
-      for (const [type, count] of Object.entries(result.byType ?? {})) {
-        redactedByType[type] = (redactedByType[type] ?? 0) + count
-      }
-    }
-    const redactedGit = redactDiff(body, {
-      enabled: redactEnabled,
-      extraRules: redaction.extraRules,
-      omitSecretFiles: redactEnabled,
+    return collectDiffCore({
+      cwd,
+      signal: exec.signal,
+      runCommand,
+      baseHead,
+      budgetUnits,
+      baseSnapshot,
+      options,
     })
-    body = redactedGit.diff
-    addRedaction(redactedGit)
-    for (const path of redactedGit.omittedSecretFiles ?? []) {
-      if (!omittedSecretFiles.includes(path)) omittedSecretFiles.push(path)
-    }
-    let noiseSkipped = 0
-    const keptUntracked = untracked.filter((path) => {
-      if (redactEnabled && isSensitiveSecretFile(path)) {
-        if (!omittedSecretFiles.includes(path)) omittedSecretFiles.push(path)
-        return false
-      }
-      if (isUntrackedNoise(path)) {
-        noiseSkipped += 1
-        return false
-      }
-      if (matchesAny(ignoreMatchers, path)) {
-        repoIgnored += 1
-        return false
-      }
-      return true
-    })
-    if (body.trim().length === 0 && keptUntracked.length === 0) {
-      if (omittedSecretFiles.length === 0) {
-        return { empty: true, files: [], untracked: keptUntracked, omittedUntracked: [], skippedNoise: 0, diff: '', stat: '', commits, clipped: false, omittedFiles: [], repoIgnored, baseLabel, redactedCount, redactedByType, omittedSecretFiles, git: true, hasHead, diffRef: hasHead ? diffRef : undefined }
-      }
-      return {
-        empty: false,
-        files: changedFiles,
-        untracked: keptUntracked,
-        omittedUntracked: [],
-        skippedNoise: noiseSkipped,
-        diff: '',
-        stat: '',
-        commits,
-        clipped: false,
-        omittedFiles: [],
-        repoIgnored,
-        baseLabel,
-        redactedCount,
-        redactedByType,
-        omittedSecretFiles,
-        git: true,
-        hasHead,
-        ...hasHead ? { diffRef } : {},
-      }
-    }
-
-    let statText = ''
-    if (promptUnits(body) > budgetUnits) {
-      statText = await fetchDiffStat(cwd, { hasHead, diffRef }, exec)
-    }
-
-    // Files whose chunk digest differs from the previous review are this
-    // round's actual work; keep them ahead of everything else when clipping.
-    const previousFiles = options.previousFiles instanceof Map ? options.previousFiles : undefined
-    const highPriorityFiles = previousFiles === undefined
-      ? []
-      : splitDiffChunks(body)
-          .filter(chunk => chunk.file !== undefined && previousFiles.get(chunk.file) !== chunk.hash)
-          .map(chunk => chunk.file)
-    const clipped = prioritizeAndClipDiff(body, budgetUnits, promptUnits, { downweightMatchers, highPriorityFiles })
-    const remainingBudget = Math.max(0, budgetUnits - promptUnits(clipped.diff))
-    const untrackedResult = await collectUntrackedDiffs(cwd, keptUntracked, remainingBudget)
-    const redactedUntracked = redactText(untrackedResult.text, { enabled: redactEnabled, extraRules: redaction.extraRules })
-    addRedaction(redactedUntracked)
-    const combined = [clipped.diff.trimEnd(), redactedUntracked.text.trimEnd()].filter(Boolean).join('\n\n')
-
-    return {
-      empty: false,
-      // The touched-file list is what agy reads first, so it must not advertise
-      // editor state either: a path listed here but absent from the diff reads
-      // as "changed and not shown", which is worse than not listing it.
-      files: changedFiles,
-      untracked: keptUntracked.filter(path => !isUntrackedNoise(path)),
-      omittedUntracked: untrackedResult.omitted,
-      skippedNoise: noiseSkipped + untrackedResult.skippedNoise,
-      diff: combined,
-      stat: statText,
-      commits,
-      clipped: clipped.omittedFiles.length > 0 || clipped.diff !== body,
-      // Which files were actually left out (V1.1.1-FIX-05): a clipped review
-      // must be able to say what it did not read.
-      omittedFiles: clipped.omittedFiles,
-      repoIgnored,
-      baseLabel,
-      redactedCount,
-      redactedByType,
-      omittedSecretFiles,
-      git: true,
-      hasHead,
-      ...hasHead ? { diffRef } : {},
-    }
   }
+
 
   async function executeReview(args, exec) {
       assertSessionActive(exec)
@@ -1134,7 +810,8 @@ export function createReviewRuntime({ ctx, config, settings, sharedRuntimeState,
       // downweight globs can shape collection, and dropped when the change
       // touches the file itself.
       const repoPolicy = await loadReviewRepoPolicy(cwd, baseHead, exec)
-      const repoConfig = repoPolicy?.trusted === false ? undefined : repoPolicy?.config
+      // Effective config already excludes untrusted layers layer-by-layer.
+      const repoConfig = repoPolicy?.config
       const repoProfileId = typeof repoConfig?.profile === 'string' && isReviewProfileId(repoConfig.profile)
         ? repoConfig.profile
         : undefined
@@ -1266,15 +943,7 @@ export function createReviewRuntime({ ctx, config, settings, sharedRuntimeState,
       // REV-07: the grading rules / verdict contract live in one protected
       // section that `budgetReviewTail` never clips. Every other section has an
       // independent cap, so oversized evidence or findings cannot push it out.
-      const gradingRulesText = [
-        `Weigh hardest: ${focus}.`,
-        '',
-        'Report only defects you can point at: wrong behaviour, missed cases, broken callers, unclear error handling, missing or inadequate tests, and anything that does not meet the requirement. Do not restate the work back.',
-        '',
-        'Judge the work against the requirement as stated, not against what you would have designed. A limitation the requirement never asked about is at most a minor note; never a blocker or major. When the requirement sets no contract for a case, say the case is uncovered rather than treating your assumed contract as broken.',
-        'Blockers and major findings must be things that make the delivered work wrong, unsafe, or incomplete for what was asked.',
-        'The verdict is "pass" when nothing at blocker or major severity remains; minor notes and nits may accompany a pass.',
-      ].join('\n')
+      const gradingRulesText = gradingRulesFor(focus)
       const tailSectionsBase = [
         work === undefined ? undefined : { id: 'work', text: `What the author says they did: ${work}` },
         requirements === undefined ? undefined : { id: 'requirements', text: `Must satisfy: ${requirements}` },

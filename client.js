@@ -114,6 +114,8 @@ window.__ModuleLoader__.load({
     const ORCH_POLL_LIVE_MS = 2_000
     const ORCH_POLL_IDLE_MS = 6_000
     const ORCH_POLL_ERROR_MS = 15_000
+    /** If an EventSource never delivers its first ready/snapshot event, fall back to polling. */
+    const ORCH_SSE_OPEN_TIMEOUT_MS = 8_000
     const zh = {
       title: '反重力协同（跨模式）',
       description: '叠加在当前宿主预设之上的外部规划、评审与质量闸门层：可配置三档模型与思考强度、默认启用策略（全局或按预设）以及仓库与成本策略。保存后下一次 agy 调用即生效，不必新建任务。',
@@ -150,6 +152,18 @@ window.__ModuleLoader__.load({
       interruptOnMsg: '发新消息时中止运行中的 agy',
       interruptOnMsgHint: '等待 agy 回复期间如果你发送了新消息，立即终止旧的 agy 子进程并优先响应最新需求。',
       behaviorGlobalHint: '启动与打断是全局设置，保存后对所有会话生效。',
+      notificationsTitle: '桌面通知',
+      notificationsHint: '仅在窗口不可见时提醒：长时间 agy 调用完成，或质量闸门进入已停下状态；内容只含通用标题，不含提示词、模型或文件信息。',
+      desktopNotifications: '启用桌面通知',
+      desktopNotificationsHint: '默认开启。只有浏览器已授予通知权限时才会发送；首次打开开关会请求权限，被拒后静默跳过。',
+      requestNotificationPermission: '允许桌面通知',
+      requestNotificationPermissionHint: '浏览器尚未授予桌面通知权限；点击后由浏览器询问。被拒后会静默跳过，不会自动重复打扰。',
+      notificationThreshold: '长调用通知阈值（秒）',
+      notificationThresholdHint: 'agy 调用时长超过该秒数才发送完成通知（1–3600 秒，默认 30）。',
+      notifyCallTitle: 'Antigravity 调用完成',
+      notifyCallBody: '窗口不可见时，一个长时间运行的 agy 调用已完成。',
+      notifyGateTitle: 'Antigravity 闸门已停下',
+      notifyGateBody: '评审闸门进入已停下状态，需要你回来处理。',
       preflightTitle: '评审前本地预检',
       preflightHint: '改了东西但本地检查还没过时，先别花 agy 的审核额度与等待时间。',
       preflightCommand: '预检命令',
@@ -307,6 +321,11 @@ window.__ModuleLoader__.load({
       serverModeAttach: '附着已有 server（--server）',
       serverModeNoServer: '禁用共享 server（--no-server）',
       serverModeHint: 'attach 在未启动或崩溃时自动回落独立运行；共享服务仅限本机单用户。',
+      project: 'agy 项目名（--project）',
+      projectPlaceholder: '留空 = 不传 --project',
+      projectHint: '可选团队项目上下文；仅允许字母、数字、点、下划线和连字符（以字母或数字开头，最长 64 字符），旧版 CLI 不支持时一次性安全回退。',
+      remoteAgent: '启用 Hosted Remote Agents（--remote-agent）',
+      remoteAgentHint: '默认关闭。Google Workspace 账号的 Hosted Remote Agents 默认未开启，需管理员在 gemini.admin.google.com 启用；未授权或旧版 CLI 不支持时不会无限重试。',
       policyAgentsTitle: '只读 Custom Agent',
       planAgent: '规划档 Agent（--agent）',
       planAgentHint: '可选：规划/咨询时指定只读自定义 Agent，留空不传。',
@@ -591,6 +610,9 @@ window.__ModuleLoader__.load({
       toolTokensShort: '{tokens} tok',
       toolRawOutput: '原始输出（点击展开）',
       toolErrorWorkspaceLabel: 'Workspace 策略',
+      toolErrorRemoteAgentsLabel: 'Hosted Remote Agents',
+      toolErrorRemoteAgentsHint: 'Google Workspace 账号的 Hosted Remote Agents 默认关闭，或当前账号尚未获授权。',
+      toolErrorRemoteAgentsAdvice: '重试不会解决：请管理员在 gemini.admin.google.com 开启 Hosted Remote Agents，或在插件设置中关闭 remoteAgent 后本地运行。',
       toolErrorWorkspaceHint: '反重力按 Google Workspace / Gemini Enterprise 的策略或额度拒绝了这次调用（AI Credits、支出上限，或管理员禁用了该模型）。',
       toolErrorWorkspaceAdvice: '重试不会解决：请管理员在 gemini.admin.google.com 调整额度或启用该模型。',
       toolErrorAccountLabel: '账号受限',
@@ -803,6 +825,18 @@ window.__ModuleLoader__.load({
       interruptOnMsg: 'Abort running agy on new user message',
       interruptOnMsgHint: 'Stop an in-flight agy process immediately when you send a new message so the agent pivots right away.',
       behaviorGlobalHint: 'Startup and interruption are global settings; a save applies to every session.',
+      notificationsTitle: 'Desktop notifications',
+      notificationsHint: 'Only while the window is hidden: notify when a long agy call finishes or the quality gate enters stopped state. Notifications carry generic text only, never prompts, models or file paths.',
+      desktopNotifications: 'Enable desktop notifications',
+      desktopNotificationsHint: 'On by default. Sent only when notification permission is already granted; turning this switch on for the first time asks for permission, and a refusal is skipped silently.',
+      requestNotificationPermission: 'Allow desktop notifications',
+      requestNotificationPermissionHint: 'The browser has not granted desktop notification permission yet. Click to let it ask; a refusal is skipped silently and will not prompt automatically again.',
+      notificationThreshold: 'Long-call threshold (seconds)',
+      notificationThresholdHint: 'Notify about a completed agy call only when it ran longer than this (1–3600 seconds, default 30).',
+      notifyCallTitle: 'Antigravity call finished',
+      notifyCallBody: 'A long-running agy call finished while the window was hidden.',
+      notifyGateTitle: 'Antigravity gate stopped',
+      notifyGateBody: 'The review gate entered stopped state and needs your attention.',
       preflightTitle: 'Local preflight before review',
       preflightHint: 'Do not spend an agy review on a tree whose local checks have not passed yet.',
       preflightCommand: 'Preflight command',
@@ -960,6 +994,11 @@ window.__ModuleLoader__.load({
       serverModeAttach: 'Attach running server (--server)',
       serverModeNoServer: 'Disable shared server (--no-server)',
       serverModeHint: 'attach falls back safely to standalone when the server is stopped or unavailable; sharing stays single-user and local.',
+      project: 'agy project name (--project)',
+      projectPlaceholder: 'Empty = no --project flag',
+      projectHint: 'Optional team project context. Letters, digits, dots, underscores and hyphens only (start with a letter or digit, at most 64 characters). Older CLIs fall back safely once.',
+      remoteAgent: 'Enable Hosted Remote Agents (--remote-agent)',
+      remoteAgentHint: 'Off by default. For Google Workspace accounts Hosted Remote Agents is off by default and must be enabled by an administrator at gemini.admin.google.com; unavailable or older CLIs do not retry forever.',
       policyAgentsTitle: 'Read-only Custom Agents',
       planAgent: 'Plan-tier agent (--agent)',
       planAgentHint: 'Optional read-only custom agent for planning/consult; empty means no flag.',
@@ -1244,6 +1283,9 @@ window.__ModuleLoader__.load({
       toolTokensShort: '{tokens} tok',
       toolRawOutput: 'Raw output (click to expand)',
       toolErrorWorkspaceLabel: 'Workspace policy',
+      toolErrorRemoteAgentsLabel: 'Hosted Remote Agents',
+      toolErrorRemoteAgentsHint: 'Hosted Remote Agents is off by default for Google Workspace accounts, or this account is not yet authorized.',
+      toolErrorRemoteAgentsAdvice: 'Retrying will not help: ask your administrator to enable Hosted Remote Agents at gemini.admin.google.com, or turn off remoteAgent in the plugin settings to run locally.',
       toolErrorWorkspaceHint: 'Antigravity refused this call under a Google Workspace / Gemini Enterprise policy or credit limit (AI Credits, spending limit, or a model disabled by your administrator).',
       toolErrorWorkspaceAdvice: 'Retrying will not help: ask your administrator to adjust the limit or enable the model at gemini.admin.google.com.',
       toolErrorAccountLabel: 'Account restricted',
@@ -3224,14 +3266,18 @@ window.__ModuleLoader__.load({
      */
     function classifyToolError(text, lookup) {
       const raw = String(text ?? '')
-      const workspace = (/ai\s+credits?/i.test(raw)
-        && /(?:exhaust|exceed|reach|insufficient|used\s*up|out\s+of|depleted|empty|limit)/i.test(raw))
+      const hostedRemote = /(?:hosted\s+)?remote[-_\s]+agents?/i.test(raw)
+        && /(?:disabled?|blocked|forbidden|denied|unauthori[sz]ed|not\s+(?:authori[sz]ed|enabled|available|allowed|permitted|supported)|off\s+by\s+default|default\s+(?:off|disabled)|unavailable|\b403\b)/i.test(raw)
+      const workspace = !hostedRemote && (
+        (/ai\s+credits?/i.test(raw)
+          && /(?:exhaust|exceed|reach|insufficient|used\s*up|out\s+of|depleted|empty|limit)/i.test(raw))
         || /spending\s+(?:limit|cap)|credit\s+(?:limit|balance)|workspace\s+(?:limit|quota|budget)/i.test(raw)
         || (/gemini\s+enterprise/i.test(raw)
           && /(?:disabled?|blocked|not\s+(?:enabled|available|allowed|permitted)|restricted|denied|disallowed|policy|limit|quota|budget)/i.test(raw))
         || (/(?:admins?(?:istrator)?|google\s+workspace|workspace|organi[sz]ation|enterprise)/i.test(raw)
           && /(?:disabled?|blocked|not\s+(?:enabled|available|allowed|permitted)|restricted|denied|disallowed|policy)/i.test(raw)
           && /(?:model|feature|access|ai\s+credits?|usage|request|service|account|tool)/i.test(raw))
+      )
       const explicitTerms = /terms?\s+of\s+(?:service|use)|terms?\s+violation|\btos\b/i.test(raw)
       const workspaceContext = /google\s+workspace|workspace|organi[sz]ation|enterprise|administrator|\badmin\b/i.test(raw)
       const accountPolicy = /(?:account|user|subscription)[^\n]{0,60}(?:violat(?:e|ed|es|ion|ing)[^\n]{0,30}(?:terms|polic(?:y|ies))|policy\s+violation)/i.test(raw)
@@ -3244,8 +3290,9 @@ window.__ModuleLoader__.load({
       const auth = /not\s+logged\s+in(?:to)?|logged\s+out|not\s+(?:authenticated|signed\s+in)|unauthenticated|authentication\s+(?:required|failed)|login\s+required|sign\s+in\s+(?:required|to\s+continue)|invalid\s+(?:credentials|token)|auth(?:orization)?\s+(?:required|failed|expired)|please\s+(?:sign|log)\s+in/i.test(raw)
       const entitlement = /\bentitlement\b|not\s+entitled|no\s+entitlement|permission\s+denied|access\s+denied|not\s+authori[sz]ed|forbidden|\b403\b|(?:model|feature)[^\n]{0,40}(?:not\s+(?:available|enabled|found)|disabled|unavailable|not\s+included)|not\s+(?:available|included)\s+(?:on|in)\s+(?:your|this)\s+(?:plan|account|subscription)|upgrade\s+(?:your\s+)?(?:plan|subscription)/i.test(raw)
       const rateLimit = /rate[-\s]?limit|too\s+many\s+requests|\b429\b|resource[_\s-]?exhausted|quota\s+(?:exceeded|exhausted)/i.test(raw)
-      const category = workspace ? 'workspace' : account ? 'account' : auth ? 'auth' : entitlement ? 'entitlement' : rateLimit ? 'rate-limit' : 'generic'
+      const category = hostedRemote ? 'remote-agents' : workspace ? 'workspace' : account ? 'account' : auth ? 'auth' : entitlement ? 'entitlement' : rateLimit ? 'rate-limit' : 'generic'
       const keys = {
+        'remote-agents': ['toolErrorRemoteAgentsLabel', 'toolErrorRemoteAgentsHint', 'toolErrorRemoteAgentsAdvice'],
         workspace: ['toolErrorWorkspaceLabel', 'toolErrorWorkspaceHint', 'toolErrorWorkspaceAdvice'],
         account: ['toolErrorAccountLabel', 'toolErrorAccountHint', 'toolErrorAccountAdvice'],
         auth: ['toolErrorAuthLabel', 'toolErrorAuthHint', 'toolErrorAuthAdvice'],
@@ -5295,6 +5342,220 @@ window.__ModuleLoader__.load({
       return state
     }
 
+    /** Whether the browser document says its window is not visible. */
+    function desktopHidden(doc) {
+      try {
+        if (doc === undefined || doc === null) return false
+        return doc.visibilityState === 'hidden' || doc.hidden === true
+      } catch {
+        return false
+      }
+    }
+
+    /** Resolve the browser Notification constructor without touching it on load. */
+    function notificationConstructor(view) {
+      try {
+        if (view !== undefined && view !== null && typeof view.Notification === 'function') return view.Notification
+        if (typeof Notification === 'function') return Notification
+      } catch {}
+      return undefined
+    }
+
+    /** Read-only current browser notification permission, without ever prompting. */
+    function currentDesktopNotificationPermission(options = {}) {
+      const view = options.window ?? (typeof window !== 'undefined' ? window : undefined)
+      const Ctor = options.Notification ?? notificationConstructor(view)
+      if (typeof Ctor !== 'function') return 'unsupported'
+      let permission
+      try { permission = Ctor.permission } catch { return 'unsupported' }
+      return permission === 'granted' || permission === 'denied' || permission === 'default'
+        ? permission
+        : 'unsupported'
+    }
+
+    /**
+     * Ask for notification permission only from a user gesture (the settings
+     * switch) or when it is already granted. Never called by snapshot updates.
+     * A refusal or unsupported host resolves quietly to its current state.
+     */
+    function requestDesktopNotificationPermission(options = {}) {
+      const view = options.window ?? (typeof window !== 'undefined' ? window : undefined)
+      const Ctor = options.Notification ?? notificationConstructor(view)
+      if (typeof Ctor !== 'function') return Promise.resolve('unsupported')
+      if (Ctor.permission === 'granted') return Promise.resolve('granted')
+      if (Ctor.permission !== 'default' || typeof Ctor.requestPermission !== 'function') {
+        return Promise.resolve(typeof Ctor.permission === 'string' ? Ctor.permission : 'denied')
+      }
+      try {
+        return Promise.resolve(Ctor.requestPermission()).then(result => result, () => 'denied')
+      } catch {
+        return Promise.resolve('denied')
+      }
+    }
+
+    /**
+     * Pure desktop notifier (UX-04). It receives already-current snapshots and
+     * emits only generic, non-sensitive titles/bodies. Permissions are checked
+     * at send time; default/denied means silence. Host notification capability
+     * is preferred when supplied and browser Notification is the fallback.
+     */
+    function createDesktopNotifier(options = {}) {
+      const now = typeof options.now === 'function' ? options.now : () => Date.now()
+      const getDocument = typeof options.getDocument === 'function'
+        ? options.getDocument
+        : () => (typeof document !== 'undefined' ? document : undefined)
+      const getWindow = typeof options.getWindow === 'function'
+        ? options.getWindow
+        : () => (typeof window !== 'undefined' ? window : undefined)
+      const getNotification = typeof options.getNotification === 'function'
+        ? options.getNotification
+        : () => notificationConstructor(getWindow())
+      const MAX_TRACKED_SESSIONS = 64
+      const MAX_TRACKED_CALLS = 512
+      const trackedCalls = new Map()
+      const trackedGates = new Map()
+      let disposed = false
+      let config = {
+        enabled: options.enabled !== false,
+        thresholdSeconds: typeof options.thresholdSeconds === 'number' && Number.isFinite(options.thresholdSeconds)
+          ? Math.max(1, Math.min(3600, Math.trunc(options.thresholdSeconds)))
+          : 30,
+        t: typeof options.t === 'function' ? options.t : undefined,
+        hostNotify: typeof options.hostNotify === 'function' ? options.hostNotify : undefined,
+      }
+      const lookup = key => (typeof config.t === 'function' ? config.t(key) : key)
+      const isHidden = () => desktopHidden(getDocument())
+      const send = (kind) => {
+        if (disposed || config.enabled !== true || !isHidden()) return false
+        const title = lookup(kind === 'gate' ? 'notifyGateTitle' : 'notifyCallTitle')
+        const body = lookup(kind === 'gate' ? 'notifyGateBody' : 'notifyCallBody')
+        if (typeof config.hostNotify === 'function') {
+          try {
+            const result = config.hostNotify({ kind, title, body })
+            if (result !== undefined && result !== null && typeof result.then === 'function') result.catch(() => {})
+            return true
+          } catch {}
+        }
+        const Ctor = getNotification()
+        if (typeof Ctor !== 'function' || Ctor.permission !== 'granted') return false
+        try {
+          new Ctor(title, { body })
+          return true
+        } catch {
+          return false
+        }
+      }
+      const remember = (map, key, value, limit) => {
+        map.set(key, value)
+        while (map.size > limit) {
+          const oldest = map.keys().next().value
+          if (oldest === undefined) break
+          map.delete(oldest)
+        }
+      }
+      const observe = (snapshot) => {
+        if (disposed || snapshot === null || typeof snapshot !== 'object') return
+        const sid = typeof snapshot.sessionId === 'string' && snapshot.sessionId.length > 0 ? snapshot.sessionId : '__global__'
+        const at = now()
+        const calls = Array.isArray(snapshot.calls) ? snapshot.calls : []
+        const present = new Set()
+        for (const call of calls) {
+          const id = typeof call?.id === 'string' ? call.id : (typeof call?.callId === 'string' ? call.callId : undefined)
+          if (id === undefined) continue
+          const key = `${sid}:${id}`
+          present.add(key)
+          const stateName = typeof call.state === 'string' ? call.state.toLowerCase() : ''
+          const startedAt = typeof call.startedAt === 'number' && Number.isFinite(call.startedAt) ? call.startedAt : undefined
+          let record = trackedCalls.get(key)
+          if (record === undefined) {
+            record = {
+              firstSeenAt: at,
+              startedAt: startedAt ?? (stateName === 'running' ? at : undefined),
+              seenRunning: stateName === 'running',
+              handled: false,
+            }
+            remember(trackedCalls, key, record, MAX_TRACKED_CALLS)
+          }
+          if (stateName === 'running') {
+            record.seenRunning = true
+            if (record.startedAt === undefined) record.startedAt = startedAt ?? at
+            continue
+          }
+          if (record.handled) continue
+          if (stateName === 'canceled' || stateName === 'cancelled') {
+            record.handled = true
+            continue
+          }
+          if (stateName !== 'done' && stateName !== 'error' && stateName !== 'failed') continue
+          record.handled = true
+          if (!record.seenRunning) continue
+          const endedAt = typeof call.endedAt === 'number' && Number.isFinite(call.endedAt) ? call.endedAt : at
+          const explicit = typeof call.ms === 'number' && Number.isFinite(call.ms) ? call.ms
+            : (typeof call.durationMs === 'number' && Number.isFinite(call.durationMs) ? call.durationMs : undefined)
+          const duration = explicit ?? Math.max(0, endedAt - (startedAt ?? record.startedAt ?? record.firstSeenAt))
+          if (duration > config.thresholdSeconds * 1000) send('call')
+        }
+        // Drop completed entries that fell out of the snapshot tail so a long
+        // lived page does not retain every historical call forever.
+        if (trackedCalls.size > MAX_TRACKED_CALLS) {
+          for (const key of [...trackedCalls.keys()]) {
+            if (!present.has(key) && trackedCalls.size > MAX_TRACKED_CALLS) trackedCalls.delete(key)
+          }
+        }
+        const gate = snapshot.gate !== null && typeof snapshot.gate === 'object' ? snapshot.gate : undefined
+        const gateState = typeof gate?.state === 'string' ? gate.state.toLowerCase() : ''
+        const stopped = gateState === 'stalled' || gateState === 'stopped'
+        let gateRecord = trackedGates.get(sid)
+        if (gateRecord === undefined) {
+          gateRecord = { lastState: undefined, notifiedKey: undefined }
+          remember(trackedGates, sid, gateRecord, MAX_TRACKED_SESSIONS)
+        }
+        if (!stopped) {
+          gateRecord.lastState = gateState
+          gateRecord.notifiedKey = undefined
+          return
+        }
+        const key = `${gate?.epoch ?? ''}:${gate?.rounds ?? 0}:${gate?.cycle ?? ''}:${gateState}:${Array.isArray(gate?.unresolved) ? gate.unresolved.length : 0}`
+        const entered = gateRecord.lastState !== 'stalled' && gateRecord.lastState !== 'stopped'
+        if (entered && gateRecord.notifiedKey !== key) {
+          gateRecord.notifiedKey = key
+          send('gate')
+        }
+        gateRecord.lastState = gateState
+      }
+      const forgetSession = (sessionId) => {
+        if (typeof sessionId !== 'string') return
+        trackedGates.delete(sessionId)
+        const prefix = `${sessionId}:`
+        for (const key of [...trackedCalls.keys()]) {
+          if (key.startsWith(prefix)) trackedCalls.delete(key)
+        }
+      }
+      const configure = (next = {}) => {
+        if (next === false) config.enabled = false
+        else if (next === true) config.enabled = true
+        else if (next !== null && typeof next === 'object') {
+          if (typeof next.enabled === 'boolean') config.enabled = next.enabled
+          else if (typeof next.desktopNotifications === 'boolean') config.enabled = next.desktopNotifications
+          if (typeof next.thresholdSeconds === 'number' && Number.isFinite(next.thresholdSeconds)) {
+            config.thresholdSeconds = Math.max(1, Math.min(3600, Math.trunc(next.thresholdSeconds)))
+          } else if (typeof next.notificationThresholdSeconds === 'number' && Number.isFinite(next.notificationThresholdSeconds)) {
+            config.thresholdSeconds = Math.max(1, Math.min(3600, Math.trunc(next.notificationThresholdSeconds)))
+          }
+          if (typeof next.t === 'function') config.t = next.t
+          if ('hostNotify' in next) config.hostNotify = typeof next.hostNotify === 'function' ? next.hostNotify : undefined
+        }
+      }
+      return {
+        configure,
+        observe,
+        forgetSession,
+        reset() { trackedCalls.clear(); trackedGates.clear() },
+        dispose() { disposed = true; trackedCalls.clear(); trackedGates.clear() },
+        tracked() { return { calls: trackedCalls.size, gates: trackedGates.size } },
+      }
+    }
+
     /**
      * One poll channel per session, shared by every surface showing it.
      *
@@ -5304,26 +5565,35 @@ window.__ModuleLoader__.load({
      * Host's 304 answer (V1-UX-02). A channel owns the timer, the in-flight
      * request, the revision and the last snapshot; subscribers only read it
      * and count as references, so the channel stops the moment the last one
-     * goes away.
+     * goes away. When EventSource is available it is preferred and polling
+     * stops; any stream error closes it and immediately resumes the existing
+     * polling path, without a second timer or duplicate subscribers.
      */
     function createSnapshotHub() {
       /** Keep the map bounded: a long-lived page must not retain every session. */
       const MAX_CHANNELS = 8
       const channels = new Map()
+      const notificationSettings = { enabled: false, thresholdSeconds: 30, t: undefined, hostNotify: undefined }
+      const notifier = createDesktopNotifier({
+        enabled: false,
+        getDocument: () => (typeof document !== 'undefined' ? document : undefined),
+        getWindow: () => (typeof window !== 'undefined' ? window : undefined),
+      })
 
-      const hidden = () => {
-        try {
-          return typeof document !== 'undefined' && document.visibilityState === 'hidden'
-        } catch {
-          return false
-        }
-      }
+      const hidden = () => desktopHidden(typeof document !== 'undefined' ? document : undefined)
+      const notificationsActive = () => notificationSettings.enabled === true
 
       const anyVisible = (channel) => {
         for (const entry of channel.subscribers) {
           if (entry.visible) return true
         }
         return false
+      }
+
+      /** Hidden windows keep receiving only when notifications need the stream. */
+      const shouldRun = (channel) => {
+        if (channel.subscribers.size === 0 || !anyVisible(channel)) return false
+        return !hidden() || notificationsActive()
       }
 
       const notify = (channel) => {
@@ -5343,8 +5613,44 @@ window.__ModuleLoader__.load({
         channel.timer = undefined
       }
 
+      const eventSourceCtor = () => {
+        try {
+          if (typeof window !== 'undefined' && typeof window.EventSource === 'function') return window.EventSource
+          if (typeof EventSource === 'function') return EventSource
+        } catch {}
+        return undefined
+      }
+
+      const closeStream = (channel) => {
+        const source = channel.stream
+        if (source === undefined) return
+        channel.stream = undefined
+        channel.streamConnected = false
+        channel.streamReady = false
+        if (channel.streamOpenTimer !== undefined) {
+          cancelLater(channel.streamOpenTimer)
+          channel.streamOpenTimer = undefined
+        }
+        const handlers = channel.streamHandlers ?? []
+        channel.streamHandlers = []
+        for (const [name, handler] of handlers) {
+          try { source.removeEventListener?.(name, handler) } catch {}
+        }
+        try { source.onopen = null; source.onerror = null } catch {}
+        try { source.close?.() } catch {}
+      }
+
+      const applySnapshot = (channel, snapshot) => {
+        const live = snapshot?.live?.status === 'running' || snapshot?.turnOpen === true
+        if (typeof snapshot?.revision === 'string' && snapshot.revision.length > 0) channel.revision = snapshot.revision
+        channel.lastLive = live
+        channel.data = { loaded: true, forSession: channel.sessionId, snapshot, unavailable: false }
+        notifier.observe(snapshot)
+        notify(channel)
+      }
+
       const schedule = (channel, delay) => {
-        if (channel.subscribers.size === 0) return
+        if (channel.subscribers.size === 0 || channel.stream !== undefined) return
         stopTimer(channel)
         channel.timer = later(() => {
           channel.timer = undefined
@@ -5352,10 +5658,85 @@ window.__ModuleLoader__.load({
         }, delay)
       }
 
+      const failStream = (channel, source) => {
+        if (channel.stream !== source) return
+        closeStream(channel)
+        channel.sseFailed = true
+        if (shouldRun(channel)) {
+          stopTimer(channel)
+          void load(channel)
+        }
+      }
+
+      const connectStream = (channel) => {
+        if (!shouldRun(channel) || channel.stream !== undefined || channel.sseFailed) return false
+        const Ctor = eventSourceCtor()
+        if (typeof Ctor !== 'function') return false
+        stopTimer(channel)
+        abortInFlight(channel)
+        const since = channel.revision !== undefined && channel.data?.snapshot !== null && channel.data?.snapshot !== undefined
+          ? `&sinceRev=${encodeURIComponent(channel.revision)}`
+          : ''
+        const url = `/api/agy-mode/orchestration?sessionId=${encodeURIComponent(channel.sessionId)}&stream=1${since}`
+        let source
+        try {
+          source = new Ctor(url)
+        } catch {
+          channel.sseFailed = true
+          return false
+        }
+        if (source === undefined || source === null) { channel.sseFailed = true; return false }
+        channel.stream = source
+        channel.streamConnected = false
+        channel.streamReady = false
+        const live = () => channel.cancelled !== true && channel.stream === source
+        const ready = () => {
+          channel.streamReady = true
+          if (channel.streamOpenTimer !== undefined) {
+            cancelLater(channel.streamOpenTimer)
+            channel.streamOpenTimer = undefined
+          }
+        }
+        const onOpen = () => { if (live()) channel.streamConnected = true }
+        const onReady = () => { if (live()) ready() }
+        const onSnapshot = (event) => {
+          if (!live()) return
+          let snapshot
+          try { snapshot = JSON.parse(event?.data) } catch { failStream(channel, source); return }
+          if (snapshot === null || typeof snapshot !== 'object') { failStream(channel, source); return }
+          ready()
+          applySnapshot(channel, snapshot)
+        }
+        const onError = () => { if (live()) failStream(channel, source) }
+        channel.streamHandlers = [
+          ['snapshot', onSnapshot],
+          ['ready', onReady],
+        ]
+        for (const [name, handler] of channel.streamHandlers) {
+          try { source.addEventListener?.(name, handler) } catch {}
+        }
+        try { source.onopen = onOpen; source.onerror = onError } catch {}
+        channel.streamOpenTimer = later(() => {
+          channel.streamOpenTimer = undefined
+          if (live() && channel.streamReady !== true) failStream(channel, source)
+        }, ORCH_SSE_OPEN_TIMEOUT_MS)
+        return true
+      }
+
+      const startChannel = (channel) => {
+        if (!shouldRun(channel)) return
+        if (channel.stream !== undefined || channel.controller !== undefined || channel.timer !== undefined) return
+        if (!channel.sseFailed && typeof eventSourceCtor() === 'function') {
+          if (connectStream(channel)) return
+        }
+        void load(channel)
+      }
+
       const load = async (channel) => {
         const { sessionId } = channel
         if (channel.subscribers.size === 0) return
-        if (!anyVisible(channel) || hidden()) return
+        if (!shouldRun(channel)) return
+        if (channel.stream !== undefined) return
         if (typeof fetch !== 'function') {
           channel.data = { loaded: true, forSession: sessionId, snapshot: null, unavailable: true, error: false }
           notify(channel)
@@ -5368,10 +5749,9 @@ window.__ModuleLoader__.load({
         channel.controller = typeof AbortController === 'function' ? new AbortController() : undefined
         const mine = channel.controller
         // Every `await` below re-checks this. A response that was superseded
-        // by `refresh()` (a panel control) or aborted because the window hid
-        // must not write state or re-arm the timer, or a stale payload
-        // overwrites a newer one and the poll keeps running while hidden.
-        const current = () => channel.cancelled !== true && (mine === undefined || channel.controller === mine)
+        // by `refresh()` (a panel control), aborted because the window hid, or
+        // replaced by an SSE stream must not write state or re-arm the timer.
+        const current = () => channel.cancelled !== true && (mine === undefined || channel.controller === mine) && channel.stream === undefined
         try {
           const since = typeof channel.revision === 'string' && channel.revision.length > 0
             ? `&sinceRev=${encodeURIComponent(channel.revision)}`
@@ -5398,8 +5778,8 @@ window.__ModuleLoader__.load({
             return
           }
           if (response.status === 404) {
-            // Two different 404s share this status: a JSON "session not
-            // found" is a quietly-empty panel; anything else is an older
+            // Two different 404s share this status: a JSON "session not"
+            // found is a quietly-empty panel; anything else is an older
             // host that never registered the route, which must surface the
             // restart hint instead.
             let body
@@ -5434,12 +5814,8 @@ window.__ModuleLoader__.load({
           if (!response.ok) throw new Error(`HTTP ${response.status}`)
           const snapshot = await response.json()
           if (!current()) return
-          const live = snapshot?.live?.status === 'running' || snapshot?.turnOpen === true
-          if (typeof snapshot?.revision === 'string' && snapshot.revision.length > 0) channel.revision = snapshot.revision
-          channel.lastLive = live
-          channel.data = { loaded: true, forSession: sessionId, snapshot, unavailable: false }
-          notify(channel)
-          schedule(channel, live ? ORCH_POLL_LIVE_MS : ORCH_POLL_IDLE_MS)
+          applySnapshot(channel, snapshot)
+          schedule(channel, channel.lastLive ? ORCH_POLL_LIVE_MS : ORCH_POLL_IDLE_MS)
         } catch (error) {
           if (!current()) return
           // Aborted because the window hid (or the channel tore down): not
@@ -5472,19 +5848,14 @@ window.__ModuleLoader__.load({
 
       /** Start or stop the channel's work to match its subscribers. */
       const rebalance = (channel) => {
-        if (channel.subscribers.size === 0) {
+        if (!shouldRun(channel)) {
           stopTimer(channel)
           abortInFlight(channel)
+          closeStream(channel)
           return
         }
-        if (!anyVisible(channel) || hidden()) {
-          stopTimer(channel)
-          abortInFlight(channel)
-          return
-        }
-        // A surface that became visible polls immediately instead of
-        // waiting out the cadence it missed.
-        if (channel.controller === undefined && channel.timer === undefined) schedule(channel, 0)
+        if (channel.stream !== undefined || channel.controller !== undefined || channel.timer !== undefined) return
+        startChannel(channel)
       }
 
       const onVisibility = (channel) => () => rebalance(channel)
@@ -5502,6 +5873,12 @@ window.__ModuleLoader__.load({
           subscribers: new Set(),
           timer: undefined,
           controller: undefined,
+          stream: undefined,
+          streamConnected: false,
+          streamReady: false,
+          streamOpenTimer: undefined,
+          streamHandlers: [],
+          sseFailed: false,
           revision: undefined,
           lastLive: false,
           // Set only when this channel is evicted from the map: an idle
@@ -5525,6 +5902,8 @@ window.__ModuleLoader__.load({
             candidate.cancelled = true
             stopTimer(candidate)
             abortInFlight(candidate)
+            closeStream(candidate)
+            notifier.forgetSession(key)
             evicted = true
             break
           }
@@ -5552,8 +5931,10 @@ window.__ModuleLoader__.load({
         attach(sessionId, visible, listener) {
           if (typeof sessionId !== 'string' || sessionId.length === 0) return () => {}
           const channel = channelFor(sessionId)
+          const wasIdle = channel.subscribers.size === 0
           const entry = { visible: visible !== false, listener }
           channel.subscribers.add(entry)
+          if (wasIdle) channel.sseFailed = false
           if (channel.visibilityListener === undefined && typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
             channel.visibilityListener = onVisibility(channel)
             document.addEventListener('visibilitychange', channel.visibilityListener)
@@ -5561,8 +5942,8 @@ window.__ModuleLoader__.load({
           // Hand over whatever the channel already knows: a second surface
           // must not open in its loading state while the first has data.
           listener(channel.data)
-          if (channel.controller === undefined && channel.timer === undefined) {
-            if (entry.visible && !hidden()) void load(channel)
+          if (channel.stream === undefined && channel.controller === undefined && channel.timer === undefined) {
+            if (entry.visible && shouldRun(channel)) startChannel(channel)
           }
           return () => {
             channel.subscribers.delete(entry)
@@ -5570,13 +5951,14 @@ window.__ModuleLoader__.load({
               rebalance(channel)
               return
             }
-            // The last surface left: stop the timer and the in-flight
+            // The last surface left: stop the timer, stream and the in-flight
             // request. The channel itself stays in the map (bounded by
             // `MAX_CHANNELS`) so its snapshot and `revision` survive a
             // sidebar tab switch or a quick re-mount instead of blinking
             // back to "loading" and losing the 304 reuse.
             stopTimer(channel)
             abortInFlight(channel)
+            closeStream(channel)
             if (channel.visibilityListener !== undefined) {
               if (typeof document !== 'undefined') document.removeEventListener?.('visibilitychange', channel.visibilityListener)
               channel.visibilityListener = undefined
@@ -5592,28 +5974,81 @@ window.__ModuleLoader__.load({
             // open starts from a fresh load instead of auto-closing on
             // yesterday's `active: false`.
             abortInFlight(channel)
+            closeStream(channel)
             channels.delete(sessionId)
+            notifier.forgetSession(sessionId)
             return
           }
           // A manual control changed the task, so the cached revision is
           // stale by definition: ask for a full payload.
           channel.revision = undefined
           stopTimer(channel)
-          void load(channel)
+          abortInFlight(channel)
+          closeStream(channel)
+          if (shouldRun(channel)) {
+            if (!channel.sseFailed && typeof eventSourceCtor() === 'function' && connectStream(channel)) return
+            void load(channel)
+          }
         },
         /** Force every live channel to reload (a global activation change). */
         refreshAll() {
           for (const [sessionId, channel] of [...channels.entries()]) {
             if (channel.subscribers.size === 0) {
               abortInFlight(channel)
+              closeStream(channel)
               channels.delete(sessionId)
+              notifier.forgetSession(sessionId)
               continue
             }
             channel.revision = undefined
             stopTimer(channel)
-            void load(channel)
+            abortInFlight(channel)
+            closeStream(channel)
+            if (shouldRun(channel)) {
+              if (!channel.sseFailed && typeof eventSourceCtor() === 'function' && connectStream(channel)) continue
+              void load(channel)
+            }
           }
         },
+        /** UX-04: configure hidden-window notifications and keep SSE alive for them. */
+        configureNotifications(options = {}) {
+          if (options === true || options === false) options = { enabled: options }
+          if (options === null || typeof options !== 'object') return
+          const enabled = typeof options.enabled === 'boolean' ? options.enabled
+            : (typeof options.desktopNotifications === 'boolean' ? options.desktopNotifications : notificationSettings.enabled)
+          const thresholdSeconds = typeof options.thresholdSeconds === 'number' && Number.isFinite(options.thresholdSeconds)
+            ? Math.max(1, Math.min(3600, Math.trunc(options.thresholdSeconds)))
+            : (typeof options.notificationThresholdSeconds === 'number' && Number.isFinite(options.notificationThresholdSeconds)
+              ? Math.max(1, Math.min(3600, Math.trunc(options.notificationThresholdSeconds))) : notificationSettings.thresholdSeconds)
+          notificationSettings.enabled = enabled
+          notificationSettings.thresholdSeconds = thresholdSeconds
+          if (typeof options.t === 'function') notificationSettings.t = options.t
+          if ('hostNotify' in options) notificationSettings.hostNotify = options.hostNotify
+          notifier.configure({
+            enabled,
+            thresholdSeconds,
+            ...typeof notificationSettings.t === 'function' ? { t: notificationSettings.t } : {},
+            hostNotify: notificationSettings.hostNotify,
+          })
+          for (const channel of channels.values()) rebalance(channel)
+        },
+        /** The Hub's own lifecycle cleanup (detach timers, streams and dedupe state). */
+        dispose() {
+          for (const [sessionId, channel] of [...channels.entries()]) {
+            channel.cancelled = true
+            stopTimer(channel)
+            abortInFlight(channel)
+            closeStream(channel)
+            if (channel.visibilityListener !== undefined) {
+              if (typeof document !== 'undefined') document.removeEventListener?.('visibilitychange', channel.visibilityListener)
+              channel.visibilityListener = undefined
+            }
+            channels.delete(sessionId)
+          }
+          notifier.dispose()
+        },
+        /** Pure notifier exposed for focused tests and host adapters. */
+        notifier,
       }
     }
 
@@ -6769,6 +7204,21 @@ window.__ModuleLoader__.load({
           check('cliTurbo', t('cliTurbo'), true, { note: t('cliTurboOffHint') }),
           check('passAllowedRootsToCli', t('cliPassRoots'), true),
           h(TextInputField, {
+            id: 'agy-policy-project',
+            field: 'project',
+            label: t('project'),
+            value: typeof value?.project === 'string' ? value.project : '',
+            placeholder: t('projectPlaceholder'),
+            writable,
+            save,
+            status: statuses?.project,
+            t,
+            trim: true,
+            hint: t('projectHint'),
+            highlight: match(`${t('project')} ${t('projectPlaceholder')} ${t('projectHint')}`),
+          }),
+          check('remoteAgent', t('remoteAgent'), false, { note: t('remoteAgentHint') }),
+          h(TextInputField, {
             id: 'agy-policy-allowedRoots',
             field: 'allowedRoots',
             label: t('cliAllowedRoots'),
@@ -6902,6 +7352,88 @@ window.__ModuleLoader__.load({
           }),
           h('span', { className: 'agy-hint' }, t('policyAgentsHint')),
         ]),
+      )
+    }
+
+    /** UX-04: hidden-window desktop notification policy (global). */
+    function NotificationFields({ t, value, writable, save, statuses, matches, hasHostNotify }) {
+      const enabled = value?.desktopNotifications !== false
+      const thresholdWritable = writable && enabled
+      const [permission, setPermission] = useState(() => currentDesktopNotificationPermission())
+      const match = (text) => (typeof matches === 'function' ? matches(text) === true : false)
+      const thresholdHint = enabled ? t('notificationThresholdHint') : fillTemplate(t('policyLinkedHint'), { label: t('desktopNotifications') })
+      const syncPermission = () => setPermission(currentDesktopNotificationPermission())
+      useEffect(() => {
+        if (hasHostNotify === true) return undefined
+        syncPermission()
+        const view = typeof window !== 'undefined' ? window : undefined
+        const doc = typeof document !== 'undefined' ? document : undefined
+        view?.addEventListener?.('focus', syncPermission)
+        doc?.addEventListener?.('visibilitychange', syncPermission)
+        return () => {
+          view?.removeEventListener?.('focus', syncPermission)
+          doc?.removeEventListener?.('visibilitychange', syncPermission)
+        }
+      }, [hasHostNotify])
+      const askPermission = async () => {
+        const result = await requestDesktopNotificationPermission()
+        if (result === 'granted' || result === 'denied' || result === 'unsupported') setPermission(result)
+        else syncPermission()
+      }
+      const showPermissionRequest = enabled && hasHostNotify !== true && permission === 'default'
+      return h('div', { className: match(`${t('notificationsTitle')} ${t('notificationsHint')}`) ? 'agy-tier agy-filter-hit' : 'agy-tier' },
+        h('div', { className: 'agy-row' },
+          h('span', { className: 'agy-row-label' }, t('notificationsTitle')),
+          h('span', { className: 'agy-hint' }, t('notificationsHint')),
+        ),
+        h('label', {
+          className: match(`${t('desktopNotifications')} ${t('desktopNotificationsHint')}`) ? 'agy-check agy-switch agy-filter-hit' : 'agy-check agy-switch',
+          key: 'desktopNotifications',
+        },
+          h('input', {
+            id: 'agy-behavior-desktopNotifications',
+            type: 'checkbox',
+            role: 'switch',
+            checked: enabled,
+            disabled: !writable,
+            onChange: (event) => {
+              const next = event.target.checked
+              // Permission is requested only from this explicit user gesture;
+              // loading the page or receiving snapshots never prompts.
+              if (next && hasHostNotify !== true) void askPermission()
+              void save('desktopNotifications', next)
+            },
+          }),
+          h('span', null, t('desktopNotifications')),
+          h(FieldStatus, { t, state: statuses?.desktopNotifications }),
+        ),
+        h('span', { className: 'agy-hint' }, t('desktopNotificationsHint')),
+        showPermissionRequest
+          ? h('div', { className: 'agy-notify-permission', key: 'notification-permission' }, [
+              h('button', {
+                id: 'agy-behavior-requestNotificationPermission',
+                type: 'button',
+                className: 'agy-btn agy-btn-sm',
+                onClick: () => { void askPermission() },
+              }, t('requestNotificationPermission')),
+              h('span', { className: 'agy-hint' }, t('requestNotificationPermissionHint')),
+            ])
+          : null,
+        h(NumberInput, {
+          id: 'agy-behavior-notificationThresholdSeconds',
+          field: 'notificationThresholdSeconds',
+          label: t('notificationThreshold'),
+          value: value?.notificationThresholdSeconds,
+          min: 1,
+          max: 3600,
+          fallback: 30,
+          writable: thresholdWritable,
+          save,
+          status: statuses?.notificationThresholdSeconds,
+          t,
+          hint: thresholdHint,
+          highlight: match(`${t('notificationThreshold')} ${thresholdHint}`),
+        }),
       )
     }
 
@@ -7730,7 +8262,7 @@ window.__ModuleLoader__.load({
      * save feedback from one page-wide note to each field (and a group summary
      * in the header), with debounced writes and rollback on failure.
      */
-    function SettingsCard({ t, sessionId }) {
+    function SettingsCard({ t, sessionId, hasHostNotify }) {
       const form = t.form
       const snapshot = useForm(form)
       const [remote, setRemote] = useState(undefined)
@@ -8099,8 +8631,8 @@ window.__ModuleLoader__.load({
       const groupSearchKeys = {
         overview: ['groupOverview', 'groupOverviewHint', 'overviewActivation', 'overviewDoctor', 'overviewUsage', 'overviewActiveOn', 'overviewActiveOff', 'overviewUnknown', 'overviewDoctorNone', 'overviewDoctorSummary', 'overviewUsageSummary', 'statsEmpty'],
         models: ['groupModels', 'groupModelsHint', 'matrixTier', 'model', 'effort', 'tierPlan', 'tierConsult', 'tierReview', 'tierPlanHint', 'tierConsultHint', 'tierReviewHint', 'modelPlaceholder', 'effortDefault', 'modelHint', 'modelPickerHint', 'listModels', 'presetTitle', 'presetHint', 'presetFrugal', 'presetBalanced', 'presetStrict', 'presetTaglineFrugal', 'presetTaglineBalanced', 'presetTaglineStrict', 'settingsSceneApply', 'settingsSceneActive', 'catalogAt', 'modelsEmpty'],
-        behavior: ['groupBehavior', 'groupBehaviorHint', 'activationTitle', 'activationHint', 'activationGlobal', 'activationPresets', 'delegationTitle', 'delegationDesc', 'allowSubagents', 'maxChildren', 'maxDepth', 'behaviorTitle', 'skipStartup', 'skipStartupHint', 'interruptOnMsg', 'interruptOnMsgHint', 'behaviorGlobalHint'],
-        review: ['groupReview', 'groupReviewHint', 'preflightTitle', 'preflightHint', 'preflightCommand', 'preflightPlaceholder', 'preflightTimeout', 'preflightNote', 'strategyTitle', 'policyTrustTitle', 'policyCliTitle', 'policyAdaptiveTitle', 'policyCostTitle', 'policyAgentsTitle', 'policyRepoPreflightBadge', 'policyRepoPreflightWarn', 'policyUnlimited', 'policyLinkedHint', 'repoConfigAllow', 'redactSecrets', 'repoPreflightAllow', 'cliSandbox', 'cliPermissionDeny', 'cliTurbo', 'cliTurboOffHint', 'serverMode', 'serverModeStandalone', 'serverModeAttach', 'serverModeNoServer', 'serverModeHint', 'largeDiffMode', 'largeDiffRepo', 'largeDiffStrict', 'cliDisableSlash', 'cliPassRoots', 'cliAllowedRoots', 'cliAllowedRootsHint', 'adaptiveReview', 'adaptiveTinyCode', 'adaptiveMaxLines', 'adaptiveDocsMaxLines', 'softCallLimit', 'softTokenLimit', 'planAgent', 'planAgentHint', 'reviewAgent', 'reviewAgentHint', 'policyAgentsHint'],
+        behavior: ['groupBehavior', 'groupBehaviorHint', 'activationTitle', 'activationHint', 'activationGlobal', 'activationPresets', 'delegationTitle', 'delegationDesc', 'allowSubagents', 'maxChildren', 'maxDepth', 'behaviorTitle', 'skipStartup', 'skipStartupHint', 'interruptOnMsg', 'interruptOnMsgHint', 'behaviorGlobalHint', 'notificationsTitle', 'notificationsHint', 'desktopNotifications', 'desktopNotificationsHint', 'requestNotificationPermission', 'requestNotificationPermissionHint', 'notificationThreshold', 'notificationThresholdHint'],
+        review: ['groupReview', 'groupReviewHint', 'preflightTitle', 'preflightHint', 'preflightCommand', 'preflightPlaceholder', 'preflightTimeout', 'preflightNote', 'strategyTitle', 'policyTrustTitle', 'policyCliTitle', 'policyAdaptiveTitle', 'policyCostTitle', 'policyAgentsTitle', 'policyRepoPreflightBadge', 'policyRepoPreflightWarn', 'policyUnlimited', 'policyLinkedHint', 'repoConfigAllow', 'redactSecrets', 'repoPreflightAllow', 'cliSandbox', 'cliPermissionDeny', 'cliTurbo', 'cliTurboOffHint', 'serverMode', 'serverModeStandalone', 'serverModeAttach', 'serverModeNoServer', 'serverModeHint', 'project', 'projectPlaceholder', 'projectHint', 'remoteAgent', 'remoteAgentHint', 'largeDiffMode', 'largeDiffRepo', 'largeDiffStrict', 'cliDisableSlash', 'cliPassRoots', 'cliAllowedRoots', 'cliAllowedRootsHint', 'adaptiveReview', 'adaptiveTinyCode', 'adaptiveMaxLines', 'adaptiveDocsMaxLines', 'softCallLimit', 'softTokenLimit', 'planAgent', 'planAgentHint', 'reviewAgent', 'reviewAgentHint', 'policyAgentsHint'],
         diagnostics: ['groupDiagnostics', 'groupDiagnosticsHint', 'doctorTitle', 'doctorHint', 'doctorRun', 'doctorRunning', 'statsTitle', 'statsHint', 'statsRefresh', 'statsRefreshing', 'statsToday', 'statsWeek', 'statsCached', 'statsInput', 'statsOutput', 'statsThinking', 'quotaTitle', 'quotaHint', 'conversationsTitle', 'conversationsHint', 'qualityTrendTitle', 'qualityTrendHint'],
       }
       const groupMatches = {}
@@ -8151,7 +8683,7 @@ window.__ModuleLoader__.load({
       const tierFields = TIERS.flatMap(tier => [`${tier.id}Model`, `${tier.id}Effort`, `${tier.id}Enabled`])
       const reviewFields = [
         'preflightCommand', 'preflightTimeoutSeconds', 'allowRepoConfig', 'redactSecrets', 'allowRepoPreflight',
-        'cliSandbox', 'cliPermissionDeny', 'cliTurbo', 'serverMode', 'largeDiffMode', 'planAgent', 'reviewAgent',
+        'cliSandbox', 'cliPermissionDeny', 'cliTurbo', 'serverMode', 'project', 'remoteAgent', 'largeDiffMode', 'planAgent', 'reviewAgent',
         'disableSlashCommands', 'passAllowedRootsToCli', 'allowedRoots', 'adaptiveReview',
         'adaptiveTinyCode', 'adaptiveMaxLines', 'adaptiveDocsMaxLines', 'softCallLimit', 'softTokenLimit',
       ]
@@ -8334,12 +8866,13 @@ window.__ModuleLoader__.load({
           onToggle: toggleGroup,
           hidden: groupHidden('behavior'),
           highlighted: groupHighlighted('behavior'),
-          status: groupStatus(['enabledByDefault', 'defaultPresets', 'defaultAllowSubagents', 'defaultMaxChildren', 'defaultMaxDepth', 'skipStartupQuestions', 'interruptOnUserMessage']),
+          status: groupStatus(['enabledByDefault', 'defaultPresets', 'defaultAllowSubagents', 'defaultMaxChildren', 'defaultMaxDepth', 'skipStartupQuestions', 'interruptOnUserMessage', 'desktopNotifications', 'notificationThresholdSeconds']),
           t: t.t,
           children: [
           h(ActivationFields, { t: t.t, value, writable, save, statuses, matches: matchesText }),
           h(DelegationFields, { t: t.t, value, writable, save, statuses, matches: matchesText }),
           h(BehaviorFields, { t: t.t, value, writable, save, statuses, matches: matchesText }),
+          h(NotificationFields, { t: t.t, value, writable, save, statuses, matches: matchesText, hasHostNotify }),
           ],
         }),
 
@@ -12847,6 +13380,7 @@ window.__ModuleLoader__.load({
         scrollSettingsSection,
         popoverPosition, nextPopoverFocusIndex, modelListPosition,
         createConfigStore,
+        createSnapshotHub, createDesktopNotifier, requestDesktopNotificationPermission,
         // A getter, not a snapshot: the hub is created later in `apply`'s setup
         // and this object literal is evaluated first.
         get snapshotHub() { return snapshotHub },
@@ -12861,6 +13395,30 @@ window.__ModuleLoader__.load({
         bindStores(createConfigStore(ctx), createSnapshotHub())
         const orchestration = createOrchestrationPanel({ t, ctx })
 
+        // UX-04: prefer a Host notification capability when one is exposed;
+        // otherwise the notifier falls back to the browser Notification API.
+        const hostNotificationService = serviceOf(ctx, 'notifications') ?? serviceOf(ctx, 'notification') ?? serviceOf(ctx, 'desktopNotifications')
+        let hostNotify
+        if (hostNotificationService !== undefined && hostNotificationService !== null) {
+          for (const method of ['notify', 'show', 'send']) {
+            if (typeof hostNotificationService[method] === 'function') {
+              hostNotify = payload => hostNotificationService[method](payload)
+              break
+            }
+          }
+        }
+        const syncNotificationConfig = (snapshotValue) => {
+          const value = snapshotValue ?? form?.getSnapshot?.()?.value
+          if (value === undefined || value === null || typeof value !== 'object') return
+          snapshotHub?.configureNotifications?.({
+            desktopNotifications: value.desktopNotifications !== false,
+            thresholdSeconds: typeof value.notificationThresholdSeconds === 'number' ? value.notificationThresholdSeconds : 30,
+            t,
+            hostNotify,
+          })
+        }
+        syncNotificationConfig()
+
         // The Plugins page writes volatile fields through the settings form,
         // not the HTTP config route. Refresh cached session snapshots when that
         // form changes so capsules and /agy follow the new activation policy.
@@ -12871,8 +13429,11 @@ window.__ModuleLoader__.load({
             // A global default change also invalidates live orchestration
             // snapshots (and any idle channel that cached the old answer).
             snapshotHub?.refreshAll?.()
+            syncNotificationConfig()
           })
         }, 'agy-mode: config-form-sync')
+
+        ctx.effect(() => () => { snapshotHub?.dispose?.() }, 'agy-mode: snapshot-hub-lifecycle')
 
         // React immediately when the user switches agent presets in the hero or session.
         try {
@@ -12893,7 +13454,7 @@ window.__ModuleLoader__.load({
           key: 'dsh-agy-mode',
           locale: NS,
         }, (props) => h(React.Fragment, null,
-          h(SettingsCard, { ...props, t: { ...t, t, form } }),
+          h(SettingsCard, { ...props, t: { ...t, t, form }, hasHostNotify: typeof hostNotify === 'function' }),
           h(orchestration.OrchestrationSettingsFooter),
         )))
 

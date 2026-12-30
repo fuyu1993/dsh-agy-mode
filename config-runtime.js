@@ -983,7 +983,11 @@ export function mountConfig(ctx, config = {}, options = {}) {
       // claim a protection the call does not use.
       const configuredSafety = readCliSafety(config)
       const configuredAgents = readAgents(config)
+      const configuredContext = readAllConfig(config)
       report.serverMode = readServerMode(config)
+      report.project = configuredContext.project
+      report.remoteAgent = configuredContext.remoteAgent
+      report.notifications = configuredContext.notifications
       report.agents = {
         planAgent: configuredAgents.planAgent,
         reviewAgent: configuredAgents.reviewAgent,

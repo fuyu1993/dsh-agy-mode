@@ -81,6 +81,16 @@ export const REPO_CONFIG_SPEC = Object.freeze({
   }),
 })
 
+/**
+ * Maximum number of directory layers considered in one monorepo lookup.
+ *
+ * The walk goes from the repository root down to the review directory. A
+ * pathological checkout cannot make a single review read an unbounded number
+ * of policy files: the root layer and the deepest layers still participate,
+ * while skipped middle layers are reported in a warning by the caller.
+ */
+export const MAX_REPO_CONFIG_LAYERS = 32
+
 const MAX_RUBRIC = REPO_CONFIG_SPEC.rubric.maxItems
 const MAX_RUBRIC_CHARS = REPO_CONFIG_SPEC.rubric.maxLength
 const MAX_FOCUS = REPO_CONFIG_SPEC.focus.maxItems
@@ -218,6 +228,196 @@ export function normalizeRepoConfig(raw) {
     if (command.length > 0) config.preflightCommand = command.slice(0, MAX_PREFLIGHT_CHARS)
   }
   return { ...Object.keys(config).length === 0 ? {} : { config }, warnings }
+}
+
+/** Normalize one layer's directory prefix to a repository-relative POSIX path. */
+function normalizeLayerDir(relDir) {
+  const raw = String(relDir ?? '').replace(/\\/g, '/').replace(/^\.\//, '').replace(/\/+$/, '')
+  if (raw === '' || raw === '.') return ''
+  return raw.split('/').filter(segment => segment !== '' && segment !== '.').join('/')
+}
+
+/**
+ * Validate one glob declared by a nested (non-root) package policy.
+ *
+ * Nested layers are less authoritative than the repository root and describe
+ * one subtree, so their globs must stay inside that subtree. Rejected are:
+ * absolute paths (POSIX or drive-qualified), Windows drive/UNC forms,
+ * backslash-separated traversals, any `..` path segment, NUL/control
+ * characters, and leading-negation globs (`!foo`), which would silently
+ * invert the allow-by-ignore contract.
+ *
+ * @param pattern - raw glob string from a nested `.dsh-agy.json`.
+ * @returns `{ ok: true, value }` with a normalized POSIX pattern, or
+ *   `{ ok: false, reason }`.
+ */
+export function validateScopedRepoGlob(pattern) {
+  const raw = typeof pattern === 'string' ? pattern.trim() : ''
+  if (raw.length === 0) return { ok: false, reason: 'empty pattern' }
+  if (raw.includes('\0') || /[\r\n]/.test(raw)) return { ok: false, reason: 'control characters are not allowed' }
+  if (raw.startsWith('!')) return { ok: false, reason: 'negated patterns are not allowed' }
+  if (isAbsolute(raw) || /^[A-Za-z]:/.test(raw) || raw.startsWith('/')) {
+    return { ok: false, reason: 'absolute paths are not allowed' }
+  }
+  const normalized = raw.replace(/\\/g, '/')
+  if (normalized.startsWith('/') || /^[A-Za-z]:/.test(normalized)) {
+    return { ok: false, reason: 'absolute paths are not allowed' }
+  }
+  let value = normalized
+  while (value.startsWith('./')) value = value.slice(2)
+  if (value.length === 0) return { ok: false, reason: 'empty pattern' }
+  if (value.startsWith('!')) return { ok: false, reason: 'negated patterns are not allowed' }
+  if (value.split('/').some(segment => segment === '..')) {
+    return { ok: false, reason: '".." traversal is not allowed' }
+  }
+  return { ok: true, value }
+}
+
+/**
+ * Scope a nested layer's glob to its package directory.
+ *
+ * The repository-relative result starts with the layer prefix, so a compiled
+ * matcher cannot address the repository root, a sibling package or anything
+ * outside the layer's own subtree. The root layer (empty prefix) passes its
+ * patterns through untouched.
+ * A nested pattern that already starts with its own repository-relative
+ * directory prefix is accepted as-is (idempotent), so a package policy may use
+ * either package-relative globs (the common convention) or the same
+ * repository-relative spelling as the root policy without being double-
+ * prefixed. A pattern for another directory never escapes: without this
+ * layer's exact prefix it is treated as package-relative and scoped.
+ *
+ * @param relDir - repository-relative directory of the layer (POSIX or native).
+ * @param pattern - raw glob.
+ * @returns `{ ok, value? }` or `{ ok: false, reason }`.
+ */
+export function scopeRepoGlob(relDir, pattern) {
+  const base = normalizeLayerDir(relDir)
+  if (base === '') return { ok: true, value: String(pattern ?? '').trim() }
+  const checked = validateScopedRepoGlob(pattern)
+  if (!checked.ok) return checked
+  const prefix = `${base}/`
+  return { ok: true, value: checked.value.startsWith(prefix) ? checked.value : `${prefix}${checked.value}` }
+}
+
+/**
+ * Merge normalized repository policy layers from root to leaf.
+ *
+ * Semantics (ECO-02), chosen so a less authoritative nested layer can only add
+ * advisory or stricter rules and never remove what an upper layer demanded:
+ *   - `rubric`, `focus`: appended root→leaf, de-duplicated, capped at the
+ *     schema limits.
+ *   - `ignoreGlobs`: appended root→leaf. Each nested layer's globs are
+ *     validated and prefixed with that layer's directory, so they can only
+ *     ignore paths inside their own package. Rejected globs are reported in
+ *     `warnings` and dropped.
+ *   - `downweightGlobs`: same scoped append semantics as `ignoreGlobs`; they
+ *     only change clipping priority and never remove files from a review.
+ *   - `redactionPatterns`: appended root→leaf (redaction is tightening only;
+ *     built-in detectors cannot be disabled), capped at the schema limit.
+ *   - `profile`, `preflightCommand`: scalar overrides; the deepest trusted
+ *     layer that sets the field wins, otherwise the value is inherited from
+ *     the nearest upper layer that set it.
+ *
+ * The function expects already normalized per-layer configs (limits and types
+ * are enforced by `normalizeRepoConfig` for each file) and re-applies every
+ * final count/length bound so the merged contract matches the schema.
+ *
+ * @param layers - array of `{ relDir, config, label? }`, root first.
+ * @returns `{ config?, warnings }`.
+ */
+export function mergeRepoConfigLayers(layers) {
+  const warnings = []
+  const list = Array.isArray(layers) ? layers : []
+  const spec = REPO_CONFIG_SPEC
+  const out = {
+    rubric: [],
+    focus: [],
+    ignoreGlobs: [],
+    downweightGlobs: [],
+    redactionPatterns: [],
+  }
+  const limits = {
+    rubric: [spec.rubric.maxItems, spec.rubric.maxLength],
+    focus: [spec.focus.maxItems, spec.focus.maxLength],
+    ignoreGlobs: [spec.ignoreGlobs.maxItems, spec.ignoreGlobs.maxLength],
+    downweightGlobs: [spec.downweightGlobs.maxItems, spec.downweightGlobs.maxLength],
+    redactionPatterns: [spec.redactionPatterns.maxItems, spec.redactionPatterns.maxLength],
+  }
+  const seen = Object.fromEntries(Object.keys(out).map(field => [field, new Set()]))
+  const truncated = new Set()
+
+  const addItem = (field, value, label) => {
+    const [maxItems, maxLength] = limits[field]
+    if (typeof value !== 'string') return
+    const text = value.trim()
+    if (text.length === 0) return
+    if (text.length > maxLength) {
+      warnings.push(`${label} ${field} entry exceeds ${maxLength} characters after scoping; ignored`)
+      return
+    }
+    if (seen[field].has(text)) return
+    if (out[field].length >= maxItems) {
+      if (!truncated.has(field)) {
+        truncated.add(field)
+        warnings.push(`${field} exceeds ${maxItems} entries after merging repository layers; extra entries ignored`)
+      }
+      return
+    }
+    seen[field].add(text)
+    out[field].push(text)
+  }
+
+  let profile
+  let preflightCommand
+  for (const layer of list) {
+    const base = normalizeLayerDir(layer?.relDir)
+    const config = layer?.config
+    if (config === null || typeof config !== 'object' || Array.isArray(config)) continue
+    const label = typeof layer?.label === 'string' && layer.label.length > 0
+      ? layer.label
+      : base === '' ? REPO_CONFIG_NAME : `${base}/${REPO_CONFIG_NAME}`
+    for (const field of ['rubric', 'focus', 'redactionPatterns']) {
+      if (!Array.isArray(config[field])) continue
+      for (const raw of config[field]) addItem(field, raw, label)
+    }
+    for (const field of ['ignoreGlobs', 'downweightGlobs']) {
+      if (!Array.isArray(config[field])) continue
+      for (const raw of config[field]) {
+        if (base === '') {
+          // The root policy is the trust anchor and keeps its historical
+          // repository-relative glob syntax verbatim.
+          addItem(field, raw, label)
+          continue
+        }
+        const scoped = scopeRepoGlob(base, raw)
+        if (!scoped.ok) {
+          warnings.push(`${label} ${field} entry ${JSON.stringify(raw)} rejected: ${scoped.reason}`)
+          continue
+        }
+        addItem(field, scoped.value, label)
+      }
+    }
+    if (typeof config.profile === 'string' && config.profile.length > 0) {
+      profile = config.profile
+    }
+    if (typeof config.preflightCommand === 'string' && config.preflightCommand.length > 0) {
+      preflightCommand = config.preflightCommand
+    }
+  }
+
+  const config = {}
+  if (out.rubric.length > 0) config.rubric = out.rubric
+  if (out.focus.length > 0) config.focus = out.focus
+  if (profile !== undefined) config.profile = profile
+  if (out.ignoreGlobs.length > 0) config.ignoreGlobs = out.ignoreGlobs
+  if (out.downweightGlobs.length > 0) config.downweightGlobs = out.downweightGlobs
+  if (out.redactionPatterns.length > 0) config.redactionPatterns = out.redactionPatterns
+  if (preflightCommand !== undefined) config.preflightCommand = preflightCommand
+  return {
+    ...Object.keys(config).length === 0 ? {} : { config },
+    warnings,
+  }
 }
 
 /** Parse raw bytes into the normalized config; exported for tests. */

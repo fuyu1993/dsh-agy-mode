@@ -4,7 +4,7 @@
 
 ## 自动化测试
 
-运行 `npm test`（或 `node --test`）会执行 `test/` 下的四十二个文件，覆盖：
+运行 `npm test`（或 `node --test`）会执行 `test/` 下的六十一个文件，覆盖：
 
 - 纯函数：`reconcileEffort`、`resolveVerdict`（含 `fail` 但无问题也锁闸门）、`parsePorcelainStatus`、`prioritizeAndClipDiff`（源码优先于锁文件）、`renderReview`、`authHint`、`transientHint`、`summarise`、`boundedSet`、`promptUnits`、`clipToUnits`（按字节预算且不切断字符）、`isUntrackedNoise`。
 - 子任务守卫的全部分支与 `agy_routes` 在主代理多轮及档位间的持久化；子代理在任意激活开关下始终隐藏并被拒绝调用全部 `agy_*` 工具、不注入协作提示词与启动策略，同时其改动仍标脏主闸门、并发改动仍判 `stale`、委派预算仍生效。
@@ -624,6 +624,15 @@ error: invalid model selection (--model "gemini-3.8-flash-low" --effort "high")
 - **本机 CLI 实测**：`agy 1.6.5` 的 `agy usage --json` 返回 `command.data.groups[].buckets[]`（weekly / 5h、remaining_fraction、reset_time），`agy conversations list --limit 5` 输出 `Saved conversations: 447 (total 579.2 MB)` 表头与 ID/SIZE/MODIFIED/STATUS/TITLE 行，`agy agents` 列出 `dsh-diff-reviewer` 与 `dsh-readonly-planner`；`agy conversations clean --help` / `compact --help` 确认支持 `[id...]` 与 `--yes`。
 - **安全与合规**：`serverMode` / agent 回退只影响当前 `runAgy` 调用且不重复记账；`extraArgs` 拒绝 `--agent` / `--server` / `--no-server`；只读模板不含写文件/执行/浏览器工具，导出仅在用户点击后写入目标仓库 `.agents/agents/`，绝不静默写用户 home；Workspace 额度不套用消费级 5 小时倒计时，不展示 `one.google.com/ai/credits` 或 `/credits`；会话清理只传状态文件记录过的 conversation ID，请求中的其他 ID 会被过滤。
 - **边界**：PERF-01 第二阶段常驻 `--input-format stream-json` NDJSON 进程未启用（输入协议尚无现有夹具定义）；`test/` 按 `.gitignore` 保持本地未跟踪；版本号更新为 `1.6.0`，提交由 `scripts/release.sh` 推送 `main`、打 `v1.6.0` tag、经 GitHub Actions OIDC 发布 npm 并创建 GitHub Release。
+
+### v1.7.0 — 团队化与合规 CI 闸门（✅ 2026-12-30 已发布）
+
+- **范围**：`ECO-01` Headless CLI（个人 hook / 合规 API 计费 CI 双轨）、`ECO-02` Monorepo 分包策略继承、`ECO-03` 可选 `--project` / `--remote-agent`、`ECO-04` 英文文档、`UX-03` 编排快照 SSE 推送、`UX-04` 桌面通知。实现细节见 [DETAIL.md](./DETAIL.md) 与 [DETAIL.en.md](./DETAIL.en.md)。
+- **自动化**：`npm test` **771 项通过 / 0 失败**；新增/更新本地回归：`test/eco01-headless.test.js` 15 项、`test/eco02-monorepo.test.js` 8 项、`test/eco03-runtime.test.js` 8 项、`test/eco03-client.test.js` 2 项、`test/ux03-sse.test.js` 5 项、`test/ux03-client.test.js` 5 项、`test/ux04-notifications.test.js` 9 项、`test/eco04-english-docs.test.js` 2 项；`test/dsh-compat.test.js` 随包 JS 源文件清单从 32 更新为 34（新增 `headless-review.js` / `review-core.js`），`test/config-load.test.js` 增补四个新配置字段断言；`npm run test:coverage` 771 项通过，**95.97% 行 / 83.20% 分支 / 92.86% 函数**（门槛 90 / 80 / 85）。
+- **静态与打包检查**：`npm run check:client`（15 modules）、`npm run check:patch`、`npm run check:schema` 通过；`npm pack --dry-run` 为 49 files、压缩包 473,049 bytes / 解包 1,815,958 bytes，包含 `bin/dsh-agy`、`headless-review.js`、`review-core.js`、`README.en.md`，不包含 `docs/` 与 `test/`。
+- **文档同步**：新增独立 [README.en.md](../README.en.md) 与 [DETAIL.en.md](./DETAIL.en.md) 并双向链接；`README.md` 顶部提供 npm 页面可点击的绝对 GitHub 英文入口；`docs/development.md` 对应 v1.7.0 条目全部勾选并记录实现证据。
+- **边界（未实测项）**：自动化全部使用临时 Git 仓库、假 `agy` 可执行文件与 fake EventSource / Notification / document，未触发真实出网或计费调用；未在真实 GitHub Actions 中上传 SARIF（仅验证 SARIF 2.1.0 结构、driver/rules/results/level/位置/指纹与 GitHub workflow command 转义）；未真实消耗 API 额度（仅验证凭据存在性检测、`--settings '{"modelProvider":"gemini"}'` 与缺少凭据/显式 local 的拒绝护栏）；SSE 由本地 handler / HTTP 与 fake EventSource 单测验证，未在真实 DSH 桌面宿主中长时间断网/代理观测；桌面通知未在真实系统权限弹窗中点击，且依赖至少一个可见快照订阅者（如编排面板或运行中工具卡）；headless CLI 尚未专门处理 Windows `.cmd` / `.bat` shim。
+- **发布**：版本号更新为 `1.7.0`，提交由 `scripts/release.sh` 推送 `main`、打 `v1.7.0` tag、经 GitHub Actions OIDC 发布 npm 并创建 GitHub Release。
 
 ## 未验证
 

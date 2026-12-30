@@ -38,6 +38,9 @@ export {
   readAllConfig,
   readBehaviorDefaults,
   readDelegationDefaults,
+  readNotificationSettings,
+  readProject,
+  readRemoteAgent,
   readServerMode,
   readTier,
   resolveSessionActivation,
@@ -166,6 +169,16 @@ export const Config = z.object({
     .description('规划档可选的自定义只读 agent 名称，透传 --agent 以裁剪工具集；留空不使用。仅允许字母、数字、点、下划线和连字符（最长 80 字符）；旧版 CLI 或未安装时自动回退。'),
   reviewAgent: z.string().default('').volatile()
     .description('审核档可选的自定义只读 agent 名称，透传 --agent 以裁剪工具集；留空不使用。仅允许字母、数字、点、下划线和连字符（最长 80 字符）；旧版 CLI 或未安装时自动回退。'),
+  /** ECO-03: optional agy project context and Hosted Remote Agents. */
+  project: z.string().default('').volatile()
+    .description('可选的 agy 项目名，透传 --project；留空不传。仅允许字母、数字、点、下划线和连字符（以字母或数字开头，最长 64 字符）。旧版 CLI 不支持时一次性安全回退。'),
+  remoteAgent: z.boolean().default(false).volatile()
+    .description('可选：透传 --remote-agent 使用 Hosted Remote Agents。默认关闭；Workspace 账号需管理员在 gemini.admin.google.com 开启，旧版 CLI 不支持时一次性回退。'),
+  /** UX-04: hidden-window desktop notifications. */
+  desktopNotifications: z.boolean().default(true).volatile()
+    .description('窗口不可见时，对超过阈值的 agy 调用完成或闸门停下发送桌面通知。仅在已有通知权限时发送；首次开启开关时请求权限，被拒则静默跳过。'),
+  notificationThresholdSeconds: z.number().default(30).volatile()
+    .description('触发“长调用完成”桌面通知的最短 agy 调用时长（秒，1–3600），默认 30。'),
   /**
    * How an over-budget diff is reviewed. `repo` is the default: the review
    * stays a single agy call and switches to a repository-wide read when the

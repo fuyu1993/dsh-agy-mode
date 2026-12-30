@@ -1,6 +1,9 @@
 # 开发与演进规划 / Development Roadmap（v1.1.0 → v2.0.0）
 
-> 当前已发布版本：`v1.6.0`（2026-12-30 发布到 npm 与 GitHub），`npm test` **717 项通过 / 0 失败**，`check:client` / `check:patch` / `check:schema` 通过  
+> 当前已发布版本：`v1.7.0`（团队化与合规 CI 闸门，2026-12-30 发布到 npm 与 GitHub），`npm test` **771 项通过 / 0 失败**，`check:client` / `check:patch` / `check:schema` 通过
+>
+> 上一版本：`v1.6.0`（2026-12-30 发布到 npm 与 GitHub），`npm test` **717 项通过 / 0 失败**，`check:client` / `check:patch` / `check:schema` 通过
+>
 > 上一版本：`v1.5.1`（2026-12-30 发布到 npm 与 GitHub），`npm test` **686 项通过**  
 > 上一版本：`v1.5.0`（2026-12-30 发布到 npm 与 GitHub），`npm test` **683 项通过**  
 > 上一已发布版本：`v1.4.0`（2026-12-29 发布到 npm 与 GitHub），`npm test` **645 项通过**  
@@ -15,7 +18,12 @@
 > 上一版本：`v1.2.1`（编排面板与工具卡，2026-12-25 已发布），`npm test` **458 项通过**  
 > 上一版本：`v1.2.0`（UI 优化①：样式基座与插件页信息架构，2026-12-25 已发布），`npm test` **436 项通过**  
 > 上一版本：`v1.1.2`（发布守卫、CI、真机基线与 `agy` 1.6 对齐，2026-12-25 已发布），`npm test` **423 项通过**  
-> 当前版本：`v1.6.0`（官方共享服务、只读 Custom Agent、账户额度、会话卫生、轮询缓存、质量趋势与历史保真；✅ 2026-12-30 已发布）  
+> 当前版本：`v1.7.0`（团队化与合规 CI 闸门；✅ 2026-12-30 已发布）
+>
+> v1.7.0 更新：完成 `ECO-01` ~ `ECO-04`、`UX-03`、`UX-04`：Headless CLI 与合规 CI 双轨、Monorepo 分包策略继承、`--project` / `--remote-agent`、英文文档、编排快照 SSE 推送与桌面通知；`npm test` **771 项通过 / 0 失败**，`check:client` / `check:patch` / `check:schema` 通过
+>
+> 上一版本：`v1.6.0`（官方共享服务、只读 Custom Agent、账户额度、会话卫生、轮询缓存、质量趋势与历史保真；✅ 2026-12-30 已发布）
+>
 > v1.6.0 更新：完成 `PERF-01` ~ `PERF-05`、`OBS-02`、`OBS-03`：`serverMode` 共享本地 server 附着与安全回退（第一阶段；常驻 NDJSON 第二阶段暂缓）、`planAgent`/`reviewAgent` 只读 Custom Agent 与模板导出、`agy usage --json` 个人/Workspace 额度、`agy conversations list/clean/compact` 会话卫生、编排快照轮询缓存、30 天质量趋势与独立持久化编排历史；`npm test` **717 项通过 / 0 失败**，`check:client` / `check:patch` / `check:schema` 通过  
 > 上一版本：`v1.5.1`（agy_review 瘦身、默认自动转仓库评审与移除分片/第二意见；✅ 2026-12-30 已发布）  
 > v1.5.1 更新：删除 `planner/chunked-review.js` 与全部分片 map-reduce 逻辑，移除 `secondOpinion` / `secondOpinionModel`；`largeDiffMode` 默认 `'repo'`（仅 `repo` / `strict`，旧 `chunked` 静默回落）、`diffMaxBytes` 默认 `160000`；超预算或裁剪自动改为单次 `scope: "repo"` 并附完整变更清单 / stat / commits / SEC-01 告警与全部上下文，`autoSwitch` 元数据留痕，pass 正常开闸推进基线；`strict` 保留 `PARTIAL REVIEW` 锁门；`npm test` **686 项通过 / 0 失败**，`check:client` / `check:patch` / `check:schema` 通过  
@@ -106,7 +114,7 @@
 | **v1.5.0** | 评审闭环、计划驱动与交互体验（✅ 2026-12-30 已发布） | `REV-03` ~ `REV-06`、`REV-08`、`UX-02`、`UX-05`、`UX-06` |
 | **v1.5.1** | agy_review 瘦身：移除分片评审与第二意见，默认自动转仓库评审（✅ 2026-12-30 已发布） | — |
 | **v1.6.0** | 官方共享服务降冷启动、工具裁剪、成本与质量趋势（✅ 2026-12-30 已发布；PERF-01 第二阶段常驻 NDJSON 暂缓） | `PERF-01` ~ `PERF-05`、`OBS-02`、`OBS-03` |
-| **v1.7.0** | 团队化与合规 CI 闸门 | `ECO-01` ~ `ECO-04`、`UX-03`、`UX-04` |
+| **v1.7.0** | 团队化与合规 CI 闸门（✅ 2026-12-30 已发布） | `ECO-01` ~ `ECO-04`、`UX-03`、`UX-04` |
 | **v2.0.0** | 编排深化与兼容层清理 | `ORC-01`、`ENG-04` |
 
 ```mermaid
@@ -898,11 +906,11 @@ flowchart LR
 
 ---
 
-### v1.7.0 — 团队化与合规 CI 闸门
+### v1.7.0 — 团队化与合规 CI 闸门（✅ 2026-12-30 已发布）
 
 目标：让闸门走出单机会话，同时在团队与 CI 环境下严格满足 Google 官方计费与凭证合规边界。
 
-- [ ] **ECO-01：Headless CLI（个人 hook / 合规 API 计费 CI 双轨闸门）**
+- [x] **ECO-01：Headless CLI（个人 hook / 合规 API 计费 CI 双轨闸门）**
   - 方案：
     1. 包内提供 `bin/dsh-agy`：`dsh-agy review [--base <ref>] [--format text|json|sarif|github]`，复用拆分后的 diff 收集、仓库策略、脱敏、预检、分片评审与解析模块，不依赖 DSH 运行时；
     2. **合规认证双轨设计（关键）**：
@@ -911,26 +919,32 @@ flowchart LR
        - **合规护栏**：当检测到 `CI=true` 且未配置 API Key / GCP 项目时，输出明确警告（提示个人 OAuth 凭据不可用于共享团队 CI 队列，避免触发服务封禁与消耗唯一一次申诉机会）。
   - 依赖：`ENG-01`、`ENG-02`、`SEC-01`、`REV-01`、`OBS-01`。
   - 验收：本仓库 `pre-push` 运行与 DSH 内判定一致；SARIF 输出可被 GitHub Code Scanning 识别；`CI=true` + API 计费模式全链路可跑通，无 API 凭据时触发合规警告。
+  - ✅ v1.7.0：新增可执行 `bin/dsh-agy`、`headless-review.js` 与共享 `review-core.js`，与运行时共用 diff 收集、仓库策略、脱敏、预检、`REVIEW_SCHEMA`、`validateStructuredReview` / `resolveVerdict` / `renderReview`；实现 local/API 双轨、`CI=1|true|yes` 合规拒绝（exit 3，绝不回退个人 OAuth）、官方凭据环境变量存在性检测、一次性 `--settings '{"modelProvider":"gemini"}'`、text/json/sarif/github 与 0/1/2/3 退出码；默认大 diff 自动转 `scope: "repo"`，`--large-diff-mode strict` 保留 `PARTIAL REVIEW`；可信仓库预检默认执行并可用 `--no-preflight` 关闭。新增 `test/eco01-headless.test.js` 15 项。
 
-- [ ] **ECO-02：Monorepo 分包策略继承**
+- [x] **ECO-02：Monorepo 分包策略继承**
   - 方案：子包目录下的 `.dsh-agy.json` 叠加在根配置之上；rubric / focus 合并，ignore 只能在根允许的范围内追加；信任判定（沿用 `V1.1.1-FIX-02` 的基线 blob 比对）对每一层单独生效。
   - 验收：子包改动按「根 + 子包」规则评审；修改子包配置只让该层降级。
+  - ✅ v1.7.0：`repo-config.js` 新增分层合并与子包 glob 校验/前缀收敛（拒绝绝对路径、`..`、`!`、控制字符与 Windows 盘符/UNC/反斜杠逃逸，合并后仍受原上限）；`review-core.js` 从仓库根沿路径逐层读取并独立做基线 blob 信任比对，改子包配置只降级该层并告警；运行时与 headless 共用同一实现。新增 `test/eco02-monorepo.test.js` 8 项。
 
-- [ ] **ECO-03：可选透传 `--project` / `--remote-agent`**
+- [x] **ECO-03：可选透传 `--project` / `--remote-agent`**
   - 方案：插件页高级区提供 agy 项目名与远端 agent 开关（默认关），用于团队共享 agy 项目上下文或把高强度评审放到远端执行；只读约束与 `cwd` 校验保持不变；对于 Workspace 账号明确提示 Hosted Remote Agents 默认关闭、需管理员在 `gemini.admin.google.com` 开启。
   - 验收：开启后命令行带对应参数；旧版 CLI 不认时一次性回退；Workspace 未开启远端代理的报错能清晰提示管理员配置。
+  - ✅ v1.7.0：新增 volatile 配置 `project`（trim/≤64/安全字符校验，非法静默为空）与 `remoteAgent`（默认 false，仅真实 true 生效），贯穿 `config-model` / `config.js` / `config-http` / `planner/settings` / `planner/cli-policy` / `planner/consult`；argv 稳定透传 `--project <name>` 与 `--remote-agent`，旧 CLI 拒绝时一次性回退并记忆，不重复记账并输出 `projectFallback` / `remoteAgentFallback` / `notice`；`extraArgs` 将两参数列为 managed flag；`hostedRemoteAgentsHint` 与客户端 `remote-agents` 分类给出管理员在 `gemini.admin.google.com` 开启的指引；设置页高级区与中英字典补齐。
 
-- [ ] **ECO-04：英文文档**
+- [x] **ECO-04：英文文档**
   - 方案：README 与 `docs/DETAIL.md` 提供英文版（`README.en.md`），中文仍是主文档；插件页与客户端已双语，不涉及代码。
   - 验收：npm 页面可找到英文入口链接。
+  - ✅ v1.7.0：新增独立 `README.en.md`（由 README 英文段同步）与 `docs/DETAIL.en.md`（全文章节对应），`README.md` 顶部提供 npm 可点击的绝对 GitHub 英文入口，英文文档反链中文；`DETAIL.md` / `DETAIL.en.md` 双向互链；`package.json#files` 纳入 `README.en.md`；新增 `test/eco04-english-docs.test.js` 2 项。
 
-- [ ] **UX-03：推送替代轮询（SSE，视 Host 能力）**
+- [x] **UX-03：推送替代轮询（SSE，视 Host 能力）**
   - 方案：若 Host HTTP 层允许长连接，为编排快照增加 SSE 通道，有变化才推送；不支持时保留现有 2s / 6s 轮询 + 304（叠加 `PERF-05` 缓存）。
   - 验收：SSE 可用时运行中网络请求数显著下降；断线自动回落到轮询。
+  - ✅ v1.7.0：`GET /api/agy-mode/orchestration` 新增 SSE（`stream=1` / `sse=1` / `Accept: text/event-stream`），复用快照缓存与签名，仅 revision 变化推送 `snapshot`，带 `ready`、心跳、背压超时断开、连接与 `ctx.effect` 生命周期清理；客户端 `snapshot-hub` 优先 EventSource（打开后停轮询），404/405/403/503、网络错误、不支持或 8 秒无首事件自动回落原有轮询 + `sinceRev` 304。新增/更新 `test/ux03-sse.test.js`、`test/ux03-client.test.js` 回归。
 
-- [ ] **UX-04：桌面通知**
+- [x] **UX-04：桌面通知**
   - 方案：agy 调用超过一定时长后完成、或闸门进入「已停下」时，在窗口不可见情况下发一次系统通知（视 Host / 浏览器通知权限）；插件页可关。
   - 验收：窗口可见时不通知；权限被拒时静默跳过。
+  - ✅ v1.7.0：新增 `desktopNotifications`（默认 true）与 `notificationThresholdSeconds`（默认 30 秒，1–3600），设置页提供开关、阈值与显式「允许桌面通知」按钮（仅在用户点击或打开开关时申请权限）；纯 notifier 仅在窗口隐藏时对超过阈值的调用完成或闸门 `stalled` / `stopped` 发一次通用通知（优先 Host 通知服务，否则浏览器 Notification），按调用/状态去重，可见不通知、拒绝/不支持静默跳过；`snapshot-hub` 在隐藏且通知开启时为可见订阅者保留 SSE/轮询。新增 `test/ux04-notifications.test.js` 9 项。
 
 ---
 

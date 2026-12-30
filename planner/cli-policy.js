@@ -62,7 +62,12 @@ const MANAGED_FLAGS = new Map([
   ['agent', '--agent is managed by the plugin configuration (planAgent / reviewAgent) and is not allowed in extraArgs'],
   ['server', '--server is managed by the plugin configuration (serverMode) and is not allowed in extraArgs'],
   ['no_server', '--no-server is managed by the plugin configuration (serverMode) and is not allowed in extraArgs'],
+  ['project', '--project is managed by the plugin configuration (project) and is not allowed in extraArgs'],
+  ['remote_agent', '--remote-agent is managed by the plugin configuration (remoteAgent) and is not allowed in extraArgs'],
 ])
+
+/** Managed flags whose separate value token belongs to the flag, not to positional args. */
+const MANAGED_VALUE_FLAGS = new Set(['agent', 'project'])
 
 function escapeRegExp(text) {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -172,7 +177,7 @@ export function validateExtraArgs(rawArgs, policy = {}) {
       })
       // `--agent <name>` consumes its value; skip it so a stray name is not
       // mistaken for a positional argument by later policy checks.
-      if (!flag.hasInlineValue && flag.normalized === 'agent'
+      if (!flag.hasInlineValue && MANAGED_VALUE_FLAGS.has(flag.normalized)
         && index + 1 < list.length && typeof list[index + 1] === 'string' && !list[index + 1].startsWith('-')) {
         index += 1
       }
@@ -279,6 +284,28 @@ export function buildSafetyArgv(policy = {}, capabilities) {
     if (normalized.permissionDeny) settings.permissions = { deny: [...DEFAULT_DENY_RULES] }
     flags.push('--settings', JSON.stringify(settings))
   }
+  return flags
+}
+
+/**
+ * Build the optional project / Hosted Remote Agents flags (ECO-03).
+ *
+ * The values are already sanitized by `readProject` / `readRemoteAgent`; this
+ * builder keeps the argv order stable and lets the consult fallback skip a
+ * flag the installed CLI build reports as unsupported. Read-only safety flags
+ * and `--mode plan` remain the caller's separate, unconditional responsibility.
+ *
+ * @param options - `{ project, remoteAgent }` from the live configuration.
+ * @param capabilities - optional capability map; a false entry suppresses that flag.
+ * @returns string[] flags in stable order: project, then remote agent.
+ */
+export function buildContextArgv(options = {}, capabilities) {
+  const flags = []
+  const project = typeof options?.project === 'string' ? options.project.trim() : ''
+  if (project.length > 0 && /^(?!-)[A-Za-z0-9][A-Za-z0-9._-]*$/.test(project) && capability(capabilities, 'project')) {
+    flags.push('--project', project)
+  }
+  if (options?.remoteAgent === true && capability(capabilities, 'remoteAgent')) flags.push('--remote-agent')
   return flags
 }
 

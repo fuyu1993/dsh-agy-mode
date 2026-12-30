@@ -500,6 +500,77 @@ export function readAgents(config) {
   return { planAgent, reviewAgent }
 }
 
+/** Maximum length of an agy project name accepted from configuration. */
+export const PROJECT_NAME_MAX_LENGTH = 64
+
+/** Conservative project-name alphabet: no flag prefix, whitespace or shell metacharacters. */
+const PROJECT_NAME_PATTERN = /^(?!-)[A-Za-z0-9][A-Za-z0-9._-]*$/
+
+/**
+ * Sanitize an optional `--project` value (ECO-03).
+ *
+ * Trimming happens before validation. Empty, oversized or unsafe names become
+ * the empty string, which means "pass no --project flag". Never throws, even
+ * for a volatile getter that throws.
+ * @param value - raw volatile or plain value.
+ */
+export function readProject(config) {
+  let raw
+  try {
+    raw = unwrap(config?.project)
+  } catch {
+    return ''
+  }
+  if (typeof raw !== 'string') return ''
+  const trimmed = raw.trim()
+  if (trimmed.length === 0 || trimmed.length > PROJECT_NAME_MAX_LENGTH) return ''
+  return PROJECT_NAME_PATTERN.test(trimmed) ? trimmed : ''
+}
+
+/**
+ * Whether optional Hosted Remote Agents should be requested (ECO-03).
+ *
+ * Defaults to false. A throwing getter is treated as false; only a real
+ * boolean true opts in, so hand-written strings such as "true" cannot pass a
+ * CLI switch unexpectedly.
+ * @param config - this row's config, whose fields may be volatile references.
+ */
+export function readRemoteAgent(config) {
+  try {
+    return unwrap(config?.remoteAgent) === true
+  } catch {
+    return false
+  }
+}
+
+/** Default minimum call duration for hidden-window desktop notifications. */
+export const NOTIFICATION_THRESHOLD_DEFAULT_SECONDS = 30
+export const NOTIFICATION_THRESHOLD_MIN_SECONDS = 1
+export const NOTIFICATION_THRESHOLD_MAX_SECONDS = 3600
+
+/**
+ * Read the desktop notification preferences (UX-04).
+ *
+ * Notifications are enabled by default, but only fire while the window is
+ * hidden and permission is already granted. The threshold is bounded so a bad
+ * hand-written profile cannot notify on every short call or silently disable
+ * the duration gate with a negative value.
+ * @param config - this row's config, whose fields may be volatile references.
+ */
+export function readNotificationSettings(config) {
+  let enabledRaw
+  let thresholdRaw
+  try { enabledRaw = unwrap(config?.desktopNotifications) } catch { enabledRaw = undefined }
+  try { thresholdRaw = unwrap(config?.notificationThresholdSeconds) } catch { thresholdRaw = undefined }
+  const threshold = typeof thresholdRaw === 'number' && Number.isFinite(thresholdRaw)
+    ? Math.max(NOTIFICATION_THRESHOLD_MIN_SECONDS, Math.min(NOTIFICATION_THRESHOLD_MAX_SECONDS, Math.trunc(thresholdRaw)))
+    : NOTIFICATION_THRESHOLD_DEFAULT_SECONDS
+  return {
+    desktopNotifications: enabledRaw !== false,
+    notificationThresholdSeconds: threshold,
+  }
+}
+
 /**
  * PERF-01: how `agy` relates to the shared local CLI server.
  *
@@ -592,6 +663,9 @@ export function readAllConfig(config) {
     safety: readCliSafety(config),
     serverMode: readServerMode(config),
     agents: readAgents(config),
+    project: readProject(config),
+    remoteAgent: readRemoteAgent(config),
+    notifications: readNotificationSettings(config),
     largeDiffMode: readLargeDiffMode(config),
     redaction: readRedactionPolicy(config),
     repo: readRepoPolicy(config),
@@ -671,6 +745,11 @@ export function createReader(config) {
   agyModeDefaults.serverMode = () => readServerMode(config)
   /** PERF-02: optional read-only custom agents for the plan and review tiers. */
   agyModeDefaults.agents = () => readAgents(config)
+  /** ECO-03: optional agy project and Hosted Remote Agents switch. */
+  agyModeDefaults.project = () => readProject(config)
+  agyModeDefaults.remoteAgent = () => readRemoteAgent(config)
+  /** UX-04: hidden-window desktop notification preferences. */
+  agyModeDefaults.notifications = () => readNotificationSettings(config)
   agyModeDefaults.largeDiffMode = () => readLargeDiffMode(config)
   agyModeDefaults.redaction = () => readRedactionPolicy(config)
   agyModeDefaults.repo = () => readRepoPolicy(config)
