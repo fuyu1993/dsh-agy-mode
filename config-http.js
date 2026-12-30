@@ -54,7 +54,6 @@ import {
   readNotificationSettings,
   readProject,
   readRemoteAgent,
-  resolveScenePresets,
   resolveSessionActivation,
 } from './config-model.js'
 
@@ -399,10 +398,6 @@ function buildConfigPayload(ctx, configBridge, sessionId) {
     ...typeof configBridge.capabilities !== 'function'
       ? {}
       : configBridge.capabilities() === undefined ? {} : { capabilities: configBridge.capabilities() },
-    // The scene pickers must only offer models this account can actually use:
-    // resolve against the catalog `agy models` reported, not a hard-coded
-    // flagship that a Free / Starter account would be refused (UX-01).
-    presets: resolveScenePresets(defaults.catalog),
     stats: configBridge.runtimeState?.getStats?.() ?? undefined,
   }
 }

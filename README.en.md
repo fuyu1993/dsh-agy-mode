@@ -16,7 +16,7 @@ Standalone English version: [README.en.md](https://github.com/fuyu1993/dsh-agy-m
 - [Core Features](#core-features)
   - [Five Built-In Tools & Two Enforced Guardrails](#five-built-in-tools--two-enforced-guardrails)
   - [Objective, Enforced Quality Gate](#objective-enforced-quality-gate)
-  - [Three-Tier Routing, Scenes & Cost Guardrails](#three-tier-routing-scenes--cost-guardrails)
+  - [Three-Tier Routing & Cost Guardrails](#three-tier-routing--cost-guardrails)
   - [Repository-Level Review Policy (`.dsh-agy.json`)](#repository-level-review-policy-dsh-agyjson)
   - [Durable Task State](#durable-task-state)
   - [Monorepo Layered Policy Inheritance (ECO-02)](#monorepo-layered-policy-inheritance-eco-02)
@@ -151,10 +151,10 @@ Two guardrails are enforced only when collaboration is active:
 - **Review Text Roundtrip, Draft Insertion & Accessibility (REV-08 / UX-02 / UX-05)**: `renderReview → parseReviewText` preserves multi-line problem/fix text, spaced paths and `:line`; finding rows can insert a draft through the host input API without submitting; the quick dialog and policy forms now wire labels, `aria-describedby`, `role="alert"` / `role="status"` and the full keyboard path.
 - **Configuration Feedback & Source Precedence (UX-06)**: `refreshModels` returns `{ refreshed, count | reason }` without touching the catalog/timestamp on failure and shows the reason in the UI; `POST /config` returns 404 `session-not-found` for an unknown `sessionId` when the host exposes `sessions.get`; Host-row method values win verbatim and only missing methods fall back per method, with preflight layered Host command/timeout > trusted repo preflight > legacy config.
 - **Shared Local Server & Read-Only Custom Agents (v1.6.0 PERF-01/02)**: `serverMode` supports `standalone` (default), `attach` (passes `--server` to attach to a running shared local CLI server, falling back safely to standalone for that call when the server is absent or an older CLI rejects the flag), and `no-server` (explicit `--no-server`, with a one-time fallback for older CLIs); sharing remains local single-user only. `planAgent` / `reviewAgent` pass `--agent <name>` for plan and review tiers respectively, falling back once and remembering unavailable names; `extraArgs` rejects `--agent` / `--server` / `--no-server`. Two read-only templates ship under `.agents/agents/dsh-readonly-planner` and `.agents/agents/dsh-diff-reviewer`; the settings page can probe `agy agents` and explicitly export them into the current repository's `.agents/agents/`, never writing to the user's home directory. The stage-2 persistent `--input-format stream-json` session is deferred.
-- **Account Quota, Conversation Hygiene & Observability (v1.6.0 PERF-03/04/05, OBS-02/03)**: The diagnostics section adds **Account quota** (calls `agy usage --json` only on click; personal accounts show 5-hour / weekly windows, while Workspace / Team accounts show only informational Team Quota / Workspace AI Credits summaries without a consumer 5-hour countdown and never surface `one.google.com/ai/credits` or `/credits` purchase links; low quota merely suggests switching to the Frugal scene manually), **Conversation hygiene** (calls `agy conversations list` only on click, shows plugin-created conversation count and disk usage, and cleans/compacts only conversation IDs recorded in the plugin state file — user conversations are untouched and later calls cold-start), and a **30-day quality trend** (first-round pass rate, average review rounds, stalls, manual accepts, finding severity mix, average cost per task; pure CSS bars; additive state-store counters survive restarts). Exact call/review metadata persists in a separate `${stateFile}.history/` directory (≤ 40 calls, ≤ 24 reviews per task, 30-day retention, ≤ 200 task roots), so restarts keep precise `model` / `effort` / `ms` / `tokens` / `adaptive` / `preflight` metadata. Orchestration snapshot GET now caches by input signature and reuses serialized bytes, ETag and 304 responses (1200+ event benchmark: ~20ms first, ~2.5ms cached polls). New manual routes: `POST /api/agy-mode/usage`, `POST /api/agy-mode/conversations`, `POST /api/agy-mode/agents`.
+- **Account Quota, Conversation Hygiene & Observability (v1.6.0 PERF-03/04/05, OBS-02/03)**: The diagnostics section adds **Account quota** (calls `agy usage --json` only on click; personal accounts show 5-hour / weekly windows, while Workspace / Team accounts show only informational Team Quota / Workspace AI Credits summaries without a consumer 5-hour countdown and never surface `one.google.com/ai/credits` or `/credits` purchase links; low quota merely suggests manually adjusting tier models), **Conversation hygiene** (calls `agy conversations list` only on click, shows plugin-created conversation count and disk usage, and cleans/compacts only conversation IDs recorded in the plugin state file — user conversations are untouched and later calls cold-start), and a **30-day quality trend** (first-round pass rate, average review rounds, stalls, manual accepts, finding severity mix, average cost per task; pure CSS bars; additive state-store counters survive restarts). Exact call/review metadata persists in a separate `${stateFile}.history/` directory (≤ 40 calls, ≤ 24 reviews per task, 30-day retention, ≤ 200 task roots), so restarts keep precise `model` / `effort` / `ms` / `tokens` / `adaptive` / `preflight` metadata. Orchestration snapshot GET now caches by input signature and reuses serialized bytes, ETag and 304 responses (1200+ event benchmark: ~20ms first, ~2.5ms cached polls). New manual routes: `POST /api/agy-mode/usage`, `POST /api/agy-mode/conversations`, `POST /api/agy-mode/agents`.
 - **Incremental Re-Review & Round Cap**: Follow-up reviews include previous findings so `agy` focuses on verification; concurrent workspace edits during a review invalidate a `pass`; hitting `maxReviewRounds` (default 3) stops automatic loops and hands the decision to you.
 
-### Three-Tier Routing, Scenes & Cost Guardrails
+### Three-Tier Routing & Cost Guardrails
 
 Three independent tiers separate deep reasoning from quick lookups and update live without restarts:
 
@@ -165,14 +165,6 @@ Three independent tiers separate deep reasoning from quick lookups and update li
 | `review` | `agy_review`, `agy_consult` (`mode: review`) | `gemini-4-hydrogen` / `high` |
 
 - **Reasoning Efforts**: Supports `none`, `low`, `medium`, `high`, `xhigh`, and `max`. When a model ID already carries an effort suffix (e.g. `gemini-4-hydrogen-high`), the plugin omits `--effort` automatically to prevent CLI conflicts.
-- **Account-Aware One-Click Scenes**: Dynamically resolved against your `agy models` catalog so Starter/Free accounts never select unentitled flagship models (updates models and efforts only; never re-enables manually disabled tiers):
-
-| Scene | Plan | Consult | Review |
-|---|---|---|---|
-| **Frugal** | `gemini-3.8-flash` / `medium` | `gemini-3.8-flash` / `none` | `gemini-3.8-flash` / `medium` |
-| **Balanced** | `gemini-4-carbon` (fallback `gemini-4-hydrogen`) / `high` | `gemini-3.8-flash` / `low` | `gemini-4-carbon` (fallback `gemini-4-hydrogen`) / `high` |
-| **Strict** | `gemini-4-neon` (fallback `carbon` → `hydrogen`) / `xhigh` | `gemini-4-carbon` (fallback `hydrogen`) / `medium` | `gemini-4-neon` (fallback `carbon` → `hydrogen`) / `xhigh` |
-
 - **Conversation Reuse & Net Usage**: `plan`, `consult`, and `review` share one `agy` conversation per task (up to `maxConversationTurns: 12`), tracking per-call net token increments via high-water marks and reporting cache hit rate as `cache_read / (input + cache_read)`.
 - **Adaptive Fast Review (Opt-In)**: Enabling `adaptiveReview` routes first-round, unclipped, attachment-free **docs-only** changes (default ≤ 400 lines, ≤ 20 files) to the `consult` tier using the exact same JSON Schema and gate. Tiny source-code downgrades require explicitly enabling `adaptiveTinyCode` (default ≤ 30 lines, ≤ 3 files).
 - **Soft Cost Guardrails**: `softCallLimit` and `softTokenLimit` (counting `input + output + thinking`) highlight warnings in tool results and the orchestration panel without blocking work; the plugin page tracks today's and 7-day cumulative usage.
@@ -233,7 +225,7 @@ All entry points read and write the same Host route (`GET/POST /api/agy-mode/con
 
 1. **`agy` Capsule (Home & Session Header)**:
    - Subtle muted `agy · off` pill when inactive—one click enables collaboration for the session;
-   - When active, opens a lightweight popover (status legend, session switch, 3 scenes, quick shortcuts to full config & orchestration panel);
+   - When active, opens a lightweight popover (status legend, session switch, quick shortcuts to full config & orchestration panel);
    - Up to three independent status dots appear on the left in fixed order (**Blue → Green → Orange**):
 
    | Dot | Meaning | When Shown |
@@ -242,7 +234,7 @@ All entry points read and write the same Host route (`GET/POST /api/agy-mode/con
    | **Green (pulsing)** | Running | An `agy_consult` or `agy_review` call is in progress |
    | **Orange** | Gate needs attention | Gate is `dirty`, `fail`, `stalled`, `stale`, `reviewing`, or has unresolved findings |
 
-2. **`/agy` Slash Command**: Available in every mode, grouped into Toggle, Scenes, Tier Models, Subagents, and Diagnostics/Config.
+2. **`/agy` Slash Command**: Available in every mode, grouped into Toggle, Tier Models, Subagents, and Diagnostics/Config.
 3. **Quick Config Dialog & Plugin Settings Page (`Plugins → dsh-agy-mode`)**:
    - The quick dialog lets you explicitly pick save scope (**This session** vs **Global default**), preview exact field diffs, and confirms before discarding unsaved edits.
    - The settings page organizes controls into a 3-tile status overview, a unified 3-tier model/effort matrix (searchable local catalog + 6-step segmented effort bar), collaboration behavior, review/security policies, cumulative usage grid, and a **zero-quota CLI Doctor** (checks executable path, version, login, CLI capability matrix, safety posture, and local server status).

@@ -69,7 +69,7 @@ v1.1.0 起 `cordis.patch.yml` 只在 Host/profile 层插入两行，不再声明
 ## 跨模式交互（ARCH-06）
 
 - **胶囊**：首页 `conversation.hero.options` 与会话标题栏 `conversation.session.header.actions` 在所有宿主模式下都渲染 `agy` 胶囊。未开启时是低调的灰态 `agy · 关`（`agy-pill-off`），点击即写入本会话 `active: true`；开启后高亮（`agy-pill-on`），点击打开快捷配置，并在右侧显示 `◈ 编排` 入口。
-- **`/agy`**：`available` 恒为真，所有模式可用；首项「开启 / 关闭本会话反重力协同」，开启态继续提供编排面板、一键场景、三档模型与子代理开关；未开启时只保留开关、环境自检与完整配置入口。
+- **`/agy`**：`available` 恒为真，所有模式可用；首项「开启 / 关闭本会话反重力协同」，开启态继续提供编排面板、三档模型与子代理开关；未开启时只保留开关、环境自检与完整配置入口。
 - **快捷配置弹窗**：新增「本会话开启反重力协同」开关（只在切换时写 `sessionActive` 覆盖）与全局默认/按预设默认策略（全局保存或勾选「同时存为全局默认」时写入）；并显示当前激活来源。
 - **插件页**：新增「默认启用策略」区块，通过配置表单写 `enabledByDefault` 与 `defaultPresets`；`settings/document-updated` 事件触发 Host 运行时重新解析并同步在线 Agent 的工具可见性。
 - **POST 写入路径**：`active`（会话或全局，取决于 `scope`）、`sessionActive`（`true`/`false`/`null` 清除）、`clearActive`、`activation: { enabledByDefault, defaultPresets }`、`clearSession` 语义彼此分离，互不误伤。
@@ -119,7 +119,7 @@ config-runtime.js（Host 配置行）┘                 │
 - **共享记录**（`orchestration-store.js`）挂在 `agyRuntimeState` 上，和 `agy_routes` / `agy_delegation_budget` 用同一份对象：规划器写调用、计划、评审、闸门、实时活动、仓库策略摘要与会话轮数，Host 配置行的面板路由读它。记录是有上限的快照（40 次调用 / 24 轮评审 / 200 个任务根），读出去的是深拷贝，所以两侧不会通过引用互相改坏。**记录本体不落盘**——重启后调用/评审/计划由日志还原；但闸门另有一份持久化的「durable half」，挂载时先水合再发布，所以重启后第一屏就能看到上一轮留下的阻塞态（见「任务状态持久化」）。
 - **快照组装**（`orchestration-snapshot.js`）是纯函数：`buildOrchestrationSnapshot({ events, record, defaults, routes, budget, … })`。内存记录在就用记录，否则从会话事件日志还原调用轨迹、评审轮次、计划与闸门，并在 `derived` 里逐项标记来源。闸门的派生版会变弱（读文件也会像改动），所以路由把 `derived.gate` 交给客户端，面板上标「来自会话日志」。
 - **路由**（`orchestration-http.js`）做两件事：`GET` 返回快照，`POST` 执行面板的手动控制。两者沿用 config 路由的鉴权（`connection.requestRejection`，没有该服务时只认 loopback），`POST` 额外做同源校验。快照带 `revision = 记录修订号-快照摘要`，`sinceRev` 相同直接回 `304`；摘要覆盖整份快照，所以记录一写（调用、闸门、活动）、席位路由/预算/默认改动、子代理增减或模式切换都会让它失效。子会话的请求会先归到任务根——一页编排只属于一个任务。参数缺 `sessionId` 是 400，会话不存在是 404，没有 bridge 是 503，没有运行时控制是 409。
-- **客户端**（`client.js`）用 `createSnapshotHub()` 做**每会话一条轮询通道**（计时器、在途请求、`revision` 与最后快照都在通道里，面板与运行中工具卡按引用订阅，最后一个订阅者离开才停表并 abort），再注册 `sidebar.right.pane.tab` 与 `.title`，`kind` 是 `agy-mode/orchestration`，`id` 是 `dsh-agy-mode/orchestration`。**不带 `guide` 条目**：右侧栏的 guide 是全局的，挂上去等于在每个模式里都广告一个本模式才能用的页面。入口只有三处模式内入口（标题栏 `◈ 编排`、`/agy` 命令首项、插件页底部按钮）。
+- **客户端**（`client.js`）用 `createSnapshotHub()` 做**每会话一条轮询通道**（计时器、在途请求、`revision` 与最后快照都在通道里，面板与运行中工具卡按引用订阅，最后一个订阅者离开才停表并 abort），再注册 `sidebar.right.pane.tab` 与 `.title`，`kind` 是 `agy-mode/orchestration`，`id` 是 `dsh-agy-mode/orchestration`。**不带 `guide` 条目**：右侧栏的 guide 是全局的，挂上去等于在每个模式里都广告一个本模式才能用的页面。入口只有两处模式内入口（标题栏 `◈ 编排`、`/agy` 命令首项）。
 
 激活门控不再绑定预设（ARCH-06）：
 
@@ -282,8 +282,8 @@ v1.4.0 ~ v1.8.0 的发版说明已归档至 [archive/release-history.md](./archi
 ## 入口与快捷配置（v1.2.2）
 
 - **胶囊**（`QuickConfigPill`，首页 hero 与会话标题栏共用）：激活态可叠加会话覆盖 / 运行中 / 闸门待处理三种指示点；`title` / `aria-label` 汇总三档模型（含强度与关闭态）、激活来源、闸门一句话与状态摘要；两处都用 `shortModel` 与同一组 `[data-placement]` 截断 CSS。状态通过 `useOrchestrationSnapshot(sessionId, false)` 被动读取共享快照通道，胶囊本身不发起轮询（请求数与改版前一致）；运行中 / 闸门状态来自面板或运行中工具卡已维持的通道缓存。`◈ 编排` 入口（`OrchestrationEntryButton`）读取同一缓存，未解决数 > 0 时显示数字徽标。
-- **快捷配置弹窗**（`QuickConfigDialogHost`）：680px 宽、分区之间用一条分隔线而不是嵌套卡片；保存作用域为显式分段选择（本会话 / 全局默认；空白会话仅全局）；本会话 payload 保持 `scope:'session', alsoSaveDefault:false`，全局为 `scope:'global', alsoSaveDefault:true` 且包含 `activation`；`sessionActive` 仅在开关变化时发送。场景卡片只显示名称、一句定位与选中态，把 `model` / `effort` 写入 draft（不重开已关闭档位）；完整路线预览仍在 DOM（`aria-describedby`）但只在选中或聚焦的卡片上显示，底部「保存将改动」预览按 draft 与当前生效值的差异计算。默认启用策略、子代理与行为分别收在原生 `<details class="agy-quick-fold">` 中（字段仍在 DOM，`details.open` 由用户控制）。底部吸附栏在 dirty 时显示「未保存的修改」，关闭按钮 / 遮罩 / Esc 改为显示「继续编辑 / 放弃修改」确认（`role="alert"`）；`aria-labelledby="agy-quick-title"` 等钩子为 `UX-05` 预留。
-- **`/agy` 菜单**：开关（`__toggle_active__` 置顶，附重置会话 / 打开编排面板）→ 场景 → 三档模型（分组标题带一次当前 `model · effort · 来源`；行 detail 只有「当前使用 / 切换到此模型」两种）→ 子代理 → 诊断与配置；未开启时场景 / 档位的组标题带原因、单行的原因留在 detail，项仍保留且选中为 no-op。
+- **快捷配置弹窗**（`QuickConfigDialogHost`）：680px 宽、分区之间用一条分隔线而不是嵌套卡片；保存作用域为显式分段选择（本会话 / 全局默认；空白会话仅全局）；本会话 payload 保持 `scope:'session', alsoSaveDefault:false`，全局为 `scope:'global', alsoSaveDefault:true` 且包含 `activation`；`sessionActive` 仅在开关变化时发送。底部「保存将改动」预览按 draft 与当前生效值的差异计算。默认启用策略、子代理与行为分别收在原生 `<details class="agy-quick-fold">` 中（字段仍在 DOM，`details.open` 由用户控制）。底部吸附栏在 dirty 时显示「未保存的修改」，关闭按钮 / 遮罩 / Esc 改为显示「继续编辑 / 放弃修改」确认（`role="alert"`）；`aria-labelledby="agy-quick-title"` 等钩子为 `UX-05` 预留。
+- **`/agy` 菜单**：开关（`__toggle_active__` 置顶，附重置会话 / 打开编排面板）→ 三档模型（分组标题带一次当前 `model · effort · 来源`；行 detail 只有「当前使用 / 切换到此模型」两种）→ 子代理 → 诊断与配置；未开启时档位的组标题带原因、单行的原因留在 detail，项仍保留且选中为 no-op。
 
 ## 插件页可编辑的配置
 
@@ -291,7 +291,7 @@ v1.4.0 ~ v1.8.0 的发版说明已归档至 [archive/release-history.md](./archi
 
 因为 volatile 字段是 Loader 就地更新的稳定引用，reader 在调用时才解包。若在 `apply` 里把值抓下来，冻结的正是插件页想要改的那个值。
 
-插件页（`client.js` 的 `SettingsCard`）只负责呈现：品牌头（内联 SVG 图标）、五组可折叠分组（状态概览 / 模型与场景 / 协同行为 / 评审与安全 / 诊断），后两组默认折叠，折叠状态存 `localStorage['dsh-agy-mode:settings-fold:v1']`；状态概览是三列磁贴（激活来源 / 自检摘要 / 今日用量）；三档模型收在一张 `.agy-matrix` 的单卡矩阵中，每行「启用 + 档位 / 模型 combobox / 强度」并在 `.agy-card` 容器宽度 ≤560px 时改为两行回退；模型与强度提示在矩阵下只渲染一次。模型仍是内嵌可搜索 combobox（数据来自 `modelCatalog`，也接受手输 id）；保存反馈按字段显示（保存中 → ✓ 已保存 → 淡出，失败就地报错并回滚为快照中的已生效值），数字与文本输入经 450ms 防抖或失焦/回车提交，越界值只做本地提示；用量为两列五指标网格，自检为 `doctorSections` 分组清单。这些改动不新增路由、不新增后台请求、不改变配置字段名与闸门语义。
+插件页（`client.js` 的 `SettingsCard`）只负责呈现：品牌头（内联 SVG 图标）、五组可折叠分组（状态概览 / 模型 / 协同行为 / 评审与安全 / 诊断），后两组默认折叠，折叠状态存 `localStorage['dsh-agy-mode:settings-fold:v1']`；状态概览是三列磁贴（激活来源 / 自检摘要 / 今日用量）；三档模型收在一张 `.agy-matrix` 的单卡矩阵中，每行「启用 + 档位 / 模型 combobox / 强度」并在 `.agy-card` 容器宽度 ≤560px 时改为两行回退；模型与强度提示在矩阵下只渲染一次。模型仍是内嵌可搜索 combobox（数据来自 `modelCatalog`，也接受手输 id）；保存反馈按字段显示（保存中 → ✓ 已保存 → 淡出，失败就地报错并回滚为快照中的已生效值），数字与文本输入经 450ms 防抖或失焦/回车提交，越界值只做本地提示；用量为两列五指标网格，自检为 `doctorSections` 分组清单。这些改动不新增路由、不新增后台请求、不改变配置字段名与闸门语义。
 
 reader 上还挂了 `.delegation()`、`.behavior()`、`.preflight()`、`.reviewPolicy()`、`.guardrails()`、`.cli()`、`.repo()`、`.activation()`、`.all()`，这样预算、预检、自适应策略、软上限、CLI 联动、仓库策略与激活默认通过同一个对象到达，而老调用方用的 `agyModeDefaults(tier)` 形状不变。
 

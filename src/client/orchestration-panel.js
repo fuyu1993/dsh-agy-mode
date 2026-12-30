@@ -2636,7 +2636,7 @@
          * The sidebar's services may not exist yet when this bundle loads (and may
          * not exist at all in a host without the right sidebar), so registration
          * retries briefly and degrades to a no-op: the pill, the settings footer
-         * and `/agy` all keep working without the panel.
+         * and `/agy` keep working without the panel.
          */
         function installOrchestrationTab(store) {
           let disposed = false
@@ -2661,7 +2661,7 @@
                 title: () => t('orchTab'),
                 // No guide entry: the right-sidebar guide is global, so listing
                 // the panel there would advertise it in every mode. The header
-                // pill, the settings footer and `/agy` open it instead.
+                // pill and `/agy` open it instead.
               }))
               const Body = (props) => h(OrchestrationPage, {
                 store,
@@ -2715,36 +2715,12 @@
           }
         }
 
-        /** Plugins-page footer that opens the panel when this host has a sidebar. */
-        function OrchestrationSettingsFooter() {
-          const [hint, setHint] = useState(false)
-          useStoreVersion(configStore)
-          if (!configStore.sidebarReady()) return null
-          return h('div', { className: 'agy-orch-settings' }, [
-            h('div', { className: 'agy-orch-settings-text', key: 'text' }, [
-              h('div', { className: 'agy-title', key: 'title' }, t('orchSettingsTitle')),
-              h('div', { className: 'agy-desc', key: 'desc' }, hint ? t('orchOpenFailedHint') : t('orchSettingsHint')),
-            ]),
-            h('button', {
-              type: 'button',
-              key: 'button',
-              className: 'agy-btn agy-btn-primary',
-              onClick: () => {
-                // No session here (plugin page): `openPanel()` with no
-                // sessionId opens the panel for whatever session the
-                // sidebar shows. A false return means no sidebar answered.
-                setHint(configStore.openPanel() !== true)
-              },
-            }, t('cmdOpenPanel')),
-          ])
-        }
       return {
         OrchestrationPanelView,
         OrchestrationPage,
         OrchestrationTabTitle,
         OrchestrationEntryButton,
         installOrchestrationTab,
-        OrchestrationSettingsFooter,
       }
     }
 

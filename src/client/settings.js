@@ -1,6 +1,6 @@
     import { AgyIcon, Eyebrow, React, h, useCallback, useEffect, useRef, useState, useSyncExternalStore } from './ui.js'
-    import { EFFORTS, SCENE_PRESETS, TIERS } from './constants.js'
-    import { activeSourceLabel, doctorAdviceCommand, doctorLines, fillTemplate, formatCount, middleEllipsis, modelEffortSuffix, modelListPosition, presetLabel, sceneTierPayload, usageBarTone } from './formatters.js'
+    import { EFFORTS, TIERS } from './constants.js'
+    import { activeSourceLabel, doctorAdviceCommand, doctorLines, fillTemplate, formatCount, middleEllipsis, modelEffortSuffix, modelListPosition, usageBarTone } from './formatters.js'
     import { fetchConfig, postAgents, postConversations, postDoctor, postUsage } from './api.js'
     import { cancelLater, configStore, later, useCopyFeedback } from './store.js'
     import { currentDesktopNotificationPermission, requestDesktopNotificationPermission } from './snapshot-hub.js'
@@ -127,40 +127,6 @@
       { id: 'diagnostics', labelKey: 'groupDiagnostics', icon: 'activity' },
     ]
 
-    /** Locale key for a scene card's one-line positioning. */
-    function presetTaglineKey(id) {
-      if (id === 'frugal') return 'presetTaglineFrugal'
-      if (id === 'balanced') return 'presetTaglineBalanced'
-      if (id === 'strict') return 'presetTaglineStrict'
-      return ''
-    }
-
-    /** Compact route rows for a scene card (model + effort per tier). */
-    function presetRouteRows(preset, t) {
-      return TIERS.map(tier => {
-        const route = preset?.tiers?.[tier.id] ?? {}
-        return {
-          id: tier.id,
-          label: t(tier.labelKey),
-          model: typeof route.model === 'string' && route.model.length > 0 ? route.model : '—',
-          effort: typeof route.effort === 'string' && route.effort.length > 0 ? route.effort : t('effortDefault'),
-        }
-      })
-    }
-
-    /** Whether the saved form already matches a scene's three routes (never its switches). */
-    function presetMatchesValue(preset, value) {
-      if (preset === null || preset === undefined || value === null || value === undefined) return false
-      return TIERS.every(tier => {
-        const route = preset.tiers?.[tier.id]
-        if (route === undefined || route === null) return true
-        const model = value[`${tier.id}Model`] ?? ''
-        const effort = value[`${tier.id}Effort`] ?? ''
-        return (route.model === undefined || route.model === model)
-          && (route.effort === undefined || route.effort === effort)
-      })
-    }
-
     /**
      * Sticky settings contents rail.
      *
@@ -168,7 +134,7 @@
      * the current section stays highlighted while the card scrolls and a click
      * travels straight to that group. The LeiBox sailboat runtime is not
      * bundled — this plugin is a single-file browser module with no bundler,
-     * and a 200 KB decorative scene would not fit the settings page.
+     * and a 200 KB decorative animation would not fit the settings page.
      */
     function SettingsNav({ t, active, onSelect, allOpen, onToggleAll, status, filterQuery, onFilterChange, onFilterClear, filterInputRef, matchCount, disabled }) {
       const query = typeof filterQuery === 'string' ? filterQuery : ''
@@ -2182,8 +2148,8 @@
     /**
      * The bundle's configuration card on its Plugins page.
      *
-     * UI-02 reorganises it into five collapsible groups (overview, models &
-     * scenes, collaboration behaviour, review & safety, diagnostics). The fold
+     * UI-02 reorganises it into five collapsible groups (overview, models,
+     * collaboration behaviour, review & safety, diagnostics). The fold
      * state is client-only and survives a reload via localStorage. UI-03 moves
      * save feedback from one page-wide note to each field (and a group summary
      * in the header), with debounced writes and rollback on failure.
@@ -2429,25 +2395,6 @@
         }, 'models')
       }
 
-      /**
-       * Apply a scene in ONE write.
-       *
-       * The old handler called `form.set` up to nine times, so one click drove
-       * nine DSH profile re-compositions and left a half-applied scene behind if
-       * one of them failed (V1-UX-01). `enabled` is deliberately not part of
-       * the payload: a scene chooses models, it must not silently re-enable a
-       * tier the user switched off.
-       */
-      const applyPreset = async (preset) => {
-        if (preset === undefined) return
-        const tiers = sceneTierPayload(preset)
-        if (Object.keys(tiers).length === 0) return
-        await runAction('scene', async () => {
-          const data = await configStore.save({ scope: 'global', tiers })
-          if (data !== undefined) setRemote(data)
-        })
-      }
-
       /** Re-read the cumulative usage block on demand (V1-UX-01). */
       const refreshStats = async () => {
         await runAction('stats', async () => {
@@ -2556,7 +2503,7 @@
       const matchesText = (text) => filterActive && String(text ?? '').toLowerCase().includes(filterText)
       const groupSearchKeys = {
         overview: ['groupOverview', 'groupOverviewHint', 'overviewActivation', 'overviewDoctor', 'overviewUsage', 'overviewActiveOn', 'overviewActiveOff', 'overviewUnknown', 'overviewDoctorNone', 'overviewDoctorSummary', 'overviewUsageSummary', 'statsEmpty'],
-        models: ['groupModels', 'groupModelsHint', 'matrixTier', 'model', 'effort', 'tierPlan', 'tierConsult', 'tierReview', 'tierPlanHint', 'tierConsultHint', 'tierReviewHint', 'modelPlaceholder', 'effortDefault', 'modelHint', 'modelPickerHint', 'listModels', 'presetTitle', 'presetHint', 'presetFrugal', 'presetBalanced', 'presetStrict', 'presetTaglineFrugal', 'presetTaglineBalanced', 'presetTaglineStrict', 'settingsSceneApply', 'settingsSceneActive', 'catalogAt', 'modelsEmpty'],
+        models: ['groupModels', 'groupModelsHint', 'matrixTier', 'model', 'effort', 'tierPlan', 'tierConsult', 'tierReview', 'tierPlanHint', 'tierConsultHint', 'tierReviewHint', 'modelPlaceholder', 'effortDefault', 'modelHint', 'modelPickerHint', 'listModels', 'catalogAt', 'modelsEmpty'],
         behavior: ['groupBehavior', 'groupBehaviorHint', 'activationTitle', 'activationHint', 'activationGlobal', 'activationPresets', 'delegationTitle', 'delegationDesc', 'allowSubagents', 'maxChildren', 'maxDepth', 'behaviorTitle', 'skipStartup', 'skipStartupHint', 'interruptOnMsg', 'interruptOnMsgHint', 'behaviorGlobalHint', 'notificationsTitle', 'notificationsHint', 'desktopNotifications', 'desktopNotificationsHint', 'requestNotificationPermission', 'requestNotificationPermissionHint', 'notificationThreshold', 'notificationThresholdHint'],
         review: ['groupReview', 'groupReviewHint', 'preflightTitle', 'preflightHint', 'preflightCommand', 'preflightPlaceholder', 'preflightTimeout', 'preflightNote', 'strategyTitle', 'policyTrustTitle', 'policyCliTitle', 'policyAdaptiveTitle', 'policyCostTitle', 'policyAgentsTitle', 'policyRepoPreflightBadge', 'policyRepoPreflightWarn', 'policyUnlimited', 'policyLinkedHint', 'repoConfigAllow', 'redactSecrets', 'repoPreflightAllow', 'cliSandbox', 'cliPermissionDeny', 'cliTurbo', 'cliTurboOffHint', 'serverMode', 'serverModeStandalone', 'serverModeAttach', 'serverModeNoServer', 'serverModeHint', 'project', 'projectPlaceholder', 'projectHint', 'remoteAgent', 'remoteAgentHint', 'largeDiffMode', 'largeDiffRepo', 'largeDiffStrict', 'cliDisableSlash', 'cliPassRoots', 'cliAllowedRoots', 'cliAllowedRootsHint', 'adaptiveReview', 'adaptiveTinyCode', 'adaptiveMaxLines', 'adaptiveDocsMaxLines', 'softCallLimit', 'softTokenLimit', 'planAgent', 'planAgentHint', 'reviewAgent', 'reviewAgentHint', 'policyAgentsHint'],
         diagnostics: ['groupDiagnostics', 'groupDiagnosticsHint', 'doctorTitle', 'doctorHint', 'doctorRun', 'doctorRunning', 'statsTitle', 'statsHint', 'statsRefresh', 'statsRefreshing', 'statsToday', 'statsWeek', 'statsCached', 'statsInput', 'statsOutput', 'statsThinking', 'quotaTitle', 'quotaHint', 'conversationsTitle', 'conversationsHint', 'qualityTrendTitle', 'qualityTrendHint'],
@@ -2596,8 +2543,6 @@
         h('span', { className: 'agy-summary-value' }, text),
       )
 
-      const scenePresets = Array.isArray(remote?.presets) && remote.presets.length > 0 ? remote.presets : SCENE_PRESETS
-      const activePresetId = scenePresets.find(preset => presetMatchesValue(preset, value))?.id
       const savingFields = Object.values(statuses).filter(state => state?.state === 'saving').length
       const failedFields = Object.values(statuses).filter(state => state?.state === 'err').length
       const navStatus = failedFields > 0
@@ -2681,7 +2626,7 @@
           ],
         }),
 
-        // 2 — models & scenes: three tiers, scene presets, catalog refresh.
+        // 2 — models: three tiers and catalog refresh.
         h(SettingsGroup, {
           id: 'models',
           title: t.t('groupModels'),
@@ -2690,7 +2635,7 @@
           onToggle: toggleGroup,
           hidden: groupHidden('models'),
           highlighted: groupHighlighted('models'),
-          status: groupStatus([...tierFields, 'scene', 'models']),
+          status: groupStatus([...tierFields, 'models']),
           actions: h('button', {
             type: 'button',
             className: 'agy-btn agy-btn-sm',
@@ -2719,63 +2664,6 @@
           h('div', { className: 'agy-tier-matrix-hints' },
             catalog.length > 0 ? h('span', { className: 'agy-hint' }, t.t('modelPickerHint')) : null,
             h('span', { className: 'agy-hint' }, t.t('modelHint')),
-          ),
-          h('div', { className: 'agy-tier' },
-            h('div', { className: 'agy-row' },
-              h('span', { className: 'agy-row-label' }, t.t('presetTitle')),
-              h('span', { className: 'agy-hint' }, t.t('presetHint')),
-              h(FieldStatus, { t: t.t, state: statuses.scene }),
-            ),
-            h('div', { className: 'agy-scene-presets', role: 'group', 'aria-label': t.t('presetTitle') },
-              // The built-in list is the fallback, so a failed first config read
-              // no longer removes the scene cards (V1-UX-01). The label stays a
-              // direct child so existing controls and tests can address it.
-              ...scenePresets.map(preset => {
-                const active = activePresetId === preset.id
-                const routes = presetRouteRows(preset, t.t)
-                return h('article', {
-                  key: preset.id,
-                  className: matchesText(`${presetLabel(preset.id, t.t)} ${t.t(presetTaglineKey(preset.id))} ${t.t('presetTitle')}`) ? 'agy-preset-card agy-filter-hit' : 'agy-preset-card',
-                  'data-preset': preset.id,
-                  'data-active': active ? 'true' : 'false',
-                  'data-disabled': writable ? 'false' : 'true',
-                },
-                  // Keep the selectable control to the header only. Route rows
-                  // are ordinary sibling content, so a host button height rule
-                  // can never clip or overlap the preview list.
-                  h('button', {
-                    type: 'button',
-                    className: 'agy-preset-chip',
-                    'data-preset': preset.id,
-                    'data-active': active ? 'true' : 'false',
-                    'aria-pressed': active,
-                    'aria-describedby': `agy-preset-routes-${preset.id}`,
-                    title: t.t(active ? 'settingsSceneActive' : 'settingsSceneApply'),
-                    disabled: !writable,
-                    onClick: () => { void applyPreset(preset) },
-                  },
-                    presetLabel(preset.id, t.t),
-                    h('span', { className: 'agy-preset-tagline' }, t.t(presetTaglineKey(preset.id))),
-                    h('span', {
-                      className: 'agy-preset-check',
-                      'aria-hidden': 'true',
-                      'data-checked': active ? 'true' : 'false',
-                    }, active ? h(AgyIcon, { name: 'check', size: 11 }) : null),
-                  ),
-                  h('div', { className: 'agy-preset-routes', id: `agy-preset-routes-${preset.id}` }, ...routes.map(route => h('span', {
-                    key: route.id,
-                    className: 'agy-preset-route',
-                    'data-tier': route.id,
-                  },
-                    h('span', { className: 'agy-preset-route-label' }, route.label),
-                    h('span', {
-                      className: 'agy-preset-route-model',
-                      title: `${route.model} · ${route.effort}`,
-                    }, `${middleEllipsis(route.model, 22)} · ${route.effort}`),
-                  ))),
-                )
-              }),
-            ),
           ),
           typeof value.modelCatalogAt === 'string' && value.modelCatalogAt.length > 0
             ? h('span', { className: 'agy-hint' }, `${t.t('catalogAt')} ${value.modelCatalogAt}`)
@@ -2899,4 +2787,4 @@
       )
     }
 
-    export { ActivationFields, AgentsPanel, BehaviorFields, ConversationsPanel, DelegationFields, DoctorReport, EffortControl, FIELD_STATUS_LABELS, FOLD_STORAGE_KEY, FieldStatus, ModelCombobox, NumberInput, PolicyFields, PreflightFields, QualityTrend, QuotaPanel, SAVE_DEBOUNCE_MS, SAVE_NOTE_FADE_MS, SETTINGS_GROUP_OPEN, SETTINGS_SECTIONS, SettingsCard, SettingsGroup, SettingsNav, TextInputField, TierFields, UsageBars, UsageGrid, computedStyleOf, doctorSections, findVerticalScrollParent, formatBytes, normalPct, presetMatchesValue, presetRouteRows, presetTaglineKey, readFoldState, scrollSettingsSection, usageOver, useDebouncedScheduler, useForm, writeFoldState }
+    export { ActivationFields, AgentsPanel, BehaviorFields, ConversationsPanel, DelegationFields, DoctorReport, EffortControl, FIELD_STATUS_LABELS, FOLD_STORAGE_KEY, FieldStatus, ModelCombobox, NumberInput, PolicyFields, PreflightFields, QualityTrend, QuotaPanel, SAVE_DEBOUNCE_MS, SAVE_NOTE_FADE_MS, SETTINGS_GROUP_OPEN, SETTINGS_SECTIONS, SettingsCard, SettingsGroup, SettingsNav, TextInputField, TierFields, UsageBars, UsageGrid, computedStyleOf, doctorSections, findVerticalScrollParent, formatBytes, normalPct, readFoldState, scrollSettingsSection, usageOver, useDebouncedScheduler, useForm, writeFoldState }

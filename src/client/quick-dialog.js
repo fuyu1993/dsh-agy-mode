@@ -1,6 +1,6 @@
     import { AgyIcon, Eyebrow, h, useEffect, useRef, useState } from './ui.js'
-    import { SCENE_PRESETS, TIERS } from './constants.js'
-    import { activeSourceLabel, compactSceneSummary, fillTemplate, gateSummaryLine, modelEffortSuffix, nextPopoverFocusIndex, popoverPosition, presetLabel, presetMatchesTiers, repoPolicyLine, sceneTierPayload, shortModel } from './formatters.js'
+    import { TIERS } from './constants.js'
+    import { activeSourceLabel, fillTemplate, gateSummaryLine, modelEffortSuffix, nextPopoverFocusIndex, popoverPosition, repoPolicyLine, shortModel } from './formatters.js'
     import { cancelLater, configStore, later, useConfigState, useStoreVersion } from './store.js'
     import { useOrchestrationSnapshot } from './snapshot-hub.js'
     import { DoctorReport, EffortControl, ModelCombobox } from './settings.js'
@@ -194,24 +194,6 @@
         gateText,
         ...statusBits.length === 0 ? [] : [`${t('pillStatus')}: ${statusBits.join(' · ')}`],
       ].join('\n')
-      const scenePresets = Array.isArray(state.presets) && state.presets.length > 0
-        ? state.presets
-        : SCENE_PRESETS
-      const applyScene = async (preset) => {
-        if (busy) return
-        setBusy(true)
-        try {
-          const payloadTiers = sceneTierPayload(preset)
-          if (Object.keys(payloadTiers).length === 0) return
-          const scopeKind = state.isBlank === false ? 'session' : 'global'
-          await configStore.save({ sessionId, scope: scopeKind, tiers: payloadTiers })
-          setOpen(false)
-        } catch {
-          // Keep the popover open so the user can retry.
-        } finally {
-          setBusy(false)
-        }
-      }
       const toggleActive = async (next) => {
         if (busy) return
         setBusy(true)
@@ -330,22 +312,6 @@
                   onChange: (event) => { void toggleActive(event?.target?.checked === true) },
                 }),
               ]),
-              h('div', {
-                className: 'agy-pill-scenes',
-                role: 'group',
-                'aria-label': t('presetTitle'),
-                key: 'scenes',
-              }, scenePresets.slice(0, 3).map(preset => h('button', {
-                key: preset.id,
-                type: 'button',
-                className: 'agy-pill-scene',
-                'data-preset': preset.id,
-                'data-pill-item': true,
-                'aria-pressed': presetMatchesTiers(preset, tiers) ? 'true' : 'false',
-                disabled: busy,
-                title: compactSceneSummary(preset, t),
-                onClick: () => { void applyScene(preset) },
-              }, presetLabel(preset.id, t)))),
               h('div', { className: 'agy-pill-pop-actions', key: 'actions' }, [
                 h('button', {
                   type: 'button',
@@ -546,7 +512,6 @@
       const globalEditable = writeScope === 'global'
       const catalog = Array.isArray(state.catalog) ? state.catalog : []
       const hasOverride = isSessionScope && (state.session?.hasRoutes || state.session?.hasBudget)
-      const presets = Array.isArray(state.presets) ? state.presets : []
       const activationSource = activeSourceLabel(state.activeSource, t)
       const requestClose = () => {
         if (dirty) {
@@ -568,49 +533,6 @@
           }))
         }
         setScope(next)
-      }
-      const applyPresetToDraft = (preset, base) => {
-        // Models and efforts only (V1.1.1-FIX-09): a scene must not switch a
-        // tier the user turned off back on. The draft keeps its enabled
-        // flags, and `onSave` sends them as the user left them.
-        const tiers = sceneTierPayload(preset)
-        const next = { ...base }
-        for (const tier of TIERS) {
-          const route = tiers[tier.id]
-          if (route === undefined) continue
-          if (typeof route.model === 'string') next[`${tier.id}Model`] = route.model
-          if (typeof route.effort === 'string') next[`${tier.id}Effort`] = route.effort
-        }
-        return next
-      }
-      const applyPreset = (preset) => {
-        setDraft(prev => applyPresetToDraft(preset, prev))
-      }
-
-      // Previews compare tier routes against the effective tiers loaded
-      // with the session, so what a card promises is exactly what Save
-      // writes from the draft it produces (models and efforts only).
-      const routeText = (model, effort) => {
-        const modelText = typeof model === 'string' && model.length > 0 ? model : '—'
-        const effortText = typeof effort === 'string' && effort.length > 0 ? effort : t('effortDefault')
-        return `${modelText} · ${effortText}`
-      }
-      const tierChanges = (values) => {
-        const savedTiers = state.effective?.tiers ?? {}
-        const lines = []
-        for (const tier of TIERS) {
-          const saved = savedTiers[tier.id] ?? {}
-          const beforeModel = typeof saved.model === 'string' ? saved.model : ''
-          const beforeEffort = typeof saved.effort === 'string' ? saved.effort : ''
-          const afterModel = values[`${tier.id}Model`] ?? ''
-          const afterEffort = values[`${tier.id}Effort`] ?? ''
-          if (beforeModel === afterModel && beforeEffort === afterEffort) continue
-          lines.push({
-            id: tier.id,
-            text: `${t(tier.labelKey)}: ${routeText(beforeModel, beforeEffort)} → ${routeText(afterModel, afterEffort)}`,
-          })
-        }
-        return lines
       }
       const formatDraftValue = (key, value) => {
         if (typeof value === 'boolean') return value ? t('quickValueOn') : t('quickValueOff')
@@ -673,13 +595,6 @@
           to: formatDraftValue(key, draft?.[key]),
         }),
       }))
-      const presetPreview = (preset) => tierChanges(applyPresetToDraft(preset, draft))
-      const presetActive = (preset) => {
-        const next = applyPresetToDraft(preset, draft)
-        return TIERS.every(tier => next[`${tier.id}Model`] === draft[`${tier.id}Model`]
-          && next[`${tier.id}Effort`] === draft[`${tier.id}Effort`])
-      }
-
       const onSave = async () => {
         // UI-25: a clean session-scope save would write an unnecessary
         // session override; block it in the handler as well as the button.
@@ -990,52 +905,6 @@
                     : h('span', { className: 'agy-note agy-note-err' }, `${t('doctorFailed')}: ${doctor.error}`),
                 )
               : null,
-            presets.length === 0
-              ? null
-              : h('div', { className: 'agy-quick-presets', key: 'presets' },
-                  h('span', { className: 'agy-hint' }, `${t('presetTitle')} · ${t('presetHint')}`),
-                  h('div', { className: 'agy-quick-scene-grid', role: 'group', 'aria-label': t('presetTitle') },
-                    ...presets.map(preset => {
-                      const active = presetActive(preset)
-                      const changes = presetPreview(preset)
-                      const tagline = preset.id === 'frugal'
-                        ? t('presetTaglineFrugal')
-                        : preset.id === 'balanced'
-                          ? t('presetTaglineBalanced')
-                          : preset.id === 'strict' ? t('presetTaglineStrict') : ''
-                      return h('div', {
-                        key: preset.id,
-                        className: 'agy-scene-card-box',
-                        'data-preset': preset.id,
-                        'data-active': active ? 'true' : 'false',
-                      },
-                        h('button', {
-                          type: 'button',
-                          className: 'agy-scene-card',
-                          'data-preset': preset.id,
-                          'aria-pressed': active,
-                          'aria-describedby': `agy-scene-preview-${preset.id}`,
-                          disabled: saving,
-                          onClick: () => applyPreset(preset),
-                        },
-                          h('span', { className: 'agy-scene-card-label' }, presetLabel(preset.id, t)),
-                          h('span', { className: 'agy-scene-card-check', 'aria-hidden': 'true' },
-                            active ? h(AgyIcon, { name: 'check', size: 12 }) : null),
-                        ),
-                        h('span', { className: 'agy-scene-tagline' }, tagline),
-                        h('div', { className: 'agy-scene-preview', id: `agy-scene-preview-${preset.id}` },
-                          changes.length === 0
-                            ? h('span', { className: 'agy-scene-preview-none agy-hint' }, t('quickNoChanges'))
-                            : changes.map(change => h('span', {
-                                key: change.id,
-                                className: 'agy-scene-preview-line',
-                                'data-tier': change.id,
-                              }, change.text)),
-                        ),
-                      )
-                    }),
-                  ),
-                ),
             draftChanges.length === 0
               ? null
               : h('div', { className: 'agy-quick-save-preview', key: 'save-preview' },

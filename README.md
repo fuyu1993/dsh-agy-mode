@@ -21,7 +21,7 @@
 - [核心能力](#核心能力)
   - [五个内置工具与两道强制护栏](#五个内置工具与两道强制护栏)
   - [客观、强制的质量闸门](#客观强制的质量闸门)
-  - [三档路由、一键场景与成本护栏](#三档路由一键场景与成本护栏)
+  - [三档路由与成本护栏](#三档路由与成本护栏)
   - [仓库级评审策略（`.dsh-agy.json`）](#仓库级评审策略dsh-agyjson)
   - [任务状态持久化](#任务状态持久化)
   - [Monorepo 分包策略继承（ECO-02）](#monorepo-分包策略继承eco-02)
@@ -156,10 +156,10 @@ dsh plugin --profile <你的 profile> add /绝对路径/dsh-agy-mode
 - **评审文本往返、草稿插入与可访问性（REV-08 / UX-02 / UX-05）**：`renderReview → parseReviewText` 支持多行 problem/fix、含空格路径与 `:line`，重启后评审历史不丢失；finding 旁可通过宿主输入 API「插入草稿」而不自动发送；快捷弹窗与策略表单补齐 label、`aria-describedby`、`role="alert"` / `role="status"` 与完整键盘流程。
 - **配置接口反馈与来源收口（UX-06）**：`refreshModels` 返回结构化 `{ refreshed, count | reason }`，失败不更新时间戳且前端展示原因；`POST /config` 对未知 `sessionId`（宿主提供 `sessions.get` 时）返回 404 `session-not-found` 且不落盘；Host 配置行方法返回值原样生效，缺失时才逐项回落到旧 planner 配置，预检分层为 Host 命令 / 超时 > 可信仓库预检 > 旧配置兜底。
 - **官方共享服务与只读工具裁剪（v1.6.0 PERF-01/02）**：`serverMode` 支持 `standalone`（默认）/ `attach`（透传 `--server` 附着运行中的共享本地 CLI server，未运行或旧版 CLI 不支持时本次调用安全回落 standalone）/ `no-server`（显式 `--no-server`，旧 CLI 不支持时一次性回落）；共享服务仅限本机单用户。`planAgent` / `reviewAgent` 可分别给规划档与审核档透传 `--agent <name>`，agent 不存在或旧 CLI 不支持时一次性安全回落并按名称记忆；`extraArgs` 拒绝注入 `--agent` / `--server` / `--no-server`。附两份只读模板 `.agents/agents/dsh-readonly-planner` 与 `.agents/agents/dsh-diff-reviewer`，可在插件页手动探测 `agy agents` 并显式导出到当前仓库 `.agents/agents/`，绝不静默写用户 home。常驻 `--input-format stream-json` 第二阶段暂缓。
-- **账户额度、会话卫生与可观测性（v1.6.0 PERF-03/04/05、OBS-02/03）**：插件页诊断区新增「账户额度」（仅点击时调用 `agy usage --json`；个人账号展示 5 小时 / 每周重置窗口，Workspace / Team 仅展示信息性 Team Quota / Workspace AI Credits 摘要，不套用消费级 5 小时倒计时，绝不展示 `one.google.com/ai/credits` 或 `/credits` 购买链接，额度偏低时仅提示可手动切换「快速省钱」场景），「会话卫生」（仅点击 `agy conversations list` 展示插件创建会话数与磁盘占用，清理/压缩只作用于状态文件记录过的 conversation ID，不触碰用户自己的会话，清理后下次调用自动冷启动），「近 30 天质量趋势」（首轮通过率、平均评审轮数、停滞次数、人工放行次数、finding 严重度分布、每任务平均成本，纯 CSS 小图，状态文件增量合并跨重启累计）。评审/调用精确元信息独立持久化到 `${stateFile}.history/`（每任务 calls ≤ 40、reviews ≤ 24、保留 30 天、最多 200 任务根），重启后仍可展示 `model` / `effort` / `ms` / `tokens` / `adaptive` / `preflight`；编排快照 GET 增加输入签名缓存，无变化轮询复用已序列化字节、ETag 与 304（1200+ 事件基准首次 ~20ms、缓存轮询均值 ~2.5ms）。新增手动接口 `POST /api/agy-mode/usage`、`POST /api/agy-mode/conversations`、`POST /api/agy-mode/agents`。
+- **账户额度、会话卫生与可观测性（v1.6.0 PERF-03/04/05、OBS-02/03）**：插件页诊断区新增「账户额度」（仅点击时调用 `agy usage --json`；个人账号展示 5 小时 / 每周重置窗口，Workspace / Team 仅展示信息性 Team Quota / Workspace AI Credits 摘要，不套用消费级 5 小时倒计时，绝不展示 `one.google.com/ai/credits` 或 `/credits` 购买链接，额度偏低时仅提示可手动调整档位模型），「会话卫生」（仅点击 `agy conversations list` 展示插件创建会话数与磁盘占用，清理/压缩只作用于状态文件记录过的 conversation ID，不触碰用户自己的会话，清理后下次调用自动冷启动），「近 30 天质量趋势」（首轮通过率、平均评审轮数、停滞次数、人工放行次数、finding 严重度分布、每任务平均成本，纯 CSS 小图，状态文件增量合并跨重启累计）。评审/调用精确元信息独立持久化到 `${stateFile}.history/`（每任务 calls ≤ 40、reviews ≤ 24、保留 30 天、最多 200 任务根），重启后仍可展示 `model` / `effort` / `ms` / `tokens` / `adaptive` / `preflight`；编排快照 GET 增加输入签名缓存，无变化轮询复用已序列化字节、ETag 与 304（1200+ 事件基准首次 ~20ms、缓存轮询均值 ~2.5ms）。新增手动接口 `POST /api/agy-mode/usage`、`POST /api/agy-mode/conversations`、`POST /api/agy-mode/agents`。
 - **增量复审与上限保护**：复审时自动携带上一轮 findings 聚焦核验；评审期间若有并发改动，此次 `pass` 作废并要求重审；连续失败达到 `maxReviewRounds`（默认 3）后停止自动循环，交由用户人工决策。
 
-#### 三档路由、一键场景与成本护栏
+#### 三档路由与成本护栏
 
 默认路由将高消耗判断与高频轻查询分离，且可通过插件页、快捷弹窗或 `/agy` 随时热改：
 
@@ -170,14 +170,6 @@ dsh plugin --profile <你的 profile> add /绝对路径/dsh-agy-mode
 | `review`（审核） | `agy_review`、`agy_consult`（`mode: review`） | `gemini-4-hydrogen` / `high` |
 
 - **思考强度**：支持 `none` / `low` / `medium` / `high` / `xhigh` / `max`；若填写的模型 ID 已自带强度后缀（如 `gemini-4-hydrogen-high`），插件自动以 ID 为准，避免 CLI 参数冲突。
-- **账号感知一键场景**：结合 `agy models` 实际目录自动选型，不会为免费/受限账号选出无权使用的旗舰模型（只修改模型与强度，不会重新打开手动关闭的档位）：
-
-| 场景 | 规划 (`plan`) | 快问 (`consult`) | 审核 (`review`) |
-|---|---|---|---|
-| **快速省钱** | `gemini-3.8-flash` / `medium` | `gemini-3.8-flash` / `none` | `gemini-3.8-flash` / `medium` |
-| **日常均衡** | `gemini-4-carbon`（回落 `gemini-4-hydrogen`） / `high` | `gemini-3.8-flash` / `low` | `gemini-4-carbon`（回落 `gemini-4-hydrogen`） / `high` |
-| **严格把关** | `gemini-4-neon`（回落 `carbon` → `hydrogen`） / `xhigh` | `gemini-4-carbon`（回落 `hydrogen`） / `medium` | `gemini-4-neon`（回落 `carbon` → `hydrogen`） / `xhigh` |
-
 - **会话续接与净增量统计**：同一任务的 `plan` / `consult` / `review` 共用一条 `agy` 会话（默认上限 `maxConversationTurns: 12` 轮），并按水位线只累计本次净增量 token；缓存命中率按 `cache_read / (input + cache_read)` 计算。
 - **自适应快审（默认关闭）**：开启 `adaptiveReview` 后，首轮、未裁剪、无附件、未改敏感文件的**纯文档**小改动（默认 ≤ 400 行、≤ 20 文件）可降级使用 `consult` 档评审（仍走同一 Schema 与闸门）；极小源码降档需另行显式开启 `adaptiveTinyCode`（默认 ≤ 30 行、≤ 3 文件）。
 - **成本软上限**：`softCallLimit` 与 `softTokenLimit`（按 `输入 + 输出 + 思考` 统计）超限时在工具结果与编排面板标黄提醒，不强行阻断任务；插件页展示今日与近 7 天累计用量。
@@ -238,7 +230,7 @@ Monorepo 子包可在自身目录再放置 `.dsh-agy.json`，与根配置按「�
 
 1. **首页与会话标题栏的 `agy` 胶囊**：
    - 未开启时为低调灰态 `agy · 关`，点击一键开启本会话；
-   - 开启态点击展开轻浮层（三色状态图例、本会话开关、一键场景与快捷配置/编排直达）；
+   - 开启态点击展开轻浮层（三色状态图例、本会话开关与快捷配置/编排直达）；
    - 开启态胶囊左侧最多显示三颗独立状态点（固定顺序 **蓝 → 绿 → 橙**）：
 
    | 状态点 | 含义 | 出现时机 |
@@ -247,7 +239,7 @@ Monorepo 子包可在自身目录再放置 `.dsh-agy.json`，与根配置按「�
    | **绿点（脉冲）** | 运行中 | `agy_consult` 或 `agy_review` 正在执行 |
    | **橙点** | 闸门待处理 | 质量闸门处于 `dirty` / `fail` / `stalled` / `stale` / `reviewing` 或存在未解决项 |
 
-2. **`/agy` 斜杠命令**：全模式可用，按「开关 / 场景 / 档位模型 / 子代理 / 诊断与配置」分组，支持快速切换当前会话激活态、一键场景与具体模型。
+2. **`/agy` 斜杠命令**：全模式可用，按「开关 / 档位模型 / 子代理 / 诊断与配置」分组，支持快速切换当前会话激活态与具体模型。
 3. **快捷配置弹窗与插件设置页（`插件 → dsh-agy-mode`）**：
    - 快捷配置弹窗支持显式选择保存作用域（**本次会话**或**全局默认**）、变更差异预览与未保存离开确认；
    - 插件设置页提供三列状态概览、单卡三档矩阵（可搜索本机模型列表与 6 档强度分段控制）、协同行为、评审与安全策略、累计用量网格以及**零额度环境自检（Doctor）**（检测 `agy` 路径、版本、登录态、CLI 能力矩阵、安全合规水位与本地 server 状态）。
@@ -378,7 +370,7 @@ Standalone English version: [README.en.md](https://github.com/fuyu1993/dsh-agy-m
 - [Core Features](#core-features)
   - [Five Built-In Tools & Two Enforced Guardrails](#five-built-in-tools--two-enforced-guardrails)
   - [Objective, Enforced Quality Gate](#objective-enforced-quality-gate)
-  - [Three-Tier Routing, Scenes & Cost Guardrails](#three-tier-routing-scenes--cost-guardrails)
+  - [Three-Tier Routing & Cost Guardrails](#three-tier-routing--cost-guardrails)
   - [Repository-Level Review Policy (`.dsh-agy.json`)](#repository-level-review-policy-dsh-agyjson)
   - [Durable Task State](#durable-task-state)
   - [Monorepo Layered Policy Inheritance (ECO-02)](#monorepo-layered-policy-inheritance-eco-02)
@@ -513,10 +505,10 @@ Two guardrails are enforced only when collaboration is active:
 - **Review Text Roundtrip, Draft Insertion & Accessibility (REV-08 / UX-02 / UX-05)**: `renderReview → parseReviewText` preserves multi-line problem/fix text, spaced paths and `:line`; finding rows can insert a draft through the host input API without submitting; the quick dialog and policy forms now wire labels, `aria-describedby`, `role="alert"` / `role="status"` and the full keyboard path.
 - **Configuration Feedback & Source Precedence (UX-06)**: `refreshModels` returns `{ refreshed, count | reason }` without touching the catalog/timestamp on failure and shows the reason in the UI; `POST /config` returns 404 `session-not-found` for an unknown `sessionId` when the host exposes `sessions.get`; Host-row method values win verbatim and only missing methods fall back per method, with preflight layered Host command/timeout > trusted repo preflight > legacy config.
 - **Shared Local Server & Read-Only Custom Agents (v1.6.0 PERF-01/02)**: `serverMode` supports `standalone` (default), `attach` (passes `--server` to attach to a running shared local CLI server, falling back safely to standalone for that call when the server is absent or an older CLI rejects the flag), and `no-server` (explicit `--no-server`, with a one-time fallback for older CLIs); sharing remains local single-user only. `planAgent` / `reviewAgent` pass `--agent <name>` for plan and review tiers respectively, falling back once and remembering unavailable names; `extraArgs` rejects `--agent` / `--server` / `--no-server`. Two read-only templates ship under `.agents/agents/dsh-readonly-planner` and `.agents/agents/dsh-diff-reviewer`; the settings page can probe `agy agents` and explicitly export them into the current repository's `.agents/agents/`, never writing to the user's home directory. The stage-2 persistent `--input-format stream-json` session is deferred.
-- **Account Quota, Conversation Hygiene & Observability (v1.6.0 PERF-03/04/05, OBS-02/03)**: The diagnostics section adds **Account quota** (calls `agy usage --json` only on click; personal accounts show 5-hour / weekly windows, while Workspace / Team accounts show only informational Team Quota / Workspace AI Credits summaries without a consumer 5-hour countdown and never surface `one.google.com/ai/credits` or `/credits` purchase links; low quota merely suggests switching to the Frugal scene manually), **Conversation hygiene** (calls `agy conversations list` only on click, shows plugin-created conversation count and disk usage, and cleans/compacts only conversation IDs recorded in the plugin state file — user conversations are untouched and later calls cold-start), and a **30-day quality trend** (first-round pass rate, average review rounds, stalls, manual accepts, finding severity mix, average cost per task; pure CSS bars; additive state-store counters survive restarts). Exact call/review metadata persists in a separate `${stateFile}.history/` directory (≤ 40 calls, ≤ 24 reviews per task, 30-day retention, ≤ 200 task roots), so restarts keep precise `model` / `effort` / `ms` / `tokens` / `adaptive` / `preflight` metadata. Orchestration snapshot GET now caches by input signature and reuses serialized bytes, ETag and 304 responses (1200+ event benchmark: ~20ms first, ~2.5ms cached polls). New manual routes: `POST /api/agy-mode/usage`, `POST /api/agy-mode/conversations`, `POST /api/agy-mode/agents`.
+- **Account Quota, Conversation Hygiene & Observability (v1.6.0 PERF-03/04/05, OBS-02/03)**: The diagnostics section adds **Account quota** (calls `agy usage --json` only on click; personal accounts show 5-hour / weekly windows, while Workspace / Team accounts show only informational Team Quota / Workspace AI Credits summaries without a consumer 5-hour countdown and never surface `one.google.com/ai/credits` or `/credits` purchase links; low quota merely suggests manually adjusting tier models), **Conversation hygiene** (calls `agy conversations list` only on click, shows plugin-created conversation count and disk usage, and cleans/compacts only conversation IDs recorded in the plugin state file — user conversations are untouched and later calls cold-start), and a **30-day quality trend** (first-round pass rate, average review rounds, stalls, manual accepts, finding severity mix, average cost per task; pure CSS bars; additive state-store counters survive restarts). Exact call/review metadata persists in a separate `${stateFile}.history/` directory (≤ 40 calls, ≤ 24 reviews per task, 30-day retention, ≤ 200 task roots), so restarts keep precise `model` / `effort` / `ms` / `tokens` / `adaptive` / `preflight` metadata. Orchestration snapshot GET now caches by input signature and reuses serialized bytes, ETag and 304 responses (1200+ event benchmark: ~20ms first, ~2.5ms cached polls). New manual routes: `POST /api/agy-mode/usage`, `POST /api/agy-mode/conversations`, `POST /api/agy-mode/agents`.
 - **Incremental Re-Review & Round Cap**: Follow-up reviews include previous findings so `agy` focuses on verification; concurrent workspace edits during a review invalidate a `pass`; hitting `maxReviewRounds` (default 3) stops automatic loops and hands the decision to you.
 
-#### Three-Tier Routing, Scenes & Cost Guardrails
+#### Three-Tier Routing & Cost Guardrails
 
 Three independent tiers separate deep reasoning from quick lookups and update live without restarts:
 
@@ -527,14 +519,6 @@ Three independent tiers separate deep reasoning from quick lookups and update li
 | `review` | `agy_review`, `agy_consult` (`mode: review`) | `gemini-4-hydrogen` / `high` |
 
 - **Reasoning Efforts**: Supports `none`, `low`, `medium`, `high`, `xhigh`, and `max`. When a model ID already carries an effort suffix (e.g. `gemini-4-hydrogen-high`), the plugin omits `--effort` automatically to prevent CLI conflicts.
-- **Account-Aware One-Click Scenes**: Dynamically resolved against your `agy models` catalog so Starter/Free accounts never select unentitled flagship models (updates models and efforts only; never re-enables manually disabled tiers):
-
-| Scene | Plan | Consult | Review |
-|---|---|---|---|
-| **Frugal** | `gemini-3.8-flash` / `medium` | `gemini-3.8-flash` / `none` | `gemini-3.8-flash` / `medium` |
-| **Balanced** | `gemini-4-carbon` (fallback `gemini-4-hydrogen`) / `high` | `gemini-3.8-flash` / `low` | `gemini-4-carbon` (fallback `gemini-4-hydrogen`) / `high` |
-| **Strict** | `gemini-4-neon` (fallback `carbon` → `hydrogen`) / `xhigh` | `gemini-4-carbon` (fallback `hydrogen`) / `medium` | `gemini-4-neon` (fallback `carbon` → `hydrogen`) / `xhigh` |
-
 - **Conversation Reuse & Net Usage**: `plan`, `consult`, and `review` share one `agy` conversation per task (up to `maxConversationTurns: 12`), tracking per-call net token increments via high-water marks and reporting cache hit rate as `cache_read / (input + cache_read)`.
 - **Adaptive Fast Review (Opt-In)**: Enabling `adaptiveReview` routes first-round, unclipped, attachment-free **docs-only** changes (default ≤ 400 lines, ≤ 20 files) to the `consult` tier using the exact same JSON Schema and gate. Tiny source-code downgrades require explicitly enabling `adaptiveTinyCode` (default ≤ 30 lines, ≤ 3 files).
 - **Soft Cost Guardrails**: `softCallLimit` and `softTokenLimit` (counting `input + output + thinking`) highlight warnings in tool results and the orchestration panel without blocking work; the plugin page tracks today's and 7-day cumulative usage.
@@ -595,7 +579,7 @@ All entry points read and write the same Host route (`GET/POST /api/agy-mode/con
 
 1. **`agy` Capsule (Home & Session Header)**:
    - Subtle muted `agy · off` pill when inactive—one click enables collaboration for the session;
-   - When active, opens a lightweight popover (status legend, session switch, 3 scenes, quick shortcuts to full config & orchestration panel);
+   - When active, opens a lightweight popover (status legend, session switch, quick shortcuts to full config & orchestration panel);
    - Up to three independent status dots appear on the left in fixed order (**Blue → Green → Orange**):
 
    | Dot | Meaning | When Shown |
@@ -604,7 +588,7 @@ All entry points read and write the same Host route (`GET/POST /api/agy-mode/con
    | **Green (pulsing)** | Running | An `agy_consult` or `agy_review` call is in progress |
    | **Orange** | Gate needs attention | Gate is `dirty`, `fail`, `stalled`, `stale`, `reviewing`, or has unresolved findings |
 
-2. **`/agy` Slash Command**: Available in every mode, grouped into Toggle, Scenes, Tier Models, Subagents, and Diagnostics/Config.
+2. **`/agy` Slash Command**: Available in every mode, grouped into Toggle, Tier Models, Subagents, and Diagnostics/Config.
 3. **Quick Config Dialog & Plugin Settings Page (`Plugins → dsh-agy-mode`)**:
    - The quick dialog lets you explicitly pick save scope (**This session** vs **Global default**), preview exact field diffs, and confirms before discarding unsaved edits.
    - The settings page organizes controls into a 3-tile status overview, a unified 3-tier model/effort matrix (searchable local catalog + 6-step segmented effort bar), collaboration behavior, review/security policies, cumulative usage grid, and a **zero-quota CLI Doctor** (checks executable path, version, login, CLI capability matrix, safety posture, and local server status).
