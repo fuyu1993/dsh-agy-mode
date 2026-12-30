@@ -34,9 +34,11 @@ export {
   normalizeDefaultPresets,
   parseModelCatalog,
   readActivationDefaults,
+  readAgents,
   readAllConfig,
   readBehaviorDefaults,
   readDelegationDefaults,
+  readServerMode,
   readTier,
   resolveSessionActivation,
   resolveSessionActive,
@@ -156,6 +158,14 @@ export const Config = z.object({
     .description('通过一次性 --settings 注入会话级 permissions.deny 只读规则，即使开启 Turbo 也拦截写文件与危险命令。'),
   cliTurbo: z.boolean().default(true).volatile()
     .description('是否传入 --dangerously-skip-permissions（Turbo 预设）。受管 Workspace / Gemini Enterprise 锁定权限时请关闭；关闭后不再传递该参数。'),
+  /** PERF-01: attach to the official shared local CLI server, or opt out. */
+  serverMode: z.union([z.const('standalone'), z.const('attach'), z.const('no-server')]).default('standalone').volatile()
+    .description('agy 共享服务模式：standalone（默认）不传 server 参数；attach 传 --server 附着共享本地 CLI server（未运行或旧版不支持时自动回退 standalone）；no-server 显式传 --no-server。'),
+  /** PERF-02: optional read-only custom agents (--agent) for plan/review calls. */
+  planAgent: z.string().default('').volatile()
+    .description('规划档可选的自定义只读 agent 名称，透传 --agent 以裁剪工具集；留空不使用。仅允许字母、数字、点、下划线和连字符（最长 80 字符）；旧版 CLI 或未安装时自动回退。'),
+  reviewAgent: z.string().default('').volatile()
+    .description('审核档可选的自定义只读 agent 名称，透传 --agent 以裁剪工具集；留空不使用。仅允许字母、数字、点、下划线和连字符（最长 80 字符）；旧版 CLI 或未安装时自动回退。'),
   /**
    * How an over-budget diff is reviewed. `repo` is the default: the review
    * stays a single agy call and switches to a repository-wide read when the

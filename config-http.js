@@ -142,6 +142,17 @@ function param(url, name) {
   return typeof value === 'string' && value.length > 0 ? value : undefined
 }
 
+/** Resolve the working directory of an optional session id (manual probes). */
+function sessionCwdOf(ctx, sessionId) {
+  if (typeof sessionId !== 'string' || sessionId.length === 0) return undefined
+  let session
+  try { session = ctx.get('sessions')?.get?.(sessionId) } catch { session = undefined }
+  if (session === undefined) return undefined
+  let cwd
+  try { cwd = ctx.get('workingDirectory')?.get?.(session) } catch { cwd = undefined }
+  return cwd ?? session.header?.cwd
+}
+
 /**
  * Same-origin guard for the mutating POST.
  *
@@ -360,6 +371,11 @@ function buildConfigPayload(ctx, configBridge, sessionId) {
     catalog: defaults.catalog,
     catalogAt: defaults.catalogAt,
     efforts: [...AGY_EFFORTS],
+    ...defaults.serverMode === undefined ? {} : { serverMode: defaults.serverMode },
+    ...defaults.agents === undefined ? {} : { agents: defaults.agents },
+    ...typeof configBridge.capabilities !== 'function'
+      ? {}
+      : configBridge.capabilities() === undefined ? {} : { capabilities: configBridge.capabilities() },
     // The scene pickers must only offer models this account can actually use:
     // resolve against the catalog `agy models` reported, not a hard-coded
     // flagship that a Free / Starter account would be refused (UX-01).
@@ -433,6 +449,128 @@ export function createConfigHandler(options) {
           sendJson(res, 200, report)
         } catch (error) {
           sendJson(res, 500, { ok: false, error: 'doctor-failed', message: String(error?.message ?? error) })
+        }
+        return
+      }
+
+      if (action === 'usage') {
+        // PERF-03: manual account quota probe (`agy usage --json`), never polled.
+        if (method !== 'POST') {
+          sendJson(res, 405, { ok: false, error: 'method-not-allowed' })
+          return
+        }
+        if (configBridge === undefined || typeof configBridge.usage !== 'function') {
+          sendJson(res, 503, { ok: false, error: 'unavailable', message: '额度接口不可用 / usage probe is unavailable' })
+          return
+        }
+        if (!sameOrigin(req)) {
+          sendJson(res, 403, { ok: false, error: 'forbidden-origin', message: '拒绝跨站写入 / cross-site request rejected' })
+          return
+        }
+        let body
+        try {
+          body = await readJsonBody(req)
+        } catch (error) {
+          sendJson(res, 400, { ok: false, error: 'bad-request', message: String(error?.message ?? error) })
+          return
+        }
+        const sessionId = typeof body.sessionId === 'string' && body.sessionId.length > 0 ? body.sessionId : undefined
+        try {
+          const report = await configBridge.usage({ cwd: sessionCwdOf(ctx, sessionId) })
+          sendJson(res, 200, report)
+        } catch (error) {
+          sendJson(res, 500, { ok: false, error: 'usage-failed', message: String(error?.message ?? error) })
+        }
+        return
+      }
+
+      if (action === 'conversations') {
+        // PERF-04: manual conversation inventory / cleanup. Cleaning is limited
+        // to conversation IDs recorded by this plugin in the state file.
+        if (configBridge === undefined) {
+          sendJson(res, 503, { ok: false, error: 'unavailable', message: '会话接口不可用 / conversations bridge is unavailable' })
+          return
+        }
+        if (method !== 'POST') {
+          sendJson(res, 405, { ok: false, error: 'method-not-allowed' })
+          return
+        }
+        if (!sameOrigin(req)) {
+          sendJson(res, 403, { ok: false, error: 'forbidden-origin', message: '拒绝跨站写入 / cross-site request rejected' })
+          return
+        }
+        let body
+        try {
+          body = await readJsonBody(req)
+        } catch (error) {
+          sendJson(res, 400, { ok: false, error: 'bad-request', message: String(error?.message ?? error) })
+          return
+        }
+        const sessionId = typeof body.sessionId === 'string' && body.sessionId.length > 0 ? body.sessionId : undefined
+        const cwd = sessionCwdOf(ctx, sessionId)
+        const mode = typeof body.action === 'string' ? body.action : undefined
+        try {
+          if (mode === 'clean' || mode === 'compact') {
+            if (typeof configBridge.cleanupConversations !== 'function') {
+              sendJson(res, 503, { ok: false, error: 'unavailable', message: '会话清理接口不可用 / conversation cleanup is unavailable' })
+              return
+            }
+            const report = await configBridge.cleanupConversations(mode, {
+              cwd,
+              ...Array.isArray(body.ids) ? { ids: body.ids } : {},
+            })
+            sendJson(res, 200, report)
+            return
+          }
+          if (typeof configBridge.conversations !== 'function') {
+            sendJson(res, 503, { ok: false, error: 'unavailable', message: '会话接口不可用 / conversations probe is unavailable' })
+            return
+          }
+          const report = await configBridge.conversations({ cwd })
+          sendJson(res, 200, report)
+        } catch (error) {
+          sendJson(res, 500, { ok: false, error: 'conversations-failed', message: String(error?.message ?? error) })
+        }
+        return
+      }
+
+      if (action === 'agents') {
+        // PERF-02: manual `agy agents` probe and explicit template export.
+        if (method !== 'POST') {
+          sendJson(res, 405, { ok: false, error: 'method-not-allowed' })
+          return
+        }
+        if (!sameOrigin(req)) {
+          sendJson(res, 403, { ok: false, error: 'forbidden-origin', message: '拒绝跨站写入 / cross-site request rejected' })
+          return
+        }
+        let body
+        try {
+          body = await readJsonBody(req)
+        } catch (error) {
+          sendJson(res, 400, { ok: false, error: 'bad-request', message: String(error?.message ?? error) })
+          return
+        }
+        const sessionId = typeof body.sessionId === 'string' && body.sessionId.length > 0 ? body.sessionId : undefined
+        const cwd = sessionCwdOf(ctx, sessionId)
+        try {
+          if (body.action === 'export') {
+            if (configBridge === undefined || typeof configBridge.exportAgents !== 'function') {
+              sendJson(res, 503, { ok: false, error: 'unavailable', message: 'Agent 模板导出不可用 / agent template export is unavailable' })
+              return
+            }
+            const report = await configBridge.exportAgents({ cwd })
+            sendJson(res, 200, report)
+            return
+          }
+          if (configBridge === undefined || typeof configBridge.agents !== 'function') {
+            sendJson(res, 503, { ok: false, error: 'unavailable', message: 'Agent 探测不可用 / agents probe is unavailable' })
+            return
+          }
+          const report = await configBridge.agents({ cwd })
+          sendJson(res, 200, report)
+        } catch (error) {
+          sendJson(res, 500, { ok: false, error: 'agents-failed', message: String(error?.message ?? error) })
         }
         return
       }

@@ -1,7 +1,7 @@
     import { AgyIcon, Eyebrow, React, h, useCallback, useEffect, useRef, useState, useSyncExternalStore } from './ui.js'
     import { EFFORTS, SCENE_PRESETS, TIERS } from './constants.js'
     import { activeSourceLabel, doctorAdviceCommand, doctorLines, fillTemplate, formatCount, middleEllipsis, modelEffortSuffix, modelListPosition, presetLabel, sceneTierPayload, usageBarTone } from './formatters.js'
-    import { fetchConfig, postDoctor } from './api.js'
+    import { fetchConfig, postAgents, postConversations, postDoctor, postUsage } from './api.js'
     import { cancelLater, configStore, later, useCopyFeedback } from './store.js'
 
     /**
@@ -59,6 +59,8 @@
       doctor: { saving: 'doctorRunning', ok: 'doctorDone', err: 'doctorFailed' },
       stats: { saving: 'statsRefreshing', ok: 'statsRefreshed', err: 'statsFailed' },
       models: { saving: 'modelsRefreshing', ok: 'modelsRefreshed', err: 'modelsFailed' },
+      quota: { saving: 'quotaLoading', ok: 'quotaLoaded', err: 'quotaFailed' },
+      conversations: { saving: 'conversationsLoading', ok: 'conversationsLoaded', err: 'conversationsFailed' },
     }
 
     /** Per-field feedback: saving → ✓ done → fades; failure stays with its reason. */
@@ -1103,6 +1105,24 @@
           }),
         ]),
         card('cli', 'policyCliTitle', [
+          h('div', { className: 'agy-field', key: 'server-mode' },
+            h('div', { className: 'agy-field-row' },
+              h('label', { className: 'agy-hint', htmlFor: 'agy-policy-serverMode' }, t('serverMode')),
+              h(FieldStatus, { t, state: statuses?.serverMode }),
+            ),
+            h('select', {
+              id: 'agy-policy-serverMode',
+              className: 'agy-select',
+              disabled: !writable,
+              value: value?.serverMode === 'attach' ? 'attach' : (value?.serverMode === 'no-server' ? 'no-server' : 'standalone'),
+              onChange: (event) => { void save('serverMode', event.target.value === 'attach' ? 'attach' : (event.target.value === 'no-server' ? 'no-server' : 'standalone')) },
+            }, [
+              h('option', { key: 'standalone', value: 'standalone' }, t('serverModeStandalone')),
+              h('option', { key: 'attach', value: 'attach' }, t('serverModeAttach')),
+              h('option', { key: 'no-server', value: 'no-server' }, t('serverModeNoServer')),
+            ]),
+            h('span', { className: 'agy-hint' }, t('serverModeHint')),
+          ),
           check('disableSlashCommands', t('cliDisableSlash'), true),
           check('cliSandbox', t('cliSandbox'), false),
           check('cliPermissionDeny', t('cliPermissionDeny'), false),
@@ -1210,6 +1230,37 @@
               highlight: match(`${t('softTokenLimit')} ${tokenLimit === 0 ? t('policyUnlimited') : ''}`),
             }),
           ),
+        ]),
+        card('agents', 'policyAgentsTitle', [
+          h(TextInputField, {
+            id: 'agy-policy-planAgent',
+            field: 'planAgent',
+            label: t('planAgent'),
+            value: typeof value?.planAgent === 'string' ? value.planAgent : '',
+            placeholder: 'dsh-readonly-planner',
+            writable,
+            save,
+            status: statuses?.planAgent,
+            t,
+            trim: true,
+            hint: t('planAgentHint'),
+            highlight: match(`${t('planAgent')} ${t('planAgentHint')}`),
+          }),
+          h(TextInputField, {
+            id: 'agy-policy-reviewAgent',
+            field: 'reviewAgent',
+            label: t('reviewAgent'),
+            value: typeof value?.reviewAgent === 'string' ? value.reviewAgent : '',
+            placeholder: 'dsh-diff-reviewer',
+            writable,
+            save,
+            status: statuses?.reviewAgent,
+            t,
+            trim: true,
+            hint: t('reviewAgentHint'),
+            highlight: match(`${t('reviewAgent')} ${t('reviewAgentHint')}`),
+          }),
+          h('span', { className: 'agy-hint' }, t('policyAgentsHint')),
         ]),
       )
     }
@@ -1364,6 +1415,303 @@
         h('div', { className: 'agy-metrics' }, ...columns),
         anyOver ? h('span', { className: 'agy-metric-warn', role: 'status' }, `⚠ ${t('costGuardWarn')}`) : null,
       )
+    }
+
+    /** Human-readable byte count for conversation disk usage. */
+    function formatBytes(bytes) {
+      if (typeof bytes !== 'number' || !Number.isFinite(bytes) || bytes < 0) return '—'
+      if (bytes < 1024) return `${Math.round(bytes)} B`
+      const units = ['KB', 'MB', 'GB', 'TB']
+      let value = bytes / 1024
+      let index = 0
+      while (value >= 1024 && index < units.length - 1) { value /= 1024; index += 1 }
+      return `${value >= 100 ? Math.round(value) : value.toFixed(1)} ${units[index]}`
+    }
+
+    /** Normalize a 0..1 or 0..100 percentage for display. */
+    function normalPct(value) {
+      if (typeof value !== 'number' || !Number.isFinite(value)) return undefined
+      const pct = value <= 1 ? value * 100 : value
+      return Math.max(0, Math.min(100, Math.round(pct)))
+    }
+
+    /** PERF-03: account quota card (personal windows vs Workspace summary). */
+    function QuotaPanel({ report, busy, supported, status, onRefresh, t }) {
+      if (supported === false || report?.supported === false) {
+        return h('div', { id: 'agy-quota-card', className: 'agy-tier agy-quota-card' },
+          h('div', { className: 'agy-row' },
+            h('span', { className: 'agy-row-label' }, t('quotaTitle')),
+            h('span', { className: 'agy-hint' }, t('quotaUnsupported')),
+          ),
+        )
+      }
+      const groups = Array.isArray(report?.groups) ? report.groups : []
+      const windows = Array.isArray(report?.windows) ? report.windows : []
+      const workspace = report?.accountType === 'workspace' && report.workspace !== null && typeof report.workspace === 'object'
+        ? report.workspace
+        : undefined
+      const items = workspace !== undefined && Array.isArray(workspace.items) ? workspace.items : []
+      const anyLow = [...windows, ...items].some(item => typeof item?.remainingPercent === 'number' && item.remainingPercent <= 10)
+      const bucketRow = (bucket, key) => {
+        const pct = normalPct(bucket?.remainingPercent)
+        const disabled = bucket?.disabled === true
+        return h('div', {
+          className: 'agy-quota-bucket',
+          key,
+          'data-disabled': disabled ? 'true' : 'false',
+        }, [
+          h('div', { className: 'agy-quota-bucket-head', key: 'head' }, [
+            h('span', { className: 'agy-quota-bucket-name', key: 'name' }, bucket?.name ?? t('quotaRemaining')),
+            disabled
+              ? h('span', { className: 'agy-quota-bucket-pct', key: 'pct' }, t('quotaDisabled'))
+              : pct === undefined ? null : h('span', { className: 'agy-quota-bucket-pct', key: 'pct' }, `${pct}% ${t('quotaRemaining')}`),
+          ]),
+          !disabled && pct !== undefined
+            ? h('div', { className: 'agy-usage-bar', key: 'bar', 'data-tone': pct <= 10 ? 'danger' : (pct <= 30 ? 'warning' : 'ok') },
+                h('span', { className: 'agy-usage-bar-fill', style: { width: `${pct}%` } }))
+            : null,
+          typeof bucket?.description === 'string' && bucket.description.length > 0
+            ? h('span', { className: 'agy-quota-desc', key: 'desc' }, bucket.description)
+            : null,
+          !disabled && workspace === undefined && typeof bucket?.resetAt === 'string' && bucket.resetAt.length > 0
+            ? h('span', { className: 'agy-quota-reset', key: 'reset' }, `${t('quotaResetAt')}: ${bucket.resetAt}`)
+            : null,
+        ])
+      }
+      let body
+      if (report === undefined) {
+        body = h('span', { className: 'agy-hint', key: 'empty' }, t('quotaHint'))
+      } else if (report.ok === false) {
+        body = h('div', { className: 'agy-notice agy-notice-err', role: 'alert', key: 'error' }, String(report.error ?? t('quotaFailed')))
+      } else if (workspace !== undefined) {
+        const headerParts = [workspace.name, workspace.plan].filter(part => typeof part === 'string' && part.length > 0)
+        body = h('div', { className: 'agy-quota-body', key: 'workspace' }, [
+          h('span', { className: 'agy-quota-account', key: 'account' }, `${t('quotaAccountWorkspace')}${headerParts.length > 0 ? ` · ${headerParts.join(' · ')}` : ''}`),
+          typeof workspace.summary === 'string' && workspace.summary.length > 0
+            ? h('span', { className: 'agy-quota-desc', key: 'summary' }, workspace.summary)
+            : null,
+          ...items.map((item, index) => bucketRow(item, `ws-${index}`)),
+          items.length === 0 ? h('span', { className: 'agy-hint', key: 'no-items' }, t('quotaEmpty')) : null,
+          h('span', { className: 'agy-hint', key: 'admin' }, t('quotaWorkspaceAdminHint')),
+        ])
+      } else if (groups.length > 0) {
+        body = h('div', { className: 'agy-quota-body', key: 'personal' }, [
+          h('span', { className: 'agy-quota-account', key: 'account' }, t('quotaAccountPersonal')),
+          ...groups.map((group, groupIndex) => h('div', { className: 'agy-quota-group', key: `group-${groupIndex}` }, [
+            h('span', { className: 'agy-quota-group-name', key: 'name' }, group?.name ?? t('quotaTitle')),
+            typeof group?.description === 'string' && group.description.length > 0
+              ? h('span', { className: 'agy-quota-desc', key: 'desc' }, group.description)
+              : null,
+            ...(Array.isArray(group?.buckets) ? group.buckets : []).map((bucket, bucketIndex) => bucketRow(bucket, `bucket-${groupIndex}-${bucketIndex}`)),
+          ])),
+        ])
+      } else if (windows.length > 0) {
+        body = h('div', { className: 'agy-quota-body', key: 'windows' }, [
+          h('span', { className: 'agy-quota-account', key: 'account' }, t('quotaAccountPersonal')),
+          ...windows.map((bucket, index) => bucketRow(bucket, `window-${index}`)),
+        ])
+      } else {
+        body = h('div', { className: 'agy-quota-body', key: 'message' }, [
+          typeof report.message === 'string' && report.message.length > 0
+            ? h('span', { className: 'agy-quota-desc', key: 'message' }, report.message)
+            : h('span', { className: 'agy-hint', key: 'empty' }, t('quotaEmpty')),
+        ])
+      }
+      return h('div', { id: 'agy-quota-card', className: 'agy-tier agy-quota-card' }, [
+        h('div', { className: 'agy-row', key: 'head' },
+          h('span', { className: 'agy-row-label' }, t('quotaTitle')),
+          h('span', { className: 'agy-hint' }, t('quotaHint')),
+          h(FieldStatus, { t, state: status }),
+        ),
+        h('div', { className: 'agy-actions', key: 'actions' },
+          h('button', {
+            type: 'button',
+            className: 'agy-btn agy-btn-sm agy-quota-refresh',
+            disabled: busy === true || status?.state === 'saving',
+            onClick: () => { void onRefresh?.() },
+          }, busy === true || status?.state === 'saving' ? t('quotaLoading') : t('quotaRefresh')),
+        ),
+        body,
+        anyLow ? h('span', { className: 'agy-hint agy-quota-low', role: 'status', key: 'low' }, t('quotaLowHint')) : null,
+      ])
+    }
+
+    /** PERF-04: plugin conversation inventory and cleanup controls. */
+    function ConversationsPanel({ report, result, busy, supported, status, confirm, onRefresh, onClean, onCompact, onConfirm, onCancel, t }) {
+      if (supported === false || report?.supported === false) {
+        return h('div', { id: 'agy-conversations-card', className: 'agy-tier agy-conversations-card' },
+          h('div', { className: 'agy-row' },
+            h('span', { className: 'agy-row-label' }, t('conversationsTitle')),
+            h('span', { className: 'agy-hint' }, t('conversationsUnsupported')),
+          ),
+        )
+      }
+      const conversations = Array.isArray(report?.pluginConversations) ? report.pluginConversations : []
+      const confirmText = confirm === 'compact' ? t('conversationsConfirmCompact') : t('conversationsConfirmClean')
+      return h('div', { id: 'agy-conversations-card', className: 'agy-tier agy-conversations-card' }, [
+        h('div', { className: 'agy-row', key: 'head' },
+          h('span', { className: 'agy-row-label' }, t('conversationsTitle')),
+          h('span', { className: 'agy-hint' }, t('conversationsHint')),
+          h(FieldStatus, { t, state: status }),
+        ),
+        h('div', { className: 'agy-actions', key: 'actions' }, [
+          h('button', {
+            type: 'button',
+            className: 'agy-btn agy-btn-sm',
+            disabled: busy === true || status?.state === 'saving',
+            key: 'refresh',
+            onClick: () => { void onRefresh?.() },
+          }, busy === true || status?.state === 'saving' ? t('conversationsLoading') : t('conversationsRefresh')),
+          h('button', {
+            type: 'button',
+            className: 'agy-btn agy-btn-sm',
+            disabled: busy === true || status?.state === 'saving' || !(report?.recordedCount > 0),
+            key: 'compact',
+            onClick: () => { void onCompact?.() },
+          }, t('conversationsCompact')),
+          h('button', {
+            type: 'button',
+            className: 'agy-btn agy-btn-sm',
+            disabled: busy === true || status?.state === 'saving' || !(report?.recordedCount > 0),
+            key: 'clean',
+            onClick: () => { void onClean?.() },
+          }, t('conversationsClean')),
+        ]),
+        confirm === undefined || confirm === null
+          ? null
+          : h('div', { className: 'agy-confirm-row', key: 'confirm', role: 'alert' }, [
+              h('span', { className: 'agy-confirm-text', key: 'text' }, confirmText),
+              h('button', { type: 'button', className: 'agy-btn agy-btn-sm agy-btn-danger', key: 'ok', disabled: busy === true, onClick: () => { void onConfirm?.() } }, t('conversationsConfirm')),
+              h('button', { type: 'button', className: 'agy-btn agy-btn-sm', key: 'cancel', disabled: busy === true, onClick: () => { void onCancel?.() } }, t('conversationsCancel')),
+            ]),
+        report === undefined
+          ? h('span', { className: 'agy-hint', key: 'empty' }, t('conversationsHint'))
+          : report.ok === false
+            ? h('div', { className: 'agy-notice agy-notice-err', role: 'alert', key: 'error' }, String(report.error ?? t('conversationsFailed')))
+            : h('div', { className: 'agy-conversations-body', key: 'body' }, [
+                h('div', { className: 'agy-conversations-summary', key: 'summary' }, [
+                  h('span', { key: 'total' }, `${t('conversationsTotal')}: ${formatCount(report.totalCount ?? 0)}${typeof report.totalText === 'string' && report.totalText.length > 0 ? ` · ${report.totalText}` : ''}`),
+                  h('span', { key: 'plugin' }, `${t('conversationsPlugin')}: ${formatCount(report.recordedCount ?? 0)} · ${formatBytes(report.pluginBytes)}`),
+                  report.listedPluginCount !== undefined && report.listedPluginCount !== report.recordedCount
+                    ? h('span', { className: 'agy-hint', key: 'listed' }, `${t('conversationsPlugin')}: ${formatCount(report.listedPluginCount)}`)
+                    : null,
+                ]),
+                conversations.length === 0
+                  ? h('span', { className: 'agy-hint', key: 'none' }, t('conversationsEmpty'))
+                  : h('div', { className: 'agy-conversation-list', key: 'list' },
+                      ...conversations.slice(0, 8).map((item, index) => h('div', { className: 'agy-conversation-row', key: item?.id ?? index }, [
+                        h('span', { className: 'agy-conversation-id', key: 'id' }, middleEllipsis(String(item?.id ?? ''), 20)),
+                        h('span', { className: 'agy-conversation-meta', key: 'meta' }, [item?.sizeText, item?.status, item?.modified].filter(Boolean).join(' · ')),
+                        typeof item?.title === 'string' && item.title.length > 0 ? h('span', { className: 'agy-conversation-title', key: 'title' }, middleEllipsis(item.title, 60)) : null,
+                      ]))),
+              ]),
+        result !== undefined && result !== null && result.ok === true
+          ? h('span', { className: 'agy-hint agy-conversations-result', role: 'status', key: 'result' }, `${t('conversationsCleaned')}: ${formatCount(result.cleaned ?? 0)}`)
+          : null,
+      ])
+    }
+
+    /** OBS-02: 30-day quality trend rendered with pure CSS bars. */
+    function QualityTrend({ stats, t }) {
+      const quality = stats?.quality
+      const trend = Array.isArray(stats?.trend) ? stats.trend : []
+      if ((quality === undefined || quality === null) && trend.length === 0) return null
+      const metric = (key, label, value) => h('div', { className: 'agy-trend-metric', key, 'data-metric': key }, [
+        h('span', { className: 'agy-trend-metric-label', key: 'label' }, label),
+        h('span', { className: 'agy-trend-metric-value', key: 'value' }, value),
+      ])
+      const maxCalls = trend.reduce((max, day) => Math.max(max, typeof day?.calls === 'number' ? day.calls : 0), 0)
+      const maxTokens = trend.reduce((max, day) => {
+        const tokens = (day?.input ?? 0) + (day?.output ?? 0) + (day?.thinking ?? 0)
+        return Math.max(max, tokens)
+      }, 0)
+      const firstPass = normalPct(quality?.firstRoundPassRate)
+      const avgRounds = typeof quality?.avgReviewRounds === 'number' && Number.isFinite(quality.avgReviewRounds)
+        ? quality.avgReviewRounds.toFixed(1)
+        : '—'
+      const severity = quality?.severityDistribution !== null && typeof quality?.severityDistribution === 'object'
+        ? quality.severityDistribution
+        : (quality?.findingsBySeverity !== null && typeof quality?.findingsBySeverity === 'object' ? quality.findingsBySeverity : undefined)
+      const severityText = severity === undefined
+        ? '—'
+        : ['blocker', 'major', 'minor', 'nit'].map(key => `${key[0].toUpperCase()}:${formatCount(severity[key] ?? 0)}`).join(' ')
+      const avgCost = typeof quality?.avgCostPerTask === 'number' && Number.isFinite(quality.avgCostPerTask)
+        ? formatCount(Math.round(quality.avgCostPerTask))
+        : '—'
+      const bars = trend.slice(-30).map((day, index) => {
+        const calls = typeof day?.calls === 'number' ? day.calls : 0
+        const tokens = (day?.input ?? 0) + (day?.output ?? 0) + (day?.thinking ?? 0)
+        const height = maxCalls > 0 ? Math.max(4, Math.round((calls / maxCalls) * 100)) : (maxTokens > 0 ? Math.max(4, Math.round((tokens / maxTokens) * 100)) : 4)
+        return h('span', {
+          className: 'agy-trend-bar',
+          key: day?.date ?? index,
+          'data-date': day?.date,
+          'data-calls': calls,
+          style: { height: `${height}%` },
+          title: `${day?.date ?? ''} · ${formatCount(calls)} calls`,
+        })
+      })
+      return h('div', { className: 'agy-quality-trend', 'data-quality-trend': 'true' }, [
+        h('div', { className: 'agy-row', key: 'head' },
+          h('span', { className: 'agy-row-label' }, t('qualityTrendTitle')),
+          h('span', { className: 'agy-hint' }, t('qualityTrendHint')),
+        ),
+        h('div', { className: 'agy-trend-metrics', key: 'metrics' }, [
+          metric('firstPass', t('qualityFirstRoundPass'), firstPass === undefined ? '—' : `${firstPass}%`),
+          metric('avgRounds', t('qualityAvgRounds'), avgRounds),
+          metric('stalled', t('qualityStalled'), formatCount(quality?.stalledCount ?? 0)),
+          metric('accepted', t('qualityAccepted'), formatCount(quality?.acceptedCount ?? 0)),
+          metric('severity', t('qualitySeverity'), severityText),
+          metric('avgCost', t('qualityAvgCost'), avgCost),
+        ]),
+        bars.length === 0
+          ? h('span', { className: 'agy-hint', key: 'empty' }, t('qualityNoData'))
+          : h('div', { className: 'agy-trend-bars', key: 'bars', role: 'img', 'aria-label': t('qualityTrendTitle') }, ...bars),
+      ])
+    }
+
+    /** PERF-02: explicit `agy agents` probe and template export controls. */
+    function AgentsPanel({ t, sessionId }) {
+      const [report, setReport] = useState(undefined)
+      const [busy, setBusy] = useState(undefined)
+      const [error, setError] = useState(undefined)
+      const run = async (action) => {
+        setBusy(action)
+        setError(undefined)
+        try {
+          const next = await postAgents(sessionId, action)
+          setReport(next)
+          if (next?.ok === false) setError(String(next.error ?? t('agentsFailed')))
+        } catch (failure) {
+          setError(String(failure?.message ?? failure))
+        } finally {
+          setBusy(undefined)
+        }
+      }
+      const installed = Array.isArray(report?.installed) ? report.installed : []
+      const exported = Array.isArray(report?.exported) ? report.exported : []
+      return h('div', { id: 'agy-agents-card', className: 'agy-tier agy-agents-panel' }, [
+        h('div', { className: 'agy-row', key: 'head' },
+          h('span', { className: 'agy-row-label' }, t('agentsProbeTitle')),
+          h('span', { className: 'agy-hint' }, t('agentsProbeHint')),
+        ),
+        h('div', { className: 'agy-actions', key: 'actions' }, [
+          h('button', { type: 'button', className: 'agy-btn agy-btn-sm', key: 'probe', disabled: busy !== undefined, onClick: () => { void run('list') } },
+            busy === 'list' ? t('agentsProbing') : t('agentsProbe')),
+          h('button', { type: 'button', className: 'agy-btn agy-btn-sm', key: 'export', disabled: busy !== undefined, onClick: () => { void run('export') } },
+            busy === 'export' ? t('agentsExporting') : t('agentsExport')),
+        ]),
+        h('span', { className: 'agy-hint', key: 'templates' }, t('agentsTemplatesHint')),
+        error === undefined ? null : h('div', { className: 'agy-notice agy-notice-err', role: 'alert', key: 'error' }, error),
+        report?.ok === true && report?.installed !== undefined
+          ? h('div', { className: 'agy-agents-result', key: 'installed' }, installed.length === 0
+              ? t('agentsNone')
+              : `${t('agentsInstalled')}: ${installed.join(', ')}`)
+          : null,
+        report?.ok === true && exported.length > 0
+          ? h('div', { className: 'agy-agents-result', key: 'exported' }, `${t('agentsExportedTo')}: ${report.directory ?? exported[0]}`)
+          : null,
+      ])
     }
 
     /**
@@ -1742,12 +2090,18 @@
      * save feedback from one page-wide note to each field (and a group summary
      * in the header), with debounced writes and rollback on failure.
      */
-    function SettingsCard({ t }) {
+    function SettingsCard({ t, sessionId }) {
       const form = t.form
       const snapshot = useForm(form)
       const [remote, setRemote] = useState(undefined)
       const [doctor, setDoctor] = useState(undefined)
       const [doctorBusy, setDoctorBusy] = useState(false)
+      const [quota, setQuota] = useState(undefined)
+      const [quotaBusy, setQuotaBusy] = useState(false)
+      const [conversations, setConversations] = useState(undefined)
+      const [conversationResult, setConversationResult] = useState(undefined)
+      const [conversationConfirm, setConversationConfirm] = useState(undefined)
+      const [conversationsBusy, setConversationsBusy] = useState(false)
       const [fieldState, setFieldState] = useState({})
       const [foldState, setFoldState] = useState(readFoldState)
       const [navActive, setNavActive] = useState('overview')
@@ -2014,6 +2368,46 @@
         }
       }
 
+      /** PERF-03: manual account quota probe (never polled). */
+      const refreshQuota = async () => {
+        setQuotaBusy(true)
+        await runAction('quota', async () => {
+          const report = await postUsage(sessionId)
+          setQuota(report)
+          if (report !== undefined && report !== null && report.ok === false) {
+            throw new Error(String(report.error ?? t.t('quotaFailed')))
+          }
+        }, 'quota')
+        setQuotaBusy(false)
+      }
+
+      /** PERF-04: manual conversation inventory / cleanup. */
+      const refreshConversations = async () => {
+        setConversationsBusy(true)
+        await runAction('conversations', async () => {
+          const report = await postConversations(sessionId)
+          setConversations(report)
+          if (report !== undefined && report !== null && report.ok === false) {
+            throw new Error(String(report.error ?? t.t('conversationsFailed')))
+          }
+        }, 'conversations')
+        setConversationsBusy(false)
+      }
+      const cleanupConversations = async (mode) => {
+        setConversationsBusy(true)
+        await runAction('conversations', async () => {
+          const result = await postConversations(sessionId, mode)
+          setConversationResult(result)
+          if (result !== undefined && result !== null && result.ok === false) {
+            throw new Error(String(result.error ?? t.t('conversationsFailed')))
+          }
+          setConversationConfirm(undefined)
+          const report = await postConversations(sessionId)
+          setConversations(report)
+        }, 'conversations')
+        setConversationsBusy(false)
+      }
+
       // Overview summaries (UI-02 group 1): activation source, check summary,
       // today's usage. All of them are derived from data already fetched on
       // demand — no extra request is issued for the overview.
@@ -2066,8 +2460,8 @@
         overview: ['groupOverview', 'groupOverviewHint', 'overviewActivation', 'overviewDoctor', 'overviewUsage', 'overviewActiveOn', 'overviewActiveOff', 'overviewUnknown', 'overviewDoctorNone', 'overviewDoctorSummary', 'overviewUsageSummary', 'statsEmpty'],
         models: ['groupModels', 'groupModelsHint', 'matrixTier', 'model', 'effort', 'tierPlan', 'tierConsult', 'tierReview', 'tierPlanHint', 'tierConsultHint', 'tierReviewHint', 'modelPlaceholder', 'effortDefault', 'modelHint', 'modelPickerHint', 'listModels', 'presetTitle', 'presetHint', 'presetFrugal', 'presetBalanced', 'presetStrict', 'presetTaglineFrugal', 'presetTaglineBalanced', 'presetTaglineStrict', 'settingsSceneApply', 'settingsSceneActive', 'catalogAt', 'modelsEmpty'],
         behavior: ['groupBehavior', 'groupBehaviorHint', 'activationTitle', 'activationHint', 'activationGlobal', 'activationPresets', 'delegationTitle', 'delegationDesc', 'allowSubagents', 'maxChildren', 'maxDepth', 'behaviorTitle', 'skipStartup', 'skipStartupHint', 'interruptOnMsg', 'interruptOnMsgHint', 'behaviorGlobalHint'],
-        review: ['groupReview', 'groupReviewHint', 'preflightTitle', 'preflightHint', 'preflightCommand', 'preflightPlaceholder', 'preflightTimeout', 'preflightNote', 'strategyTitle', 'policyTrustTitle', 'policyCliTitle', 'policyAdaptiveTitle', 'policyCostTitle', 'policyRepoPreflightBadge', 'policyRepoPreflightWarn', 'policyUnlimited', 'policyLinkedHint', 'repoConfigAllow', 'redactSecrets', 'repoPreflightAllow', 'cliSandbox', 'cliPermissionDeny', 'cliTurbo', 'cliTurboOffHint', 'largeDiffMode', 'largeDiffRepo', 'largeDiffStrict', 'cliDisableSlash', 'cliPassRoots', 'cliAllowedRoots', 'cliAllowedRootsHint', 'adaptiveReview', 'adaptiveTinyCode', 'adaptiveMaxLines', 'adaptiveDocsMaxLines', 'softCallLimit', 'softTokenLimit'],
-        diagnostics: ['groupDiagnostics', 'groupDiagnosticsHint', 'doctorTitle', 'doctorHint', 'doctorRun', 'doctorRunning', 'statsTitle', 'statsHint', 'statsRefresh', 'statsRefreshing', 'statsToday', 'statsWeek', 'statsCached', 'statsInput', 'statsOutput', 'statsThinking'],
+        review: ['groupReview', 'groupReviewHint', 'preflightTitle', 'preflightHint', 'preflightCommand', 'preflightPlaceholder', 'preflightTimeout', 'preflightNote', 'strategyTitle', 'policyTrustTitle', 'policyCliTitle', 'policyAdaptiveTitle', 'policyCostTitle', 'policyAgentsTitle', 'policyRepoPreflightBadge', 'policyRepoPreflightWarn', 'policyUnlimited', 'policyLinkedHint', 'repoConfigAllow', 'redactSecrets', 'repoPreflightAllow', 'cliSandbox', 'cliPermissionDeny', 'cliTurbo', 'cliTurboOffHint', 'serverMode', 'serverModeStandalone', 'serverModeAttach', 'serverModeNoServer', 'serverModeHint', 'largeDiffMode', 'largeDiffRepo', 'largeDiffStrict', 'cliDisableSlash', 'cliPassRoots', 'cliAllowedRoots', 'cliAllowedRootsHint', 'adaptiveReview', 'adaptiveTinyCode', 'adaptiveMaxLines', 'adaptiveDocsMaxLines', 'softCallLimit', 'softTokenLimit', 'planAgent', 'planAgentHint', 'reviewAgent', 'reviewAgentHint', 'policyAgentsHint'],
+        diagnostics: ['groupDiagnostics', 'groupDiagnosticsHint', 'doctorTitle', 'doctorHint', 'doctorRun', 'doctorRunning', 'statsTitle', 'statsHint', 'statsRefresh', 'statsRefreshing', 'statsToday', 'statsWeek', 'statsCached', 'statsInput', 'statsOutput', 'statsThinking', 'quotaTitle', 'quotaHint', 'conversationsTitle', 'conversationsHint', 'qualityTrendTitle', 'qualityTrendHint'],
       }
       const groupMatches = {}
       for (const section of SETTINGS_SECTIONS) {
@@ -2117,7 +2511,7 @@
       const tierFields = TIERS.flatMap(tier => [`${tier.id}Model`, `${tier.id}Effort`, `${tier.id}Enabled`])
       const reviewFields = [
         'preflightCommand', 'preflightTimeoutSeconds', 'allowRepoConfig', 'redactSecrets', 'allowRepoPreflight',
-        'cliSandbox', 'cliPermissionDeny', 'cliTurbo', 'largeDiffMode',
+        'cliSandbox', 'cliPermissionDeny', 'cliTurbo', 'serverMode', 'largeDiffMode', 'planAgent', 'reviewAgent',
         'disableSlashCommands', 'passAllowedRootsToCli', 'allowedRoots', 'adaptiveReview',
         'adaptiveTinyCode', 'adaptiveMaxLines', 'adaptiveDocsMaxLines', 'softCallLimit', 'softTokenLimit',
       ]
@@ -2323,6 +2717,7 @@
           children: [
           h(PreflightFields, { t: t.t, value, writable, save, statuses, matches: matchesText }),
           h(PolicyFields, { t: t.t, value, writable, save, statuses, matches: matchesText }),
+          h(AgentsPanel, { t: t.t, sessionId }),
           ],
         }),
 
@@ -2335,7 +2730,7 @@
           onToggle: toggleGroup,
           hidden: groupHidden('diagnostics'),
           highlighted: groupHighlighted('diagnostics'),
-          status: groupStatus(['doctor', 'stats']),
+          status: groupStatus(['doctor', 'stats', 'quota', 'conversations']),
           t: t.t,
           children: [
           h('div', { className: matchesText(`${t.t('doctorTitle')} ${t.t('doctorHint')}`) ? 'agy-tier agy-filter-hit' : 'agy-tier' },
@@ -2376,10 +2771,33 @@
               limits: { softCallLimit: value.softCallLimit, softTokenLimit: value.softTokenLimit },
               t: t.t,
             }),
+            h(QualityTrend, { stats: remote?.stats, t: t.t }),
           ),
+          h(QuotaPanel, {
+            report: quota,
+            busy: quotaBusy,
+            supported: doctor?.capabilities?.usage ?? remote?.capabilities?.usage,
+            status: statuses.quota,
+            onRefresh: refreshQuota,
+            t: t.t,
+          }),
+          h(ConversationsPanel, {
+            report: conversations,
+            result: conversationResult,
+            busy: conversationsBusy,
+            supported: doctor?.capabilities?.conversations ?? remote?.capabilities?.conversations,
+            status: statuses.conversations,
+            confirm: conversationConfirm,
+            onRefresh: refreshConversations,
+            onClean: () => setConversationConfirm('clean'),
+            onCompact: () => setConversationConfirm('compact'),
+            onConfirm: () => { if (conversationConfirm !== undefined) void cleanupConversations(conversationConfirm) },
+            onCancel: () => setConversationConfirm(undefined),
+            t: t.t,
+          }),
           ],
         }),
       )
     }
 
-    export { ActivationFields, BehaviorFields, DelegationFields, DoctorReport, EffortControl, FIELD_STATUS_LABELS, FOLD_STORAGE_KEY, FieldStatus, ModelCombobox, NumberInput, PolicyFields, PreflightFields, SAVE_DEBOUNCE_MS, SAVE_NOTE_FADE_MS, SETTINGS_GROUP_OPEN, SETTINGS_SECTIONS, SettingsCard, SettingsGroup, SettingsNav, TextInputField, TierFields, UsageBars, UsageGrid, computedStyleOf, doctorSections, findVerticalScrollParent, presetMatchesValue, presetRouteRows, presetTaglineKey, readFoldState, scrollSettingsSection, usageOver, useDebouncedScheduler, useForm, writeFoldState }
+    export { ActivationFields, AgentsPanel, BehaviorFields, ConversationsPanel, DelegationFields, DoctorReport, EffortControl, FIELD_STATUS_LABELS, FOLD_STORAGE_KEY, FieldStatus, ModelCombobox, NumberInput, PolicyFields, PreflightFields, QualityTrend, QuotaPanel, SAVE_DEBOUNCE_MS, SAVE_NOTE_FADE_MS, SETTINGS_GROUP_OPEN, SETTINGS_SECTIONS, SettingsCard, SettingsGroup, SettingsNav, TextInputField, TierFields, UsageBars, UsageGrid, computedStyleOf, doctorSections, findVerticalScrollParent, formatBytes, normalPct, presetMatchesValue, presetRouteRows, presetTaglineKey, readFoldState, scrollSettingsSection, usageOver, useDebouncedScheduler, useForm, writeFoldState }

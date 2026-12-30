@@ -55,6 +55,9 @@ export { liveDescendants }
 /** Exact path of the panel's snapshot route. */
 export const ORCHESTRATION_PATH = '/api/agy-mode/orchestration'
 
+/** How many task snapshots one handler keeps in its poll cache. */
+export const ORCHESTRATION_CACHE_LIMIT = 32
+
 /** Actions the panel may ask the planner runtime to perform. */
 export const ORCHESTRATION_ACTIONS = [
   'interrupt',
@@ -82,6 +85,61 @@ function serviceOf(ctx, name) {
   }
 }
 
+/** A cheap, content-stable fingerprint of the newest event in a tail window. */
+function lastEventSignature(events) {
+  if (!Array.isArray(events) || events.length === 0) return ''
+  try {
+    return JSON.stringify(events[events.length - 1])
+  } catch {
+    return ''
+  }
+}
+
+/**
+ * Append fields to an already-serialized JSON object without re-stringifying
+ * the whole payload. This is what lets the poll path reuse one serialization
+ * for both the digest input and the HTTP response body.
+ */
+function appendJsonFields(json, fields) {
+  const encoded = []
+  for (const [key, value] of fields) {
+    let text
+    try {
+      text = JSON.stringify(value)
+    } catch {
+      continue
+    }
+    if (text === undefined) continue
+    encoded.push(`${JSON.stringify(key)}:${text}`)
+  }
+  if (encoded.length === 0) return json
+  const end = json.lastIndexOf('}')
+  if (end < 0) return json
+  const prefix = json.slice(0, end)
+  return `${prefix}${prefix.length > 1 ? ',' : ''}${encoded.join(',')}${json.slice(end)}`
+}
+
+/** Write a pre-serialized JSON body with the exact headers sendJson uses. */
+function sendSerializedJson(res, status, body) {
+  res.writeHead(status, {
+    'content-type': 'application/json; charset=utf-8',
+    'content-length': Buffer.byteLength(body),
+    'cache-control': 'no-store',
+    'x-content-type-options': 'nosniff',
+  })
+  res.end(body)
+}
+
+/** Answer 304 with the same validation headers the route always sent. */
+function sendNotModified(res, revision) {
+  res.writeHead(304, {
+    etag: `"${revision}"`,
+    'cache-control': 'no-store',
+    'x-content-type-options': 'nosniff',
+  })
+  res.end()
+}
+
 /**
  * Build the panel route handler.
  *
@@ -91,6 +149,26 @@ function serviceOf(ctx, name) {
  */
 export function createOrchestrationHandler(options) {
   const { ctx, configBridge } = options
+  /**
+   * PERF-05: per-root poll cache.
+   *
+   * A poll is mostly a question about one task. The entry holds the light
+   * input signature, the projected payload, its revision and the already
+   * serialized GET body. An unchanged poll answers from the bytes; a changed
+   * input re-projects and reuses one serialization for both the digest and the
+   * response. POST always re-projects because its answer carries the action
+   * that just ran (and must not be served from GET cache bytes).
+   */
+  const cache = new Map()
+  const stats = {
+    projections: 0,
+    serializations: 0,
+    digests: 0,
+    cacheHits: 0,
+    cacheMisses: 0,
+    notModified: 0,
+    eventReads: 0,
+  }
 
   /**
    * The state controls the planner runtime published, if it is mounted.
@@ -165,7 +243,22 @@ export function createOrchestrationHandler(options) {
 
       const runtimeState = configBridge.runtimeState
       const defaults = configBridge.read?.() ?? { tiers: {}, delegation: { allow: true, maxChildren: 2, maxDepth: 1 } }
-      const events = readSessionEvents(rootSession)
+      const previous = cache.get(rootId)
+      const seq = typeof rootSession?.seq === 'number' ? rootSession.seq : undefined
+      let events
+      let eventsSig
+      if (method === 'GET' && previous !== undefined && previous.session === rootSession && seq !== undefined && previous.seq === seq) {
+        // An append-only session's seq proves the tail window is unchanged: the
+        // cache entry's event array is still exactly what readSessionEvents
+        // would return, so a cached poll does not even walk the event log.
+        events = previous.events
+        eventsSig = previous.eventsSig
+      } else {
+        stats.eventReads += 1
+        events = readSessionEvents(rootSession)
+        const last = lastEventSignature(events)
+        eventsSig = `${seq === undefined ? '' : `seq:${seq}:`}ev:${events.length}:${last}`
+      }
       // ARCH-03/06: activation is orthogonal to the host preset. A session
       // switched on under Standard/PTC/Creator/Minimal stays active, a legacy
       // preset === 'agy' session remains active, and switching the preset of
@@ -231,7 +324,68 @@ export function createOrchestrationHandler(options) {
       // Read the record after the action: a stalled ruling rewrites the gate, and
       // answering with the pre-action copy would make the button look ignored.
       const record = runtimeState?.getRecord?.(rootId)
+      const routes = runtimeState?.getRoutes?.(rootId)
+      const budget = runtimeState?.getBudget?.(rootId)
+      const liveChildren = liveDescendants(ctx, rootId)
+      // These two live on the preset row, which the Host cannot read; the
+      // runtime publishes what it was configured with on every sync.
+      const maxRounds = typeof record?.maxRounds === 'number' ? record.maxRounds : undefined
+      const requireReview = typeof record?.requireReview === 'boolean' ? record.requireReview : undefined
+      // The durable gate, read only when the in-memory record has none: a
+      // panel opened right after a restart must show the task that was left
+      // blocked, not a clean slate (V1-REL-01).
+      const persistedGate = typeof runtimeState?.getGate === 'function' ? runtimeState.getGate(rootId) : undefined
+      const falsePositives = typeof runtimeState?.getFalsePositives === 'function'
+        ? runtimeState.getFalsePositives(rootId)
+        : undefined
+      // OBS-03: optional persisted history. The store normally merges it into
+      // getRecord already; passing it to the snapshot too keeps a runtime that
+      // exposes getHistory without merging equally faithful.
+      const history = typeof runtimeState?.getHistory === 'function' ? runtimeState.getHistory(rootId) : undefined
 
+      // The light signature names every input that can change the projection.
+      // It is intentionally not the payload hash: a poll that matches it can
+      // skip the projection, the payload serialization and the SHA-256 digest.
+      let signature
+      try {
+        signature = JSON.stringify([
+          rootId,
+          rootPreset,
+          activation.active,
+          activation.source,
+          record?.revision ?? 0,
+          record?.updatedAt ?? 0,
+          routes ?? null,
+          budget ?? null,
+          defaults ?? null,
+          liveChildren ?? null,
+          maxRounds ?? null,
+          requireReview ?? null,
+          persistedGate ?? null,
+          falsePositives ?? null,
+          history?.updatedAt ?? 0,
+          Array.isArray(history?.calls) ? history.calls.length : 0,
+          Array.isArray(history?.reviews) ? history.reviews.length : 0,
+          eventsSig,
+        ])
+      } catch {
+        signature = undefined
+      }
+
+      const entry = cache.get(rootId)
+      if (method === 'GET' && signature !== undefined && entry !== undefined && entry.signature === signature) {
+        stats.cacheHits += 1
+        if (param(url, 'sinceRev') === entry.revision) {
+          stats.notModified += 1
+          sendNotModified(res, entry.revision)
+          return
+        }
+        sendSerializedJson(res, 200, entry.body)
+        return
+      }
+
+      stats.cacheMisses += 1
+      stats.projections += 1
       const payload = buildOrchestrationSnapshot({
         sessionId: rootId,
         preset: rootPreset,
@@ -240,20 +394,14 @@ export function createOrchestrationHandler(options) {
         events,
         record,
         defaults,
-        routes: runtimeState?.getRoutes?.(rootId),
-        budget: runtimeState?.getBudget?.(rootId),
-        liveChildren: liveDescendants(ctx, rootId),
-        // These two live on the preset row, which the Host cannot read; the
-        // runtime publishes what it was configured with on every sync.
-        maxRounds: typeof record?.maxRounds === 'number' ? record.maxRounds : undefined,
-        requireReview: typeof record?.requireReview === 'boolean' ? record.requireReview : undefined,
-        // The durable gate, read only when the in-memory record has none: a
-        // panel opened right after a restart must show the task that was left
-        // blocked, not a clean slate (V1-REL-01).
-        persistedGate: typeof runtimeState?.getGate === 'function' ? runtimeState.getGate(rootId) : undefined,
-        falsePositives: typeof runtimeState?.getFalsePositives === 'function'
-          ? runtimeState.getFalsePositives(rootId)
-          : undefined,
+        routes,
+        budget,
+        liveChildren,
+        maxRounds,
+        requireReview,
+        persistedGate,
+        falsePositives,
+        history,
       })
 
       // The revision names everything the panel polls, so it is a digest of the
@@ -262,24 +410,40 @@ export function createOrchestrationHandler(options) {
       // the inputs the Host assembles from — preset/mode, routes, budget, global
       // defaults and live child count. Hashing only the record made the panel
       // answer 304 forever after a seat edit, a mode switch or a subagent change.
-      const { updatedAt: _updatedAt, ...stablePayload } = payload
-      const digest = createHash('sha256').update(JSON.stringify(stablePayload)).digest('hex').slice(0, 16)
+      const { updatedAt, ...stablePayload } = payload
+      const stableJson = JSON.stringify(stablePayload)
+      stats.serializations += 1
+      const digest = createHash('sha256').update(stableJson).digest('hex').slice(0, 16)
+      stats.digests += 1
       const revision = `${record?.revision ?? 0}-${digest}`
+      // One serialization feeds both the digest and the response: the cached
+      // GET body is the stable payload with the volatile fields appended.
+      const getBody = appendJsonFields(stableJson, [['updatedAt', updatedAt], ['revision', revision]])
+      const responseBody = action === undefined
+        ? getBody
+        : appendJsonFields(stableJson, [['updatedAt', updatedAt], ['revision', revision], ['action', action]])
+
+      if (cache.size >= ORCHESTRATION_CACHE_LIMIT && !cache.has(rootId)) {
+        const oldest = cache.keys().next().value
+        if (oldest !== undefined) cache.delete(oldest)
+      }
+      cache.set(rootId, {
+        signature,
+        revision,
+        payload,
+        body: getBody,
+        events,
+        eventsSig,
+        seq,
+        session: rootSession,
+      })
+
       if (method === 'GET' && param(url, 'sinceRev') === revision) {
-        res.writeHead(304, {
-          etag: `"${revision}"`,
-          'cache-control': 'no-store',
-          'x-content-type-options': 'nosniff',
-        })
-        res.end()
+        stats.notModified += 1
+        sendNotModified(res, revision)
         return
       }
-
-      sendJson(res, 200, {
-        ...payload,
-        revision,
-        ...action === undefined ? {} : { action },
-      })
+      sendSerializedJson(res, 200, responseBody)
     } catch (error) {
       const message = String(error?.message ?? error)
       if (!res.headersSent) sendJson(res, 500, { ok: false, error: 'internal', message })
@@ -287,5 +451,14 @@ export function createOrchestrationHandler(options) {
     }
   }
 
-  return { handler, route: { kind: 'exact', path: ORCHESTRATION_PATH, handler } }
+  return {
+    handler,
+    route: { kind: 'exact', path: ORCHESTRATION_PATH, handler },
+    /**
+     * PERF-05 observability: projection/serialization/digest counters and the
+     * number of cached roots. Tests use these instead of fragile timing
+     * thresholds to prove an unchanged poll is a cache hit.
+     */
+    cacheStats: () => ({ ...stats, entries: cache.size }),
+  }
 }

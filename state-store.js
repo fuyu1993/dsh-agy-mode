@@ -370,6 +370,97 @@ function loadDays(entries, maxDays) {
   return map
 }
 
+/** The four finding severities the quality trend reports. */
+const QUALITY_SEVERITIES = ['blocker', 'major', 'minor', 'nit']
+
+/** An empty quality bucket: raw additive counters for one calendar day. */
+function emptyQuality() {
+  return {
+    reviews: 0,
+    passes: 0,
+    fails: 0,
+    stale: 0,
+    roundSum: 0,
+    roundCount: 0,
+    firstRoundReviews: 0,
+    firstRoundPass: 0,
+    tasks: 0,
+    stalled: 0,
+    accepted: 0,
+    findings: { blocker: 0, major: 0, minor: 0, nit: 0 },
+  }
+}
+
+/** Add one quality counter bucket into another. */
+function addQuality(target, delta) {
+  const count = (value) => {
+    const number = typeof value === 'number' && Number.isFinite(value) ? value : 0
+    return number > 0 ? Math.trunc(number) : 0
+  }
+  target.reviews += count(delta?.reviews)
+  target.passes += count(delta?.passes)
+  target.fails += count(delta?.fails)
+  target.stale += count(delta?.stale)
+  target.roundSum += count(delta?.roundSum)
+  target.roundCount += count(delta?.roundCount)
+  target.firstRoundReviews += count(delta?.firstRoundReviews)
+  target.firstRoundPass += count(delta?.firstRoundPass)
+  target.tasks += count(delta?.tasks)
+  target.stalled += count(delta?.stalled)
+  target.accepted += count(delta?.accepted)
+  const findings = isPlainRecord(delta?.findings) ? delta.findings : {}
+  for (const severity of QUALITY_SEVERITIES) {
+    target.findings[severity] += count(findings[severity])
+  }
+  return target
+}
+
+/** Read a persisted quality bucket, keeping every counter numeric. */
+function normalizeQuality(value) {
+  return addQuality(emptyQuality(), value)
+}
+
+/** Hydrate the quality day buckets, which the document keeps as a plain object. */
+function loadQualityDays(entries, maxDays) {
+  const map = new Map()
+  if (entries === null || typeof entries !== 'object' || Array.isArray(entries)) return map
+  for (const [key, value] of Object.entries(entries)) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(key) || value === null || typeof value !== 'object') continue
+    boundedSet(map, key, normalizeQuality(value), maxDays)
+  }
+  return map
+}
+
+/** The oldest calendar day key inside a `maxDays` window ending at `at`. */
+function qualityWindowStartKey(at, maxDays) {
+  const base = new Date(at)
+  return dayKey(new Date(base.getFullYear(), base.getMonth(), base.getDate() - (maxDays - 1)))
+}
+
+/** Round a ratio to four decimals, returning 0 for an empty denominator. */
+function qualityRatio(numerator, denominator) {
+  if (!(denominator > 0)) return 0
+  return Math.round((numerator / denominator) * 10_000) / 10_000
+}
+
+/** Count finding severities from an array of findings or an explicit count map. */
+function qualityFindingsDelta(findings) {
+  const out = { blocker: 0, major: 0, minor: 0, nit: 0 }
+  if (Array.isArray(findings)) {
+    for (const finding of findings) {
+      const severity = typeof finding === 'string' ? finding : finding?.severity
+      const key = typeof severity === 'string' ? severity.trim().toLowerCase() : ''
+      if (Object.hasOwn(out, key)) out[key] += 1
+    }
+  } else if (isPlainRecord(findings)) {
+    for (const severity of QUALITY_SEVERITIES) {
+      const value = findings[severity]
+      if (typeof value === 'number' && Number.isFinite(value) && value > 0) out[severity] = Math.trunc(value)
+    }
+  }
+  return out
+}
+
 /** The document's monotonic revision, or 0 for a file written before it existed. */
 function revisionOf(document) {
   const value = document?.revision
@@ -431,6 +522,19 @@ export function createStateStore(options = {}) {
   // REV-03: local false-positive statistics, keyed rootId -> { key -> entry }.
   const falsePositives = loadMap(document?.falsePositives, maxRoots)
   const dailyStats = loadDays(document?.dailyStats, maxDays)
+  // OBS-02: additive quality counters, day-keyed like dailyStats and merged
+  // with the same "disk base plus this instance's pending delta" rule.
+  const qualityStats = loadQualityDays(document?.qualityStats, maxDays)
+  /** Drop quality buckets that fell out of the 30-day window (age, not just count). */
+  const pruneQualityStats = () => {
+    const cutoff = qualityWindowStartKey(now(), maxDays)
+    for (const key of [...qualityStats.keys()]) {
+      if (key < cutoff) qualityStats.delete(key)
+    }
+    for (const key of [...pendingQuality.keys()]) {
+      if (key < cutoff) pendingQuality.delete(key)
+    }
+  }
   let lastCliInit = document?.lastCliInit !== null && typeof document?.lastCliInit === 'object'
     ? {
         ...typeof document.lastCliInit.toolsCount === 'number' ? { toolsCount: document.lastCliInit.toolsCount } : {},
@@ -486,6 +590,9 @@ export function createStateStore(options = {}) {
   const pendingSpends = new Map()
   /** The same, per calendar day bucket. */
   const pendingDaily = new Map()
+  /** Quality deltas counted locally but not yet written. */
+  const pendingQuality = new Map()
+  pruneQualityStats()
   let lastCliInitDirty = false
 
   let flushTimer
@@ -540,6 +647,7 @@ export function createStateStore(options = {}) {
     approvedPreflights: [...approvedPreflights.entries()].map(([key, value]) => [key, cloneValue(value)]),
     falsePositives: [...falsePositives.entries()].map(([key, value]) => [key, cloneValue(value)]),
     dailyStats: Object.fromEntries([...dailyStats.entries()].map(([key, value]) => [key, cloneValue(value)])),
+    qualityStats: Object.fromEntries([...qualityStats.entries()].map(([key, value]) => [key, cloneValue(value)])),
     ...lastCliInit === undefined ? {} : { lastCliInit: cloneValue(lastCliInit) },
   })
 
@@ -608,6 +716,17 @@ export function createStateStore(options = {}) {
     }
     mergeCounters(disk.spends, spends, pendingSpends, maxRoots)
     mergeCounters(Object.entries(disk.dailyStats ?? {}), dailyStats, pendingDaily, maxDays, key => /^\d{4}-\d{2}-\d{2}$/.test(key))
+    const mergeQuality = (entries, target, pending, max) => {
+      const merged = loadQualityDays(entries, max)
+      for (const [key, delta] of pending) {
+        const base = merged.get(key) ?? emptyQuality()
+        addQuality(base, delta)
+        boundedSet(merged, key, base, max)
+      }
+      replaceMap(target, merged)
+    }
+    mergeQuality(disk.qualityStats, qualityStats, pendingQuality, maxDays)
+    pruneQualityStats()
 
     // A CLI probe has no additive half: the later observation wins, and this
     // instance's own observation is newer by definition when it is dirty.
@@ -625,6 +744,7 @@ export function createStateStore(options = {}) {
     for (const set of Object.values(deletedMaps)) set.clear()
     pendingSpends.clear()
     pendingDaily.clear()
+    pendingQuality.clear()
     lastCliInitDirty = false
     // The verified write landed exactly what the local maps now hold; the
     // field-merge baseline moves forward with it.
@@ -1061,6 +1181,27 @@ export function createStateStore(options = {}) {
     return { ...next }
   }
 
+  /**
+   * Apply one quality delta to today's bucket and to the pending merge delta.
+   *
+   * The local bucket is the merged view the caller can read immediately; the
+   * pending delta is what a future read-merge-write adds on top of disk, so a
+   * failed write retries the same numbers once and two processes never double
+   * count each other.
+   */
+  const applyQualityDelta = (delta) => {
+    pruneQualityStats()
+    const key = dayKey(now())
+    const bucket = qualityStats.get(key) ?? emptyQuality()
+    addQuality(bucket, delta)
+    boundedSet(qualityStats, key, bucket, maxDays)
+    const pending = pendingQuality.get(key) ?? emptyQuality()
+    addQuality(pending, delta)
+    pendingQuality.set(key, pending)
+    scheduleFlush()
+    return cloneValue(bucket)
+  }
+
   return {
     stateFile,
     getRoutes: rootId => {
@@ -1144,6 +1285,71 @@ export function createStateStore(options = {}) {
       return spends.get(rootId)
     },
     recordUsage,
+    /**
+     * OBS-02: record one settled review outcome for the 30-day quality trend.
+     *
+     * Contract:
+     *   - verdict 'pass' / 'fail' / 'stale' (pass_with_notes and passed are
+     *     accepted as pass; unknown verdicts are ignored);
+     *   - round is the 1-based review round inside the acceptance cycle
+     *     (missing/invalid rounds count as 1);
+     *   - findings is an array of findings with a severity, or a
+     *     `{ blocker, major, minor, nit }` count map.
+     *
+     * `reviews` counts every settled verdict including stale. Stale is
+     * deliberately excluded from passes/fails, first-round outcomes, round
+     * sums, task cycles and finding severities: a stale review was invalidated
+     * by a concurrent edit and is not a quality signal. A first-round pass is
+     * `verdict === 'pass' && round === 1`; `tasks` counts non-stale
+     * `round === 1` reviews (one per acceptance cycle).
+     *
+     * @returns the updated day bucket (raw counters), or undefined when ignored.
+     */
+    recordReviewMetric(rootId, review = {}) {
+      if (typeof rootId !== 'string' || rootId.length === 0) return undefined
+      const rawVerdict = typeof review?.verdict === 'string' ? review.verdict.trim().toLowerCase() : ''
+      const verdict = rawVerdict === 'pass' || rawVerdict === 'pass_with_notes' || rawVerdict === 'passed'
+        ? 'pass'
+        : rawVerdict === 'stale'
+          ? 'stale'
+          : rawVerdict === 'fail' || rawVerdict === 'failed'
+            ? 'fail'
+            : undefined
+      if (verdict === undefined) return undefined
+      const rawRound = review?.round
+      const round = typeof rawRound === 'number' && Number.isFinite(rawRound) && rawRound >= 1
+        ? Math.trunc(rawRound)
+        : 1
+      const delta = emptyQuality()
+      delta.reviews = 1
+      if (verdict === 'pass') delta.passes = 1
+      else if (verdict === 'fail') delta.fails = 1
+      else delta.stale = 1
+      if (verdict !== 'stale') {
+        delta.roundSum = round
+        delta.roundCount = 1
+        if (round === 1) {
+          delta.firstRoundReviews = 1
+          delta.tasks = 1
+          if (verdict === 'pass') delta.firstRoundPass = 1
+        }
+        delta.findings = qualityFindingsDelta(review?.findings)
+      }
+      return applyQualityDelta(delta)
+    },
+    /**
+     * OBS-02: record one gate outcome. `kind` is 'stalled' (the gate stopped on
+     * a dirty/stalled task) or 'accepted' (the user explicitly accepted it).
+     * Anything else is ignored.
+     * @returns the updated day bucket (raw counters), or undefined when ignored.
+     */
+    recordGateMetric(rootId, kind) {
+      if (typeof rootId !== 'string' || rootId.length === 0) return undefined
+      if (kind !== 'stalled' && kind !== 'accepted') return undefined
+      const delta = emptyQuality()
+      delta[kind] = 1
+      return applyQualityDelta(delta)
+    },
     /** Per-session activation override (`true`/`false`), or undefined when none (ARCH-03). */
     getActivation: rootId => {
       refreshIfChanged()
@@ -1212,6 +1418,7 @@ export function createStateStore(options = {}) {
     },
     getStats(at = now()) {
       refreshIfChanged()
+      pruneQualityStats()
       const today = dayKey(at)
       const totals = { today: emptyUsage(), week: emptyUsage() }
       const base = new Date(at)
@@ -1230,7 +1437,81 @@ export function createStateStore(options = {}) {
         // not a subset of it (V1-FIX-05): the hit rate is cached/(input+cached).
         cacheHitPct: cacheHitPct(usage),
       })
-      return { today: withRate(totals.today), week: withRate(totals.week) }
+      // OBS-02: the 30-day window (bounded by the same maxDays retention cap as
+      // dailyStats) is emitted oldest-first, one entry per calendar day. Empty
+      // days are included so the trend array always has a fixed shape.
+      const windowUsage = emptyUsage()
+      const qualityTotals = emptyQuality()
+      const trend = []
+      for (let offset = maxDays - 1; offset >= 0; offset -= 1) {
+        const key = dayKey(new Date(base.getFullYear(), base.getMonth(), base.getDate() - offset))
+        const usage = dailyStats.get(key) ?? emptyUsage()
+        addUsage(windowUsage, { ...usage, calls: usage.calls })
+        const bucket = qualityStats.get(key) ?? emptyQuality()
+        addQuality(qualityTotals, bucket)
+        const tokens = usage.input + usage.output + usage.thinking
+        trend.push({
+          date: key,
+          calls: usage.calls,
+          tokens,
+          input: usage.input,
+          output: usage.output,
+          cached: usage.cached,
+          thinking: usage.thinking,
+          cacheHitPct: cacheHitPct(usage),
+          reviews: bucket.reviews,
+          passes: bucket.passes,
+          fails: bucket.fails,
+          stale: bucket.stale,
+          firstRoundPass: bucket.firstRoundPass,
+          firstRoundReviews: bucket.firstRoundReviews,
+          firstRoundPassRate: qualityRatio(bucket.firstRoundPass, bucket.firstRoundReviews),
+          roundSum: bucket.roundSum,
+          roundCount: bucket.roundCount,
+          avgRounds: qualityRatio(bucket.roundSum, bucket.roundCount),
+          tasks: bucket.tasks,
+          stalled: bucket.stalled,
+          accepted: bucket.accepted,
+          severity: { ...bucket.findings },
+          tokensPerTask: qualityRatio(tokens, bucket.tasks),
+        })
+      }
+      const tokens = windowUsage.input + windowUsage.output + windowUsage.thinking
+      const quality = {
+        from: trend[0]?.date,
+        to: trend[trend.length - 1]?.date,
+        days: trend.length,
+        reviews: qualityTotals.reviews,
+        passes: qualityTotals.passes,
+        fails: qualityTotals.fails,
+        stale: qualityTotals.stale,
+        passRate: qualityRatio(qualityTotals.passes, qualityTotals.passes + qualityTotals.fails),
+        firstRoundPass: qualityTotals.firstRoundPass,
+        firstRoundReviews: qualityTotals.firstRoundReviews,
+        firstRoundPassRate: qualityRatio(qualityTotals.firstRoundPass, qualityTotals.firstRoundReviews),
+        roundSum: qualityTotals.roundSum,
+        roundCount: qualityTotals.roundCount,
+        avgReviewRounds: qualityRatio(qualityTotals.roundSum, qualityTotals.roundCount),
+        tasks: qualityTotals.tasks,
+        stalledCount: qualityTotals.stalled,
+        acceptedCount: qualityTotals.accepted,
+        stalled: qualityTotals.stalled,
+        accepted: qualityTotals.accepted,
+        severityDistribution: { ...qualityTotals.findings },
+        severity: { ...qualityTotals.findings },
+        calls: windowUsage.calls,
+        tokens,
+        input: windowUsage.input,
+        output: windowUsage.output,
+        cached: windowUsage.cached,
+        thinking: windowUsage.thinking,
+        cacheHitPct: cacheHitPct(windowUsage),
+        // Cost is the dailyStats input+output+thinking token total (cached is a
+        // sibling of input, not extra spend) divided by the number of non-stale
+        // first-round review cycles (tasks).
+        avgCostPerTask: qualityRatio(tokens, qualityTotals.tasks),
+      }
+      return { today: withRate(totals.today), week: withRate(totals.week), quality, trend }
     },
     getLastCliInit: () => {
       refreshIfChanged()
@@ -1272,6 +1553,7 @@ export function createStateStore(options = {}) {
         activation: activation.size,
         approvedPreflights: approvedPreflights.size,
         days: dailyStats.size,
+        qualityDays: qualityStats.size,
         ...lastReadError === undefined ? {} : { readError: lastReadError },
       }
     },

@@ -19,10 +19,9 @@ export const AGY_EFFORTS = ['none', 'low', 'medium', 'high', 'xhigh', 'max']
  *
  * One shared definition, read both by the argv builder in `index.js` and by
  * the doctor's safety posture, so the self-check cannot report a protection
- * the call does not really use. Today the call is read-only plan mode with
- * Turbo and no sandbox / deny rules / custom agent / explicit `--server`; the
- * SEC-03 and PERF-02 work will replace these constants with configuration
- * lookups in one place.
+ * the call does not really use. These are the baseline defaults (read-only
+ * plan mode with Turbo, no sandbox/deny); the per-call server mode and custom
+ * read-only agents are read separately via `readServerMode` / `readAgents`.
  */
 export const CLI_SAFETY = Object.freeze({
   readOnlyMode: true,
@@ -445,6 +444,81 @@ export function readCliSafety(config) {
   }
 }
 
+/** Maximum length of a custom agent name accepted from configuration. */
+export const AGENT_NAME_MAX_LENGTH = 80
+
+/**
+ * The safe alphabet the CLI accepts for an `--agent` name. A leading hyphen
+ * is refused as well so a configured name can never look like a CLI flag.
+ */
+const AGENT_NAME_PATTERN = /^(?!-)[A-Za-z0-9._-]+$/
+
+/**
+ * Sanitize one configured custom agent name (PERF-02).
+ *
+ * The name is passed straight to `agy --agent`, so only the CLI's own safe-name
+ * alphabet is accepted. Trimming happens first; an empty, oversized or unsafe
+ * value becomes the empty string, which means "do not pass the flag". This
+ * helper never throws, even for a throwing volatile getter.
+ * @param value - raw volatile or plain value.
+ */
+function sanitizeAgentName(value) {
+  let raw
+  try {
+    raw = unwrap(value)
+  } catch {
+    return ''
+  }
+  if (typeof raw !== 'string') return ''
+  const trimmed = raw.trim()
+  if (trimmed.length === 0 || trimmed.length > AGENT_NAME_MAX_LENGTH) return ''
+  return AGENT_NAME_PATTERN.test(trimmed) ? trimmed : ''
+}
+
+/**
+ * Publish the optional read-only custom agents (PERF-02).
+ *
+ * `planAgent` is passed to plan-purpose calls and `reviewAgent` to review
+ * calls; an empty name means the CLI's default agent. Invalid names are
+ * silently dropped rather than failing every call, and no error is ever thrown.
+ * @param config - this row's config, whose fields may be volatile references.
+ * @returns `{ planAgent, reviewAgent }`, both strings (empty when unset).
+ */
+export function readAgents(config) {
+  let planAgent = ''
+  let reviewAgent = ''
+  try {
+    planAgent = sanitizeAgentName(config?.planAgent)
+  } catch {
+    planAgent = ''
+  }
+  try {
+    reviewAgent = sanitizeAgentName(config?.reviewAgent)
+  } catch {
+    reviewAgent = ''
+  }
+  return { planAgent, reviewAgent }
+}
+
+/**
+ * PERF-01: how `agy` relates to the shared local CLI server.
+ *
+ * Only `attach` (pass `--server`) and `no-server` (pass `--no-server`) are
+ * explicit choices; everything else — including an older row with no field,
+ * a legacy value or a bad hand-written config — falls back to `standalone`,
+ * which adds no server flag at all.
+ * @param config - this row's config, whose fields may be volatile references.
+ */
+export function readServerMode(config) {
+  let raw
+  try {
+    raw = unwrap(config?.serverMode)
+  } catch {
+    return 'standalone'
+  }
+  return raw === 'attach' || raw === 'no-server' ? raw : 'standalone'
+}
+
 /**
  * REV-01: how a diff larger than the budget is reviewed.
  * `repo` is the default: over-budget diffs switch to one repository-wide
@@ -516,6 +590,8 @@ export function readAllConfig(config) {
     guardrails: readGuardrails(config),
     cli: readCliOptions(config),
     safety: readCliSafety(config),
+    serverMode: readServerMode(config),
+    agents: readAgents(config),
     largeDiffMode: readLargeDiffMode(config),
     redaction: readRedactionPolicy(config),
     repo: readRepoPolicy(config),
@@ -591,6 +667,10 @@ export function createReader(config) {
   agyModeDefaults.guardrails = () => readGuardrails(config)
   agyModeDefaults.cli = () => readCliOptions(config)
   agyModeDefaults.safety = () => readCliSafety(config)
+  /** PERF-01: standalone (default), attach (--server) or no-server (--no-server). */
+  agyModeDefaults.serverMode = () => readServerMode(config)
+  /** PERF-02: optional read-only custom agents for the plan and review tiers. */
+  agyModeDefaults.agents = () => readAgents(config)
   agyModeDefaults.largeDiffMode = () => readLargeDiffMode(config)
   agyModeDefaults.redaction = () => readRedactionPolicy(config)
   agyModeDefaults.repo = () => readRepoPolicy(config)

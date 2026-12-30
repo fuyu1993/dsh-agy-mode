@@ -617,6 +617,14 @@ error: invalid model selection (--model "gemini-3.8-flash-low" --effort "high")
 - **自动化**：`npm test` **686 项通过 / 0 失败**（新增 `test/review-slimming.test.js` 9 项回归，覆盖默认 repo + 160KB、旧 chunked 回落、超预算单次 repo pass 并推进基线、完整性上下文与 acceptance/disputes、strict partial 锁门、无 HEAD stat、commits SEC-01 脱敏、历史 chunks/secondOpinion 宽容读取）；`npm run check:client`（15 modules）、`npm run check:patch`、`npm run check:schema` 均通过；`git diff --stat` 显示受控文件净减 1425 行（核心生产代码净减 1248 行，`planner/chunked-review.js` 删除 733 行）。
 - **边界**：`test/` 按 `.gitignore` 保持本地未跟踪；历史发版文档 [development.md](./development.md) / 本节旧版本条目保留原样，仅追加 v1.5.1 记录。版本号更新为 `1.5.1`，提交由 `scripts/release.sh` 推送 `main`、打 `v1.5.1` tag、经 GitHub Actions OIDC 发布 npm 并创建 GitHub Release。
 
+### v1.6.0 — 官方共享服务、只读 Agent、账户额度与可观测性（✅ 2026-12-30 已发布）
+
+- **范围**：`PERF-01`（第一阶段 `serverMode` 共享本地 server 附着与安全回退；第二阶段常驻 `--input-format stream-json` 暂缓）、`PERF-02`（`planAgent` / `reviewAgent` 自定义只读 Agent 透传、回退与白名单模板）、`PERF-03`（`agy usage --json` 账户额度，个人 / Workspace 语义与购买链接过滤）、`PERF-04`（`agy conversations list` 与仅插件记录 ID 的 clean/compact）、`PERF-05`（编排快照轮询缓存）、`OBS-02`（30 天质量趋势）、`OBS-03`（独立持久化编排历史）。实现细节见 [DETAIL.md](./DETAIL.md)。
+- **自动化**：`npm test` **717 项通过 / 0 失败**（新增 `test/v160-perf.test.js`、`test/v160-observability.test.js`、`test/v160-account.test.js`，更新 config/runtime/http/UI/store/compat 契约）；`npm run check:client`（15 modules）、`npm run check:patch`、`npm run check:schema` 均通过。PERF-05 基准（1200 事件、40 次无变化轮询）：首次投影 ~20ms，缓存轮询均值 ~2.3–2.5ms，期间 `projections` / `serializations` / `digests` 均保持 1，事件读取保持 1。
+- **本机 CLI 实测**：`agy 1.6.5` 的 `agy usage --json` 返回 `command.data.groups[].buckets[]`（weekly / 5h、remaining_fraction、reset_time），`agy conversations list --limit 5` 输出 `Saved conversations: 447 (total 579.2 MB)` 表头与 ID/SIZE/MODIFIED/STATUS/TITLE 行，`agy agents` 列出 `dsh-diff-reviewer` 与 `dsh-readonly-planner`；`agy conversations clean --help` / `compact --help` 确认支持 `[id...]` 与 `--yes`。
+- **安全与合规**：`serverMode` / agent 回退只影响当前 `runAgy` 调用且不重复记账；`extraArgs` 拒绝 `--agent` / `--server` / `--no-server`；只读模板不含写文件/执行/浏览器工具，导出仅在用户点击后写入目标仓库 `.agents/agents/`，绝不静默写用户 home；Workspace 额度不套用消费级 5 小时倒计时，不展示 `one.google.com/ai/credits` 或 `/credits`；会话清理只传状态文件记录过的 conversation ID，请求中的其他 ID 会被过滤。
+- **边界**：PERF-01 第二阶段常驻 `--input-format stream-json` NDJSON 进程未启用（输入协议尚无现有夹具定义）；`test/` 按 `.gitignore` 保持本地未跟踪；版本号更新为 `1.6.0`，提交由 `scripts/release.sh` 推送 `main`、打 `v1.6.0` tag、经 GitHub Actions OIDC 发布 npm 并创建 GitHub Release。
+
 ## 未验证
 
 - ~~一次完整的真实对话：用户作答 → `agy_consult` 出方案 → DSH 实现 → `agy_review` → 修复 → 汇报，由真实模型驱动而非测试替身。~~（已于 v1.1.2 QA-02 在 DSH `0.4.0-alpha.1` + `agy 1.6.4` 实机完成，见上节「1.1.2 真机基线」）

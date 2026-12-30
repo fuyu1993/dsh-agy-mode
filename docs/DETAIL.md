@@ -285,6 +285,17 @@ config-runtime.js（Host 配置行）┘                 │
 - 报告导出：JSON / Markdown 不再写入或渲染 `chunks`（以及旧 `secondOpinion`），但旧记录中的这些字段不会导致抛错。
 - 存储：`recordReview` 不再写入 finding/review 的 `secondOpinion`、`review.chunks` 与 `costEstimate`；历史记录原样兼容读取。新增可选 `autoSwitch` 规范化写入（仅保留 `from` / `to` / `reason` / `diffBytes` / `diffBudget` 中的有效字段）。
 
+## v1.6.0 共享服务、只读 Agent、账户额度与可观测性（✅ 2026-12-30 已发布）
+
+- **PERF-01 共享本地 server（第一阶段）**：新增 volatile 配置 `serverMode: standalone | attach | no-server`（默认 `standalone`），经 `config-model.readServerMode` / `createReader().serverMode()` / `planner/settings.resolveServerMode()` 解析；`attach` 透传 `--server`，`no-server` 透传 `--no-server`，`standalone` 不追加。共享 server 未运行/崩溃或旧版 CLI 拒绝该 flag 时，本次 `runAgy` 一次性去掉 flag 回退并记住状态，配置切换后重新响应；不重复计费/记账，不丢结果。第二阶段的常驻 `--input-format stream-json` NDJSON 进程因输入协议尚未由现有夹具定义而暂缓。
+- **PERF-02 只读 Custom Agent**：新增 volatile `planAgent` / `reviewAgent`（安全名、≤80 字符、拒绝 `-` 前缀），经 `readAgents` / `resolveAgents` 解析，按 purpose 分别透传 `--agent <name>` 给规划与审核档；agent 缺失或旧 CLI 不支持时一次性安全回退并按名称记忆，其他名称仍可尝试。`extraArgs` 新增 `managed-flag` 拒绝 `--agent` / `--server` / `--no-server`。提供 `.agents/agents/dsh-readonly-planner` 与 `dsh-diff-reviewer` 两份白名单模板（仅只读文件/检索工具，不含写/执行/浏览器），设置页提供 `agy agents` 手动探测与显式导出到当前仓库 `.agents/agents/`（绝不写用户 home）。
+- **PERF-03 `agy usage --json` 账户额度**：新增 `planner/account.js` 纯解析（`parseUsageReport` / `sanitizeAccountText`）。`POST /api/agy-mode/usage` 仅在点击时调用官方命令：个人账号解析 groups/buckets 的每周与 5 小时剩余比例与重置时间；Workspace / Team / PAYG 仅归一为信息性 Team Quota / Workspace AI Credits 摘要，过滤消费级 5 小时窗口，并移除 `one.google.com/ai/credits` / `/credits` 购买链接，保留 `gemini.admin.google.com` 管理员指引。额度偏低仅提示可手动切换「快速省钱」场景，不自动切换；CLI 不支持时按钮隐藏并在自检能力矩阵标注。
+- **PERF-04 会话卫生**：`POST /api/agy-mode/conversations` 手动调用 `agy conversations list --limit 0 --sort size` 展示总数、磁盘占用与插件记录会话；清理/压缩只向 `agy conversations clean|compact --yes <ids...>` 传入状态文件 `conversations` 中记录过的 ID（请求里的非记录 ID 会被过滤），成功后遗忘这些会话使后续调用冷启动，不触碰用户自己的会话。
+- **PERF-05 编排快照轮询缓存**：`orchestration-http.js` 以 record revision/updatedAt、事件序号或长度+末事件、activation/preset、routes/budget/defaults、liveChildren、持久闸门、假阳性、历史版本等输入签名缓存投影结果与已序列化字节；未变化轮询跳过投影/序列化/SHA-256，304 直接短路，200 复用同一字节串，POST 动作始终重新投影并携带 action。`cacheStats()` 暴露 projections/serializations/digests/cacheHits/cacheMisses/notModified；1200 事件 × 40 次基准首次 ~17–24ms、缓存轮询均值 ~2.3–2.5ms，期间投影/序列化/摘要各 1 次。
+- **OBS-02 30 天质量趋势**：`state-store.js` 新增按天 `qualityStats` 及 `recordReviewMetric` / `recordGateMetric`；`getStats()` 保留 today/week 并新增 `quality` 与固定 30 项升序 `trend`（首轮通过率、平均评审轮数、stalled/人工放行、严重度分布、平均成本等；stale 单列，不计入 pass/fail/轮次/首轮/tasks/findings；平均成本 = input+output+thinking / 非 stale 首轮任务数）。计数按 REL-01 字段级增量合并，多实例/重启不重复计数；插件页诊断区用纯 CSS 柱状小图展示。
+- **OBS-03 重启历史保真**：新增 `orchestration-history.js`，在 `${stateFile}.history/<sha256(rootId)>.json` 独立持久化紧凑调用/评审元信息（calls ≤40、reviews ≤24、最多 200 任务根、保留 30 天），异步 coalesce + 原子替换不阻塞主状态写盘；`createOrchestrationStore({ history })` 在 endCall/recordReview 写入并在 getRecord 自动合并（live 优先、按 id/评审身份去重），`orchestration-http`/快照优先使用历史元信息、事件日志仅补缺失类别；重启后仍保留精确 model/effort/ms/tokens/adaptive/preflight/scope 等字段。
+- **验证**：`npm test` 717 项通过；`check:client`（15 modules）/ `check:patch` / `check:schema` 通过；详见 [VERIFICATION.md](VERIFICATION.md)。
+
 ## 验证
 
 见 [VERIFICATION.md](VERIFICATION.md)。

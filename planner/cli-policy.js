@@ -50,6 +50,20 @@ const INTERNAL_FLAGS = new Set([
 /** Internal flags that consume a following value token. */
 const INTERNAL_VALUE_FLAGS = new Set(['cloud_code_endpoint', 'override_user_agent_name'])
 
+/**
+ * Flags owned by plugin configuration, never by user `extraArgs`.
+ *
+ * Letting `extraArgs` carry `--agent` or `--server` would bypass the
+ * `planAgent` / `reviewAgent` / `serverMode` settings (and the fallback and
+ * read-only-agent guarantees tied to them), so they fail closed like the
+ * undocumented internal flags.
+ */
+const MANAGED_FLAGS = new Map([
+  ['agent', '--agent is managed by the plugin configuration (planAgent / reviewAgent) and is not allowed in extraArgs'],
+  ['server', '--server is managed by the plugin configuration (serverMode) and is not allowed in extraArgs'],
+  ['no_server', '--no-server is managed by the plugin configuration (serverMode) and is not allowed in extraArgs'],
+])
+
 function escapeRegExp(text) {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }
@@ -143,6 +157,22 @@ export function validateExtraArgs(rawArgs, policy = {}) {
         message: `--${flag.rawName} is an undocumented internal CLI flag and is not allowed`,
       })
       if (!flag.hasInlineValue && INTERNAL_VALUE_FLAGS.has(flag.normalized)
+        && index + 1 < list.length && typeof list[index + 1] === 'string' && !list[index + 1].startsWith('-')) {
+        index += 1
+      }
+      continue
+    }
+
+    if (MANAGED_FLAGS.has(flag.normalized)) {
+      rejected.push({
+        index,
+        arg: raw,
+        reason: 'managed-flag',
+        message: MANAGED_FLAGS.get(flag.normalized),
+      })
+      // `--agent <name>` consumes its value; skip it so a stray name is not
+      // mistaken for a positional argument by later policy checks.
+      if (!flag.hasInlineValue && flag.normalized === 'agent'
         && index + 1 < list.length && typeof list[index + 1] === 'string' && !list[index + 1].startsWith('-')) {
         index += 1
       }

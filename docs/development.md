@@ -1,6 +1,7 @@
 # 开发与演进规划 / Development Roadmap（v1.1.0 → v2.0.0）
 
-> 当前已发布版本：`v1.5.1`（2026-12-30 发布到 npm 与 GitHub），`npm test` **686 项通过 / 0 失败**，`check:client` / `check:patch` / `check:schema` 通过  
+> 当前已发布版本：`v1.6.0`（2026-12-30 发布到 npm 与 GitHub），`npm test` **717 项通过 / 0 失败**，`check:client` / `check:patch` / `check:schema` 通过  
+> 上一版本：`v1.5.1`（2026-12-30 发布到 npm 与 GitHub），`npm test` **686 项通过**  
 > 上一版本：`v1.5.0`（2026-12-30 发布到 npm 与 GitHub），`npm test` **683 项通过**  
 > 上一已发布版本：`v1.4.0`（2026-12-29 发布到 npm 与 GitHub），`npm test` **645 项通过**  
 > 上一版本：`v1.3.2`（2026-12-29 发布到 npm 与 GitHub），`npm test` **567 项通过**  
@@ -14,7 +15,9 @@
 > 上一版本：`v1.2.1`（编排面板与工具卡，2026-12-25 已发布），`npm test` **458 项通过**  
 > 上一版本：`v1.2.0`（UI 优化①：样式基座与插件页信息架构，2026-12-25 已发布），`npm test` **436 项通过**  
 > 上一版本：`v1.1.2`（发布守卫、CI、真机基线与 `agy` 1.6 对齐，2026-12-25 已发布），`npm test` **423 项通过**  
-> 当前版本：`v1.5.1`（agy_review 瘦身、默认自动转仓库评审与移除分片/第二意见；✅ 2026-12-30 已发布）  
+> 当前版本：`v1.6.0`（官方共享服务、只读 Custom Agent、账户额度、会话卫生、轮询缓存、质量趋势与历史保真；✅ 2026-12-30 已发布）  
+> v1.6.0 更新：完成 `PERF-01` ~ `PERF-05`、`OBS-02`、`OBS-03`：`serverMode` 共享本地 server 附着与安全回退（第一阶段；常驻 NDJSON 第二阶段暂缓）、`planAgent`/`reviewAgent` 只读 Custom Agent 与模板导出、`agy usage --json` 个人/Workspace 额度、`agy conversations list/clean/compact` 会话卫生、编排快照轮询缓存、30 天质量趋势与独立持久化编排历史；`npm test` **717 项通过 / 0 失败**，`check:client` / `check:patch` / `check:schema` 通过  
+> 上一版本：`v1.5.1`（agy_review 瘦身、默认自动转仓库评审与移除分片/第二意见；✅ 2026-12-30 已发布）  
 > v1.5.1 更新：删除 `planner/chunked-review.js` 与全部分片 map-reduce 逻辑，移除 `secondOpinion` / `secondOpinionModel`；`largeDiffMode` 默认 `'repo'`（仅 `repo` / `strict`，旧 `chunked` 静默回落）、`diffMaxBytes` 默认 `160000`；超预算或裁剪自动改为单次 `scope: "repo"` 并附完整变更清单 / stat / commits / SEC-01 告警与全部上下文，`autoSwitch` 元数据留痕，pass 正常开闸推进基线；`strict` 保留 `PARTIAL REVIEW` 锁门；`npm test` **686 项通过 / 0 失败**，`check:client` / `check:patch` / `check:schema` 通过  
 > 上一版本：`v1.5.0`（评审闭环、计划驱动与交互体验；✅ 2026-12-30 已发布）  
 > v1.5.0 更新：完成 `REV-03` ~ `REV-06`、`REV-08`、`UX-02`、`UX-05`、`UX-06`：finding 申诉 / 误报统计与 rubric 采用确认、结构化计划与验收逐条对照、可选第二意见复核、专项评审 profile 与 `docs/rubrics/` 模板、`renderReview → parseReviewText` 往返保真、finding 草稿插入、快捷弹窗与策略表单可访问性、`refreshModels` 结构化反馈与未知 session 404、Host→仓库预检来源优先级；`npm test` **683 项通过 / 0 失败**，`check:client` / `check:patch` / `check:schema` 通过  
@@ -102,7 +105,7 @@
 | **v1.4.0** | 送审安全、官方权限引擎加固、大改动评审与多进程同步（✅ 2026-12-29 已发布） | `SEC-01` ~ `SEC-03`、`REV-01`、`REV-02`、`REV-07`、`REL-01`、`OBS-01` |
 | **v1.5.0** | 评审闭环、计划驱动与交互体验（✅ 2026-12-30 已发布） | `REV-03` ~ `REV-06`、`REV-08`、`UX-02`、`UX-05`、`UX-06` |
 | **v1.5.1** | agy_review 瘦身：移除分片评审与第二意见，默认自动转仓库评审（✅ 2026-12-30 已发布） | — |
-| **v1.6.0** | 官方共享服务降冷启动、工具裁剪、成本与质量趋势 | `PERF-01` ~ `PERF-05`、`OBS-02`、`OBS-03` |
+| **v1.6.0** | 官方共享服务降冷启动、工具裁剪、成本与质量趋势（✅ 2026-12-30 已发布；PERF-01 第二阶段常驻 NDJSON 暂缓） | `PERF-01` ~ `PERF-05`、`OBS-02`、`OBS-03` |
 | **v1.7.0** | 团队化与合规 CI 闸门 | `ECO-01` ~ `ECO-04`、`UX-03`、`UX-04` |
 | **v2.0.0** | 编排深化与兼容层清理 | `ORC-01`、`ENG-04` |
 
@@ -840,11 +843,11 @@ flowchart LR
 
 ---
 
-### v1.6.0 — 官方共享服务降冷启动、工具裁剪、成本与质量趋势
+### v1.6.0 — 官方共享服务降冷启动、工具裁剪、成本与质量趋势（✅ 2026-12-30 已发布）
 
 目标：借助 `agy` 1.6.x 官方原生能力大幅降低冷启动与固定工具 token 开销，压低轮询热路径成本，补齐重启后历史保真，并合规呈现账户额度与质量趋势。
 
-- [ ] **PERF-01：接入官方 `agy server`（`--server`）与 `--input-format stream-json` 降冷启动**
+- [x] **PERF-01：接入官方 `agy server`（`--server`）降冷启动（第一阶段完成；常驻 `--input-format stream-json` 第二阶段暂缓）**
   - 现状：每次调用都要拉起新 `agy` 进程与嵌入式 language server；原路线图曾计划押注 `agy acp`，但 ACP 对 `--mode plan` 与 `--json-schema` 的支持不明确、协议改写成本高。`agy v1.6.0+` 已提供官方共享本地服务（`agy server` / `--server`）与多轮 NDJSON 流式输入（`--input-format stream-json`）。
   - 方案（按优先级两阶段）：
     1. **首选（低成本、零协议退化）：支持 `--server` 附着共享本地 CLI Server**。插件页新增 `serverMode`（`standalone` 默认 / `attach` 传 `--server`，未启动时清晰报错或回落 standalone / `no-server` 显式传 `--no-server`），完整保留现有 `--mode plan`、`--json-schema`、`--output-format stream-json`、`--conversation` 契约；
@@ -853,7 +856,7 @@ flowchart LR
   - 依赖：`QA-05`。
   - 验收：开启 `--server` 后同一任务第二次调用的端到端冷启动开销显著下降；server 停止/崩溃时按策略安全回落且不丢结果；中止/打断/预算/记账路径与现有一致。
 
-- [ ] **PERF-02：基于官方 Custom Agent（`--agent`）白名单裁剪只读工具集**
+- [x] **PERF-02：基于官方 Custom Agent（`--agent`）白名单裁剪只读工具集**
   - 现状：每次调用固定携带约 60 个工具（含 16 个浏览器工具），`--settings` 拒绝 `tools` 键。`agy` 官方支持通过 `--agent <name>` 指定自定义 Agent，在 `agent.json` 的 `customAgentSpec.customAgent.toolNames` 中声明工具白名单。
   - 方案：
     1. 提供两份标准只读自定义 Agent 模板（如 `dsh-readonly-planner` 仅含只读文件/检索工具、`dsh-diff-reviewer` 极简审校工具集），彻底剔除 16 个浏览器自动化与全部写文件/执行工具；
@@ -861,29 +864,37 @@ flowchart LR
     3. 严守零侵入原则：不静默写用户 `~/.gemini/antigravity-cli/agents/`，提供 `agy agents` 探测与一键导出/复制到仓库 `.agents/agents/` 的显式引导。
   - 验收：启用只读自定义 Agent 后 `initToolsCount` 与固定输入 token 显著下降；未配置时行为不变；记录实测数据至 `VERIFICATION.md`。
 
-- [ ] **PERF-03：接入 `agy usage --json` 账户额度（区分个人与 Workspace 语义）**
+- [x] **PERF-03：接入 `agy usage --json` 账户额度（区分个人与 Workspace 语义）**
   - 方案：自检与插件页用量区加「查看账户额度」，调用未修改的官方 `agy usage --json`（**仅在用户点击时执行，绝不后台轮询**）；
     - **账户类型适配（合规要点）**：个人账号展示 5 小时 / 每周重置窗口；Google Workspace Team / PAYG 账号展示信息性 Team Quota 或 Workspace AI Credits 摘要，**绝不**套用消费级 5 小时重置倒计时，也**绝不**展示 `one.google.com/ai/credits` 或 `/credits` 购买链接（需要增额时仅提示联系管理员在 `gemini.admin.google.com` 调整）；
     - 额度偏低时在面板提示可手动切到「快速省钱」场景，**不自动切换**。
   - 验收：点击后正确展示个人与 Workspace 两种样本；CLI 不支持时按钮隐藏并在自检注明。
 
-- [ ] **PERF-04：agy 会话卫生**
+- [x] **PERF-04：agy 会话卫生**
   - 方案：通过官方 `agy conversations list` 在插件页展示插件创建的会话数与磁盘占用（手动刷新），提供「清理已结束任务的会话」按钮（`agy conversations clean` / `compact`），只处理状态文件里记录过的 conversation id，不碰用户自己的会话；可选在 LRU 淘汰任务时一并 `compact`。
   - 验收：清理只影响插件记录的 id；清理后续接会自动冷启动而不是报错。
 
-- [ ] **PERF-05：编排快照轮询热路径降本**（原 P2-6）
+- [x] **PERF-05：编排快照轮询热路径降本**（原 P2-6）
   - 现状：`orchestration-http.js` 每 2 秒轮询都要重扫 800 事件投影、对全量 payload 做 `JSON.stringify` + SHA-256，并在 `sendJson` 中再次序列化。
   - 方案：先补 1000+ 事件基准；按 `record.revision + session.seq + active/routes/budget/defaults 版本 + liveChildren` 缓存投影结果与序列化字节，SHA-256 与 HTTP 响应复用同一份序列化字符串，304 尽量短路在轻量键上。
   - 验收：无变化轮询不重复投影也不双重序列化；1000+ 事件基准耗时显著下降；ETag/304 行为不变。
 
-- [ ] **OBS-02：质量趋势统计**
+- [x] **OBS-02：质量趋势统计**
   - 方案：在 `state-store` 的 30 天统计上增加维度：首轮通过率、平均评审轮数、stalled 次数、人工放行次数、finding 严重度分布、每任务平均成本；插件页「近 30 天」区块用纯 CSS 小图展示。
   - 验收：数据跨重启累计；多进程合并写入时同样不重复（复用 `REL-01` 增量合并）。
 
-- [ ] **OBS-03：重启后的编排历史保真**（原 P2-7 持久化部分）
+- [x] **OBS-03：重启后的编排历史保真**（原 P2-7 持久化部分）
   - 现状：内存 `record.calls`/`reviews` 重启即空，回退事件日志解析会丢失精确的 `model`/`effort`/`ms`/`tokens`/`adaptive`/`preflight` 与覆盖范围。
   - 方案：为已运行任务持久化紧凑的评审/调用元信息日志（独立于频繁合并的 `state-store.json`，按任务隔离或独立历史文件并设严格条数与保留期上限），重启后面板优先读取该元信息、事件日志仅作补充。
   - 验收：重启后仍可展示带精确 `model`/`effort`/`tokens`/`ms`/`adaptive` 的评审与调用历史；不拖慢主状态写盘。
+- ✅ v1.6.0：`serverMode`（standalone / attach / no-server）与 `planAgent` / `reviewAgent` 已接入 config/schema/reader/settings/argv，共享 server 与 agent 不可用/旧版 CLI 均一次性安全回退且不重复记账，`extraArgs` 拒绝受管 flag；第二阶段常驻 NDJSON 暂缓。
+- ✅ v1.6.0：`.agents/agents/{dsh-readonly-planner,dsh-diff-reviewer}` 只读白名单模板、`agy agents` 手动探测与显式导出到仓库、设置页配置与 UI 已补齐；模板随包发布，不写用户 home。
+- ✅ v1.6.0：`planner/account.js` 解析 `agy usage --json`（个人 groups/buckets 与 Workspace Team Quota / AI Credits；过滤消费级 5 小时窗口与购买链接），`POST /api/agy-mode/usage` 仅点击触发，插件页额度面板与低额度手动切换提示已接线；不支持时按钮隐藏且自检能力矩阵标注。
+- ✅ v1.6.0：`POST /api/agy-mode/conversations` 仅操作状态文件记录的 conversation id（clean/compact，`--yes` 指定 ID），展示总数/磁盘占用/插件会话，清理后遗忘会话自动冷启动；不触碰用户自己的会话。
+- ✅ v1.6.0：`orchestration-http.js` 输入签名缓存与序列化字节/ETag 复用，1200 事件 × 40 次轮询基准首次 ~20ms、缓存 ~2.3–2.5ms，投影/序列化/摘要各 1 次；`cacheStats()` 可观测，POST 始终重投影。
+- ✅ v1.6.0：`state-store.js` 新增按天质量计数（首轮通过率、平均轮数、stalled/人工放行、严重度分布、平均成本）与 30 天 trend，REL-01 增量合并跨重启不重复；gate/runtime 已接线，插件页纯 CSS 小图展示。
+- ✅ v1.6.0：`orchestration-history.js` 独立 `${stateFile}.history/` 持久化（40 calls / 24 reviews / 200 roots / 30 天），store 自动合并且 live 优先，重启后保留精确 model/effort/ms/tokens/adaptive/preflight；与主 state-store 写盘隔离。
+- ✅ v1.6.0 验证：`npm test` 717 项通过 / 0 失败；`check:client`（15 modules）/ `check:patch` / `check:schema` 通过；`docs/DETAIL.md`、`README.md`、`docs/VERIFICATION.md` 同步；版本号更新为 `1.6.0`，由 `scripts/release.sh` 推送 `main`、打 `v1.6.0` tag、经 GitHub Actions OIDC 发布 npm 并创建 GitHub Release。
 
 ---
 

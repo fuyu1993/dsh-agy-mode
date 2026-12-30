@@ -21,6 +21,7 @@
  */
 
 import { effectiveTier, evaluateCostGuard } from './config-model.js'
+import { mergeHistoryIntoRecord } from './orchestration-history.js'
 import { parseReviewTextCore } from './review-parser.js'
 import {
   MAX_PLAN_HISTORY,
@@ -916,6 +917,10 @@ function normalizeFalsePositivesSnapshot(input) {
  * @param input.conversation - the task's reusable agy conversation, if any.
  * @param input.persistedGate - the gate the durable state kept, used only when
  *   the live record carries none (a panel opened before the preset remounted).
+ * @param input.history - the compact call/review trail persisted beside the
+ *   state file (OBS-03). It is merged with the live record before the event
+ *   fallback: persisted metadata wins, the event log fills only what is still
+ *   missing, and identical entries are de-duplicated.
  * @param input.now - clock override for tests.
  */
 export function buildOrchestrationSnapshot(input = {}) {
@@ -925,13 +930,21 @@ export function buildOrchestrationSnapshot(input = {}) {
   const window = latestTurnWindow(events)
   const derived = { calls: false, reviews: false, plan: false, gate: false }
 
-  let calls = Array.isArray(record?.calls) ? record.calls : []
+  const recordCalls = Array.isArray(record?.calls) ? record.calls : []
+  const recordReviews = Array.isArray(record?.reviews) ? record.reviews : []
+  const merged = input.history !== undefined && input.history !== null && typeof input.history === 'object'
+    ? mergeHistoryIntoRecord({ calls: recordCalls, reviews: recordReviews }, input.history, {
+        maxCalls: MAX_DERIVED_CALLS,
+        maxReviews: MAX_DERIVED_REVIEWS,
+      })
+    : { calls: recordCalls, reviews: recordReviews }
+  let calls = merged.calls
   if (calls.length === 0) {
     calls = callsFromEvents(events, { turnOpen: window.open })
     derived.calls = calls.length > 0
   }
 
-  let reviews = Array.isArray(record?.reviews) ? record.reviews : []
+  let reviews = merged.reviews
   if (reviews.length === 0) {
     reviews = reviewsFromEvents(events)
     derived.reviews = reviews.length > 0

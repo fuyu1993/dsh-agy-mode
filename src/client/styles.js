@@ -1252,6 +1252,37 @@
 .agy-orch-sync-todos{align-self:flex-start;margin-top:var(--agy-space-2)}
 .agy-quick-refresh-note{color:var(--agy-success-fg)}
 .agy-tool-finding-actions{display:flex;align-items:center;gap:var(--agy-space-2);flex-wrap:wrap;margin-top:var(--agy-space-1)}
+/* ===== v1.6.0: quota, conversation hygiene, quality trend and agent templates ===== */
+.agy-notice{padding:var(--agy-space-2) var(--agy-space-3);border:1px solid var(--agy-border-2);border-radius:var(--agy-radius-md);background:var(--agy-bg-2);font-size:var(--agy-fs-xs);line-height:18px;overflow-wrap:anywhere}
+.agy-notice-err{border-color:var(--agy-danger-border);background:var(--agy-danger-bg);color:var(--agy-danger-fg)}
+.agy-confirm-row{display:flex;align-items:center;gap:var(--agy-space-2);flex-wrap:wrap;padding:var(--agy-space-2) var(--agy-space-3);border:1px solid var(--agy-warning-border);border-radius:var(--agy-radius-md);background:var(--agy-warning-bg);font-size:var(--agy-fs-xs);color:var(--agy-warning-fg)}
+.agy-confirm-text{flex:1 1 220px;min-width:0;overflow-wrap:anywhere}
+.agy-quota-body,.agy-conversations-body,.agy-agents-result,.agy-conversations-summary{display:flex;flex-direction:column;gap:var(--agy-space-1);min-width:0}
+.agy-quota-account{font-size:var(--agy-fs-xs);font-weight:700;color:var(--agy-text-2)}
+.agy-quota-group{display:flex;flex-direction:column;gap:var(--agy-space-1);padding:var(--agy-space-2);border:1px solid var(--agy-border-2);border-radius:var(--agy-radius-xs);background:var(--agy-bg-1)}
+.agy-quota-group-name{font-weight:600;color:var(--agy-text-1)}
+.agy-quota-bucket{display:flex;flex-direction:column;gap:4px;min-width:0}
+.agy-quota-bucket-head{display:flex;align-items:baseline;justify-content:space-between;gap:var(--agy-space-2);flex-wrap:wrap;font-size:var(--agy-fs-xs);color:var(--agy-text-2)}
+.agy-quota-bucket-name{min-width:0;overflow-wrap:anywhere}
+.agy-quota-bucket-pct{font-family:var(--agy-mono);font-variant-numeric:tabular-nums;color:var(--agy-text-2);white-space:nowrap}
+.agy-quota-desc,.agy-quota-reset{font-size:var(--agy-fs-2xs);line-height:16px;color:var(--agy-text-3);overflow-wrap:anywhere}
+.agy-quota-low{color:var(--agy-warning-fg)}
+.agy-quota-card .agy-usage-bar[data-tone="ok"] .agy-usage-bar-fill{background:var(--agy-success-fg)}
+.agy-quota-card .agy-usage-bar[data-tone="danger"] .agy-usage-bar-fill{background:var(--agy-danger-fg)}
+.agy-conversations-summary{gap:2px;font-size:var(--agy-fs-xs);color:var(--agy-text-2)}
+.agy-conversation-list{display:flex;flex-direction:column;gap:var(--agy-space-1);min-width:0}
+.agy-conversation-row{display:flex;align-items:baseline;gap:var(--agy-space-2);flex-wrap:wrap;padding:var(--agy-space-1) var(--agy-space-2);border:1px solid var(--agy-border-2);border-radius:var(--agy-radius-xs);background:var(--agy-bg-1);font-size:var(--agy-fs-2xs);line-height:16px}
+.agy-conversation-id{font-family:var(--agy-mono);color:var(--agy-text-2)}
+.agy-conversation-meta{color:var(--agy-text-3);font-variant-numeric:tabular-nums}
+.agy-conversation-title{color:var(--agy-text-2);min-width:0}
+.agy-conversations-result{color:var(--agy-success-fg)}
+.agy-quality-trend{display:flex;flex-direction:column;gap:var(--agy-space-2);margin-top:var(--agy-space-3);padding-top:var(--agy-space-3);border-top:1px solid var(--agy-border-2);min-width:0}
+.agy-trend-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:var(--agy-space-2)}
+.agy-trend-metric{display:flex;flex-direction:column;gap:2px;min-width:0;padding:var(--agy-space-2);border:1px solid var(--agy-border-2);border-radius:var(--agy-radius-xs);background:var(--agy-bg-1)}
+.agy-trend-metric-label{font-size:var(--agy-fs-2xs);color:var(--agy-text-3)}
+.agy-trend-metric-value{font-family:var(--agy-mono);font-size:var(--agy-fs-xs);font-variant-numeric:tabular-nums;color:var(--agy-text-1);overflow-wrap:anywhere}
+.agy-trend-bars{display:flex;align-items:flex-end;gap:2px;height:40px;padding:var(--agy-space-1);border:1px solid var(--agy-border-2);border-radius:var(--agy-radius-xs);background:var(--agy-bg-1)}
+.agy-trend-bar{flex:1 1 4px;min-width:2px;max-width:12px;border-radius:var(--agy-radius-xs) var(--agy-radius-xs) 0 0;background:var(--agy-brand-bright)}
 `
 
     export { GLOBAL_STYLE }

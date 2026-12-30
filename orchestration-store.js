@@ -11,7 +11,9 @@
  *
  * Everything here is plain data in, plain data out. No services, no filesystem,
  * no clock beyond the injectable one, so a test can drive a whole task timeline
- * without a DSH installation.
+ * without a DSH installation. The optional `history` dependency is the one
+ * exception: when wired, the compact call/review trail outlives a restart
+ * (OBS-03) without making the store itself depend on the filesystem.
  *
  * A record is deliberately a *snapshot*, not a log of every event: the client
  * polls it, so unbounded growth would turn a long task into an expensive poll.
@@ -24,6 +26,7 @@
 
 import { randomUUID } from 'node:crypto'
 
+import { mergeHistoryIntoRecord } from './orchestration-history.js'
 import { MAX_TRACKED_ROOTS, boundedSet } from './shared.js'
 
 /** How many task roots keep a record before the oldest is dropped. */
@@ -655,6 +658,10 @@ export function snapshotGate(gate, options = {}) {
  * @param options.now - clock override, so a test can assert durations.
  * @param options.nextId - id source override, for the same reason.
  * @param options.maxRoots - override the root cap.
+ * @param options.history - optional durable history store
+ *   (`createOrchestrationHistory`). When present, finished calls and reviews
+ *   are mirrored there and a restarted record hydrates its trail from it;
+ *   without it the store stays purely in memory.
  */
 export function createOrchestrationStore(options = {}) {
   const maxRoots = Number.isFinite(options.maxRoots) ? Math.max(1, Math.trunc(options.maxRoots)) : MAX_TRACKED_ROOTS
@@ -662,12 +669,55 @@ export function createOrchestrationStore(options = {}) {
   const maxReviews = Number.isFinite(options.maxReviews) ? Math.max(1, Math.trunc(options.maxReviews)) : MAX_REVIEWS
   const now = typeof options.now === 'function' ? options.now : () => Date.now()
   const nextId = typeof options.nextId === 'function' ? options.nextId : () => randomUUID()
+  const history = options.history !== undefined && options.history !== null && typeof options.history === 'object'
+    ? options.history
+    : undefined
   const records = new Map()
+
+  /** Read one task's persisted history, tolerating a broken/absent module. */
+  const historyFor = (rootId) => {
+    if (history === undefined || typeof history.get !== 'function') return undefined
+    try {
+      const entry = history.get(rootId)
+      return entry !== undefined && entry !== null && typeof entry === 'object' ? entry : undefined
+    } catch {
+      return undefined
+    }
+  }
+
+  /** Mirror the record's trail into history; persistence must never throw into a tool call. */
+  const persistHistory = (rootId, record) => {
+    if (history === undefined || typeof history.save !== 'function') return
+    try {
+      history.save(rootId, {
+        // Only hand over the arrays the record actually carries: a call write
+        // after a restart must not erase the persisted review trail (and a
+        // review write must not erase persisted calls) just because the live
+        // record has not hydrated that half yet.
+        ...Array.isArray(record?.calls) ? { calls: record.calls } : {},
+        ...Array.isArray(record?.reviews) ? { reviews: record.reviews } : {},
+      })
+    } catch {
+      // History is best-effort metadata; the live record remains authoritative.
+    }
+  }
 
   const getRecord = (rootId) => {
     if (typeof rootId !== 'string' || rootId.length === 0) return undefined
     const record = records.get(rootId)
-    return record === undefined ? undefined : cloneRecord(record)
+    const persisted = historyFor(rootId)
+    if (record === undefined) {
+      if (persisted === undefined) return undefined
+      const merged = mergeHistoryIntoRecord({ calls: [], reviews: [] }, persisted, { maxCalls, maxReviews })
+      if (merged.calls.length === 0 && merged.reviews.length === 0) return undefined
+      // A restarted task has no live record yet: expose the persisted trail so
+      // the snapshot treats it as real history (derived: false) and the event
+      // log only fills the categories history does not cover.
+      return cloneRecord({ sessionId: rootId, calls: merged.calls, reviews: merged.reviews })
+    }
+    if (persisted === undefined) return cloneRecord(record)
+    const merged = mergeHistoryIntoRecord(record, persisted, { maxCalls, maxReviews })
+    return cloneRecord({ ...record, calls: merged.calls, reviews: merged.reviews })
   }
 
   /**
@@ -808,12 +858,14 @@ export function createOrchestrationStore(options = {}) {
               },
             }
       }
-      return patchRecord(rootId, {
+      const next = patchRecord(rootId, {
         calls,
         // Only the call that owns the live marker may change it: with two calls
         // queued, a sibling finishing must not rewrite the marker at all.
         ...livePatch,
       })
+      if (next !== undefined) persistHistory(rootId, next)
+      return next
     },
 
     /**
@@ -985,6 +1037,7 @@ export function createOrchestrationStore(options = {}) {
           : {},
       }
       const record = appendEntry(rootId, 'reviews', entry, maxReviews)
+      if (record !== undefined) persistHistory(rootId, record)
       return record
     },
 
@@ -1014,6 +1067,15 @@ export function createOrchestrationStore(options = {}) {
     clearRecord(rootId) {
       if (typeof rootId !== 'string' || rootId.length === 0) return
       records.delete(rootId)
+      if (history !== undefined && typeof history.clear === 'function') {
+        try { history.clear(rootId) } catch {}
+      }
+    },
+
+    /** The compact trail persisted for one task, if a history store is wired. */
+    getHistory(rootId) {
+      if (typeof rootId !== 'string' || rootId.length === 0) return undefined
+      return historyFor(rootId)
     },
   }
 }

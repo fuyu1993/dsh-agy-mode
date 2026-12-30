@@ -13,13 +13,19 @@
  * @module dsh-agy-mode/config-runtime
  */
 
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
 import {
   createReader,
   parseCliCapabilities,
   parseModelCatalog,
   readActivationDefaults,
   readAllConfig,
+  readAgents,
   readCliSafety,
+  readServerMode,
   resolveSessionActivation,
   unwrap,
 } from './config-model.js'
@@ -27,7 +33,9 @@ import { compareHelpCapabilities } from './agy-contracts.js'
 import { createConfigHandler, ROUTE_PREFIX } from './config-http.js'
 import { createOrchestrationStore } from './orchestration-store.js'
 import { createOrchestrationHandler } from './orchestration-http.js'
+import { createOrchestrationHistory } from './orchestration-history.js'
 import { readRepoConfig } from './repo-config.js'
+import { buildConversationCleanupArgv, parseConversationList, parseUsageReport, sanitizeAccountText, selectRecordedConversationIds, summarizePluginConversations } from './planner/account.js'
 import { createStateStore, resolveStateFile } from './state-store.js'
 import { MAX_TRACKED_ROOTS, boundedSet, falsePositiveCategory, falsePositiveKey, falsePositiveRubric, findRepoRootSync } from './shared.js'
 
@@ -52,6 +60,10 @@ export const RUNTIME_STATE_SERVICE = 'agyRuntimeState'
 /** Maximum tracked task roots in the shared runtime state. */
 const MAX_RUNTIME_ROOTS = MAX_TRACKED_ROOTS
 
+/** Read-only custom-agent templates shipped with the package. */
+const AGENT_TEMPLATE_NAMES = ['dsh-readonly-planner', 'dsh-diff-reviewer']
+const AGENT_TEMPLATE_URL = new URL('.agents/agents/', import.meta.url)
+
 /**
  * Create the shared Host-level per-task override store.
  *
@@ -67,6 +79,9 @@ export function createRuntimeState(options = {}) {
     ? { ...options, stateFile: null }
     : options
   const store = options.store ?? createStateStore(storeOptions)
+  // OBS-03: compact per-task trail lives in its own directory beside the main
+  // state document, so it never slows the frequently merged state-store write.
+  const history = options.history ?? createOrchestrationHistory({ stateFile: store.stateFile })
   const persisted = store.snapshot()
   // Stable Map views kept for backward compatibility: planner modules captured
   // these references once at mount. Getter reads go to the live store (which
@@ -192,7 +207,7 @@ export function createRuntimeState(options = {}) {
     // The orchestration record rides along with the route/budget overrides: the
     // planner runtime writes calls and gate state here, and the Host panel route
     // reads the same object. One registry, so the two halves cannot disagree.
-    ...createOrchestrationStore(),
+    ...createOrchestrationStore({ history }),
     getRoutes: (rootId) => {
       if (rootId === undefined) return undefined
       refreshViews()
@@ -323,6 +338,9 @@ export function createRuntimeState(options = {}) {
       return store.getSpend(rootId)
     },
     recordUsage: (rootId, usage) => store.recordUsage(rootId, usage),
+    /** OBS-02: additive quality-trend counters (survive restarts, cross-process safe). */
+    recordReviewMetric: (rootId, review) => store.recordReviewMetric?.(rootId, review),
+    recordGateMetric: (rootId, kind) => store.recordGateMetric?.(rootId, kind),
     getStats: (at) => {
       refreshViews()
       return store.getStats(at)
@@ -349,8 +367,14 @@ export function createRuntimeState(options = {}) {
       return current
     },
     stateInfo: () => store.info(),
-    flushState: () => store.flush(),
-    disposeState: () => store.dispose(),
+    flushState: () => {
+      try { history.flushSync?.() } catch {}
+      return store.flush()
+    },
+    disposeState: () => {
+      try { history.dispose?.() } catch {}
+      return store.dispose()
+    },
   }
 }
 
@@ -611,6 +635,281 @@ export function mountConfig(ctx, config = {}, options = {}) {
     }
   }
 
+  /** Version capabilities last observed by a manual doctor run (for UI gating). */
+  let lastCapabilities
+
+  /**
+   * Run one explicit, manual-only CLI probe (never on a timer or background task).
+   * Always resolves with a result shape so HTTP routes can return structured errors.
+   */
+  const runManualCli = async (args, { timeoutMs = 20_000, cwd } = {}) => {
+    const subprocess = ctx.get('subprocess')
+    if (subprocess === undefined || subprocess === null
+      || typeof subprocess.resolveExecutable !== 'function'
+      || typeof subprocess.spawn !== 'function') {
+      return { ok: false, reason: 'subprocess-unavailable', error: 'subprocess service is unavailable' }
+    }
+    const configured = unwrap(config?.command)
+    const command = typeof configured === 'string' && configured.trim().length > 0
+      ? configured.trim()
+      : (typeof options.command === 'string' && options.command.trim().length > 0 ? options.command.trim() : 'agy')
+    const controller = new AbortController()
+    inflight.add(controller)
+    let timedOut = false
+    let resolveTimeout
+    const timeoutRace = new Promise(resolve => { resolveTimeout = resolve })
+    const timer = setTimeout(() => {
+      timedOut = true
+      try { controller.abort(new Error('CLI probe timed out')) } catch {}
+      resolveTimeout({ kind: 'timeout' })
+    }, timeoutMs)
+    const race = (promise) => Promise.race([
+      Promise.resolve(promise).then(
+        value => ({ kind: 'value', value }),
+        error => ({ kind: 'error', error }),
+      ),
+      timeoutRace,
+    ])
+    try {
+      const resolved = await race(subprocess.resolveExecutable(command, undefined, controller.signal))
+      if (resolved.kind === 'timeout' || timedOut) return { ok: false, timedOut: true, reason: 'timeout', error: 'CLI probe timed out' }
+      if (resolved.kind === 'error') return { ok: false, reason: 'resolve-failed', error: String(resolved.error?.message ?? resolved.error) }
+      const executable = resolved.value
+      let handle
+      try {
+        handle = subprocess.spawn({
+          argv: [executable, ...args],
+          cwd: cwd ?? process.cwd(),
+          stdio: {
+            stdin: 'ignore',
+            stdout: { maxBytes: 512 * 1024 },
+            stderr: { maxBytes: 64 * 1024 },
+          },
+          graceMs: 5000,
+          signal: controller.signal,
+        })
+      } catch (error) {
+        return { ok: false, reason: 'spawn-failed', error: String(error?.message ?? error) }
+      }
+      if (handle === undefined || handle === null) return { ok: false, reason: 'spawn-failed', error: 'CLI probe could not start' }
+      const done = await race(handle.done)
+      if (done.kind === 'timeout' || timedOut) return { ok: false, timedOut: true, reason: 'timeout', error: 'CLI probe timed out' }
+      if (done.kind === 'error') return { ok: false, reason: 'spawn-failed', error: String(done.error?.message ?? done.error) }
+      const exitCode = done.value?.exitCode
+      const stdout = handle.collected?.stdout?.readFrom(0)?.text ?? ''
+      const stderr = handle.collected?.stderr?.readFrom(0)?.text ?? ''
+      return { ok: exitCode === 0, exitCode: typeof exitCode === 'number' ? exitCode : 1, stdout, stderr }
+    } finally {
+      clearTimeout(timer)
+      inflight.delete(controller)
+    }
+  }
+
+  /** Parse the last JSON object from CLI stdout (tolerating stray log lines). */
+  const parseTrailingJson = (text) => {
+    const raw = typeof text === 'string' ? text.trim() : ''
+    if (raw.length === 0) return undefined
+    try { return JSON.parse(raw) } catch {}
+    const start = raw.indexOf('{')
+    const end = raw.lastIndexOf('}')
+    if (start >= 0 && end > start) {
+      try { return JSON.parse(raw.slice(start, end + 1)) } catch {}
+    }
+    return undefined
+  }
+
+  const unsupportedCliText = text => /unknown (?:command|subcommand)|not supported|unsupported command|invalid command|Usage: agy (?:usage|conversations)/i.test(text)
+
+  /**
+   * PERF-03: manual account quota probe using the official `agy usage --json`.
+   * Never polls; personal and Workspace payloads are normalized separately.
+   */
+  const probeUsage = async (probeOptions = {}) => {
+    const checkedAt = now()
+    const cwd = probeOptions.cwd ?? process.cwd()
+    const result = await runManualCli(['usage', '--json'], { timeoutMs: 20_000, cwd })
+    if (result.reason === 'subprocess-unavailable') {
+      return { ok: false, checkedAt, supported: true, accountType: 'unknown', error: result.error }
+    }
+    const output = `${result.stdout ?? ''}\n${result.stderr ?? ''}`.trim()
+    if (!result.ok) {
+      const unsupported = unsupportedCliText(output) || unsupportedCliText(result.error ?? '')
+      const message = sanitizeAccountText(output || result.error, 600)
+      return {
+        ok: false,
+        checkedAt,
+        supported: unsupported ? false : true,
+        accountType: 'unknown',
+        error: unsupported ? 'usage command is not supported by this agy CLI' : (message ?? 'usage probe failed'),
+        ...result.timedOut === true ? { timedOut: true } : {},
+      }
+    }
+    const envelope = parseTrailingJson(result.stdout)
+    if (envelope === undefined) {
+      const text = sanitizeAccountText(result.stdout, 2000)
+      return { ok: text !== undefined, checkedAt, supported: true, accountType: 'unknown', ...text === undefined ? { error: 'usage returned no output' } : { message: text } }
+    }
+    const parsed = parseUsageReport(envelope, { checkedAt })
+    return { ...parsed, ok: parsed.ok !== false, supported: true }
+  }
+
+  /** All conversation IDs this plugin recorded, with the root each belongs to. */
+  const recordedConversations = () => {
+    const persisted = typeof runtimeState.persistedState === 'function' ? runtimeState.persistedState() : undefined
+    const list = Array.isArray(persisted?.conversations) ? persisted.conversations : []
+    const entries = []
+    for (const entry of list) {
+      if (!Array.isArray(entry) || entry.length !== 2) continue
+      const rootId = entry[0]
+      const value = entry[1]
+      const id = typeof value?.id === 'string' ? value.id : undefined
+      if (typeof rootId !== 'string' || rootId.length === 0 || id === undefined || id.length === 0) continue
+      entries.push({ rootId, id })
+    }
+    return entries
+  }
+
+  /**
+   * PERF-04: manual conversation inventory using `agy conversations list`.
+   * Only IDs recorded in the plugin state are highlighted as plugin-created.
+   */
+  const probeConversations = async (probeOptions = {}) => {
+    const checkedAt = now()
+    const cwd = probeOptions.cwd ?? process.cwd()
+    const recorded = recordedConversations()
+    const recordedIds = new Set(recorded.map(entry => entry.id))
+    const result = await runManualCli(['conversations', 'list', '--limit', '0', '--sort', 'size'], { timeoutMs: 20_000, cwd })
+    if (result.reason === 'subprocess-unavailable') {
+      return { ok: false, checkedAt, supported: true, error: result.error, recordedCount: recordedIds.size }
+    }
+    const output = `${result.stdout ?? ''}\n${result.stderr ?? ''}`.trim()
+    if (!result.ok) {
+      const unsupported = unsupportedCliText(output) || unsupportedCliText(result.error ?? '')
+      return {
+        ok: false,
+        checkedAt,
+        supported: unsupported ? false : true,
+        error: unsupported ? 'conversations command is not supported by this agy CLI' : (sanitizeAccountText(output || result.error, 600) ?? 'conversations probe failed'),
+        recordedCount: recordedIds.size,
+        ...result.timedOut === true ? { timedOut: true } : {},
+      }
+    }
+    const parsed = parseConversationList(result.stdout)
+    const summary = summarizePluginConversations(parsed, recordedIds)
+    return {
+      ok: true,
+      checkedAt,
+      supported: true,
+      ...parsed.totalCount === undefined ? {} : { totalCount: parsed.totalCount },
+      ...parsed.totalText === undefined ? {} : { totalText: parsed.totalText },
+      ...parsed.totalBytes === undefined ? {} : { totalBytes: parsed.totalBytes },
+      ...summary,
+    }
+  }
+
+  /**
+   * PERF-04: delete/compact only conversation IDs recorded by this plugin.
+   * On success the plugin forgets those conversations so a later call starts cold.
+   */
+  const cleanupConversations = async (kind = 'clean', cleanupOptions = {}) => {
+    if (kind !== 'clean' && kind !== 'compact') throw new Error(`unsupported conversation cleanup action: ${kind}`)
+    const checkedAt = now()
+    const recorded = recordedConversations()
+    const recordedIds = recorded.map(entry => entry.id)
+    const targets = selectRecordedConversationIds(recordedIds, cleanupOptions.ids)
+    if (targets.length === 0) {
+      return { ok: true, checkedAt, action: kind, cleaned: 0, ids: [], forgottenRoots: [] }
+    }
+    const argv = buildConversationCleanupArgv(kind, targets)
+    const cwd = cleanupOptions.cwd ?? process.cwd()
+    const result = await runManualCli(argv, { timeoutMs: 30_000, cwd })
+    if (!result.ok) {
+      const output = `${result.stdout ?? ''}\n${result.stderr ?? ''}`.trim()
+      return {
+        ok: false,
+        checkedAt,
+        action: kind,
+        cleaned: 0,
+        ids: targets,
+        supported: unsupportedCliText(output || result.error || '') ? false : true,
+        error: sanitizeAccountText(output || result.error, 800) ?? 'conversation cleanup failed',
+        ...result.timedOut === true ? { timedOut: true } : {},
+      }
+    }
+    const forgottenRoots = []
+    for (const id of targets) {
+      for (const entry of recorded) {
+        if (entry.id !== id) continue
+        runtimeState.deleteConversation?.(entry.rootId)
+        if (!forgottenRoots.includes(entry.rootId)) forgottenRoots.push(entry.rootId)
+      }
+    }
+    const output = sanitizeAccountText(`${result.stdout ?? ''}\n${result.stderr ?? ''}`, 600)
+    return {
+      ok: true,
+      checkedAt,
+      action: kind,
+      cleaned: targets.length,
+      ids: targets,
+      forgottenRoots,
+      ...output === undefined ? {} : { message: output },
+    }
+  }
+
+  /** PERF-02: manual `agy agents` probe (never background). */
+  const probeAgents = async (probeOptions = {}) => {
+    const checkedAt = now()
+    const cwd = probeOptions.cwd ?? process.cwd()
+    const result = await runManualCli(['agents'], { timeoutMs: 10_000, cwd })
+    if (result.reason === 'subprocess-unavailable') {
+      return { ok: false, checkedAt, supported: true, error: result.error, installed: [], templates: AGENT_TEMPLATE_NAMES }
+    }
+    const output = `${result.stdout ?? ''}\n${result.stderr ?? ''}`.trim()
+    if (!result.ok) {
+      const unsupported = unsupportedCliText(output) || unsupportedCliText(result.error ?? '') || /unknown flag/i.test(output)
+      return {
+        ok: false,
+        checkedAt,
+        supported: unsupported ? false : true,
+        error: unsupported ? 'agents command is not supported by this agy CLI' : (sanitizeAccountText(output || result.error, 400) ?? 'agents probe failed'),
+        installed: [],
+        templates: AGENT_TEMPLATE_NAMES,
+        ...result.timedOut === true ? { timedOut: true } : {},
+      }
+    }
+    const installed = [...new Set(output.split(/\r?\n/).map(line => line.trim()).filter(line => line.length > 0 && !/^usage:/i.test(line) && !/^available agents/i.test(line) && !line.startsWith('Flags:') && !line.startsWith('-')))]
+      .map(line => line.replace(/\s+.*$/, ''))
+      .filter(name => /^[A-Za-z0-9._-]+$/.test(name))
+      .slice(0, 100)
+    return { ok: true, checkedAt, supported: true, installed, templates: AGENT_TEMPLATE_NAMES }
+  }
+
+  /**
+   * PERF-02: explicitly export the shipped read-only templates into the target
+   * repository's `.agents/agents/`. Never touches the user's home directory.
+   */
+  const exportAgentTemplates = async (exportOptions = {}) => {
+    const checkedAt = now()
+    const cwd = resolve(exportOptions.cwd ?? process.cwd())
+    const targetRoot = join(cwd, '.agents', 'agents')
+    const exported = []
+    try {
+      for (const name of AGENT_TEMPLATE_NAMES) {
+        for (const file of ['agent.json', 'agent.md']) {
+          const sourceUrl = new URL(`${name}/${file}`, AGENT_TEMPLATE_URL)
+          const content = await readFile(fileURLToPath(sourceUrl), 'utf8')
+          const destination = join(targetRoot, name, file)
+          await mkdir(dirname(destination), { recursive: true })
+          await writeFile(destination, content, 'utf8')
+          exported.push(destination)
+        }
+      }
+      return { ok: true, checkedAt, directory: targetRoot, exported, templates: AGENT_TEMPLATE_NAMES }
+    } catch (error) {
+      return { ok: false, checkedAt, directory: targetRoot, error: String(error?.message ?? error) }
+    }
+  }
+
   /**
    * Manual environment self-check (FEAT-05).
    *
@@ -677,11 +976,24 @@ export function mountConfig(ctx, config = {}, options = {}) {
       const parsed = parseCliCapabilities(helpText)
       report.flags = parsed.flags
       report.capabilities = parsed.capabilities
+      lastCapabilities = parsed.capabilities
       report.contract = compareHelpCapabilities(helpText, report.version)
       // What this build of the plugin actually enforces (UX-07). The values are
       // shared with the argv builder in `index.js`, so the self-check cannot
       // claim a protection the call does not use.
-      report.safety = { ...readCliSafety(config) }
+      const configuredSafety = readCliSafety(config)
+      const configuredAgents = readAgents(config)
+      report.serverMode = readServerMode(config)
+      report.agents = {
+        planAgent: configuredAgents.planAgent,
+        reviewAgent: configuredAgents.reviewAgent,
+        templates: AGENT_TEMPLATE_NAMES,
+      }
+      report.safety = {
+        ...configuredSafety,
+        sharedServer: report.serverMode === 'attach',
+        customReadOnlyAgent: configuredAgents.planAgent.length > 0 || configuredAgents.reviewAgent.length > 0,
+      }
       report.server = { supported: report.capabilities.server === true, active: false, status: 'unsupported' }
       if (report.capabilities.server) {
         // Zero-quota: asks the local CLI server for its state only; it never
@@ -799,6 +1111,12 @@ export function mountConfig(ctx, config = {}, options = {}) {
     updateGlobal: patch => publishPatch(patch),
     refreshModels: () => probeModels(),
     doctor: runDoctor,
+    usage: probeOptions => probeUsage(probeOptions),
+    conversations: probeOptions => probeConversations(probeOptions),
+    cleanupConversations: (kind, cleanupOptions) => cleanupConversations(kind, cleanupOptions),
+    agents: probeOptions => probeAgents(probeOptions),
+    exportAgents: exportOptions => exportAgentTemplates(exportOptions),
+    capabilities: () => lastCapabilities,
     runtimeState,
     resolveActivation: (rootId, preset) => runtimeState.resolveActivation(rootId, preset, readAllConfig(config).activation),
   }
@@ -919,5 +1237,17 @@ export function mountConfig(ctx, config = {}, options = {}) {
   })
 
   // Exposed so a test can drive one probe without waiting on a timer.
-  return { probeModels, publish, publishPatch, doctor: runDoctor, runtimeState, routePrefix: ROUTE_PREFIX }
+  return {
+    probeModels,
+    publish,
+    publishPatch,
+    doctor: runDoctor,
+    probeUsage,
+    probeConversations,
+    cleanupConversations,
+    probeAgents,
+    exportAgentTemplates,
+    runtimeState,
+    routePrefix: ROUTE_PREFIX,
+  }
 }

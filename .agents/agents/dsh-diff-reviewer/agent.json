@@ -1,0 +1,13 @@
+{
+  "name": "dsh-diff-reviewer",
+  "description": "Minimal read-only review agent for dsh-agy-mode: reads files and searches the workspace to judge a diff, with no write, execution or browser tools.",
+  "hidden": false,
+  "customAgentSpec": {
+    "customAgent": {
+      "toolNames": [
+        "view_file",
+        "grep_search"
+      ]
+    }
+  }
+}

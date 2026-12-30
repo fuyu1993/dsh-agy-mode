@@ -160,6 +160,7 @@ export function createGateRuntime({ ctx, config, settings, sharedRuntimeState, o
     // "nothing changed since last time" against a round nobody will continue.
     review.clearReviewedDiffs(rootId)
     persistGate(rootId, gate)
+    sharedRuntimeState?.recordGateMetric?.(rootId, 'accepted')
     syncOrchestration(rootId)
     return true
   }
@@ -561,6 +562,13 @@ export function createGateRuntime({ ctx, config, settings, sharedRuntimeState, o
       partial: partial ? true : undefined,
       omittedFiles: partial ? (meta.omittedFiles ?? value.omittedFiles) : undefined,
     })
+    // OBS-02: additive 30-day quality counters, independent of the review trail
+    // record and merged across processes by the state store.
+    sharedRuntimeState?.recordReviewMetric?.(rootId, {
+      verdict: finalVerdict,
+      round: meta.round ?? value.round,
+      findings,
+    })
     review.deleteReviewMeta(value)
 
     if (finalVerdict === 'stale') {
@@ -618,7 +626,9 @@ export function createGateRuntime({ ctx, config, settings, sharedRuntimeState, o
       if (body === undefined) return
       gate.nudgedTurn = turn
       if (gate.unresolved !== undefined && gate.rounds >= maxReviewRounds) {
+        const wasStalled = gate.stalled === true
         gate.stalled = true
+        if (!wasStalled) sharedRuntimeState?.recordGateMetric?.(rootId, 'stalled')
         // Only the stall is durable here; `nudgedTurn` stays in memory, so the
         // write happens only when the gate actually changed state.
         persistGate(rootId, gate)

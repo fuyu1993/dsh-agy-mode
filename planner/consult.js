@@ -9,7 +9,7 @@ import { randomUUID } from 'node:crypto'
 import { homedir, tmpdir } from 'node:os'
 import { realpath, stat, unlink } from 'node:fs/promises'
 import { join } from 'node:path'
-import { AGY_EFFORTS, CLI_SAFETY, evaluateCostGuard } from '../config-model.js'
+import { AGY_EFFORTS, CLI_SAFETY, evaluateCostGuard, readAgents, readServerMode } from '../config-model.js'
 import { boundedSet } from '../shared.js'
 import { clipToUnits } from '../agy-git.js'
 import { createStreamParser, netUsage, normaliseResult } from '../stream-parser.js'
@@ -344,11 +344,63 @@ export function conversationLost(output) {
     || /invalid (?:conversation|session)(?: id)?/i.test(output)
 }
 
+/** Whether CLI output is an administrator / Workspace policy refusal. */
+function isCliPolicyRefusal(text) {
+  return /(?:policy|policies|administrator|\badmin\b|organi[sz]ation|enterprise|managed|google\s+workspace)[^\n]{0,80}(?:does\s+not\s+allow|disallow|block|forbid|deny|restrict|refus|not\s+(?:allowed|permitted|enabled))/i.test(text)
+    || /(?:not\s+(?:allowed|permitted|enabled)|blocked|forbidden|denied|restricted)[^\n]{0,60}(?:policy|policies|administrator|organi[sz]ation|enterprise|workspace)/i.test(text)
+}
+
+/**
+ * Whether a failed attach looks like the shared local CLI server is missing or
+ * unreachable (PERF-01). Only consulted after a call that actually passed
+ * `--server`, so an unrelated connection error cannot trigger the fallback.
+ * @param haystack - combined stderr/stdout of the failed attempt.
+ */
+export function isServerUnavailableError(haystack) {
+  const text = String(haystack ?? '')
+  if (text.length === 0) return false
+  const missing = /\bno\s+(?:running\s+|active\s+|shared\s+|local\s+|cli\s+)*(?:server|daemon)\b/i.test(text)
+    || /\b(?:server|daemon)\b[^\n]{0,60}\b(?:not\s+(?:running|started|available|reachable|found|listening)|unavailable|unreachable|refused|disconnected|down)\b/i.test(text)
+    || /\b(?:cannot|can't|could\s+not|unable\s+to|failed\s+to)\s+(?:connect|attach|reach)\b[^\n]{0,80}\b(?:server|daemon)\b/i.test(text)
+    || /\b(?:connect|dial)\b[^\n]{0,80}\b(?:server|daemon)\b[^\n]{0,80}\b(?:failed|refused|error)\b/i.test(text)
+    || /\bECONNREFUSED\b/i.test(text)
+    || /\bconnection\s+refused\b/i.test(text)
+  if (!missing) return false
+  // A Workspace/administrator policy refusal is a diagnosis, not a missing
+  // server, and must surface instead of silently falling back.
+  return !isCliPolicyRefusal(text)
+}
+
+/**
+ * Whether a failed call looks like the requested custom agent is unknown,
+ * missing or not installed (PERF-02). Policy refusals are excluded so an
+ * administrator decision is reported rather than silently retried away.
+ * @param haystack - combined stderr/stdout of the failed attempt.
+ */
+export function isAgentUnavailableError(haystack) {
+  const text = String(haystack ?? '')
+  if (text.length === 0) return false
+  const missing = /\b(?:unknown|invalid|no\s+such|missing|unrecognized|unsupported)\s+(?:custom\s+)?agent\b/i.test(text)
+    || /\b(?:custom\s+)?agent\b[^\n]{0,80}\b(?:not\s+(?:found|installed|configured|available|known)|does\s+not\s+exist|unknown|invalid|unavailable|unrecognized)\b/i.test(text)
+    || /\b(?:cannot|can't|could\s+not|unable\s+to|failed\s+to)\s+(?:load|find|resolve|use|select)\b[^\n]{0,60}\b(?:custom\s+)?agent\b/i.test(text)
+    || /\b(?:agent|subagent)\b[^\n]{0,80}\b(?:not\s+(?:found|installed|configured|available|known)|does\s+not\s+exist|no\s+such)\b/i.test(text)
+    || /\bno\s+(?:custom\s+)?agents?\s+(?:are\s+)?(?:available|found|installed|configured)\b/i.test(text)
+  if (!missing) return false
+  return !isCliPolicyRefusal(text)
+}
+
+/** Whether an error actually names a flag (with dashes), not just its word. */
+function flagErrorMentions(haystack, name) {
+  const escaped = String(name ?? '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  if (escaped.length === 0) return false
+  return new RegExp(`(?:^|[\\s"'=:(,])(?:--?)${escaped}(?=$|[\\s"'=:,.)])`, 'i').test(String(haystack ?? ''))
+}
+
 export function createConsultRuntime({ ctx, config, settings, sharedRuntimeState, persistedState, orchestrationReady, rootIdOf, assertSessionActive, workspace, runCommand, syncOrchestration }) {
   const {
     timeoutSeconds, extraArgs, resolveCommand, resolveTierRoute, isTierEnabled,
     tierDisabledMessage, reuseConversations, maxConversationTurns, argvPromptLimit,
-    stdinPromptLimit, resolveCliOptions, resolveCliSafety, configuredAllowedRoots, resolveGuardrails, routes, retries,
+    stdinPromptLimit, resolveCliOptions, resolveCliSafety, resolveServerMode, resolveAgents, configuredAllowedRoots, resolveGuardrails, routes, retries,
   } = settings
   const { assertAllowedCwd, resolveCwd, canonicalCwd } = workspace
 
@@ -378,6 +430,16 @@ export function createConsultRuntime({ ctx, config, settings, sharedRuntimeState
   /** SEC-03: optional safety flags; older CLIs that reject one are retried without it. */
   let sandboxSupported = true
   let settingsSupported = true
+  /** PERF-01: attach may be unsupported or find no running server; remembered. */
+  let serverAttachAvailable = true
+  /** PERF-01: older CLIs that reject --no-server are remembered. */
+  let noServerSupported = true
+  /** Last resolved server mode, so an explicit config change re-arms attach. */
+  let lastServerMode
+  /** PERF-02: older CLIs that reject --agent are remembered. */
+  let agentFlagSupported = true
+  /** PERF-02: agent names reported unknown/missing are never retried. */
+  const unavailableAgents = new Set()
 
   /** Normalized CLI safety posture; older settings objects fall back to CLI_SAFETY. */
   function currentCliSafety() {
@@ -614,6 +676,28 @@ export function createConsultRuntime({ ctx, config, settings, sharedRuntimeState
         if (wasInterrupted()) throw interruptedError()
         const logFile = join(tmpdir(), `dsh-agy-${process.pid}-${randomUUID().slice(0, 8)}.log`)
 
+        // PERF-01/02: resolve live configuration once per call. The fallback
+        // state above is process-wide so later calls skip a failed flag; a
+        // serverMode change re-arms attach so a config edit is always obeyed.
+        const requestedServerMode = typeof resolveServerMode === 'function' ? resolveServerMode() : readServerMode(config)
+        const serverMode = requestedServerMode === 'attach' || requestedServerMode === 'no-server'
+          ? requestedServerMode
+          : 'standalone'
+        if (serverMode !== lastServerMode) {
+          lastServerMode = serverMode
+          if (serverMode === 'attach') serverAttachAvailable = true
+        }
+        const agents = readAgents(typeof resolveAgents === 'function' ? resolveAgents() : config)
+        const agentName = purpose === 'plan' ? agents.planAgent : (purpose === 'review' ? agents.reviewAgent : '')
+        let serverFallback = false
+        let agentFallback = false
+        const fallbackMarkers = () => ({
+          ...serverFallback || (serverMode === 'attach' && !serverAttachAvailable) ? { serverFallback: true } : {},
+          ...agentFallback || (agentName.length > 0 && (!agentFlagSupported || unavailableAgents.has(agentName)))
+            ? { agentFallback: true, agentFallbackName: agentName }
+            : {},
+        })
+
         // Extra readable roots for the CLI (FEAT-05). Resolved once per call:
         // only real directories inside no particular boundary are passed, and
         // the workspace itself is excluded because it is already the cwd.
@@ -657,6 +741,15 @@ export function createConsultRuntime({ ctx, config, settings, sharedRuntimeState
           argv.push('--output-format', useStream ? 'stream-json' : 'json')
           for (const flag of safetyFlags) {
             if (flag !== '--dangerously-skip-permissions') argv.push(flag)
+          }
+          // PERF-01: attach to the shared local CLI server or explicitly opt
+          // out; standalone keeps the historical argv byte-for-byte.
+          if (serverMode === 'attach' && serverAttachAvailable) argv.push('--server')
+          else if (serverMode === 'no-server' && noServerSupported) argv.push('--no-server')
+          // PERF-02: only the plan and review tiers use the configured
+          // read-only custom agent; quick consult keeps the default agent.
+          if (agentName.length > 0 && agentFlagSupported && !unavailableAgents.has(agentName)) {
+            argv.push('--agent', agentName)
           }
           if (model !== undefined) argv.push('--model', model)
           if (effort !== undefined) argv.push('--effort', effort)
@@ -830,6 +923,33 @@ export function createConsultRuntime({ ctx, config, settings, sharedRuntimeState
               settingsSupported = false
               continue
             }
+            // PERF-01: an older CLI that rejects --server/--no-server, or an
+            // attach with no running shared server, drops the flag and retries
+            // once in this same call (one accounting entry, one finishCall).
+            const serverFlagUnsupported = flagErrorMentions(haystack, 'server') && isUnsupportedFlagError(haystack, '--server')
+            if (serverMode === 'attach' && serverAttachAvailable
+              && (serverFlagUnsupported || isServerUnavailableError(haystack))) {
+              serverAttachAvailable = false
+              serverFallback = true
+              continue
+            }
+            if (serverMode === 'no-server' && noServerSupported
+              && flagErrorMentions(haystack, 'no-server') && isUnsupportedFlagError(haystack, '--no-server')) {
+              noServerSupported = false
+              serverFallback = true
+              continue
+            }
+            // PERF-02: an older CLI without --agent, or an agent that is not
+            // installed/unknown, retries once without it. A missing name is
+            // remembered individually; a missing flag disables every agent.
+            const agentFlagUnsupported = flagErrorMentions(haystack, 'agent') && isUnsupportedFlagError(haystack, '--agent')
+            if (agentName.length > 0 && agentFlagSupported && !unavailableAgents.has(agentName)
+              && (agentFlagUnsupported || isAgentUnavailableError(haystack))) {
+              if (agentFlagUnsupported) agentFlagSupported = false
+              unavailableAgents.add(agentName)
+              agentFallback = true
+              continue
+            }
             // An older CLI that does not know the format must not fail the task.
             if (useStream && /(?:invalid|unknown|unsupported|unrecognized).*(?:stream-json|output-format)|(?:stream-json).*(?:invalid|unknown|unsupported)/i.test(haystack)) {
               useStream = false
@@ -911,6 +1031,7 @@ export function createConsultRuntime({ ctx, config, settings, sharedRuntimeState
               effort,
               cost: rootId === undefined ? undefined : costLine(rootId),
               durationMs: Math.max(0, Date.now() - startedAt),
+              ...fallbackMarkers(),
             }
           }
           return finishFromResult(
@@ -1003,8 +1124,8 @@ export function createConsultRuntime({ ctx, config, settings, sharedRuntimeState
             sharedRuntimeState?.recordPlan?.(rootId, { text: plain, model, effort })
           }
           const durationMs = Math.max(0, Date.now() - startedAt)
-          if (result.structured === undefined) return { plain, model, effort, usage, cost, tokens, durationMs }
-          return { structured: result.structured, plain, model, effort, usage, cost, tokens, durationMs }
+          if (result.structured === undefined) return { plain, model, effort, usage, cost, tokens, durationMs, ...fallbackMarkers() }
+          return { structured: result.structured, plain, model, effort, usage, cost, tokens, durationMs, ...fallbackMarkers() }
         }
       } finally {
         releaseController()

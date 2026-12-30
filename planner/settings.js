@@ -5,7 +5,7 @@
  * is read through ctx.get() at call time so volatile plugin-page edits stay live.
  */
 import { isAbsolute, resolve } from 'node:path'
-import { readCliOptions, readCliSafety, readGuardrails, readLargeDiffMode, readRedactionPolicy, readRepoPolicy, readReviewPolicy } from '../config-model.js'
+import { readAgents, readCliOptions, readCliSafety, readGuardrails, readLargeDiffMode, readRedactionPolicy, readRepoPolicy, readReviewPolicy, readServerMode } from '../config-model.js'
 import { PROMPT_LIMIT_BYTES, STDIN_PROMPT_LIMIT_BYTES } from '../agy-git.js'
 
 export function createSettings(ctx, config = {}, sharedRuntimeState) {
@@ -190,6 +190,18 @@ export function createSettings(ctx, config = {}, sharedRuntimeState) {
     return hosted.present ? hosted.value : readCliSafety(config)
   }
 
+  /** PERF-01: standalone, attach (--server) or no-server (--no-server). */
+  function resolveServerMode() {
+    const hosted = hostedMethod('serverMode')
+    return hosted.present ? readServerMode({ serverMode: hosted.value }) : readServerMode(config)
+  }
+
+  /** PERF-02: optional read-only custom agents for the plan and review tiers. */
+  function resolveAgents() {
+    const hosted = hostedMethod('agents')
+    return readAgents(hosted.present ? hosted.value : config)
+  }
+
   /** REV-01: automatic repo fallback (default) or strict clipping for over-budget diffs. */
   function resolveLargeDiffMode() {
     const hosted = hostedMethod('largeDiffMode')
@@ -316,6 +328,8 @@ export function createSettings(ctx, config = {}, sharedRuntimeState) {
     resolveReviewPolicy,
     resolveCliOptions,
     resolveCliSafety,
+    resolveServerMode,
+    resolveAgents,
     resolveLargeDiffMode,
     resolveRedactionPolicy,
     configuredAllowedRoots,

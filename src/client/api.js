@@ -64,4 +64,48 @@
       return response.json()
     }
 
-    export { ROUTE, fetchConfig, postConfig, postDoctor, postOrchestrationAction }
+    /** PERF-03: run the Host-side manual `agy usage --json` probe. */
+    async function postUsage(sessionId) {
+      const response = await fetch(`${ROUTE}/usage`, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'content-type': 'application/json', accept: 'application/json' },
+        body: JSON.stringify(typeof sessionId === 'string' && sessionId.length > 0 ? { sessionId } : {}),
+      })
+      if (!response.ok) throw new Error(`HTTP ${response.status}`)
+      return response.json()
+    }
+
+    /** PERF-04: manual conversation inventory or cleanup (`clean` / `compact`). */
+    async function postConversations(sessionId, action, extra = {}) {
+      const payload = {
+        ...typeof sessionId === 'string' && sessionId.length > 0 ? { sessionId } : {},
+        ...typeof action === 'string' && action.length > 0 ? { action } : {},
+        ...extra,
+      }
+      const response = await fetch(`${ROUTE}/conversations`, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'content-type': 'application/json', accept: 'application/json' },
+        body: JSON.stringify(payload),
+      })
+      if (!response.ok) throw new Error(`HTTP ${response.status}`)
+      return response.json()
+    }
+
+    /** PERF-02: probe installed agents or export the read-only templates. */
+    async function postAgents(sessionId, action = 'list') {
+      const response = await fetch(`${ROUTE}/agents`, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'content-type': 'application/json', accept: 'application/json' },
+        body: JSON.stringify({
+          ...typeof sessionId === 'string' && sessionId.length > 0 ? { sessionId } : {},
+          action,
+        }),
+      })
+      if (!response.ok) throw new Error(`HTTP ${response.status}`)
+      return response.json()
+    }
+
+    export { ROUTE, fetchConfig, postAgents, postConfig, postConversations, postDoctor, postOrchestrationAction, postUsage }

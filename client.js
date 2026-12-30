@@ -209,6 +209,47 @@ window.__ModuleLoader__.load({
       statsWeek: '近 7 天',
       statsCached: '缓存命中',
       statsThinking: '思考',
+      quotaTitle: '账户额度',
+      quotaHint: '仅点击时调用官方 agy usage --json，绝不后台轮询；按个人 / Workspace 语义展示。',
+      quotaRefresh: '查看账户额度',
+      quotaLoading: '查询额度中…',
+      quotaLoaded: '额度已更新',
+      quotaFailed: '查询额度失败',
+      quotaUnsupported: '当前 agy CLI 不支持账户额度查询（自检能力矩阵已标注）。',
+      quotaDisabled: '不可用',
+      quotaRemaining: '剩余',
+      quotaResetAt: '重置时间',
+      quotaLowHint: '额度偏低：可手动切换到「快速省钱」场景，不会自动切换。',
+      quotaWorkspaceAdminHint: 'Workspace / Team 额度由管理员在 gemini.admin.google.com 管理；如需增额请联系管理员。',
+      quotaAccountPersonal: '个人账号额度',
+      quotaAccountWorkspace: 'Workspace / Team 账号',
+      quotaEmpty: '没有可展示的额度窗口。',
+      conversationsTitle: '会话卫生',
+      conversationsHint: '手动查看插件创建的 agy 会话占用，并只清理/压缩插件记录过的会话 ID。',
+      conversationsRefresh: '刷新会话占用',
+      conversationsLoading: '刷新中…',
+      conversationsLoaded: '已刷新',
+      conversationsFailed: '会话操作失败',
+      conversationsCompact: '压缩插件会话',
+      conversationsClean: '清理已结束任务的会话',
+      conversationsConfirmClean: '确认删除插件记录的会话？这不会影响你自己的其他会话，后续调用将冷启动。',
+      conversationsConfirmCompact: '确认压缩插件记录的会话？将保留备份并释放磁盘。',
+      conversationsConfirm: '确认执行',
+      conversationsCancel: '取消',
+      conversationsTotal: '会话总数',
+      conversationsPlugin: '插件创建',
+      conversationsUnsupported: '当前 agy CLI 不支持会话列表（自检能力矩阵已标注）。',
+      conversationsCleaned: '已处理会话',
+      conversationsEmpty: '没有发现插件创建的会话。',
+      qualityTrendTitle: '近 30 天质量趋势',
+      qualityTrendHint: '首轮通过率、平均轮数、停滞/人工放行、问题分布与平均成本（跨重启累计）。',
+      qualityFirstRoundPass: '首轮通过率',
+      qualityAvgRounds: '平均评审轮数',
+      qualityStalled: '停滞次数',
+      qualityAccepted: '人工放行',
+      qualitySeverity: '问题分布',
+      qualityAvgCost: '每任务平均成本',
+      qualityNoData: '还没有可展示的趋势数据。',
       statsRefresh: '刷新用量',
       statsEmpty: '还没有调用记录；持久化状态启用后会跨重启累计。',
       doctorTitle: '环境自检',
@@ -261,6 +302,28 @@ window.__ModuleLoader__.load({
       cliPermissionDeny: '注入会话级 permissions.deny 只读规则',
       cliTurbo: '启用 Turbo（--dangerously-skip-permissions）',
       cliTurboOffHint: '受管 Workspace / Gemini Enterprise 锁定权限时请关闭',
+      serverMode: '共享本地 server 附着方式',
+      serverModeStandalone: '独立运行（默认）',
+      serverModeAttach: '附着已有 server（--server）',
+      serverModeNoServer: '禁用共享 server（--no-server）',
+      serverModeHint: 'attach 在未启动或崩溃时自动回落独立运行；共享服务仅限本机单用户。',
+      policyAgentsTitle: '只读 Custom Agent',
+      planAgent: '规划档 Agent（--agent）',
+      planAgentHint: '可选：规划/咨询时指定只读自定义 Agent，留空不传。',
+      reviewAgent: '审核档 Agent（--agent）',
+      reviewAgentHint: '可选：评审时指定只读自定义 Agent，留空不传。',
+      policyAgentsHint: 'Agent 不可用或旧版 CLI 不支持时会一次性安全回退，不静默写入用户目录。',
+      agentsProbeTitle: '只读 Agent 模板',
+      agentsProbeHint: '手动探测本机已安装 Agent，或显式导出标准只读模板到当前仓库 .agents/agents/。',
+      agentsProbe: '探测已安装 Agent',
+      agentsProbing: '探测中…',
+      agentsExport: '导出模板到仓库',
+      agentsExporting: '导出中…',
+      agentsInstalled: '已安装 Agent',
+      agentsNone: '未发现已安装 Agent',
+      agentsExportedTo: '已导出到',
+      agentsFailed: 'Agent 操作失败',
+      agentsTemplatesHint: '模板：dsh-readonly-planner（规划）与 dsh-diff-reviewer（审校）；不会写入用户 home。',
       largeDiffMode: '大改动评审方式',
       largeDiffRepo: '自动转仓库评审（默认）',
       largeDiffStrict: '严格裁剪（PARTIAL REVIEW）',
@@ -799,6 +862,47 @@ window.__ModuleLoader__.load({
       statsWeek: 'Last 7 days',
       statsCached: 'cache hit',
       statsThinking: 'thinking',
+      quotaTitle: 'Account quota',
+      quotaHint: 'Runs the official agy usage --json only when clicked (never polled), with personal and Workspace semantics.',
+      quotaRefresh: 'View account quota',
+      quotaLoading: 'Loading quota…',
+      quotaLoaded: 'Quota updated',
+      quotaFailed: 'Quota check failed',
+      quotaUnsupported: 'This agy CLI does not support account usage (shown in the doctor capability matrix).',
+      quotaDisabled: 'disabled',
+      quotaRemaining: 'remaining',
+      quotaResetAt: 'Resets at',
+      quotaLowHint: 'Quota is low: switch to the Frugal scene manually; nothing is changed automatically.',
+      quotaWorkspaceAdminHint: 'Workspace / Team quota is managed by your administrator at gemini.admin.google.com; contact them for more quota.',
+      quotaAccountPersonal: 'Personal account quota',
+      quotaAccountWorkspace: 'Workspace / Team account',
+      quotaEmpty: 'No quota windows to display.',
+      conversationsTitle: 'Conversation hygiene',
+      conversationsHint: 'Manually inspect disk usage of plugin-created agy conversations; cleanup and compact only act on conversation IDs recorded by this plugin.',
+      conversationsRefresh: 'Refresh conversation usage',
+      conversationsLoading: 'Refreshing…',
+      conversationsLoaded: 'Refreshed',
+      conversationsFailed: 'Conversation action failed',
+      conversationsCompact: 'Compact plugin conversations',
+      conversationsClean: 'Clean finished-task conversations',
+      conversationsConfirmClean: 'Delete the conversations recorded by this plugin? Your other conversations are untouched; later calls will cold-start.',
+      conversationsConfirmCompact: 'Compact the conversations recorded by this plugin? Backups are kept and disk is reclaimed.',
+      conversationsConfirm: 'Confirm',
+      conversationsCancel: 'Cancel',
+      conversationsTotal: 'Total conversations',
+      conversationsPlugin: 'Plugin-created',
+      conversationsUnsupported: 'This agy CLI does not support conversation listing (shown in the doctor capability matrix).',
+      conversationsCleaned: 'Conversations processed',
+      conversationsEmpty: 'No plugin-created conversations found.',
+      qualityTrendTitle: '30-day quality trend',
+      qualityTrendHint: 'First-round pass rate, average rounds, stalls/manual accepts, finding mix and average cost (accumulated across restarts).',
+      qualityFirstRoundPass: 'First-round pass rate',
+      qualityAvgRounds: 'Average review rounds',
+      qualityStalled: 'Stalled',
+      qualityAccepted: 'Manual accepts',
+      qualitySeverity: 'Findings by severity',
+      qualityAvgCost: 'Avg cost per task',
+      qualityNoData: 'No trend data to display yet.',
       statsRefresh: 'Refresh usage',
       statsEmpty: 'No calls recorded yet; with the durable state enabled this survives restarts.',
       doctorTitle: 'Environment check',
@@ -851,6 +955,28 @@ window.__ModuleLoader__.load({
       cliPermissionDeny: 'Inject session-scoped permissions.deny read-only rules',
       cliTurbo: 'Enable Turbo (--dangerously-skip-permissions)',
       cliTurboOffHint: 'Turn off for managed Workspace / Gemini Enterprise permission caps',
+      serverMode: 'Shared local server attachment',
+      serverModeStandalone: 'Standalone (default)',
+      serverModeAttach: 'Attach running server (--server)',
+      serverModeNoServer: 'Disable shared server (--no-server)',
+      serverModeHint: 'attach falls back safely to standalone when the server is stopped or unavailable; sharing stays single-user and local.',
+      policyAgentsTitle: 'Read-only Custom Agents',
+      planAgent: 'Plan-tier agent (--agent)',
+      planAgentHint: 'Optional read-only custom agent for planning/consult; empty means no flag.',
+      reviewAgent: 'Review-tier agent (--agent)',
+      reviewAgentHint: 'Optional read-only custom agent for review; empty means no flag.',
+      policyAgentsHint: 'An unavailable agent or an older CLI falls back safely once; nothing is written to your home directory.',
+      agentsProbeTitle: 'Read-only agent templates',
+      agentsProbeHint: 'Probe installed agents manually, or explicitly export the standard read-only templates into this repository’s .agents/agents/.',
+      agentsProbe: 'Probe installed agents',
+      agentsProbing: 'Probing…',
+      agentsExport: 'Export templates to repo',
+      agentsExporting: 'Exporting…',
+      agentsInstalled: 'Installed agents',
+      agentsNone: 'No installed agents found',
+      agentsExportedTo: 'Exported to',
+      agentsFailed: 'Agent action failed',
+      agentsTemplatesHint: 'Templates: dsh-readonly-planner (planning) and dsh-diff-reviewer (review); never writes to your home directory.',
       largeDiffMode: 'Large-diff review mode',
       largeDiffRepo: 'Auto repo review (default)',
       largeDiffStrict: 'Strict clipping (PARTIAL REVIEW)',
@@ -2547,6 +2673,37 @@ window.__ModuleLoader__.load({
 .agy-orch-sync-todos{align-self:flex-start;margin-top:var(--agy-space-2)}
 .agy-quick-refresh-note{color:var(--agy-success-fg)}
 .agy-tool-finding-actions{display:flex;align-items:center;gap:var(--agy-space-2);flex-wrap:wrap;margin-top:var(--agy-space-1)}
+/* ===== v1.6.0: quota, conversation hygiene, quality trend and agent templates ===== */
+.agy-notice{padding:var(--agy-space-2) var(--agy-space-3);border:1px solid var(--agy-border-2);border-radius:var(--agy-radius-md);background:var(--agy-bg-2);font-size:var(--agy-fs-xs);line-height:18px;overflow-wrap:anywhere}
+.agy-notice-err{border-color:var(--agy-danger-border);background:var(--agy-danger-bg);color:var(--agy-danger-fg)}
+.agy-confirm-row{display:flex;align-items:center;gap:var(--agy-space-2);flex-wrap:wrap;padding:var(--agy-space-2) var(--agy-space-3);border:1px solid var(--agy-warning-border);border-radius:var(--agy-radius-md);background:var(--agy-warning-bg);font-size:var(--agy-fs-xs);color:var(--agy-warning-fg)}
+.agy-confirm-text{flex:1 1 220px;min-width:0;overflow-wrap:anywhere}
+.agy-quota-body,.agy-conversations-body,.agy-agents-result,.agy-conversations-summary{display:flex;flex-direction:column;gap:var(--agy-space-1);min-width:0}
+.agy-quota-account{font-size:var(--agy-fs-xs);font-weight:700;color:var(--agy-text-2)}
+.agy-quota-group{display:flex;flex-direction:column;gap:var(--agy-space-1);padding:var(--agy-space-2);border:1px solid var(--agy-border-2);border-radius:var(--agy-radius-xs);background:var(--agy-bg-1)}
+.agy-quota-group-name{font-weight:600;color:var(--agy-text-1)}
+.agy-quota-bucket{display:flex;flex-direction:column;gap:4px;min-width:0}
+.agy-quota-bucket-head{display:flex;align-items:baseline;justify-content:space-between;gap:var(--agy-space-2);flex-wrap:wrap;font-size:var(--agy-fs-xs);color:var(--agy-text-2)}
+.agy-quota-bucket-name{min-width:0;overflow-wrap:anywhere}
+.agy-quota-bucket-pct{font-family:var(--agy-mono);font-variant-numeric:tabular-nums;color:var(--agy-text-2);white-space:nowrap}
+.agy-quota-desc,.agy-quota-reset{font-size:var(--agy-fs-2xs);line-height:16px;color:var(--agy-text-3);overflow-wrap:anywhere}
+.agy-quota-low{color:var(--agy-warning-fg)}
+.agy-quota-card .agy-usage-bar[data-tone="ok"] .agy-usage-bar-fill{background:var(--agy-success-fg)}
+.agy-quota-card .agy-usage-bar[data-tone="danger"] .agy-usage-bar-fill{background:var(--agy-danger-fg)}
+.agy-conversations-summary{gap:2px;font-size:var(--agy-fs-xs);color:var(--agy-text-2)}
+.agy-conversation-list{display:flex;flex-direction:column;gap:var(--agy-space-1);min-width:0}
+.agy-conversation-row{display:flex;align-items:baseline;gap:var(--agy-space-2);flex-wrap:wrap;padding:var(--agy-space-1) var(--agy-space-2);border:1px solid var(--agy-border-2);border-radius:var(--agy-radius-xs);background:var(--agy-bg-1);font-size:var(--agy-fs-2xs);line-height:16px}
+.agy-conversation-id{font-family:var(--agy-mono);color:var(--agy-text-2)}
+.agy-conversation-meta{color:var(--agy-text-3);font-variant-numeric:tabular-nums}
+.agy-conversation-title{color:var(--agy-text-2);min-width:0}
+.agy-conversations-result{color:var(--agy-success-fg)}
+.agy-quality-trend{display:flex;flex-direction:column;gap:var(--agy-space-2);margin-top:var(--agy-space-3);padding-top:var(--agy-space-3);border-top:1px solid var(--agy-border-2);min-width:0}
+.agy-trend-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:var(--agy-space-2)}
+.agy-trend-metric{display:flex;flex-direction:column;gap:2px;min-width:0;padding:var(--agy-space-2);border:1px solid var(--agy-border-2);border-radius:var(--agy-radius-xs);background:var(--agy-bg-1)}
+.agy-trend-metric-label{font-size:var(--agy-fs-2xs);color:var(--agy-text-3)}
+.agy-trend-metric-value{font-family:var(--agy-mono);font-size:var(--agy-fs-xs);font-variant-numeric:tabular-nums;color:var(--agy-text-1);overflow-wrap:anywhere}
+.agy-trend-bars{display:flex;align-items:flex-end;gap:2px;height:40px;padding:var(--agy-space-1);border:1px solid var(--agy-border-2);border-radius:var(--agy-radius-xs);background:var(--agy-bg-1)}
+.agy-trend-bar{flex:1 1 4px;min-width:2px;max-width:12px;border-radius:var(--agy-radius-xs) var(--agy-radius-xs) 0 0;background:var(--agy-brand-bright)}
 `
 
     /**
@@ -4688,6 +4845,50 @@ window.__ModuleLoader__.load({
       return response.json()
     }
 
+    /** PERF-03: run the Host-side manual `agy usage --json` probe. */
+    async function postUsage(sessionId) {
+      const response = await fetch(`${ROUTE}/usage`, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'content-type': 'application/json', accept: 'application/json' },
+        body: JSON.stringify(typeof sessionId === 'string' && sessionId.length > 0 ? { sessionId } : {}),
+      })
+      if (!response.ok) throw new Error(`HTTP ${response.status}`)
+      return response.json()
+    }
+
+    /** PERF-04: manual conversation inventory or cleanup (`clean` / `compact`). */
+    async function postConversations(sessionId, action, extra = {}) {
+      const payload = {
+        ...typeof sessionId === 'string' && sessionId.length > 0 ? { sessionId } : {},
+        ...typeof action === 'string' && action.length > 0 ? { action } : {},
+        ...extra,
+      }
+      const response = await fetch(`${ROUTE}/conversations`, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'content-type': 'application/json', accept: 'application/json' },
+        body: JSON.stringify(payload),
+      })
+      if (!response.ok) throw new Error(`HTTP ${response.status}`)
+      return response.json()
+    }
+
+    /** PERF-02: probe installed agents or export the read-only templates. */
+    async function postAgents(sessionId, action = 'list') {
+      const response = await fetch(`${ROUTE}/agents`, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'content-type': 'application/json', accept: 'application/json' },
+        body: JSON.stringify({
+          ...typeof sessionId === 'string' && sessionId.length > 0 ? { sessionId } : {},
+          action,
+        }),
+      })
+      if (!response.ok) throw new Error(`HTTP ${response.status}`)
+      return response.json()
+    }
+
     /** Live handles shared across the browser bundle (bound in apply). */
     let snapshotHub
     let configStore
@@ -5498,6 +5699,8 @@ window.__ModuleLoader__.load({
       doctor: { saving: 'doctorRunning', ok: 'doctorDone', err: 'doctorFailed' },
       stats: { saving: 'statsRefreshing', ok: 'statsRefreshed', err: 'statsFailed' },
       models: { saving: 'modelsRefreshing', ok: 'modelsRefreshed', err: 'modelsFailed' },
+      quota: { saving: 'quotaLoading', ok: 'quotaLoaded', err: 'quotaFailed' },
+      conversations: { saving: 'conversationsLoading', ok: 'conversationsLoaded', err: 'conversationsFailed' },
     }
 
     /** Per-field feedback: saving → ✓ done → fades; failure stays with its reason. */
@@ -6542,6 +6745,24 @@ window.__ModuleLoader__.load({
           }),
         ]),
         card('cli', 'policyCliTitle', [
+          h('div', { className: 'agy-field', key: 'server-mode' },
+            h('div', { className: 'agy-field-row' },
+              h('label', { className: 'agy-hint', htmlFor: 'agy-policy-serverMode' }, t('serverMode')),
+              h(FieldStatus, { t, state: statuses?.serverMode }),
+            ),
+            h('select', {
+              id: 'agy-policy-serverMode',
+              className: 'agy-select',
+              disabled: !writable,
+              value: value?.serverMode === 'attach' ? 'attach' : (value?.serverMode === 'no-server' ? 'no-server' : 'standalone'),
+              onChange: (event) => { void save('serverMode', event.target.value === 'attach' ? 'attach' : (event.target.value === 'no-server' ? 'no-server' : 'standalone')) },
+            }, [
+              h('option', { key: 'standalone', value: 'standalone' }, t('serverModeStandalone')),
+              h('option', { key: 'attach', value: 'attach' }, t('serverModeAttach')),
+              h('option', { key: 'no-server', value: 'no-server' }, t('serverModeNoServer')),
+            ]),
+            h('span', { className: 'agy-hint' }, t('serverModeHint')),
+          ),
           check('disableSlashCommands', t('cliDisableSlash'), true),
           check('cliSandbox', t('cliSandbox'), false),
           check('cliPermissionDeny', t('cliPermissionDeny'), false),
@@ -6649,6 +6870,37 @@ window.__ModuleLoader__.load({
               highlight: match(`${t('softTokenLimit')} ${tokenLimit === 0 ? t('policyUnlimited') : ''}`),
             }),
           ),
+        ]),
+        card('agents', 'policyAgentsTitle', [
+          h(TextInputField, {
+            id: 'agy-policy-planAgent',
+            field: 'planAgent',
+            label: t('planAgent'),
+            value: typeof value?.planAgent === 'string' ? value.planAgent : '',
+            placeholder: 'dsh-readonly-planner',
+            writable,
+            save,
+            status: statuses?.planAgent,
+            t,
+            trim: true,
+            hint: t('planAgentHint'),
+            highlight: match(`${t('planAgent')} ${t('planAgentHint')}`),
+          }),
+          h(TextInputField, {
+            id: 'agy-policy-reviewAgent',
+            field: 'reviewAgent',
+            label: t('reviewAgent'),
+            value: typeof value?.reviewAgent === 'string' ? value.reviewAgent : '',
+            placeholder: 'dsh-diff-reviewer',
+            writable,
+            save,
+            status: statuses?.reviewAgent,
+            t,
+            trim: true,
+            hint: t('reviewAgentHint'),
+            highlight: match(`${t('reviewAgent')} ${t('reviewAgentHint')}`),
+          }),
+          h('span', { className: 'agy-hint' }, t('policyAgentsHint')),
         ]),
       )
     }
@@ -6803,6 +7055,303 @@ window.__ModuleLoader__.load({
         h('div', { className: 'agy-metrics' }, ...columns),
         anyOver ? h('span', { className: 'agy-metric-warn', role: 'status' }, `⚠ ${t('costGuardWarn')}`) : null,
       )
+    }
+
+    /** Human-readable byte count for conversation disk usage. */
+    function formatBytes(bytes) {
+      if (typeof bytes !== 'number' || !Number.isFinite(bytes) || bytes < 0) return '—'
+      if (bytes < 1024) return `${Math.round(bytes)} B`
+      const units = ['KB', 'MB', 'GB', 'TB']
+      let value = bytes / 1024
+      let index = 0
+      while (value >= 1024 && index < units.length - 1) { value /= 1024; index += 1 }
+      return `${value >= 100 ? Math.round(value) : value.toFixed(1)} ${units[index]}`
+    }
+
+    /** Normalize a 0..1 or 0..100 percentage for display. */
+    function normalPct(value) {
+      if (typeof value !== 'number' || !Number.isFinite(value)) return undefined
+      const pct = value <= 1 ? value * 100 : value
+      return Math.max(0, Math.min(100, Math.round(pct)))
+    }
+
+    /** PERF-03: account quota card (personal windows vs Workspace summary). */
+    function QuotaPanel({ report, busy, supported, status, onRefresh, t }) {
+      if (supported === false || report?.supported === false) {
+        return h('div', { id: 'agy-quota-card', className: 'agy-tier agy-quota-card' },
+          h('div', { className: 'agy-row' },
+            h('span', { className: 'agy-row-label' }, t('quotaTitle')),
+            h('span', { className: 'agy-hint' }, t('quotaUnsupported')),
+          ),
+        )
+      }
+      const groups = Array.isArray(report?.groups) ? report.groups : []
+      const windows = Array.isArray(report?.windows) ? report.windows : []
+      const workspace = report?.accountType === 'workspace' && report.workspace !== null && typeof report.workspace === 'object'
+        ? report.workspace
+        : undefined
+      const items = workspace !== undefined && Array.isArray(workspace.items) ? workspace.items : []
+      const anyLow = [...windows, ...items].some(item => typeof item?.remainingPercent === 'number' && item.remainingPercent <= 10)
+      const bucketRow = (bucket, key) => {
+        const pct = normalPct(bucket?.remainingPercent)
+        const disabled = bucket?.disabled === true
+        return h('div', {
+          className: 'agy-quota-bucket',
+          key,
+          'data-disabled': disabled ? 'true' : 'false',
+        }, [
+          h('div', { className: 'agy-quota-bucket-head', key: 'head' }, [
+            h('span', { className: 'agy-quota-bucket-name', key: 'name' }, bucket?.name ?? t('quotaRemaining')),
+            disabled
+              ? h('span', { className: 'agy-quota-bucket-pct', key: 'pct' }, t('quotaDisabled'))
+              : pct === undefined ? null : h('span', { className: 'agy-quota-bucket-pct', key: 'pct' }, `${pct}% ${t('quotaRemaining')}`),
+          ]),
+          !disabled && pct !== undefined
+            ? h('div', { className: 'agy-usage-bar', key: 'bar', 'data-tone': pct <= 10 ? 'danger' : (pct <= 30 ? 'warning' : 'ok') },
+                h('span', { className: 'agy-usage-bar-fill', style: { width: `${pct}%` } }))
+            : null,
+          typeof bucket?.description === 'string' && bucket.description.length > 0
+            ? h('span', { className: 'agy-quota-desc', key: 'desc' }, bucket.description)
+            : null,
+          !disabled && workspace === undefined && typeof bucket?.resetAt === 'string' && bucket.resetAt.length > 0
+            ? h('span', { className: 'agy-quota-reset', key: 'reset' }, `${t('quotaResetAt')}: ${bucket.resetAt}`)
+            : null,
+        ])
+      }
+      let body
+      if (report === undefined) {
+        body = h('span', { className: 'agy-hint', key: 'empty' }, t('quotaHint'))
+      } else if (report.ok === false) {
+        body = h('div', { className: 'agy-notice agy-notice-err', role: 'alert', key: 'error' }, String(report.error ?? t('quotaFailed')))
+      } else if (workspace !== undefined) {
+        const headerParts = [workspace.name, workspace.plan].filter(part => typeof part === 'string' && part.length > 0)
+        body = h('div', { className: 'agy-quota-body', key: 'workspace' }, [
+          h('span', { className: 'agy-quota-account', key: 'account' }, `${t('quotaAccountWorkspace')}${headerParts.length > 0 ? ` · ${headerParts.join(' · ')}` : ''}`),
+          typeof workspace.summary === 'string' && workspace.summary.length > 0
+            ? h('span', { className: 'agy-quota-desc', key: 'summary' }, workspace.summary)
+            : null,
+          ...items.map((item, index) => bucketRow(item, `ws-${index}`)),
+          items.length === 0 ? h('span', { className: 'agy-hint', key: 'no-items' }, t('quotaEmpty')) : null,
+          h('span', { className: 'agy-hint', key: 'admin' }, t('quotaWorkspaceAdminHint')),
+        ])
+      } else if (groups.length > 0) {
+        body = h('div', { className: 'agy-quota-body', key: 'personal' }, [
+          h('span', { className: 'agy-quota-account', key: 'account' }, t('quotaAccountPersonal')),
+          ...groups.map((group, groupIndex) => h('div', { className: 'agy-quota-group', key: `group-${groupIndex}` }, [
+            h('span', { className: 'agy-quota-group-name', key: 'name' }, group?.name ?? t('quotaTitle')),
+            typeof group?.description === 'string' && group.description.length > 0
+              ? h('span', { className: 'agy-quota-desc', key: 'desc' }, group.description)
+              : null,
+            ...(Array.isArray(group?.buckets) ? group.buckets : []).map((bucket, bucketIndex) => bucketRow(bucket, `bucket-${groupIndex}-${bucketIndex}`)),
+          ])),
+        ])
+      } else if (windows.length > 0) {
+        body = h('div', { className: 'agy-quota-body', key: 'windows' }, [
+          h('span', { className: 'agy-quota-account', key: 'account' }, t('quotaAccountPersonal')),
+          ...windows.map((bucket, index) => bucketRow(bucket, `window-${index}`)),
+        ])
+      } else {
+        body = h('div', { className: 'agy-quota-body', key: 'message' }, [
+          typeof report.message === 'string' && report.message.length > 0
+            ? h('span', { className: 'agy-quota-desc', key: 'message' }, report.message)
+            : h('span', { className: 'agy-hint', key: 'empty' }, t('quotaEmpty')),
+        ])
+      }
+      return h('div', { id: 'agy-quota-card', className: 'agy-tier agy-quota-card' }, [
+        h('div', { className: 'agy-row', key: 'head' },
+          h('span', { className: 'agy-row-label' }, t('quotaTitle')),
+          h('span', { className: 'agy-hint' }, t('quotaHint')),
+          h(FieldStatus, { t, state: status }),
+        ),
+        h('div', { className: 'agy-actions', key: 'actions' },
+          h('button', {
+            type: 'button',
+            className: 'agy-btn agy-btn-sm agy-quota-refresh',
+            disabled: busy === true || status?.state === 'saving',
+            onClick: () => { void onRefresh?.() },
+          }, busy === true || status?.state === 'saving' ? t('quotaLoading') : t('quotaRefresh')),
+        ),
+        body,
+        anyLow ? h('span', { className: 'agy-hint agy-quota-low', role: 'status', key: 'low' }, t('quotaLowHint')) : null,
+      ])
+    }
+
+    /** PERF-04: plugin conversation inventory and cleanup controls. */
+    function ConversationsPanel({ report, result, busy, supported, status, confirm, onRefresh, onClean, onCompact, onConfirm, onCancel, t }) {
+      if (supported === false || report?.supported === false) {
+        return h('div', { id: 'agy-conversations-card', className: 'agy-tier agy-conversations-card' },
+          h('div', { className: 'agy-row' },
+            h('span', { className: 'agy-row-label' }, t('conversationsTitle')),
+            h('span', { className: 'agy-hint' }, t('conversationsUnsupported')),
+          ),
+        )
+      }
+      const conversations = Array.isArray(report?.pluginConversations) ? report.pluginConversations : []
+      const confirmText = confirm === 'compact' ? t('conversationsConfirmCompact') : t('conversationsConfirmClean')
+      return h('div', { id: 'agy-conversations-card', className: 'agy-tier agy-conversations-card' }, [
+        h('div', { className: 'agy-row', key: 'head' },
+          h('span', { className: 'agy-row-label' }, t('conversationsTitle')),
+          h('span', { className: 'agy-hint' }, t('conversationsHint')),
+          h(FieldStatus, { t, state: status }),
+        ),
+        h('div', { className: 'agy-actions', key: 'actions' }, [
+          h('button', {
+            type: 'button',
+            className: 'agy-btn agy-btn-sm',
+            disabled: busy === true || status?.state === 'saving',
+            key: 'refresh',
+            onClick: () => { void onRefresh?.() },
+          }, busy === true || status?.state === 'saving' ? t('conversationsLoading') : t('conversationsRefresh')),
+          h('button', {
+            type: 'button',
+            className: 'agy-btn agy-btn-sm',
+            disabled: busy === true || status?.state === 'saving' || !(report?.recordedCount > 0),
+            key: 'compact',
+            onClick: () => { void onCompact?.() },
+          }, t('conversationsCompact')),
+          h('button', {
+            type: 'button',
+            className: 'agy-btn agy-btn-sm',
+            disabled: busy === true || status?.state === 'saving' || !(report?.recordedCount > 0),
+            key: 'clean',
+            onClick: () => { void onClean?.() },
+          }, t('conversationsClean')),
+        ]),
+        confirm === undefined || confirm === null
+          ? null
+          : h('div', { className: 'agy-confirm-row', key: 'confirm', role: 'alert' }, [
+              h('span', { className: 'agy-confirm-text', key: 'text' }, confirmText),
+              h('button', { type: 'button', className: 'agy-btn agy-btn-sm agy-btn-danger', key: 'ok', disabled: busy === true, onClick: () => { void onConfirm?.() } }, t('conversationsConfirm')),
+              h('button', { type: 'button', className: 'agy-btn agy-btn-sm', key: 'cancel', disabled: busy === true, onClick: () => { void onCancel?.() } }, t('conversationsCancel')),
+            ]),
+        report === undefined
+          ? h('span', { className: 'agy-hint', key: 'empty' }, t('conversationsHint'))
+          : report.ok === false
+            ? h('div', { className: 'agy-notice agy-notice-err', role: 'alert', key: 'error' }, String(report.error ?? t('conversationsFailed')))
+            : h('div', { className: 'agy-conversations-body', key: 'body' }, [
+                h('div', { className: 'agy-conversations-summary', key: 'summary' }, [
+                  h('span', { key: 'total' }, `${t('conversationsTotal')}: ${formatCount(report.totalCount ?? 0)}${typeof report.totalText === 'string' && report.totalText.length > 0 ? ` · ${report.totalText}` : ''}`),
+                  h('span', { key: 'plugin' }, `${t('conversationsPlugin')}: ${formatCount(report.recordedCount ?? 0)} · ${formatBytes(report.pluginBytes)}`),
+                  report.listedPluginCount !== undefined && report.listedPluginCount !== report.recordedCount
+                    ? h('span', { className: 'agy-hint', key: 'listed' }, `${t('conversationsPlugin')}: ${formatCount(report.listedPluginCount)}`)
+                    : null,
+                ]),
+                conversations.length === 0
+                  ? h('span', { className: 'agy-hint', key: 'none' }, t('conversationsEmpty'))
+                  : h('div', { className: 'agy-conversation-list', key: 'list' },
+                      ...conversations.slice(0, 8).map((item, index) => h('div', { className: 'agy-conversation-row', key: item?.id ?? index }, [
+                        h('span', { className: 'agy-conversation-id', key: 'id' }, middleEllipsis(String(item?.id ?? ''), 20)),
+                        h('span', { className: 'agy-conversation-meta', key: 'meta' }, [item?.sizeText, item?.status, item?.modified].filter(Boolean).join(' · ')),
+                        typeof item?.title === 'string' && item.title.length > 0 ? h('span', { className: 'agy-conversation-title', key: 'title' }, middleEllipsis(item.title, 60)) : null,
+                      ]))),
+              ]),
+        result !== undefined && result !== null && result.ok === true
+          ? h('span', { className: 'agy-hint agy-conversations-result', role: 'status', key: 'result' }, `${t('conversationsCleaned')}: ${formatCount(result.cleaned ?? 0)}`)
+          : null,
+      ])
+    }
+
+    /** OBS-02: 30-day quality trend rendered with pure CSS bars. */
+    function QualityTrend({ stats, t }) {
+      const quality = stats?.quality
+      const trend = Array.isArray(stats?.trend) ? stats.trend : []
+      if ((quality === undefined || quality === null) && trend.length === 0) return null
+      const metric = (key, label, value) => h('div', { className: 'agy-trend-metric', key, 'data-metric': key }, [
+        h('span', { className: 'agy-trend-metric-label', key: 'label' }, label),
+        h('span', { className: 'agy-trend-metric-value', key: 'value' }, value),
+      ])
+      const maxCalls = trend.reduce((max, day) => Math.max(max, typeof day?.calls === 'number' ? day.calls : 0), 0)
+      const maxTokens = trend.reduce((max, day) => {
+        const tokens = (day?.input ?? 0) + (day?.output ?? 0) + (day?.thinking ?? 0)
+        return Math.max(max, tokens)
+      }, 0)
+      const firstPass = normalPct(quality?.firstRoundPassRate)
+      const avgRounds = typeof quality?.avgReviewRounds === 'number' && Number.isFinite(quality.avgReviewRounds)
+        ? quality.avgReviewRounds.toFixed(1)
+        : '—'
+      const severity = quality?.severityDistribution !== null && typeof quality?.severityDistribution === 'object'
+        ? quality.severityDistribution
+        : (quality?.findingsBySeverity !== null && typeof quality?.findingsBySeverity === 'object' ? quality.findingsBySeverity : undefined)
+      const severityText = severity === undefined
+        ? '—'
+        : ['blocker', 'major', 'minor', 'nit'].map(key => `${key[0].toUpperCase()}:${formatCount(severity[key] ?? 0)}`).join(' ')
+      const avgCost = typeof quality?.avgCostPerTask === 'number' && Number.isFinite(quality.avgCostPerTask)
+        ? formatCount(Math.round(quality.avgCostPerTask))
+        : '—'
+      const bars = trend.slice(-30).map((day, index) => {
+        const calls = typeof day?.calls === 'number' ? day.calls : 0
+        const tokens = (day?.input ?? 0) + (day?.output ?? 0) + (day?.thinking ?? 0)
+        const height = maxCalls > 0 ? Math.max(4, Math.round((calls / maxCalls) * 100)) : (maxTokens > 0 ? Math.max(4, Math.round((tokens / maxTokens) * 100)) : 4)
+        return h('span', {
+          className: 'agy-trend-bar',
+          key: day?.date ?? index,
+          'data-date': day?.date,
+          'data-calls': calls,
+          style: { height: `${height}%` },
+          title: `${day?.date ?? ''} · ${formatCount(calls)} calls`,
+        })
+      })
+      return h('div', { className: 'agy-quality-trend', 'data-quality-trend': 'true' }, [
+        h('div', { className: 'agy-row', key: 'head' },
+          h('span', { className: 'agy-row-label' }, t('qualityTrendTitle')),
+          h('span', { className: 'agy-hint' }, t('qualityTrendHint')),
+        ),
+        h('div', { className: 'agy-trend-metrics', key: 'metrics' }, [
+          metric('firstPass', t('qualityFirstRoundPass'), firstPass === undefined ? '—' : `${firstPass}%`),
+          metric('avgRounds', t('qualityAvgRounds'), avgRounds),
+          metric('stalled', t('qualityStalled'), formatCount(quality?.stalledCount ?? 0)),
+          metric('accepted', t('qualityAccepted'), formatCount(quality?.acceptedCount ?? 0)),
+          metric('severity', t('qualitySeverity'), severityText),
+          metric('avgCost', t('qualityAvgCost'), avgCost),
+        ]),
+        bars.length === 0
+          ? h('span', { className: 'agy-hint', key: 'empty' }, t('qualityNoData'))
+          : h('div', { className: 'agy-trend-bars', key: 'bars', role: 'img', 'aria-label': t('qualityTrendTitle') }, ...bars),
+      ])
+    }
+
+    /** PERF-02: explicit `agy agents` probe and template export controls. */
+    function AgentsPanel({ t, sessionId }) {
+      const [report, setReport] = useState(undefined)
+      const [busy, setBusy] = useState(undefined)
+      const [error, setError] = useState(undefined)
+      const run = async (action) => {
+        setBusy(action)
+        setError(undefined)
+        try {
+          const next = await postAgents(sessionId, action)
+          setReport(next)
+          if (next?.ok === false) setError(String(next.error ?? t('agentsFailed')))
+        } catch (failure) {
+          setError(String(failure?.message ?? failure))
+        } finally {
+          setBusy(undefined)
+        }
+      }
+      const installed = Array.isArray(report?.installed) ? report.installed : []
+      const exported = Array.isArray(report?.exported) ? report.exported : []
+      return h('div', { id: 'agy-agents-card', className: 'agy-tier agy-agents-panel' }, [
+        h('div', { className: 'agy-row', key: 'head' },
+          h('span', { className: 'agy-row-label' }, t('agentsProbeTitle')),
+          h('span', { className: 'agy-hint' }, t('agentsProbeHint')),
+        ),
+        h('div', { className: 'agy-actions', key: 'actions' }, [
+          h('button', { type: 'button', className: 'agy-btn agy-btn-sm', key: 'probe', disabled: busy !== undefined, onClick: () => { void run('list') } },
+            busy === 'list' ? t('agentsProbing') : t('agentsProbe')),
+          h('button', { type: 'button', className: 'agy-btn agy-btn-sm', key: 'export', disabled: busy !== undefined, onClick: () => { void run('export') } },
+            busy === 'export' ? t('agentsExporting') : t('agentsExport')),
+        ]),
+        h('span', { className: 'agy-hint', key: 'templates' }, t('agentsTemplatesHint')),
+        error === undefined ? null : h('div', { className: 'agy-notice agy-notice-err', role: 'alert', key: 'error' }, error),
+        report?.ok === true && report?.installed !== undefined
+          ? h('div', { className: 'agy-agents-result', key: 'installed' }, installed.length === 0
+              ? t('agentsNone')
+              : `${t('agentsInstalled')}: ${installed.join(', ')}`)
+          : null,
+        report?.ok === true && exported.length > 0
+          ? h('div', { className: 'agy-agents-result', key: 'exported' }, `${t('agentsExportedTo')}: ${report.directory ?? exported[0]}`)
+          : null,
+      ])
     }
 
     /**
@@ -7181,12 +7730,18 @@ window.__ModuleLoader__.load({
      * save feedback from one page-wide note to each field (and a group summary
      * in the header), with debounced writes and rollback on failure.
      */
-    function SettingsCard({ t }) {
+    function SettingsCard({ t, sessionId }) {
       const form = t.form
       const snapshot = useForm(form)
       const [remote, setRemote] = useState(undefined)
       const [doctor, setDoctor] = useState(undefined)
       const [doctorBusy, setDoctorBusy] = useState(false)
+      const [quota, setQuota] = useState(undefined)
+      const [quotaBusy, setQuotaBusy] = useState(false)
+      const [conversations, setConversations] = useState(undefined)
+      const [conversationResult, setConversationResult] = useState(undefined)
+      const [conversationConfirm, setConversationConfirm] = useState(undefined)
+      const [conversationsBusy, setConversationsBusy] = useState(false)
       const [fieldState, setFieldState] = useState({})
       const [foldState, setFoldState] = useState(readFoldState)
       const [navActive, setNavActive] = useState('overview')
@@ -7453,6 +8008,46 @@ window.__ModuleLoader__.load({
         }
       }
 
+      /** PERF-03: manual account quota probe (never polled). */
+      const refreshQuota = async () => {
+        setQuotaBusy(true)
+        await runAction('quota', async () => {
+          const report = await postUsage(sessionId)
+          setQuota(report)
+          if (report !== undefined && report !== null && report.ok === false) {
+            throw new Error(String(report.error ?? t.t('quotaFailed')))
+          }
+        }, 'quota')
+        setQuotaBusy(false)
+      }
+
+      /** PERF-04: manual conversation inventory / cleanup. */
+      const refreshConversations = async () => {
+        setConversationsBusy(true)
+        await runAction('conversations', async () => {
+          const report = await postConversations(sessionId)
+          setConversations(report)
+          if (report !== undefined && report !== null && report.ok === false) {
+            throw new Error(String(report.error ?? t.t('conversationsFailed')))
+          }
+        }, 'conversations')
+        setConversationsBusy(false)
+      }
+      const cleanupConversations = async (mode) => {
+        setConversationsBusy(true)
+        await runAction('conversations', async () => {
+          const result = await postConversations(sessionId, mode)
+          setConversationResult(result)
+          if (result !== undefined && result !== null && result.ok === false) {
+            throw new Error(String(result.error ?? t.t('conversationsFailed')))
+          }
+          setConversationConfirm(undefined)
+          const report = await postConversations(sessionId)
+          setConversations(report)
+        }, 'conversations')
+        setConversationsBusy(false)
+      }
+
       // Overview summaries (UI-02 group 1): activation source, check summary,
       // today's usage. All of them are derived from data already fetched on
       // demand — no extra request is issued for the overview.
@@ -7505,8 +8100,8 @@ window.__ModuleLoader__.load({
         overview: ['groupOverview', 'groupOverviewHint', 'overviewActivation', 'overviewDoctor', 'overviewUsage', 'overviewActiveOn', 'overviewActiveOff', 'overviewUnknown', 'overviewDoctorNone', 'overviewDoctorSummary', 'overviewUsageSummary', 'statsEmpty'],
         models: ['groupModels', 'groupModelsHint', 'matrixTier', 'model', 'effort', 'tierPlan', 'tierConsult', 'tierReview', 'tierPlanHint', 'tierConsultHint', 'tierReviewHint', 'modelPlaceholder', 'effortDefault', 'modelHint', 'modelPickerHint', 'listModels', 'presetTitle', 'presetHint', 'presetFrugal', 'presetBalanced', 'presetStrict', 'presetTaglineFrugal', 'presetTaglineBalanced', 'presetTaglineStrict', 'settingsSceneApply', 'settingsSceneActive', 'catalogAt', 'modelsEmpty'],
         behavior: ['groupBehavior', 'groupBehaviorHint', 'activationTitle', 'activationHint', 'activationGlobal', 'activationPresets', 'delegationTitle', 'delegationDesc', 'allowSubagents', 'maxChildren', 'maxDepth', 'behaviorTitle', 'skipStartup', 'skipStartupHint', 'interruptOnMsg', 'interruptOnMsgHint', 'behaviorGlobalHint'],
-        review: ['groupReview', 'groupReviewHint', 'preflightTitle', 'preflightHint', 'preflightCommand', 'preflightPlaceholder', 'preflightTimeout', 'preflightNote', 'strategyTitle', 'policyTrustTitle', 'policyCliTitle', 'policyAdaptiveTitle', 'policyCostTitle', 'policyRepoPreflightBadge', 'policyRepoPreflightWarn', 'policyUnlimited', 'policyLinkedHint', 'repoConfigAllow', 'redactSecrets', 'repoPreflightAllow', 'cliSandbox', 'cliPermissionDeny', 'cliTurbo', 'cliTurboOffHint', 'largeDiffMode', 'largeDiffRepo', 'largeDiffStrict', 'cliDisableSlash', 'cliPassRoots', 'cliAllowedRoots', 'cliAllowedRootsHint', 'adaptiveReview', 'adaptiveTinyCode', 'adaptiveMaxLines', 'adaptiveDocsMaxLines', 'softCallLimit', 'softTokenLimit'],
-        diagnostics: ['groupDiagnostics', 'groupDiagnosticsHint', 'doctorTitle', 'doctorHint', 'doctorRun', 'doctorRunning', 'statsTitle', 'statsHint', 'statsRefresh', 'statsRefreshing', 'statsToday', 'statsWeek', 'statsCached', 'statsInput', 'statsOutput', 'statsThinking'],
+        review: ['groupReview', 'groupReviewHint', 'preflightTitle', 'preflightHint', 'preflightCommand', 'preflightPlaceholder', 'preflightTimeout', 'preflightNote', 'strategyTitle', 'policyTrustTitle', 'policyCliTitle', 'policyAdaptiveTitle', 'policyCostTitle', 'policyAgentsTitle', 'policyRepoPreflightBadge', 'policyRepoPreflightWarn', 'policyUnlimited', 'policyLinkedHint', 'repoConfigAllow', 'redactSecrets', 'repoPreflightAllow', 'cliSandbox', 'cliPermissionDeny', 'cliTurbo', 'cliTurboOffHint', 'serverMode', 'serverModeStandalone', 'serverModeAttach', 'serverModeNoServer', 'serverModeHint', 'largeDiffMode', 'largeDiffRepo', 'largeDiffStrict', 'cliDisableSlash', 'cliPassRoots', 'cliAllowedRoots', 'cliAllowedRootsHint', 'adaptiveReview', 'adaptiveTinyCode', 'adaptiveMaxLines', 'adaptiveDocsMaxLines', 'softCallLimit', 'softTokenLimit', 'planAgent', 'planAgentHint', 'reviewAgent', 'reviewAgentHint', 'policyAgentsHint'],
+        diagnostics: ['groupDiagnostics', 'groupDiagnosticsHint', 'doctorTitle', 'doctorHint', 'doctorRun', 'doctorRunning', 'statsTitle', 'statsHint', 'statsRefresh', 'statsRefreshing', 'statsToday', 'statsWeek', 'statsCached', 'statsInput', 'statsOutput', 'statsThinking', 'quotaTitle', 'quotaHint', 'conversationsTitle', 'conversationsHint', 'qualityTrendTitle', 'qualityTrendHint'],
       }
       const groupMatches = {}
       for (const section of SETTINGS_SECTIONS) {
@@ -7556,7 +8151,7 @@ window.__ModuleLoader__.load({
       const tierFields = TIERS.flatMap(tier => [`${tier.id}Model`, `${tier.id}Effort`, `${tier.id}Enabled`])
       const reviewFields = [
         'preflightCommand', 'preflightTimeoutSeconds', 'allowRepoConfig', 'redactSecrets', 'allowRepoPreflight',
-        'cliSandbox', 'cliPermissionDeny', 'cliTurbo', 'largeDiffMode',
+        'cliSandbox', 'cliPermissionDeny', 'cliTurbo', 'serverMode', 'largeDiffMode', 'planAgent', 'reviewAgent',
         'disableSlashCommands', 'passAllowedRootsToCli', 'allowedRoots', 'adaptiveReview',
         'adaptiveTinyCode', 'adaptiveMaxLines', 'adaptiveDocsMaxLines', 'softCallLimit', 'softTokenLimit',
       ]
@@ -7762,6 +8357,7 @@ window.__ModuleLoader__.load({
           children: [
           h(PreflightFields, { t: t.t, value, writable, save, statuses, matches: matchesText }),
           h(PolicyFields, { t: t.t, value, writable, save, statuses, matches: matchesText }),
+          h(AgentsPanel, { t: t.t, sessionId }),
           ],
         }),
 
@@ -7774,7 +8370,7 @@ window.__ModuleLoader__.load({
           onToggle: toggleGroup,
           hidden: groupHidden('diagnostics'),
           highlighted: groupHighlighted('diagnostics'),
-          status: groupStatus(['doctor', 'stats']),
+          status: groupStatus(['doctor', 'stats', 'quota', 'conversations']),
           t: t.t,
           children: [
           h('div', { className: matchesText(`${t.t('doctorTitle')} ${t.t('doctorHint')}`) ? 'agy-tier agy-filter-hit' : 'agy-tier' },
@@ -7815,7 +8411,30 @@ window.__ModuleLoader__.load({
               limits: { softCallLimit: value.softCallLimit, softTokenLimit: value.softTokenLimit },
               t: t.t,
             }),
+            h(QualityTrend, { stats: remote?.stats, t: t.t }),
           ),
+          h(QuotaPanel, {
+            report: quota,
+            busy: quotaBusy,
+            supported: doctor?.capabilities?.usage ?? remote?.capabilities?.usage,
+            status: statuses.quota,
+            onRefresh: refreshQuota,
+            t: t.t,
+          }),
+          h(ConversationsPanel, {
+            report: conversations,
+            result: conversationResult,
+            busy: conversationsBusy,
+            supported: doctor?.capabilities?.conversations ?? remote?.capabilities?.conversations,
+            status: statuses.conversations,
+            confirm: conversationConfirm,
+            onRefresh: refreshConversations,
+            onClean: () => setConversationConfirm('clean'),
+            onCompact: () => setConversationConfirm('compact'),
+            onConfirm: () => { if (conversationConfirm !== undefined) void cleanupConversations(conversationConfirm) },
+            onCancel: () => setConversationConfirm(undefined),
+            t: t.t,
+          }),
           ],
         }),
       )

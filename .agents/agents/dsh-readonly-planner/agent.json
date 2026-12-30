@@ -1,0 +1,15 @@
+{
+  "name": "dsh-readonly-planner",
+  "description": "Read-only planning agent for dsh-agy-mode: inspects and searches the workspace without writing files, running commands, or using browser tools.",
+  "hidden": false,
+  "customAgentSpec": {
+    "customAgent": {
+      "toolNames": [
+        "view_file",
+        "grep_search",
+        "find_by_name",
+        "list_dir"
+      ]
+    }
+  }
+}

@@ -153,6 +153,8 @@ dsh plugin --profile <你的 profile> add /绝对路径/dsh-agy-mode
 - **专项评审 profile 与 rubric 模板（REV-06）**：内置 `security` / `performance` / `accessibility` / `api-compatibility` 四套专项评审 profile，`agy_review` 可传 `profile`，`.dsh-agy.json` 也可设默认 `profile`；提示词自动注入对应 focus 与 rubric。按语言 / 框架整理的模板见 `docs/rubrics/`（Node、Python、Go、前端），可直接复制并微调。
 - **评审文本往返、草稿插入与可访问性（REV-08 / UX-02 / UX-05）**：`renderReview → parseReviewText` 支持多行 problem/fix、含空格路径与 `:line`，重启后评审历史不丢失；finding 旁可通过宿主输入 API「插入草稿」而不自动发送；快捷弹窗与策略表单补齐 label、`aria-describedby`、`role="alert"` / `role="status"` 与完整键盘流程。
 - **配置接口反馈与来源收口（UX-06）**：`refreshModels` 返回结构化 `{ refreshed, count | reason }`，失败不更新时间戳且前端展示原因；`POST /config` 对未知 `sessionId`（宿主提供 `sessions.get` 时）返回 404 `session-not-found` 且不落盘；Host 配置行方法返回值原样生效，缺失时才逐项回落到旧 planner 配置，预检分层为 Host 命令 / 超时 > 可信仓库预检 > 旧配置兜底。
+- **官方共享服务与只读工具裁剪（v1.6.0 PERF-01/02）**：`serverMode` 支持 `standalone`（默认）/ `attach`（透传 `--server` 附着运行中的共享本地 CLI server，未运行或旧版 CLI 不支持时本次调用安全回落 standalone）/ `no-server`（显式 `--no-server`，旧 CLI 不支持时一次性回落）；共享服务仅限本机单用户。`planAgent` / `reviewAgent` 可分别给规划档与审核档透传 `--agent <name>`，agent 不存在或旧 CLI 不支持时一次性安全回落并按名称记忆；`extraArgs` 拒绝注入 `--agent` / `--server` / `--no-server`。附两份只读模板 `.agents/agents/dsh-readonly-planner` 与 `.agents/agents/dsh-diff-reviewer`，可在插件页手动探测 `agy agents` 并显式导出到当前仓库 `.agents/agents/`，绝不静默写用户 home。常驻 `--input-format stream-json` 第二阶段暂缓。
+- **账户额度、会话卫生与可观测性（v1.6.0 PERF-03/04/05、OBS-02/03）**：插件页诊断区新增「账户额度」（仅点击时调用 `agy usage --json`；个人账号展示 5 小时 / 每周重置窗口，Workspace / Team 仅展示信息性 Team Quota / Workspace AI Credits 摘要，不套用消费级 5 小时倒计时，绝不展示 `one.google.com/ai/credits` 或 `/credits` 购买链接，额度偏低时仅提示可手动切换「快速省钱」场景），「会话卫生」（仅点击 `agy conversations list` 展示插件创建会话数与磁盘占用，清理/压缩只作用于状态文件记录过的 conversation ID，不触碰用户自己的会话，清理后下次调用自动冷启动），「近 30 天质量趋势」（首轮通过率、平均评审轮数、停滞次数、人工放行次数、finding 严重度分布、每任务平均成本，纯 CSS 小图，状态文件增量合并跨重启累计）。评审/调用精确元信息独立持久化到 `${stateFile}.history/`（每任务 calls ≤ 40、reviews ≤ 24、保留 30 天、最多 200 任务根），重启后仍可展示 `model` / `effort` / `ms` / `tokens` / `adaptive` / `preflight`；编排快照 GET 增加输入签名缓存，无变化轮询复用已序列化字节、ETag 与 304（1200+ 事件基准首次 ~20ms、缓存轮询均值 ~2.5ms）。新增手动接口 `POST /api/agy-mode/usage`、`POST /api/agy-mode/conversations`、`POST /api/agy-mode/agents`。
 - **增量复审与上限保护**：复审时自动携带上一轮 findings 聚焦核验；评审期间若有并发改动，此次 `pass` 作废并要求重审；连续失败达到 `maxReviewRounds`（默认 3）后停止自动循环，交由用户人工决策。
 
 #### 三档路由、一键场景与成本护栏
@@ -206,7 +208,7 @@ dsh plugin --profile <你的 profile> add /绝对路径/dsh-agy-mode
 
 任务状态以读-合并-写（原子替换 + 多窗口冲突合并）持久化至 `$DSH_HOME/agy-mode-state.json`（保留上限 200 任务根 / 400 基线 / 30 天统计）：
 
-- **跨重启保留**：`agy` 会话 ID 与轮数、任务起始 `HEAD` 基线、累计花费与每日用量、单会话模型/预算覆盖、跨模式激活覆盖、质量闸门状态（脏目录、未解决项、轮次、停滞与人工放行原因）。
+- **跨重启保留**：`agy` 会话 ID 与轮数、任务起始 `HEAD` 基线、累计花费与每日用量、30 天质量趋势计数（首轮通过率 / 平均轮数 / 停滞 / 人工放行 / 严重度分布 / 每任务平均成本）、单会话模型/预算覆盖、跨模式激活覆盖、质量闸门状态（脏目录、未解决项、轮次、停滞与人工放行原因）；评审/调用精确元信息另存于 `${stateFile}.history/` 独立目录。
 - **不落盘**：运行中的瞬时调用与非 Git 大目录快照。删掉该文件即可彻底重置状态。
 
 ---
@@ -270,7 +272,7 @@ open review/ui-preview/index.html
 
 参数生效优先级（从高到低）：**单次工具调用参数 > 本任务 `agy_routes` / `agy_delegation_budget` > 插件页 `agy-planner-config` > 内置默认**。
 
-`agy-planner-config` 的 reader 方法（`preflight` / `repo` / `reviewPolicy` / `cli` / `safety` / `guardrails` / `largeDiffMode` / `redaction`）是这些策略块的唯一来源：只要 Host 行暴露该方法，其返回值就原样生效，不与旧 `agy-planner` 行配置混合；仅在方法缺失时逐项回落到旧配置。`allowedRoots` 仍是 Host 与旧配置的加法并集。
+`agy-planner-config` 的 reader 方法（`preflight` / `repo` / `reviewPolicy` / `cli` / `safety` / `guardrails` / `largeDiffMode` / `redaction` / `serverMode` / `agents`）是这些策略块的唯一来源：只要 Host 行暴露该方法，其返回值就原样生效，不与旧 `agy-planner` 行配置混合；仅在方法缺失时逐项回落到旧配置。`allowedRoots` 仍是 Host 与旧配置的加法并集。
 
 #### 1. `agy-planner-config`（Host 层，插件页实时可改）
 
@@ -285,6 +287,7 @@ open review/ui-preview/index.html
 | **自适应快审** | `adaptiveReview` (`false`), `adaptiveDocsMaxLines` (`400`), `adaptiveTinyCode` (`false`), `adaptiveMaxLines` (`30`) | 纯文档与极小源码改动的降档评审策略 |
 | **成本护栏** | `softCallLimit` (`0`), `softTokenLimit` (`0`) | 单任务调用次数与总 token（输入+输出+思考）软上限，`0` 为关闭 |
 | **CLI 联动** | `command` (`""`), `allowedRoots` (`""`), `passAllowedRootsToCli` (`true`), `disableSlashCommands` (`true`) | 自定义 `agy` 路径、额外可读目录（`--add-dir`）与禁用斜杠展开 |
+| **共享服务与只读 Agent** | `serverMode` (`standalone`), `planAgent` (`""`), `reviewAgent` (`""`) | 共享本地 CLI server 附着策略（standalone / attach / no-server）；规划档与审核档可选只读 `--agent` 名称，空则不传 |
 
 #### 2. `agy-planner`（Host 层，可在 `cordis.patch.yml` 调整）
 
@@ -480,6 +483,8 @@ Two guardrails are enforced only when collaboration is active:
 - **Specialised Review Profiles & Rubric Templates (REV-06)**: Four built-in profiles — `security`, `performance`, `accessibility`, `api-compatibility` — can be selected with `agy_review`'s `profile` argument or the repository `.dsh-agy.json` default; their focus and rubric are injected into the review prompt. Copy-ready language/framework templates live in `docs/rubrics/` (Node, Python, Go, frontend).
 - **Review Text Roundtrip, Draft Insertion & Accessibility (REV-08 / UX-02 / UX-05)**: `renderReview → parseReviewText` preserves multi-line problem/fix text, spaced paths and `:line`; finding rows can insert a draft through the host input API without submitting; the quick dialog and policy forms now wire labels, `aria-describedby`, `role="alert"` / `role="status"` and the full keyboard path.
 - **Configuration Feedback & Source Precedence (UX-06)**: `refreshModels` returns `{ refreshed, count | reason }` without touching the catalog/timestamp on failure and shows the reason in the UI; `POST /config` returns 404 `session-not-found` for an unknown `sessionId` when the host exposes `sessions.get`; Host-row method values win verbatim and only missing methods fall back per method, with preflight layered Host command/timeout > trusted repo preflight > legacy config.
+- **Shared Local Server & Read-Only Custom Agents (v1.6.0 PERF-01/02)**: `serverMode` supports `standalone` (default), `attach` (passes `--server` to attach to a running shared local CLI server, falling back safely to standalone for that call when the server is absent or an older CLI rejects the flag), and `no-server` (explicit `--no-server`, with a one-time fallback for older CLIs); sharing remains local single-user only. `planAgent` / `reviewAgent` pass `--agent <name>` for plan and review tiers respectively, falling back once and remembering unavailable names; `extraArgs` rejects `--agent` / `--server` / `--no-server`. Two read-only templates ship under `.agents/agents/dsh-readonly-planner` and `.agents/agents/dsh-diff-reviewer`; the settings page can probe `agy agents` and explicitly export them into the current repository's `.agents/agents/`, never writing to the user's home directory. The stage-2 persistent `--input-format stream-json` session is deferred.
+- **Account Quota, Conversation Hygiene & Observability (v1.6.0 PERF-03/04/05, OBS-02/03)**: The diagnostics section adds **Account quota** (calls `agy usage --json` only on click; personal accounts show 5-hour / weekly windows, while Workspace / Team accounts show only informational Team Quota / Workspace AI Credits summaries without a consumer 5-hour countdown and never surface `one.google.com/ai/credits` or `/credits` purchase links; low quota merely suggests switching to the Frugal scene manually), **Conversation hygiene** (calls `agy conversations list` only on click, shows plugin-created conversation count and disk usage, and cleans/compacts only conversation IDs recorded in the plugin state file — user conversations are untouched and later calls cold-start), and a **30-day quality trend** (first-round pass rate, average review rounds, stalls, manual accepts, finding severity mix, average cost per task; pure CSS bars; additive state-store counters survive restarts). Exact call/review metadata persists in a separate `${stateFile}.history/` directory (≤ 40 calls, ≤ 24 reviews per task, 30-day retention, ≤ 200 task roots), so restarts keep precise `model` / `effort` / `ms` / `tokens` / `adaptive` / `preflight` metadata. Orchestration snapshot GET now caches by input signature and reuses serialized bytes, ETag and 304 responses (1200+ event benchmark: ~20ms first, ~2.5ms cached polls). New manual routes: `POST /api/agy-mode/usage`, `POST /api/agy-mode/conversations`, `POST /api/agy-mode/agents`.
 - **Incremental Re-Review & Round Cap**: Follow-up reviews include previous findings so `agy` focuses on verification; concurrent workspace edits during a review invalidate a `pass`; hitting `maxReviewRounds` (default 3) stops automatic loops and hands the decision to you.
 
 #### Three-Tier Routing, Scenes & Cost Guardrails
@@ -533,7 +538,7 @@ Security is **fail-closed**:
 
 Task state persists to `$DSH_HOME/agy-mode-state.json` using atomic read-merge-write (safe across multiple DSH windows, bounded to 200 task roots, 400 baselines, and 30 days of usage stats):
 
-- **Survives restarts**: `agy` conversation ID & turn counts, task baseline `HEAD`, cumulative spend & daily stats, per-session route/budget/activation overrides, and durable quality-gate state (dirty dirs, unresolved findings, rounds, stalled state, and manual bypass reason).
+- **Survives restarts**: `agy` conversation ID & turn counts, task baseline `HEAD`, cumulative spend & daily stats, 30-day quality-trend counters (first-round pass rate / average rounds / stalls / manual accepts / severity mix / average cost per task), per-session route/budget/activation overrides, and durable quality-gate state (dirty dirs, unresolved findings, rounds, stalled state, and manual bypass reason); precise call/review metadata is kept separately under `${stateFile}.history/`.
 - **Transient**: In-flight calls and non-Git file snapshots. Deleting the file performs a clean reset.
 
 ---
@@ -597,7 +602,7 @@ open review/ui-preview/index.html
 
 Effective precedence (highest first): **Per-call arguments > Per-task `agy_routes` / `agy_delegation_budget` > Plugin Page `agy-planner-config` > Built-in defaults**.
 
-The reader methods on `agy-planner-config` (`preflight` / `repo` / `reviewPolicy` / `cli` / `safety` / `guardrails` / `largeDiffMode` / `redaction`) are the sole source for those policy blocks: when the Host row exposes a method its value is used verbatim, never mixed with legacy `agy-planner` row config; legacy values are consulted only per missing method. `allowedRoots` remains the additive union of Host and legacy roots.
+The reader methods on `agy-planner-config` (`preflight` / `repo` / `reviewPolicy` / `cli` / `safety` / `guardrails` / `largeDiffMode` / `redaction` / `serverMode` / `agents`) are the sole source for those policy blocks: when the Host row exposes a method its value is used verbatim, never mixed with legacy `agy-planner` row config; legacy values are consulted only per missing method. `allowedRoots` remains the additive union of Host and legacy roots.
 
 #### 1. `agy-planner-config` (Host Row, Live-Editable in Plugins Page)
 
@@ -612,6 +617,7 @@ The reader methods on `agy-planner-config` (`preflight` / `repo` / `reviewPolicy
 | **Adaptive Review** | `adaptiveReview` (`false`), `adaptiveDocsMaxLines` (`400`), `adaptiveTinyCode` (`false`), `adaptiveMaxLines` (`30`) | Opt-in fast-tier routing for bounded docs-only or tiny source diffs |
 | **Cost Guardrails** | `softCallLimit` (`0`), `softTokenLimit` (`0`) | Per-task call and total token (`input + output + thinking`) soft warning limits (`0` = off) |
 | **CLI Integration** | `command` (`""`), `allowedRoots` (`""`), `passAllowedRootsToCli` (`true`), `disableSlashCommands` (`true`) | Custom `agy` binary path, extra read roots (`--add-dir`), and slash-command suppression |
+| **Shared Server & Read-Only Agents** | `serverMode` (`standalone`), `planAgent` (`""`), `reviewAgent` (`""`) | Shared local CLI server attachment (`standalone` / `attach` / `no-server`); optional read-only `--agent` names for plan and review tiers (empty = no flag) |
 
 #### 2. `agy-planner` (Host Row, Configurable in `cordis.patch.yml`)
 
