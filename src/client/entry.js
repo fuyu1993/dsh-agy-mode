@@ -135,6 +135,7 @@
           sessionId: props?.sessionId,
           t,
           openFile: findHostFileOpener(ctx) === undefined ? undefined : (file, line) => openHostFile(ctx, file, line),
+          inputActions: props?.inputActions,
         })))
 
         ctx.slots.inject('tool.call.toolview', () => ctx.slots.register({
@@ -149,6 +150,7 @@
           sessionId: props?.sessionId,
           t,
           openFile: findHostFileOpener(ctx) === undefined ? undefined : (file, line) => openHostFile(ctx, file, line),
+          inputActions: props?.inputActions,
         })))
 
         // `/agy` slash command (works both before and during a conversation).

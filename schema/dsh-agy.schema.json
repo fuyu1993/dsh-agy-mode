@@ -33,6 +33,13 @@
         "maxLength": 80
       }
     },
+    "profile": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 40,
+      "pattern": "^[a-z0-9-]+$",
+      "description": "Optional built-in review profile id applied by default (for example security, performance, accessibility or api-compatibility)."
+    },
     "ignoreGlobs": {
       "type": "array",
       "maxItems": 32,

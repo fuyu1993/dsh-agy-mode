@@ -428,6 +428,8 @@ export function createStateStore(options = {}) {
   // SEC-02: repo-preflight approvals, keyed by a caller-chosen string
   // (repo root / command hash) and kept as opaque plain JSON entries.
   const approvedPreflights = loadMap(document?.approvedPreflights, maxRoots)
+  // REV-03: local false-positive statistics, keyed rootId -> { key -> entry }.
+  const falsePositives = loadMap(document?.falsePositives, maxRoots)
   const dailyStats = loadDays(document?.dailyStats, maxDays)
   let lastCliInit = document?.lastCliInit !== null && typeof document?.lastCliInit === 'object'
     ? {
@@ -467,6 +469,7 @@ export function createStateStore(options = {}) {
     baseHeads: new Set(),
     activation: new Set(),
     approvedPreflights: new Set(),
+    falsePositives: new Set(),
   }
   /** Keys this instance deleted since its last successful write. */
   const deletedMaps = {
@@ -477,6 +480,7 @@ export function createStateStore(options = {}) {
     baseHeads: new Set(),
     activation: new Set(),
     approvedPreflights: new Set(),
+    falsePositives: new Set(),
   }
   /** Usage this instance has counted locally but not yet written. */
   const pendingSpends = new Map()
@@ -519,6 +523,7 @@ export function createStateStore(options = {}) {
    */
   const baseRoutes = cloneMapEntries(routes)
   const baseBudgets = cloneMapEntries(budgets)
+  const baseFalsePositives = cloneMapEntries(falsePositives)
 
   /** Serialize the whole document, in the array-of-pairs shape `Map` round-trips through JSON. */
   const serializeDocument = (revision = lastRevision) => ({
@@ -533,6 +538,7 @@ export function createStateStore(options = {}) {
     spends: [...spends.entries()].map(([key, value]) => [key, cloneValue(value)]),
     activation: [...activation.entries()].map(([key, value]) => [key, value === true]),
     approvedPreflights: [...approvedPreflights.entries()].map(([key, value]) => [key, cloneValue(value)]),
+    falsePositives: [...falsePositives.entries()].map(([key, value]) => [key, cloneValue(value)]),
     dailyStats: Object.fromEntries([...dailyStats.entries()].map(([key, value]) => [key, cloneValue(value)])),
     ...lastCliInit === undefined ? {} : { lastCliInit: cloneValue(lastCliInit) },
   })
@@ -577,6 +583,7 @@ export function createStateStore(options = {}) {
     }
     mergeFieldMap('routes', disk.routes, routes, baseRoutes, maxRoots)
     mergeFieldMap('budgets', disk.budgets, budgets, baseBudgets, maxRoots)
+    mergeFieldMap('falsePositives', disk.falsePositives, falsePositives, baseFalsePositives, maxRoots)
     mergeEntries('conversations', disk.conversations, conversations, maxRoots)
     mergeEntries('gates', disk.gates, gates, maxRoots)
     mergeEntries('baseHeads', disk.baseHeads, baseHeads, maxBaseHeads)
@@ -623,6 +630,7 @@ export function createStateStore(options = {}) {
     // field-merge baseline moves forward with it.
     replaceMap(baseRoutes, cloneMapEntries(routes))
     replaceMap(baseBudgets, cloneMapEntries(budgets))
+    replaceMap(baseFalsePositives, cloneMapEntries(falsePositives))
   }
 
   /**
@@ -1170,6 +1178,35 @@ export function createStateStore(options = {}) {
         if (stored === undefined) return
         boundedSet(approvedPreflights, key, stored, maxRoots)
         markDirty('approvedPreflights', key)
+      }
+      scheduleFlush()
+    },
+    /** REV-03: entries of one task root's persisted false-positive statistics. */
+    getFalsePositives(rootId) {
+      refreshIfChanged()
+      if (typeof rootId !== 'string' || rootId.length === 0) return []
+      const value = falsePositives.get(rootId)
+      if (Array.isArray(value)) return cloneValue(value)
+      if (isPlainRecord(value)) return Object.values(value).map(entry => cloneValue(entry))
+      return []
+    },
+    setFalsePositives(rootId, entries) {
+      if (typeof rootId !== 'string' || rootId.length === 0) return
+      const list = Array.isArray(entries)
+        ? entries
+        : (isPlainRecord(entries) ? Object.values(entries) : [])
+      const record = {}
+      for (const entry of list) {
+        if (!isPlainRecord(entry) || typeof entry.key !== 'string' || entry.key.length === 0) continue
+        const stored = jsonClone(entry)
+        if (stored !== undefined) record[entry.key] = stored
+      }
+      if (Object.keys(record).length === 0) {
+        falsePositives.delete(rootId)
+        markDeleted('falsePositives', rootId)
+      } else {
+        boundedSet(falsePositives, rootId, record, maxRoots)
+        markDirty('falsePositives', rootId)
       }
       scheduleFlush()
     },

@@ -1,0 +1,16 @@
+{
+  "$schema": "../../schema/dsh-agy.schema.json",
+  "focus": [
+    "accessibility and keyboard interaction",
+    "state management and race conditions",
+    "rendering performance and bundle size",
+    "safe HTML and user input handling"
+  ],
+  "rubric": [
+    "Interactive controls must be keyboard reachable, labelled and announce state changes.",
+    "Escape user-controlled text before inserting HTML; never use unsanitized markup sinks.",
+    "Avoid unnecessary re-renders, layout thrash and large client bundles for small features.",
+    "Handle loading, error and empty states without leaving stale async state visible.",
+    "Behavior changes must include a test or a clear manual verification path."
+  ]
+}

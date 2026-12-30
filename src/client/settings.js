@@ -290,6 +290,10 @@
       const parsed = text === '' ? Number.NaN : Number(text)
       const valid = draft === undefined || (text !== '' && Number.isInteger(parsed) && parsed >= min && parsed <= max)
       const errorText = valid ? undefined : fillTemplate(t('numberRangeHint'), { min, max })
+      const describedBy = [
+        errorText === undefined ? undefined : `${id}-error`,
+        hint === undefined ? undefined : `${id}-hint`,
+      ].filter(Boolean).join(' ')
 
       const commit = async (raw) => {
         debounce.cancel()
@@ -334,7 +338,7 @@
           disabled: !writable,
           value: shown,
           'aria-invalid': valid ? undefined : 'true',
-          'aria-describedby': errorText === undefined ? undefined : `${id}-error`,
+          'aria-describedby': describedBy.length === 0 ? undefined : describedBy,
           onChange: (event) => {
             const next = event.target.value
             setDraft(next)
@@ -353,7 +357,7 @@
           },
         }),
         errorText === undefined ? null : h('span', { className: 'agy-field-error', id: `${id}-error`, role: 'alert' }, errorText),
-        hint === undefined ? null : h('span', { className: 'agy-hint' }, hint),
+        hint === undefined ? null : h('span', { className: 'agy-hint', id: `${id}-hint` }, hint),
       )
     }
 
@@ -394,6 +398,7 @@
         disabled: !writable,
         placeholder,
         value: shown,
+        'aria-describedby': hint === undefined ? undefined : `${id}-hint`,
         onChange: (event) => {
           const next = event.target.value
           setDraft(next)
@@ -416,7 +421,7 @@
         multiline === true
           ? h('textarea', { ...shared, rows: rows ?? 2 })
           : h('input', { ...shared, type: 'text' }),
-        hint === undefined ? null : h('span', { className: 'agy-hint' }, hint),
+        hint === undefined ? null : h('span', { className: 'agy-hint', id: `${id}-hint` }, hint),
       )
     }
 
@@ -1072,6 +1077,7 @@
       const passRoots = value?.passAllowedRootsToCli !== false
       const rootsWritable = writable && passRoots
       const rootsHint = passRoots ? undefined : fillTemplate(t('policyLinkedHint'), { label: t('cliPassRoots') })
+      const rootsHintText = rootsHint ?? t('cliAllowedRootsHint')
       const adaptiveOn = value?.adaptiveReview === true
       const adaptiveWritable = writable && adaptiveOn
       const adaptiveHint = adaptiveOn ? undefined : fillTemplate(t('policyLinkedHint'), { label: t('adaptiveReview') })
@@ -1113,8 +1119,8 @@
             save,
             status: statuses?.allowedRoots,
             t,
-            hint: rootsHint,
-            highlight: match(`${t('cliAllowedRoots')} ${rootsHint ?? ''}`),
+            hint: rootsHintText,
+            highlight: match(`${t('cliAllowedRoots')} ${rootsHintText}`),
           }),
         ]),
         card('adaptive', 'policyAdaptiveTitle', [
@@ -1170,6 +1176,20 @@
               highlight: match(`${t('adaptiveDocsMaxLines')} ${adaptiveHint ?? ''}`),
             }),
           ),
+          check('secondOpinion', t('secondOpinion'), false),
+          h(TextInputField, {
+            id: 'agy-policy-secondOpinionModel',
+            field: 'secondOpinionModel',
+            label: t('secondOpinionModel'),
+            value: typeof value?.secondOpinionModel === 'string' ? value.secondOpinionModel : '',
+            placeholder: t('modelPlaceholder'),
+            writable,
+            save,
+            status: statuses?.secondOpinionModel,
+            t,
+            hint: t('secondOpinionHint'),
+            highlight: match(`${t('secondOpinionModel')} ${t('secondOpinionHint')} ${t('secondOpinion')}`),
+          }),
         ]),
         card('cost', 'policyCostTitle', [
           h('div', { className: 'agy-grid-2', key: 'limits' },
@@ -1960,7 +1980,14 @@
       const refreshModels = async () => {
         await runAction('models', async () => {
           const data = await configStore.save({ refreshModels: true })
-          if (data !== undefined) setRemote(data)
+          const result = data?.refreshModels
+          if (result !== undefined && result !== null && result.refreshed === false) {
+            const reason = typeof result.reason === 'string' && result.reason.length > 0
+              ? result.reason
+              : t.t('modelsFailed')
+            throw new Error(reason)
+          }
+          if (data !== undefined && (result === undefined || result === null || result.refreshed === true)) setRemote(data)
         }, 'models')
       }
 
@@ -2053,7 +2080,7 @@
         overview: ['groupOverview', 'groupOverviewHint', 'overviewActivation', 'overviewDoctor', 'overviewUsage', 'overviewActiveOn', 'overviewActiveOff', 'overviewUnknown', 'overviewDoctorNone', 'overviewDoctorSummary', 'overviewUsageSummary', 'statsEmpty'],
         models: ['groupModels', 'groupModelsHint', 'matrixTier', 'model', 'effort', 'tierPlan', 'tierConsult', 'tierReview', 'tierPlanHint', 'tierConsultHint', 'tierReviewHint', 'modelPlaceholder', 'effortDefault', 'modelHint', 'modelPickerHint', 'listModels', 'presetTitle', 'presetHint', 'presetFrugal', 'presetBalanced', 'presetStrict', 'presetTaglineFrugal', 'presetTaglineBalanced', 'presetTaglineStrict', 'settingsSceneApply', 'settingsSceneActive', 'catalogAt', 'modelsEmpty'],
         behavior: ['groupBehavior', 'groupBehaviorHint', 'activationTitle', 'activationHint', 'activationGlobal', 'activationPresets', 'delegationTitle', 'delegationDesc', 'allowSubagents', 'maxChildren', 'maxDepth', 'behaviorTitle', 'skipStartup', 'skipStartupHint', 'interruptOnMsg', 'interruptOnMsgHint', 'behaviorGlobalHint'],
-        review: ['groupReview', 'groupReviewHint', 'preflightTitle', 'preflightHint', 'preflightCommand', 'preflightPlaceholder', 'preflightTimeout', 'preflightNote', 'strategyTitle', 'policyTrustTitle', 'policyCliTitle', 'policyAdaptiveTitle', 'policyCostTitle', 'policyRepoPreflightBadge', 'policyRepoPreflightWarn', 'policyUnlimited', 'policyLinkedHint', 'repoConfigAllow', 'redactSecrets', 'repoPreflightAllow', 'cliSandbox', 'cliPermissionDeny', 'cliTurbo', 'cliTurboOffHint', 'largeDiffMode', 'largeDiffChunked', 'largeDiffStrict', 'cliDisableSlash', 'cliPassRoots', 'cliAllowedRoots', 'adaptiveReview', 'adaptiveTinyCode', 'adaptiveMaxLines', 'adaptiveDocsMaxLines', 'softCallLimit', 'softTokenLimit'],
+        review: ['groupReview', 'groupReviewHint', 'preflightTitle', 'preflightHint', 'preflightCommand', 'preflightPlaceholder', 'preflightTimeout', 'preflightNote', 'strategyTitle', 'policyTrustTitle', 'policyCliTitle', 'policyAdaptiveTitle', 'policyCostTitle', 'policyRepoPreflightBadge', 'policyRepoPreflightWarn', 'policyUnlimited', 'policyLinkedHint', 'repoConfigAllow', 'redactSecrets', 'repoPreflightAllow', 'cliSandbox', 'cliPermissionDeny', 'cliTurbo', 'cliTurboOffHint', 'largeDiffMode', 'largeDiffChunked', 'largeDiffStrict', 'cliDisableSlash', 'cliPassRoots', 'cliAllowedRoots', 'cliAllowedRootsHint', 'adaptiveReview', 'adaptiveTinyCode', 'adaptiveMaxLines', 'adaptiveDocsMaxLines', 'softCallLimit', 'softTokenLimit', 'policySecondOpinionTitle', 'secondOpinion', 'secondOpinionModel', 'secondOpinionHint'],
         diagnostics: ['groupDiagnostics', 'groupDiagnosticsHint', 'doctorTitle', 'doctorHint', 'doctorRun', 'doctorRunning', 'statsTitle', 'statsHint', 'statsRefresh', 'statsRefreshing', 'statsToday', 'statsWeek', 'statsCached', 'statsInput', 'statsOutput', 'statsThinking'],
       }
       const groupMatches = {}
@@ -2107,6 +2134,7 @@
         'cliSandbox', 'cliPermissionDeny', 'cliTurbo', 'largeDiffMode',
         'disableSlashCommands', 'passAllowedRootsToCli', 'allowedRoots', 'adaptiveReview',
         'adaptiveTinyCode', 'adaptiveMaxLines', 'adaptiveDocsMaxLines', 'softCallLimit', 'softTokenLimit',
+        'secondOpinion', 'secondOpinionModel',
       ]
 
       return h('div', { className: 'agy-card' },

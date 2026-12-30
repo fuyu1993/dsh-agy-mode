@@ -1221,6 +1221,45 @@
 .agy-orch-step-role,.agy-orch-call-tier,.agy-orch-review-search-clear,.agy-pill-scene,.agy-pill-action,.agy-effort-segment,.agy-switch>input[type="checkbox"]{border:1px solid CanvasText}
 .agy-switch>input[type="checkbox"]:checked{background:Highlight;forced-color-adjust:none}
 }
+
+/* ===== v1.5.0: review loop, structured plan and false-positive feedback ===== */
+.agy-orch-profile-badge,.agy-orch-dispute,.agy-orch-second-badge,.agy-orch-downgraded{display:inline-flex;align-items:center;height:16px;padding:0 var(--agy-space-1);border:1px solid var(--agy-border-2);border-radius:var(--agy-radius-pill);background:var(--agy-bg-2);color:var(--agy-text-2);font-size:var(--agy-fs-2xs);font-weight:700;line-height:1;white-space:nowrap}
+.agy-orch-profile-badge{border-color:var(--agy-brand-soft-border);background:var(--agy-brand-soft-bg);color:var(--agy-brand)}
+.agy-orch-dispute[data-status="upheld"],.agy-orch-second-badge[data-status="dissent"],.agy-orch-downgraded{color:var(--agy-warning-fg);border-color:var(--agy-warning-border);background:var(--agy-warning-bg)}
+.agy-orch-second-badge[data-status="agreed"],.agy-orch-dispute[data-status="withdrawn"]{color:var(--agy-success-fg);border-color:var(--agy-success-border);background:var(--agy-success-bg)}
+.agy-orch-finding-actions{display:flex;flex-direction:column;gap:var(--agy-space-1);flex:none}
+.agy-orch-insert-draft,.agy-orch-false-positive,.agy-orch-fp-adopt,.agy-orch-fp-confirm-action,.agy-orch-fp-cancel,.agy-orch-sync-todos{white-space:nowrap}
+.agy-orch-insert-draft,.agy-orch-fp-adopt,.agy-orch-sync-todos{color:var(--agy-brand);border-color:var(--agy-brand-soft-border);background:var(--agy-brand-soft-bg)}
+.agy-orch-false-positive,.agy-orch-fp-cancel{color:var(--agy-warning-fg);border-color:var(--agy-warning-border)}
+.agy-orch-fp-confirm-action{color:var(--agy-on-brand);border-color:transparent;background:var(--agy-brand-fill)}
+.agy-orch-action-error,.agy-orch-control-error{font-size:var(--agy-fs-xs);line-height:16px;color:var(--agy-danger-fg);overflow-wrap:anywhere}
+.agy-orch-finding-second{margin-top:var(--agy-space-1);font-size:var(--agy-fs-xs);line-height:16px;color:var(--agy-text-2);overflow-wrap:anywhere}
+.agy-orch-withdrawn,.agy-orch-acceptance,.agy-orch-false-positives,.agy-orch-second-opinion,.agy-orch-fp-suggestion,.agy-orch-fp-confirm{display:flex;flex-direction:column;gap:var(--agy-space-1);padding:var(--agy-space-2);border:1px solid var(--agy-border-2);border-radius:var(--agy-radius-xs);background:var(--agy-bg-2);font-size:var(--agy-fs-xs);line-height:16px}
+.agy-orch-withdrawn{border-color:var(--agy-success-border);background:color-mix(in srgb,var(--agy-success-bg) 45%,var(--agy-bg-1))}
+.agy-orch-withdrawn-head,.agy-orch-acceptance-head,.agy-orch-fp-head,.agy-orch-second-opinion-title{font-weight:700;color:var(--agy-text-2)}
+.agy-orch-withdrawn-item,.agy-orch-acceptance-item,.agy-orch-fp-suggestion,.agy-orch-plan-step,.agy-orch-plan-acceptance-item,.agy-orch-plan-risk{display:flex;flex-direction:column;gap:2px;min-width:0}
+.agy-orch-withdrawn-loc,.agy-orch-acceptance-id,.agy-orch-plan-step-id,.agy-orch-plan-acceptance-id{font-family:var(--agy-mono);color:var(--agy-text-3)}
+.agy-orch-withdrawn-reason,.agy-orch-plan-step-detail,.agy-orch-plan-risk-mitigation{color:var(--agy-text-3)}
+.agy-orch-acceptance-item{flex-direction:row;flex-wrap:wrap;align-items:baseline;gap:var(--agy-space-1)}
+.agy-orch-acceptance-item[data-status="met"] .agy-orch-acceptance-status{color:var(--agy-success-fg)}
+.agy-orch-acceptance-item[data-status="unmet"] .agy-orch-acceptance-status{color:var(--agy-danger-fg)}
+.agy-orch-acceptance-item[data-status="uncovered"] .agy-orch-acceptance-status{color:var(--agy-warning-fg)}
+.agy-orch-second-opinion{flex-direction:row;flex-wrap:wrap;align-items:baseline;gap:var(--agy-space-2)}
+.agy-orch-second-opinion[data-status="dissent"]{border-color:var(--agy-warning-border);background:var(--agy-warning-bg);color:var(--agy-warning-fg)}
+.agy-orch-second-opinion-model,.agy-orch-fp-problem{font-weight:600;color:var(--agy-text-1)}
+.agy-orch-fp-suggestions{display:flex;flex-direction:column;gap:var(--agy-space-2)}
+.agy-orch-fp-suggestion{border-color:var(--agy-border-2);background:var(--agy-bg-1)}
+.agy-orch-fp-confirm{border-color:var(--agy-warning-border);background:var(--agy-warning-bg);color:var(--agy-warning-fg)}
+.agy-orch-fp-confirm-actions{display:flex;align-items:center;gap:var(--agy-space-2);flex-wrap:wrap}
+.agy-orch-fp-result{font-size:var(--agy-fs-xs);color:var(--agy-success-fg)}
+.agy-orch-plan-steps,.agy-orch-plan-acceptance,.agy-orch-plan-risks{display:flex;flex-direction:column;gap:var(--agy-space-1);margin-top:var(--agy-space-2)}
+.agy-orch-plan-block-title{font-size:var(--agy-fs-2xs);font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--agy-text-3)}
+.agy-orch-plan-step,.agy-orch-plan-risk{padding:var(--agy-space-1) var(--agy-space-2);border:1px solid var(--agy-border-2);border-radius:var(--agy-radius-xs);background:var(--agy-bg-2)}
+.agy-orch-plan-step-title{font-weight:600;color:var(--agy-text-1)}
+.agy-orch-plan-acceptance-item{flex-direction:row;flex-wrap:wrap;gap:var(--agy-space-2)}
+.agy-orch-sync-todos{align-self:flex-start;margin-top:var(--agy-space-2)}
+.agy-quick-refresh-note{color:var(--agy-success-fg)}
+.agy-tool-finding-actions{display:flex;align-items:center;gap:var(--agy-space-2);flex-wrap:wrap;margin-top:var(--agy-space-1)}
 `
 
     export { GLOBAL_STYLE }

@@ -56,7 +56,16 @@ export { liveDescendants }
 export const ORCHESTRATION_PATH = '/api/agy-mode/orchestration'
 
 /** Actions the panel may ask the planner runtime to perform. */
-export const ORCHESTRATION_ACTIONS = ['interrupt', 'reset-conversation', 'accept-stalled', 'reset-rounds', 'confirm-preflight']
+export const ORCHESTRATION_ACTIONS = [
+  'interrupt',
+  'reset-conversation',
+  'accept-stalled',
+  'reset-rounds',
+  'confirm-preflight',
+  'mark-false-positive',
+  'adopt-rubric',
+  'sync-plan-todos',
+]
 
 /** Read a query parameter, ignoring empty values. */
 function param(url, name) {
@@ -190,11 +199,28 @@ export function createOrchestrationHandler(options) {
         const reason = typeof body.reason === 'string' ? body.reason.slice(0, 300) : undefined
         let result
         try {
-          if (type === 'interrupt') result = controls.interrupt?.(rootId)
-          else if (type === 'reset-conversation') result = controls.resetConversation?.(rootId)
-          else if (type === 'accept-stalled') result = controls.acceptStalled?.(rootId, reason)
-          else if (type === 'reset-rounds') result = controls.resetRounds?.(rootId)
-          else if (type === 'confirm-preflight') result = controls.confirmPreflight?.(rootId)
+          if (type === 'interrupt') result = await controls.interrupt?.(rootId)
+          else if (type === 'reset-conversation') result = await controls.resetConversation?.(rootId)
+          else if (type === 'accept-stalled') result = await controls.acceptStalled?.(rootId, reason)
+          else if (type === 'reset-rounds') result = await controls.resetRounds?.(rootId)
+          else if (type === 'confirm-preflight') result = await controls.confirmPreflight?.(rootId)
+          else if (type === 'mark-false-positive') {
+            result = await controls.markFalsePositive?.(rootId, {
+              ...typeof body.payload === 'object' && body.payload !== null ? body.payload : {},
+              ...typeof body.findingId === 'string' ? { findingId: body.findingId } : {},
+              ...typeof body.problem === 'string' ? { problem: body.problem } : {},
+              ...typeof body.file === 'string' ? { file: body.file } : {},
+              ...typeof body.line === 'number' ? { line: body.line } : {},
+              ...typeof body.severity === 'string' ? { severity: body.severity } : {},
+            })
+          } else if (type === 'adopt-rubric') {
+            result = await controls.adoptRubric?.(rootId, {
+              key: body.key,
+              confirm: body.confirm === true,
+            })
+          } else if (type === 'sync-plan-todos') {
+            result = await controls.syncPlanTodos?.(rootId)
+          }
           if (result === undefined) throw new Error(`${type} is not available`)
         } catch (error) {
           sendJson(res, 500, { ok: false, error: 'action-failed', message: String(error?.message ?? error) })
@@ -225,6 +251,9 @@ export function createOrchestrationHandler(options) {
         // panel opened right after a restart must show the task that was left
         // blocked, not a clean slate (V1-REL-01).
         persistedGate: typeof runtimeState?.getGate === 'function' ? runtimeState.getGate(rootId) : undefined,
+        falsePositives: typeof runtimeState?.getFalsePositives === 'function'
+          ? runtimeState.getFalsePositives(rootId)
+          : undefined,
       })
 
       // The revision names everything the panel polls, so it is a digest of the

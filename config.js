@@ -168,6 +168,11 @@ export const Config = z.object({
     .description('自适应评审中“极小源码改动”的行数上限（5–200），仅在开启 adaptiveTinyCode 时生效。'),
   adaptiveDocsMaxLines: z.number().default(400).volatile()
     .description('自适应评审中文档分支的改动行数上限（10–20000）：超过上限的文档重构仍走强档评审。'),
+  /** REV-05: opt-in second opinion on high-risk first-round blockers. */
+  secondOpinion: z.boolean().default(false).volatile()
+    .description('开启后，仅当首轮评审出现 blocker 且改动命中敏感文件或采用严格把关时，再用另一个模型复核这些 blocker。默认关闭。'),
+  secondOpinionModel: z.string().default('').volatile()
+    .description('第二意见复核使用的模型 id；留空沿用评审档模型。'),
   /** Soft per-task spend guardrails; warnings only, never blocks. */
   softCallLimit: z.number().default(0).volatile()
     .description('单任务 agy 调用次数的软上限，0 表示不提醒；超限只在工具结果与面板标黄，不拦截调用。'),

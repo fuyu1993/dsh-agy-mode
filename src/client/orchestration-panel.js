@@ -1,6 +1,6 @@
     import { AgyIcon, Eyebrow, React, h, useEffect, useRef, useState } from './ui.js'
     import { ORCH_TAB_ID, ORCH_TAB_KIND, ORCH_TAB_MAX_RETRIES, ORCH_TAB_RETRY_MS } from './constants.js'
-    import { duration, fillTemplate, findingClipboardText, fixPromptMarkdown, formatActivity, formatCount, formatReviewCycleLabel, formatTokenBits, gateSummaryLine, hostModeLabel, middleEllipsis, repoPolicyLine, scopeLabel, severityLabel, snapshotHasHistory, toggleOnKey } from './formatters.js'
+    import { applyFindingDraft, duration, fillTemplate, findingClipboardText, findingDraftText, fixPromptMarkdown, formatActivity, formatCount, formatReviewCycleLabel, formatTokenBits, gateSummaryLine, hostModeLabel, insertDraftAvailable, middleEllipsis, repoPolicyLine, scopeLabel, severityLabel, snapshotHasHistory, toggleOnKey } from './formatters.js'
     import { postOrchestrationAction } from './api.js'
     import { cancelLater, clampReviewIndex, configStore, findHostFileOpener, later, openHostFile, serviceOf, useConfigState, useCopyFeedback, useStoreVersion } from './store.js'
     import { MarkdownDocument } from './markdown.js'
@@ -153,6 +153,15 @@
           return t('orchSourceCli')
         }
 
+        /** Localized label for a review profile (REV-06). */
+        function reviewProfileLabel(profile) {
+          if (profile === 'security') return t('profileSecurity')
+          if (profile === 'performance') return t('profilePerformance')
+          if (profile === 'accessibility') return t('profileAccessibility')
+          if (profile === 'api-compatibility') return t('profileApiCompatibility')
+          return typeof profile === 'string' ? profile : ''
+        }
+
         /** Human label for one gate state. */
         function gateStateLabel(state) {
           if (state === 'clean') return t('orchGateClean')
@@ -226,15 +235,17 @@
          * toggle; a file:line becomes a button only when the host exposes an
          * opener, otherwise it stays plain text and the copy action is unchanged.
          */
-        function FindingRow({ finding, resolved }) {
+        function FindingRow({ finding, resolved, inputActions, onAction }) {
           const { copied, markCopied, reset: resetCopied } = useCopyFeedback()
           const [expanded, setExpanded] = useState(false)
+          const [insertState, setInsertState] = useState({ inserted: false, error: undefined })
           // The same row index can be reused for a different finding (another
           // review round), and a stale "copied"/"expanded" there would claim the
           // new text was copied or opened when it never was.
           useEffect(() => {
             resetCopied()
             setExpanded(false)
+            setInsertState({ inserted: false, error: undefined })
           }, [finding?.problem, finding?.file, finding?.line, finding?.fix, finding?.severity, resolved])
           const severity = typeof finding?.severity === 'string' && finding.severity.length > 0
             ? finding.severity
@@ -258,6 +269,38 @@
               () => {},
             )
           }
+          const failAction = (error) => {
+            setInsertState({ inserted: false, error: String(error?.message ?? error) })
+          }
+          const insertDraft = () => {
+            if (!insertDraftAvailable(inputActions)) return
+            try {
+              const result = applyFindingDraft(inputActions, findingDraftText(finding, key => t(key)))
+              if (result !== null && result !== undefined && typeof result.then === 'function') {
+                result.catch(failAction)
+              }
+              setInsertState({ inserted: true, error: undefined })
+            } catch (error) {
+              failAction(error)
+            }
+          }
+          const markFalsePositive = () => {
+            if (typeof onAction !== 'function') return
+            try {
+              const result = onAction('mark-false-positive', {
+                findingId: finding?.findingId,
+                problem,
+                file: finding?.file,
+                line: finding?.line,
+                severity,
+              })
+              if (result !== null && result !== undefined && typeof result.then === 'function') {
+                result.catch(failAction)
+              }
+            } catch (error) {
+              failAction(error)
+            }
+          }
           const metaTags = [
             h('span', { className: 'agy-orch-sev', key: 'sev', 'data-sev': severity }, severityLabel(severity, key => t(key))),
             resolved === true
@@ -270,7 +313,28 @@
                   'data-evolution': finding.evolution,
                 }, finding.evolution === 'new' ? t('orchFindingNew') : t('orchFindingPersisted'))
               : null,
+            typeof finding?.disputeStatus === 'string' && finding.disputeStatus.length > 0
+              ? h('span', {
+                  className: 'agy-orch-dispute',
+                  key: 'dispute',
+                  'data-status': finding.disputeStatus,
+                }, finding.disputeStatus === 'withdrawn' ? t('orchDisputeWithdrawn') : t('orchDisputeUpheld'))
+              : null,
+            finding?.secondOpinion !== undefined && finding?.secondOpinion !== null
+              ? h('span', {
+                  className: 'agy-orch-second-badge',
+                  key: 'second-badge',
+                  'data-status': String(finding.secondOpinion.ruling ?? 'agreed'),
+                }, finding.secondOpinion.ruling === 'dissent' ? t('orchSecondDissent') : t('orchSecondAgreed'))
+              : null,
+            typeof finding?.originalSeverity === 'string' && finding.originalSeverity.length > 0
+              ? h('span', {
+                  className: 'agy-orch-downgraded',
+                  key: 'downgraded',
+                }, `${t('orchOriginally')} ${severityLabel(finding.originalSeverity, key => t(key))}`)
+              : null,
           ].filter(Boolean)
+          const insert = insertState ?? { inserted: false, error: undefined }
           return h('div', {
             className: resolved === true ? 'agy-orch-finding agy-orch-finding-resolved' : 'agy-orch-finding',
             'data-sev': severity,
@@ -306,6 +370,17 @@
                       key: 'text',
                     }, fix),
                   ]),
+              finding?.secondOpinion !== undefined && finding?.secondOpinion !== null
+                ? h('div', { className: 'agy-orch-finding-second', key: 'second' }, [
+                    t('orchSecondOpinion'),
+                    typeof finding.secondOpinion.reason === 'string' && finding.secondOpinion.reason.length > 0
+                      ? finding.secondOpinion.reason
+                      : undefined,
+                    typeof finding.secondOpinion.model === 'string' && finding.secondOpinion.model.length > 0
+                      ? finding.secondOpinion.model
+                      : undefined,
+                  ].filter(part => part !== undefined && part !== null).join(' · '))
+                : null,
               long
                 ? h('button', {
                     type: 'button',
@@ -315,7 +390,31 @@
                     onClick: () => setExpanded(value => value !== true),
                   }, expanded === true ? t('orchCollapse') : t('orchExpand'))
                 : null,
+              insert.error === undefined
+                ? null
+                : h('div', { className: 'agy-orch-action-error', role: 'alert', key: 'action-error' }, insert.error),
             ]),
+            insertDraftAvailable(inputActions) || (typeof onAction === 'function' && resolved !== true)
+              ? h('div', { className: 'agy-orch-finding-actions', key: 'actions' }, [
+                  insertDraftAvailable(inputActions)
+                    ? h('button', {
+                        type: 'button',
+                        className: 'agy-orch-copy agy-orch-insert-draft',
+                        key: 'insert',
+                        title: t('orchInsertDraft'),
+                        onClick: insertDraft,
+                      }, insert.inserted === true ? t('orchInserted') : t('orchInsertDraft'))
+                    : null,
+                  typeof onAction === 'function' && resolved !== true
+                    ? h('button', {
+                        type: 'button',
+                        className: 'agy-orch-copy agy-orch-false-positive',
+                        key: 'false-positive',
+                        onClick: markFalsePositive,
+                      }, t('orchFalsePositive'))
+                    : null,
+                ])
+              : null,
             h('button', {
               type: 'button',
               className: 'agy-orch-copy',
@@ -430,7 +529,7 @@
          * or per-file summary (additive `gate.dirs`, absent on old snapshots),
          * facts and the unresolved findings.
          */
-        function GateSection({ gate, repoPolicy, latestReview, onReview }) {
+        function GateSection({ gate, repoPolicy, latestReview, onReview, inputActions, onAction }) {
           // Keep view and fold state in one slot: the test hooks shim positions
           // updates by hook order, so the component must not grow a new slot.
           const [storedSummary, setSummaryState] = useState({ view: 'dirs', open: false })
@@ -600,7 +699,7 @@
                 // without a review section the gate must still show its blockers.
                 : h('div', { key: 'unresolved' }, [
                     h('div', { className: 'agy-orch-sub', key: 'title' }, `${t('orchGateUnresolved')} (${unresolved.length})`),
-                    ...unresolved.map((finding, index) => h(FindingRow, { key: `u${index}`, finding })),
+                    ...unresolved.map((finding, index) => h(FindingRow, { key: `u${index}`, finding, inputActions, onAction })),
                   ]),
           ])
         }
@@ -639,6 +738,10 @@
             }
           }, [conversation?.turns])
           if (typeof onAction !== 'function') return null
+          const fire = (action, extra) => {
+            const pending = onAction(action, extra)
+            if (pending !== null && pending !== undefined && typeof pending.catch === 'function') pending.catch(() => {})
+          }
           const running = live?.status === 'running'
           const stalled = gate?.state === 'stalled'
           const turns = typeof conversation?.turns === 'number' ? conversation.turns : undefined
@@ -654,7 +757,7 @@
             className: 'agy-orch-control',
             key,
             disabled,
-            onClick: () => onAction(action, extra),
+            onClick: () => fire(action, extra),
           }, label)
           const confirmableControl = (key, label, action) => h('button', {
             type: 'button',
@@ -726,7 +829,7 @@
                       return
                     }
                     setConfirming(false)
-                    onAction('accept-stalled', { reason: reasonText })
+                    fire('accept-stalled', { reason: reasonText })
                   },
                 }, confirming === true ? t('orchAcceptConfirm') : t('orchAcceptStalled'))
               : null,
@@ -757,7 +860,7 @@
                       if (disabled) return
                       const action = confirmResetAction
                       setConfirmResetAction(undefined)
-                      if (action === 'reset-conversation' || action === 'reset-rounds') onAction(action)
+                      if (action === 'reset-conversation' || action === 'reset-rounds') fire(action)
                     },
                   }, t('orchConfirmReset')),
                   h('button', {
@@ -780,7 +883,7 @@
          * filter and a verdict-coloured timeline of earlier rounds (UI-07).
          * Filtering and switching rounds are local state only — no requests.
          */
-        function ReviewSection({ history, selected, onSelect, sessionId }) {
+        function ReviewSection({ history, selected, onSelect, sessionId, plan, inputActions, onAction }) {
           const [filter, setFilter] = useState('all')
           const [severity, setSeverity] = useState('all')
           const [query, setQuery] = useState('')
@@ -803,6 +906,12 @@
           const active = list[index]
           const findings = Array.isArray(active?.findings) ? active.findings : []
           const resolvedList = Array.isArray(active?.resolvedFindings) ? active.resolvedFindings : []
+          const withdrawnList = Array.isArray(active?.withdrawnFindings) ? active.withdrawnFindings : []
+          const acceptanceList = Array.isArray(active?.acceptance) ? active.acceptance : []
+          const planAcceptance = Array.isArray(plan?.acceptance) ? plan.acceptance : []
+          const reviewSecond = active?.secondOpinion !== undefined && active?.secondOpinion !== null
+            ? active.secondOpinion
+            : undefined
           const sourceKey = active === undefined || active === null
             ? ''
             : findings.map(finding => findingClipboardText(finding)).join('\n') + '|' + resolvedList.length
@@ -913,6 +1022,13 @@
                 : undefined)
           return h('div', { className: 'agy-orch-review' }, [
             h('div', { className: 'agy-orch-review-head', key: 'head' }, [
+              typeof active.profile === 'string' && active.profile.length > 0
+                ? h('span', {
+                    className: 'agy-orch-profile-badge',
+                    key: 'profile',
+                    'data-profile': active.profile,
+                  }, reviewProfileLabel(active.profile))
+                : null,
               verdictChip(active),
               ...meta.map((part, metaIndex) => h('span', { className: 'agy-orch-meta', key: `m${metaIndex}` }, part)),
               active.derived === true ? h('span', { className: 'agy-orch-derived', key: 'derived' }, t('orchDerived')) : null,
@@ -933,6 +1049,29 @@
                 onClick: exportReportJson,
               }, t('orchExportJson')),
             ]),
+            reviewSecond === undefined
+              ? null
+              : h('div', {
+                  className: 'agy-orch-second-opinion',
+                  key: 'second-opinion',
+                  'data-status': typeof reviewSecond.status === 'string' ? reviewSecond.status : 'agreed',
+                }, [
+                  h('span', { className: 'agy-orch-second-opinion-title', key: 'title' }, t('orchSecondOpinion')),
+                  typeof reviewSecond.model === 'string' && reviewSecond.model.length > 0
+                    ? h('span', { className: 'agy-orch-second-opinion-model', key: 'model' }, reviewSecond.model)
+                    : null,
+                  typeof reviewSecond.reason === 'string' && reviewSecond.reason.length > 0
+                    ? h('span', { className: 'agy-orch-second-opinion-reason', key: 'reason' }, reviewSecond.reason)
+                    : null,
+                  typeof reviewSecond.checked === 'number'
+                    ? h('span', { className: 'agy-orch-second-opinion-checked', key: 'checked' },
+                        fillTemplate(t('orchSecondChecked'), { count: reviewSecond.checked }))
+                    : null,
+                  typeof reviewSecond.dissent === 'number'
+                    ? h('span', { className: 'agy-orch-second-opinion-dissent', key: 'dissent' },
+                        fillTemplate(t('orchSecondDissentCount'), { count: reviewSecond.dissent }))
+                    : null,
+                ]),
             typeof active.summary === 'string' && active.summary.length > 0
               ? h('div', { className: 'agy-orch-review-summary', key: 'summary' }, active.summary)
               : null,
@@ -943,6 +1082,40 @@
               ? h('div', { className: 'agy-orch-sub agy-orch-redaction', key: 'redaction' },
                   fillTemplate(t('orchRedactedNotice'), { count: formatCount(active.redactedCount) }))
               : null,
+            acceptanceList.length === 0
+              ? null
+              : h('div', { className: 'agy-orch-acceptance', key: 'acceptance' }, [
+                  h('div', { className: 'agy-orch-acceptance-head', key: 'head' },
+                    fillTemplate(t('orchAcceptanceSummary'), {
+                      met: acceptanceList.filter(item => item?.status === 'met').length,
+                      total: acceptanceList.length,
+                    })),
+                  ...acceptanceList.map((item, itemIndex) => {
+                    const status = item?.status === 'met' || item?.status === 'unmet' || item?.status === 'uncovered'
+                      ? item.status
+                      : 'uncovered'
+                    const labelKey = status === 'met'
+                      ? 'orchAcceptanceMet'
+                      : status === 'unmet' ? 'orchAcceptanceUnmet' : 'orchAcceptanceUncovered'
+                    const snapshotCriterion = planAcceptance.find(entry => entry?.id !== undefined && entry.id === item?.id)
+                    const criterion = typeof item?.criterion === 'string' && item.criterion.length > 0
+                      ? item.criterion
+                      : (typeof snapshotCriterion?.criterion === 'string' ? snapshotCriterion.criterion : undefined)
+                    return h('div', {
+                      className: 'agy-orch-acceptance-item',
+                      key: `acceptance-${typeof item?.id === 'string' ? item.id : itemIndex}`,
+                      'data-status': status,
+                    }, [
+                      h('span', { className: 'agy-orch-acceptance-status', key: 'status' }, t(labelKey)),
+                      item?.id === undefined || item?.id === null
+                        ? null
+                        : h('span', { className: 'agy-orch-acceptance-id', key: 'id' }, String(item.id)),
+                      criterion === undefined || criterion.length === 0
+                        ? null
+                        : h('span', { className: 'agy-orch-acceptance-text', key: 'text' }, criterion),
+                    ])
+                  }),
+                ]),
             chunks.length === 0
               ? null
               : h('div', { className: 'agy-orch-chunks', key: 'chunks' }, [
@@ -966,6 +1139,31 @@
                     }, [
                       h('span', { className: 'agy-orch-chunk-label', key: 'label' }, chunkLabel),
                       h('span', { className: 'agy-orch-chunk-meta', key: 'meta' }, chunkMeta),
+                    ])
+                  }),
+                ]),
+            withdrawnList.length === 0
+              ? null
+              : h('div', { className: 'agy-orch-withdrawn', key: 'withdrawn' }, [
+                  h('div', { className: 'agy-orch-withdrawn-head', key: 'head' },
+                    `${t('orchWithdrawn')} (${withdrawnList.length})`),
+                  ...withdrawnList.map((withdrawn, withdrawnIndex) => {
+                    const location = typeof withdrawn?.file === 'string' && withdrawn.file.length > 0
+                      ? `${withdrawn.file}${typeof withdrawn.line === 'number' ? `:${withdrawn.line}` : ''}`
+                      : undefined
+                    return h('div', {
+                      className: 'agy-orch-withdrawn-item',
+                      key: `withdrawn-${typeof withdrawn?.findingId === 'string' ? withdrawn.findingId : withdrawnIndex}`,
+                    }, [
+                      location === undefined
+                        ? null
+                        : h('span', { className: 'agy-orch-withdrawn-loc', key: 'loc' }, location),
+                      h('span', { className: 'agy-orch-withdrawn-problem', key: 'problem' },
+                        typeof withdrawn?.problem === 'string' ? withdrawn.problem : ''),
+                      typeof withdrawn?.reason === 'string' && withdrawn.reason.length > 0
+                        ? h('span', { className: 'agy-orch-withdrawn-reason', key: 'reason' },
+                            fillTemplate(t('orchWithdrawnReason'), { reason: withdrawn.reason }))
+                        : null,
                     ])
                   }),
                 ]),
@@ -1070,6 +1268,8 @@
                         ...group.items.map((finding, findingIndex) => h(FindingRow, {
                           key: `f-${group.severity}-${findingIndex}`,
                           finding,
+                          inputActions,
+                          onAction,
                         })),
                       ]))),
                 ]),
@@ -1088,6 +1288,8 @@
                       key: `r${resolvedIndex}`,
                       finding,
                       resolved: true,
+                      inputActions,
+                      onAction,
                     }))),
                 ])
               : null,
@@ -1127,6 +1329,102 @@
           ])
         }
 
+        /**
+         * Local false-positive ledger (REV-03): totals, repeat suggestions and
+         * an inline-confirmed adopt action that writes a repo rubric rule.
+         */
+        function FalsePositivesSection({ falsePositives, sessionId, onAction }) {
+          const [state, setState] = useState({ armed: undefined, busy: false, result: undefined, error: undefined })
+          useEffect(() => {
+            setState({ armed: undefined, busy: false, result: undefined, error: undefined })
+          }, [sessionId])
+          const current = state ?? { armed: undefined, busy: false, result: undefined, error: undefined }
+          if (falsePositives === undefined || falsePositives === null || typeof falsePositives !== 'object') return null
+          const total = typeof falsePositives.total === 'number' && Number.isFinite(falsePositives.total)
+            ? falsePositives.total
+            : 0
+          const items = Array.isArray(falsePositives.items) ? falsePositives.items : []
+          const suggestions = Array.isArray(falsePositives.suggestions)
+            ? falsePositives.suggestions.filter(item => item !== null && typeof item === 'object' && typeof item.count === 'number' && item.count >= 2)
+            : []
+          if (total <= 0 && items.length === 0 && suggestions.length === 0) return null
+          const adopt = async (suggestion) => {
+            if (current.busy || typeof onAction !== 'function') return
+            setState(prev => ({ ...prev, busy: true, result: undefined, error: undefined }))
+            try {
+              await onAction('adopt-rubric', { key: suggestion?.key, confirm: true })
+              setState({ armed: undefined, busy: false, result: t('orchFpWritten'), error: undefined })
+            } catch (error) {
+              setState(prev => ({
+                ...prev,
+                armed: undefined,
+                busy: false,
+                error: `${t('orchFpWriteFailed')}: ${String(error?.message ?? error)}`,
+              }))
+            }
+          }
+          return h('div', { className: 'agy-orch-false-positives', 'data-total': total }, [
+            h('div', { className: 'agy-orch-fp-head', key: 'head' },
+              fillTemplate(t('orchFalsePositiveTotal'), { count: total })),
+            suggestions.length === 0
+              ? null
+              : h('div', { className: 'agy-orch-fp-suggestions', key: 'suggestions' }, suggestions.map((suggestion, suggestionIndex) => {
+                  const key = typeof suggestion.key === 'string' && suggestion.key.length > 0
+                    ? suggestion.key
+                    : `suggestion-${suggestionIndex}`
+                  const armed = current.armed === key
+                  const rubric = typeof suggestion.rubric === 'string' && suggestion.rubric.length > 0
+                    ? suggestion.rubric
+                    : (typeof suggestion.problem === 'string' ? suggestion.problem : '')
+                  return h('div', {
+                    className: 'agy-orch-fp-suggestion',
+                    key,
+                    'data-key': suggestion.key,
+                  }, [
+                    typeof suggestion.problem === 'string' && suggestion.problem.length > 0
+                      ? h('div', { className: 'agy-orch-fp-problem', key: 'problem' }, suggestion.problem)
+                      : null,
+                    h('div', { className: 'agy-orch-fp-rubric', key: 'rubric' }, rubric),
+                    typeof onAction !== 'function'
+                      ? null
+                      : armed
+                        ? h('div', { className: 'agy-orch-fp-confirm', key: 'confirm' }, [
+                            h('span', { className: 'agy-orch-fp-confirm-text', key: 'text' }, t('orchFpConfirm')),
+                            h('div', { className: 'agy-orch-fp-confirm-actions', key: 'actions' }, [
+                              h('button', {
+                                type: 'button',
+                                className: 'agy-orch-copy agy-orch-fp-cancel',
+                                key: 'cancel',
+                                disabled: current.busy === true,
+                                onClick: () => setState(prev => ({ ...prev, armed: undefined })),
+                              }, t('orchCancel')),
+                              h('button', {
+                                type: 'button',
+                                className: 'agy-orch-copy agy-orch-fp-confirm-action',
+                                key: 'confirm',
+                                disabled: current.busy === true,
+                                onClick: () => { void adopt(suggestion) },
+                              }, t('orchFpConfirmAction')),
+                            ]),
+                          ])
+                        : h('button', {
+                            type: 'button',
+                            className: 'agy-orch-copy agy-orch-fp-adopt',
+                            key: 'adopt',
+                            disabled: current.busy === true,
+                            onClick: () => setState(prev => ({ ...prev, armed: key, result: undefined, error: undefined })),
+                          }, t('orchFpAdopt')),
+                  ])
+                })),
+            current.result === undefined
+              ? null
+              : h('div', { className: 'agy-orch-fp-result', key: 'result', role: 'status' }, current.result),
+            current.error === undefined
+              ? null
+              : h('div', { className: 'agy-orch-control-error', key: 'error', role: 'alert' }, current.error),
+          ])
+        }
+
         /** One checklist entry the executor is working through. */
         function TodoRow({ todo }) {
           const state = todo?.status === 'completed'
@@ -1142,12 +1440,18 @@
         }
 
         /** agy's plan, with the decision trail when there is more than one version. */
-        function PlanBlock({ plan, history, sessionId }) {
+        function PlanBlock({ plan, history, sessionId, onAction }) {
           const [open, setOpen] = useState(false)
           const [selected, setSelected] = useState(undefined)
+          const [syncState, setSyncState] = useState({ busy: false, done: false, error: undefined })
+          const sync = syncState ?? { busy: false, done: false, error: undefined }
           const list = Array.isArray(history) && history.length > 0 ? history : (plan === undefined ? [] : [plan])
           // A reused panel must not keep the previous task's selected plan version.
           useEffect(() => { setSelected(undefined) }, [sessionId])
+          const planHistoryKey = `${typeof plan?.version === 'number' ? plan.version : ''}:${Array.isArray(history) ? history.length : 0}`
+          useEffect(() => {
+            setSyncState({ busy: false, done: false, error: undefined })
+          }, [sessionId, planHistoryKey])
           if (list.length === 0) return null
           const index = Math.min(
             Math.max(0, typeof selected === 'number' ? selected : list.length - 1),
@@ -1155,7 +1459,10 @@
           )
           const active = list[index] ?? plan
           const text = typeof active?.text === 'string' ? active.text : ''
-          if (text.length === 0) return null
+          const steps = Array.isArray(active?.steps) ? active.steps : []
+          const acceptance = Array.isArray(active?.acceptance) ? active.acceptance : []
+          const risks = Array.isArray(active?.risks) ? active.risks : []
+          if (text.length === 0 && steps.length === 0 && acceptance.length === 0 && risks.length === 0) return null
           const lines = text.split(/\r?\n/)
           const expandable = lines.length > 8 || text.length > 600
           const meta = [
@@ -1163,6 +1470,16 @@
             typeof active?.model === 'string' ? active.model : undefined,
             active?.derived === true ? t('orchDerived') : undefined,
           ].filter(Boolean)
+          const syncPlanTodos = async () => {
+            if (sync.busy || typeof onAction !== 'function') return
+            setSyncState(prev => ({ ...prev, busy: true, error: undefined }))
+            try {
+              await onAction('sync-plan-todos')
+              setSyncState({ busy: false, done: true, error: undefined })
+            } catch (error) {
+              setSyncState({ busy: false, done: false, error: `${t('orchControlFailed')}: ${String(error?.message ?? error)}` })
+            }
+          }
           return h('div', { className: 'agy-orch-plan', 'data-open': open }, [
             list.length > 1
               ? h('div', { className: 'agy-orch-plan-trail', key: 'trail' }, list.map((entry, trailIndex) => h('button', {
@@ -1175,14 +1492,79 @@
                 }, `v${typeof entry?.version === 'number' ? entry.version : trailIndex + 1}`)))
               : null,
             meta.length === 0 ? null : h('div', { className: 'agy-orch-plan-meta', key: 'meta' }, meta.join(' · ')),
-            h(MarkdownDocument, {
-              key: 'text',
-              text,
-              t,
-              contentClassName: 'agy-orch-plan-text',
-              openFile: findHostFileOpener(ctx) === undefined ? undefined : (file, line) => openFindingFile({ file, line }),
-              openTitle: t('orchOpenFile'),
-            }),
+            text.length === 0
+              ? null
+              : h(MarkdownDocument, {
+                  key: 'text',
+                  text,
+                  t,
+                  contentClassName: 'agy-orch-plan-text',
+                  openFile: findHostFileOpener(ctx) === undefined ? undefined : (file, line) => openFindingFile({ file, line }),
+                  openTitle: t('orchOpenFile'),
+                }),
+            steps.length === 0
+              ? null
+              : h('div', { className: 'agy-orch-plan-steps', key: 'steps' }, [
+                  h('div', { className: 'agy-orch-plan-block-title', key: 'title' }, t('orchPlanSteps')),
+                  ...steps.map((step, stepIndex) => h('div', {
+                    className: 'agy-orch-plan-step',
+                    key: `step-${typeof step?.id === 'string' ? step.id : stepIndex}`,
+                  }, [
+                    step?.id === undefined || step?.id === null
+                      ? null
+                      : h('span', { className: 'agy-orch-plan-step-id', key: 'id' }, String(step.id)),
+                    step?.title === undefined || step?.title === null
+                      ? null
+                      : h('span', { className: 'agy-orch-plan-step-title', key: 'step-title' }, String(step.title)),
+                    typeof step?.detail === 'string' && step.detail.length > 0
+                      ? h('span', { className: 'agy-orch-plan-step-detail', key: 'detail' }, step.detail)
+                      : null,
+                  ])),
+                ]),
+            acceptance.length === 0
+              ? null
+              : h('div', { className: 'agy-orch-plan-acceptance', key: 'acceptance' }, [
+                  h('div', { className: 'agy-orch-plan-block-title', key: 'title' }, t('orchPlanAcceptance')),
+                  ...acceptance.map((item, itemIndex) => h('div', {
+                    className: 'agy-orch-plan-acceptance-item',
+                    key: `plan-acceptance-${typeof item?.id === 'string' ? item.id : itemIndex}`,
+                  }, [
+                    item?.id === undefined || item?.id === null
+                      ? null
+                      : h('span', { className: 'agy-orch-plan-acceptance-id', key: 'id' }, String(item.id)),
+                    item?.criterion === undefined || item?.criterion === null
+                      ? null
+                      : h('span', { className: 'agy-orch-plan-acceptance-text', key: 'criterion' }, String(item.criterion)),
+                  ])),
+                ]),
+            risks.length === 0
+              ? null
+              : h('div', { className: 'agy-orch-plan-risks', key: 'risks' }, [
+                  h('div', { className: 'agy-orch-plan-block-title', key: 'title' }, t('orchPlanRisks')),
+                  ...risks.map((risk, riskIndex) => h('div', {
+                    className: 'agy-orch-plan-risk',
+                    key: `risk-${riskIndex}`,
+                  }, [
+                    risk?.text === undefined || risk?.text === null
+                      ? null
+                      : h('span', { className: 'agy-orch-plan-risk-text', key: 'text' }, String(risk.text)),
+                    typeof risk?.mitigation === 'string' && risk.mitigation.length > 0
+                      ? h('span', { className: 'agy-orch-plan-risk-mitigation', key: 'mitigation' }, risk.mitigation)
+                      : null,
+                  ])),
+                ]),
+            steps.length > 0 && typeof onAction === 'function'
+              ? h('button', {
+                  type: 'button',
+                  className: 'agy-orch-copy agy-orch-sync-todos',
+                  key: 'sync-todos',
+                  disabled: sync.busy === true,
+                  onClick: () => { void syncPlanTodos() },
+                }, sync.done === true ? t('orchSyncedTodos') : t('orchSyncTodos'))
+              : null,
+            sync.error === undefined
+              ? null
+              : h('div', { className: 'agy-orch-control-error', key: 'sync-error', role: 'alert' }, sync.error),
             expandable
               ? h('button', {
                   type: 'button',
@@ -1200,7 +1582,7 @@
          * conclusion tab stays about the current outcome; the evidence remains
          * one click away and is still in the DOM for the existing tests.
          */
-        function PlanProgress({ plan, history, todos, sessionId, planVisible }) {
+        function PlanProgress({ plan, history, todos, sessionId, planVisible, onAction }) {
           const list = Array.isArray(todos) ? todos : []
           const done = list.filter(todo => todo?.status === 'completed').length
           const pct = list.length === 0 ? 0 : Math.round((done / list.length) * 100)
@@ -1237,7 +1619,7 @@
                     h('span', { className: 'agy-orch-plan-summary-title', key: 'title' }, `${t('orchPlan')}${versionText}`),
                   ]),
                   h('div', { className: 'agy-orch-plan-details-body', key: 'body' },
-                    h(PlanBlock, { plan, history, sessionId })),
+                    h(PlanBlock, { plan, history, sessionId, onAction })),
                 ])
               : null,
           ])
@@ -1250,7 +1632,10 @@
          */
         function CallRow({ call, ordinal }) {
           const [open, setOpen] = useState(false)
-          const tier = call?.tier === 'plan' ? t('tierPlanBadge') : (call?.tier === 'consult' ? t('tierQuickBadge') : t('tierReviewBadge'))
+          const secondOpinion = call?.mode === 'second-opinion'
+          const tier = secondOpinion
+            ? t('orchSecondOpinion')
+            : (call?.tier === 'plan' ? t('tierPlanBadge') : (call?.tier === 'consult' ? t('tierQuickBadge') : t('tierReviewBadge')))
           const modelFull = [call?.model, call?.effort].filter(Boolean).join(' · ')
           const model = middleEllipsis(modelFull, 32)
           const tokens = call?.tokens
@@ -1268,7 +1653,7 @@
           const clickable = error !== undefined
           const toggle = () => setOpen(value => !value)
           const metricsText = tokenBits.map(bit => bit.text).join(' · ')
-          return h('div', { className: 'agy-orch-call', 'data-state': state, 'data-open': open === true ? 'true' : 'false' }, [
+          return h('div', { className: 'agy-orch-call', 'data-state': state, 'data-open': open === true ? 'true' : 'false', 'data-mode': call?.mode }, [
             h('div', {
               className: 'agy-orch-call-head',
               key: 'head',
@@ -1284,7 +1669,7 @@
                 : {}),
             }, [
               indexLabel === '' ? null : h('span', { className: 'agy-orch-call-index', key: 'index' }, indexLabel),
-              h('span', { className: 'agy-orch-call-tier', key: 'tier', 'data-tier': call?.tier ?? 'consult' }, tier),
+              h('span', { className: 'agy-orch-call-tier', key: 'tier', 'data-tier': secondOpinion ? 'second-opinion' : (call?.tier ?? 'consult') }, tier),
               call?.downgraded === true
                 ? h('span', { className: 'agy-orch-fact', key: 'downgraded', title: t('reviewAdaptive') }, `↓${call.route ?? 'consult'}`)
                 : null,
@@ -1427,7 +1812,7 @@
          * whole rendering testable from a fixture and keeps the polling hook the
          * only stateful part.
          */
-        function OrchestrationPanelView({ snapshot, now, onOpenSettings, limits, reviewIndex, onAction, actionBusy, actionError }) {
+        function OrchestrationPanelView({ snapshot, now, onOpenSettings, limits, reviewIndex, onAction, actionBusy, actionError, inputActions }) {
           const seats = Array.isArray(snapshot?.seats) ? snapshot.seats : []
           const steps = Array.isArray(snapshot?.steps) ? snapshot.steps : []
           const calls = Array.isArray(snapshot?.calls) ? snapshot.calls : []
@@ -1651,6 +2036,8 @@
                     repoPolicy: snapshot.repoPolicy,
                     latestReview,
                     onReview: history.length > 0 ? focusReview : undefined,
+                    inputActions,
+                    onAction,
                   }),
                   h(GateControls, {
                     key: 'controls',
@@ -1682,6 +2069,9 @@
                     selected: index,
                     onSelect: setSelectedRound,
                     sessionId: snapshot.sessionId,
+                    plan: snapshot.plan,
+                    inputActions,
+                    onAction,
                   }),
                 ],
               })
@@ -1703,6 +2093,7 @@
                     todos,
                     sessionId: snapshot.sessionId,
                     planVisible,
+                    onAction,
                   }),
                 ],
               })
@@ -1826,7 +2217,14 @@
                 ]),
               ])
             : null
-          const conclusionHasMain = gateSection !== null || reviewSection !== null
+          const falsePositivesSection = h(FalsePositivesSection, {
+            key: 'false-positives',
+            falsePositives: snapshot?.falsePositives,
+            sessionId: snapshot?.sessionId,
+            onAction,
+          })
+          const hasFalsePositives = snapshot?.falsePositives !== undefined && snapshot?.falsePositives !== null
+          const conclusionHasMain = gateSection !== null || reviewSection !== null || hasFalsePositives
           const conclusionHasSide = planSection !== null
           const conclusionHasSections = conclusionHasMain || conclusionHasSide
           const processToolbar = calls.length === 0 && steps.length === 0
@@ -1973,7 +2371,7 @@
                     key: 'grid',
                   }, [
                     conclusionHasMain
-                      ? h('div', { className: 'agy-orch-col-main', key: 'main' }, [gateSection, reviewSection])
+                      ? h('div', { className: 'agy-orch-col-main', key: 'main' }, [gateSection, reviewSection, falsePositivesSection])
                       : null,
                     conclusionHasSide
                       ? h('div', { className: 'agy-orch-col-side', key: 'side' }, [planSection])
@@ -2083,7 +2481,7 @@
          * by such a switch closes itself instead of showing an empty task.
          * Activation is orthogonal to the host preset.
          */
-        function OrchestrationPage({ store, sessionId, visible, tab }) {
+        function OrchestrationPage({ store, sessionId, visible, tab, inputActions }) {
           // The config route is the cheapest way to know whether collaboration
           // is active; the snapshot carries the same answer after a round trip.
           const configState = useConfigState(sessionId, store)
@@ -2117,6 +2515,9 @@
               data.retry()
             } catch (error) {
               setActionState(prev => ({ ...prev, error: String(error?.message ?? error) }))
+              // Callers that show their own inline result (adopt-rubric, sync-plan-todos)
+              // must observe the rejection rather than reporting a false success.
+              throw error
             } finally {
               setActionState(prev => ({ ...prev, busy: false }))
             }
@@ -2258,6 +2659,7 @@
               onAction: runAction,
               actionBusy: actionState?.busy === true,
               actionError: typeof actionState?.error === 'string' ? actionState.error : undefined,
+              inputActions,
             }),
             h(QuickConfigDialogHost, { hostId, t }),
           )
@@ -2340,6 +2742,7 @@
                 sessionId: props?.sessionId,
                 visible: props?.tab?.visible !== false,
                 tab: props?.tab,
+                inputActions: props?.inputActions,
               })
               // A deterministic render for tests and debugging without a live host.
               Body.preview = (snapshot, options) => h(OrchestrationPanelView, {
@@ -2351,6 +2754,7 @@
                 onAction: options?.onAction,
                 actionBusy: options?.actionBusy,
                 actionError: options?.actionError,
+                inputActions: options?.inputActions,
               })
               const offBody = ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({
                 name: 'sidebar.right.pane.tab',

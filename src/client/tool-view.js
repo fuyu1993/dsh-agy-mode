@@ -1,5 +1,5 @@
     import { AgyIcon, h, useEffect, useRef, useState } from './ui.js'
-    import { classifyToolError, duration, fillTemplate, formatActivity, formatCount, parseReviewText, parseToolResultText, severityLabel, toolResultMetrics, toolSeverityCounts } from './formatters.js'
+    import { applyFindingDraft, classifyToolError, duration, fillTemplate, findingDraftText, formatActivity, formatCount, insertDraftAvailable, parseReviewText, parseToolResultText, severityLabel, toolResultMetrics, toolSeverityCounts } from './formatters.js'
     import { MarkdownDocument } from './markdown.js'
     import { buildReviewReport, formatReviewReportJson, formatReviewReportMarkdown, triggerJsonDownload } from './report-export.js'
     import { postOrchestrationAction } from './api.js'
@@ -7,7 +7,7 @@
     import { useOrchestrationSnapshot } from './snapshot-hub.js'
 
     /** Inline chat tool card for `agy_consult` and `agy_review` (elapsed time + collapsible verdict). */
-    function AgyToolView({ toolName, block, useDisclosure, sessionId, t, openFile }) {
+    function AgyToolView({ toolName, block, useDisclosure, sessionId, t, openFile, inputActions }) {
       const disclosure = typeof useDisclosure === 'function' ? useDisclosure() : { expanded: false, toggle: () => {} }
       const done = block !== undefined && block !== null && 'kind' in block
       const running = !done
@@ -17,6 +17,8 @@
       // out a six-minute high-effort review must not require typing a new
       // message, which would also discard the call's answer.
       const [abortState, setAbortState] = useState('idle')
+      const [draftState, setDraftState] = useState({})
+      const drafts = draftState ?? {}
       // The live phase of the running call, read from the same snapshot the
       // panel polls. Only while the card is running: a finished card must not
       // keep a poll alive, and the request goes through the Host's revision
@@ -29,7 +31,7 @@
       const { copied: outputCopied, markCopied: markOutputCopied, reset: resetOutputCopied } = useCopyFeedback()
       const { copied: reportCopied, markCopied: markReportCopied, reset: resetReportCopied } = useCopyFeedback()
       const rawOut = parseToolResultText(block)
-      useEffect(() => { resetOutputCopied(); resetReportCopied() }, [rawOut, block?.kind, block?.isError])
+      useEffect(() => { resetOutputCopied(); resetReportCopied(); setDraftState({}) }, [rawOut, block?.kind, block?.isError])
 
       const parsedArgs = (() => {
         if (!done) {
@@ -185,6 +187,21 @@
         void Promise.resolve(clipboard.writeText(rawOut)).then(() => markOutputCopied(), () => {})
       }
 
+      const insertFindingDraft = (item, idx) => {
+        if (!insertDraftAvailable(inputActions)) return
+        const fail = (error) => setDraftState(prev => ({
+          ...prev,
+          [idx]: { inserted: false, error: String(error?.message ?? error) },
+        }))
+        try {
+          const result = applyFindingDraft(inputActions, findingDraftText(item, key => t(key)))
+          if (result !== null && result !== undefined && typeof result.then === 'function') result.catch(fail)
+          setDraftState(prev => ({ ...prev, [idx]: { inserted: true, error: undefined } }))
+        } catch (error) {
+          fail(error)
+        }
+      }
+
       // OBS-01: export the same review the card shows; enrich it from the
       // cached snapshot record only when that record clearly matches this card.
       const latestReviewRecord = reviewSnapshot?.current === true ? reviewSnapshot.snapshot?.review : undefined
@@ -260,13 +277,27 @@
             parsedReview !== undefined && parsedReview.findings.length > 0
               ? h('div', null,
                 h('div', { className: 'agy-tool-sec' }, `${t('toolFindingsLabel')} (${parsedReview.findings.length})`),
-                h('div', { className: 'agy-tool-findings' }, ...parsedReview.findings.map((item, idx) => h('div', { key: idx, className: 'agy-tool-finding' },
-                  h('div', { className: 'agy-tool-finding-head' },
+                h('div', { className: 'agy-tool-findings' }, ...parsedReview.findings.map((item, idx) => h('div', { key: idx, className: 'agy-tool-finding' }, [
+                  h('div', { className: 'agy-tool-finding-head', key: 'head' },
                     h('span', { className: `agy-tool-sev agy-tool-sev-${item.severity}` }, severityLabel(item.severity, key => t(key))),
                     h('span', null, item.problem),
                   ),
-                  item.fix ? h('div', { className: 'agy-tool-fix' }, `${t('toolFixLabel')}${item.fix}`) : null,
-                ))),
+                  item.fix ? h('div', { className: 'agy-tool-fix', key: 'fix' }, `${t('toolFixLabel')}${item.fix}`) : null,
+                  insertDraftAvailable(inputActions)
+                    ? h('div', { className: 'agy-tool-finding-actions', key: 'actions' }, [
+                        h('button', {
+                          type: 'button',
+                          className: 'agy-orch-copy agy-tool-insert-draft',
+                          key: 'insert',
+                          title: t('orchInsertDraft'),
+                          onClick: () => insertFindingDraft(item, idx),
+                        }, drafts[idx]?.inserted === true ? t('orchInserted') : t('orchInsertDraft')),
+                        drafts[idx]?.error === undefined
+                          ? null
+                          : h('span', { className: 'agy-orch-action-error', role: 'alert', key: 'error' }, drafts[idx].error),
+                      ])
+                    : null,
+                ]))),
               )
               : null,
             parsedArgs.prompt

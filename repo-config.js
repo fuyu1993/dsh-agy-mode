@@ -46,6 +46,12 @@ export const REPO_CONFIG_SPEC = Object.freeze({
     default: Object.freeze([]),
     description: 'Review focus areas such as security, tests or migration safety.',
   }),
+  profile: Object.freeze({
+    type: 'string',
+    maxLength: 40,
+    pattern: '^[a-z0-9-]+$',
+    description: 'Optional built-in review profile id applied by default (for example security, performance, accessibility or api-compatibility).',
+  }),
   ignoreGlobs: Object.freeze({
     type: 'string-list',
     maxItems: 32,
@@ -194,6 +200,13 @@ export function normalizeRepoConfig(raw) {
   if (rubric.length > 0) config.rubric = rubric
   const focus = strings(raw.focus, MAX_FOCUS, MAX_FOCUS_CHARS)
   if (focus.length > 0) config.focus = focus
+  if (typeof raw.profile === 'string') {
+    const profile = raw.profile.trim().toLowerCase()
+    if (profile.length >= 1 && profile.length <= REPO_CONFIG_SPEC.profile.maxLength
+      && new RegExp(REPO_CONFIG_SPEC.profile.pattern).test(profile)) {
+      config.profile = profile
+    }
+  }
   const ignoreGlobs = strings(raw.ignoreGlobs, MAX_GLOBS, MAX_GLOB_CHARS)
   if (ignoreGlobs.length > 0) config.ignoreGlobs = ignoreGlobs
   const downweightGlobs = strings(raw.downweightGlobs, MAX_GLOBS, MAX_GLOB_CHARS)

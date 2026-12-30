@@ -19,6 +19,166 @@ export { AGY_EFFORTS }
 
 const LIVE_ACTIVITY_INTERVAL_MS = 500
 
+/** JSON schema for an opt-in structured plan (REV-04). */
+export const PLAN_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    summary: { type: 'string', description: 'Short overall summary of the plan.' },
+    steps: {
+      type: 'array',
+      description: 'Ordered implementation steps.',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          id: { type: 'string' },
+          title: { type: 'string' },
+          detail: { type: 'string' },
+        },
+        required: ['title'],
+      },
+    },
+    acceptance: {
+      type: 'array',
+      description: 'Concrete acceptance criteria that a later review can check.',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          id: { type: 'string' },
+          criterion: { type: 'string' },
+        },
+        required: ['criterion'],
+      },
+    },
+    risks: {
+      type: 'array',
+      description: 'Known risks and their mitigations.',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          text: { type: 'string' },
+          mitigation: { type: 'string' },
+        },
+        required: ['text'],
+      },
+    },
+  },
+  required: ['steps', 'acceptance', 'risks'],
+}
+
+/** Normalize one step entry (string shorthand or object). */
+function normalizePlanStep(item, index) {
+  if (typeof item === 'string') {
+    const title = item.trim()
+    return title.length === 0 ? undefined : { id: `s${index + 1}`, title }
+  }
+  if (item === null || typeof item !== 'object' || Array.isArray(item)) return undefined
+  const rawTitle = item.title ?? item.text ?? item.description ?? item.content ?? item.step
+  const title = typeof rawTitle === 'string' ? rawTitle.trim() : ''
+  if (title.length === 0) return undefined
+  const id = typeof item.id === 'string' && item.id.trim().length > 0 ? item.id.trim() : `s${index + 1}`
+  const detailSource = item.detail ?? (item.description !== rawTitle ? item.description : undefined)
+  const detail = typeof detailSource === 'string' && detailSource.trim().length > 0 ? detailSource.trim() : undefined
+  return {
+    id,
+    title,
+    ...detail === undefined ? {} : { detail },
+  }
+}
+
+/** Normalize one acceptance criterion (string shorthand or object). */
+function normalizePlanAcceptance(item, index) {
+  if (typeof item === 'string') {
+    const criterion = item.trim()
+    return criterion.length === 0 ? undefined : { id: `AC-${index + 1}`, criterion }
+  }
+  if (item === null || typeof item !== 'object' || Array.isArray(item)) return undefined
+  const rawCriterion = item.criterion ?? item.text ?? item.description ?? item.title
+  const criterion = typeof rawCriterion === 'string' ? rawCriterion.trim() : ''
+  if (criterion.length === 0) return undefined
+  const id = typeof item.id === 'string' && item.id.trim().length > 0 ? item.id.trim() : `AC-${index + 1}`
+  return { id, criterion }
+}
+
+/** Normalize one risk entry (string shorthand or object). */
+function normalizePlanRisk(item, index) {
+  if (typeof item === 'string') {
+    const text = item.trim()
+    return text.length === 0 ? undefined : { text }
+  }
+  if (item === null || typeof item !== 'object' || Array.isArray(item)) return undefined
+  const rawText = item.text ?? item.risk ?? item.description ?? item.problem
+  const text = typeof rawText === 'string' ? rawText.trim() : ''
+  if (text.length === 0) return undefined
+  const mitigation = typeof item.mitigation === 'string' && item.mitigation.trim().length > 0
+    ? item.mitigation.trim()
+    : undefined
+  return {
+    text,
+    ...mitigation === undefined ? {} : { mitigation },
+  }
+}
+
+/**
+ * Validate and normalize agy's structured plan output (REV-04).
+ * String entries are accepted for steps/acceptance/risks as well as objects.
+ */
+export function validateStructuredPlan(structured) {
+  if (structured === null || typeof structured !== 'object' || Array.isArray(structured)) {
+    throw new Error(`agy returned a plan that is not an object (got ${JSON.stringify(structured)?.slice(0, 200) ?? String(structured)}).`)
+  }
+  const normalizeList = (list, normalize) => {
+    if (!Array.isArray(list)) return []
+    const out = []
+    for (const item of list) {
+      const normalized = normalize(item, out.length)
+      if (normalized !== undefined) out.push(normalized)
+    }
+    return out
+  }
+  const steps = normalizeList(structured.steps, normalizePlanStep)
+  const acceptance = normalizeList(structured.acceptance, normalizePlanAcceptance)
+  const risks = normalizeList(structured.risks, normalizePlanRisk)
+  const summary = typeof structured.summary === 'string' && structured.summary.trim().length > 0
+    ? structured.summary.trim()
+    : undefined
+  return {
+    ...summary === undefined ? {} : { summary },
+    steps,
+    acceptance,
+    risks,
+  }
+}
+
+/** Render a normalized structured plan as readable model-facing text. */
+export function renderStructuredPlan(plan) {
+  const normalized = plan !== null && typeof plan === 'object'
+    ? validateStructuredPlan(plan)
+    : { steps: [], acceptance: [], risks: [] }
+  const lines = []
+  if (normalized.summary !== undefined) lines.push(normalized.summary, '')
+  lines.push('Steps:')
+  if (normalized.steps.length === 0) lines.push('  (none)')
+  for (let index = 0; index < normalized.steps.length; index += 1) {
+    const step = normalized.steps[index]
+    lines.push(`  ${index + 1}. [${step.id}] ${step.title}${step.detail === undefined ? '' : ` — ${step.detail}`}`)
+  }
+  lines.push('', 'Acceptance criteria:')
+  if (normalized.acceptance.length === 0) lines.push('  (none)')
+  for (const item of normalized.acceptance) {
+    lines.push(`  - [${item.id}] ${item.criterion}`)
+  }
+  lines.push('', 'Risks:')
+  if (normalized.risks.length === 0) lines.push('  (none)')
+  for (const risk of normalized.risks) {
+    lines.push(`  - ${risk.text}${risk.mitigation === undefined ? '' : ` (mitigation: ${risk.mitigation})`}`)
+  }
+  return lines.join('\n')
+}
+
 /** One collected subprocess stream as text, tolerating a truncated tail. */
 const textOf = reader => reader?.readFrom(0).text ?? ''
 
@@ -873,16 +1033,41 @@ export function createConsultRuntime({ ctx, config, settings, sharedRuntimeState
   const prompt = mode === 'review'
     ? `Review the work described below as a skeptical senior engineer. Report concrete defects, risks and missing tests with file paths and line numbers. Do not modify any file.\n\n${args.prompt}`
     : args.prompt
-  const result = await runAgy(args, exec, { purpose, mode, prompt })
+  const wantStructured = mode === 'plan' && args.structured === true
+  const result = await runAgy(args, exec, {
+    purpose,
+    mode,
+    prompt,
+    ...wantStructured ? { schema: PLAN_SCHEMA } : {},
+  })
   const guard = rootId === undefined ? undefined : guardLine(rootId)
   const cost = [result.cost, guard].filter(Boolean).join('\n')
-  return {
+  const base = {
     text: result.plain,
     ...result.model === undefined ? {} : { model: result.model },
     ...result.effort === undefined ? {} : { effort: result.effort },
     ...result.usage === undefined ? {} : { usage: result.usage },
     ...cost.length === 0 ? {} : { cost },
   }
+  if (!wantStructured) return base
+  if (result.structured === undefined) {
+    throw new Error(`agy did not return a structured plan. Its answer:\n${result.plain}`)
+  }
+  const plan = validateStructuredPlan(result.structured)
+  const text = renderStructuredPlan(plan)
+  if (rootId !== undefined) {
+    sharedRuntimeState?.recordPlan?.(rootId, {
+      text,
+      model: result.model,
+      effort: result.effort,
+      structured: true,
+      ...plan.summary === undefined ? {} : { summary: plan.summary },
+      steps: plan.steps,
+      acceptance: plan.acceptance,
+      risks: plan.risks,
+    })
+  }
+  return { ...base, text, structured: plan }
   }
 
   async function executeModels(_args, exec) {

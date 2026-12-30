@@ -39,7 +39,14 @@ export {
   workspaceSnapshot,
 } from './agy-git.js'
 export { compileGlobs, matchesAny, readRepoConfig } from './repo-config.js'
-export { boundedSet } from './shared.js'
+export { boundedSet, falsePositiveCategory, falsePositiveRubric } from './shared.js'
+export {
+  REVIEW_PROFILES,
+  REVIEW_PROFILE_IDS,
+  getReviewProfile,
+  isReviewProfileId,
+  mergeReviewProfile,
+} from './review-profiles.js'
 export {
   AGY_EFFORTS,
   normalizeDefaultPresets,
@@ -59,6 +66,9 @@ export {
   failureHint,
   rateLimitHint,
   conversationLost,
+  PLAN_SCHEMA,
+  validateStructuredPlan,
+  renderStructuredPlan,
 } from './planner/consult.js'
 export { patchFilePaths } from './planner/workspace.js'
 export {
@@ -67,6 +77,8 @@ export {
   renderReview,
   preflightSummary,
   tailClipped,
+  findingIdOf,
+  normalizeDisputeRequests,
 } from './planner/review.js'
 export {
   COLLABORATION_GUIDANCE,

@@ -385,6 +385,10 @@ export function readReviewPolicy(config) {
     adaptiveTinyCode: unwrap(config?.adaptiveTinyCode) === true,
     adaptiveMaxLines: wholeNumber(unwrap(config?.adaptiveMaxLines), 5, 200, 30),
     adaptiveDocsMaxLines: wholeNumber(unwrap(config?.adaptiveDocsMaxLines), 10, 20_000, 400),
+    secondOpinion: unwrap(config?.secondOpinion) === true,
+    secondOpinionModel: typeof unwrap(config?.secondOpinionModel) === 'string'
+      ? unwrap(config?.secondOpinionModel).trim()
+      : '',
   }
 }
 

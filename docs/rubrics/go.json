@@ -1,0 +1,16 @@
+{
+  "$schema": "../../schema/dsh-agy.schema.json",
+  "focus": [
+    "error handling and wrapping",
+    "goroutine, channel and context lifetimes",
+    "concurrency and shared-state safety",
+    "test coverage for changed behavior"
+  ],
+  "rubric": [
+    "Return and wrap errors with context; never ignore an error silently.",
+    "Pass and honor context cancellation for blocking I/O and goroutines.",
+    "Avoid goroutine leaks and close channels/resources on every exit path.",
+    "Guard shared maps and mutable state; run race-sensitive changes under -race.",
+    "Behavior changes must include a focused test covering the failure case."
+  ]
+}

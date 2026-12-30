@@ -49,6 +49,10 @@ export function createToolDefinitions(handlers) {
         type: 'string',
         description: 'Directory agy explores. Defaults to the session working directory.',
       },
+      structured: {
+        type: 'boolean',
+        description: 'Plan mode only: return a structured plan with steps, acceptance criteria and risks instead of prose.',
+      },
     }, ['prompt']),
     output: {
       schema: objectSchema({
@@ -57,6 +61,16 @@ export function createToolDefinitions(handlers) {
         effort: { type: 'string' },
         usage: { type: 'string' },
         cost: { type: 'string' },
+        structured: {
+          type: 'object',
+          additionalProperties: true,
+          properties: {
+            summary: { type: 'string' },
+            steps: { type: 'array', items: { type: 'object', additionalProperties: true } },
+            acceptance: { type: 'array', items: { type: 'object', additionalProperties: true } },
+            risks: { type: 'array', items: { type: 'object', additionalProperties: true } },
+          },
+        },
       }, ['text']),
       render: (_args, value) => text(value.cost === undefined ? value.text : `${value.text}\n\n${value.cost}`),
     },
@@ -112,6 +126,23 @@ export function createToolDefinitions(handlers) {
         type: 'string',
         description: 'Directory agy works from. Defaults to the session working directory.',
       },
+      profile: {
+        type: 'string',
+        description: 'Optional built-in specialised review profile: security, performance, accessibility or api-compatibility.',
+      },
+      disputes: {
+        type: 'array',
+        description: 'Findings the author disputes, each with a reason; agy rules withdraw or uphold for every one (each finding may be disputed only once).',
+        items: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            findingId: { type: 'string' },
+            reason: { type: 'string' },
+          },
+          required: ['findingId', 'reason'],
+        },
+      },
     }),
     output: {
       schema: objectSchema({
@@ -131,12 +162,78 @@ export function createToolDefinitions(handlers) {
               line: { type: 'integer' },
               problem: { type: 'string' },
               fix: { type: 'string' },
+              findingId: { type: 'string' },
+              originalSeverity: { type: 'string', enum: ['blocker', 'major', 'minor', 'nit'] },
+              disputeStatus: { type: 'string', enum: ['upheld', 'withdrawn'] },
+              secondOpinion: {
+                type: 'object',
+                additionalProperties: false,
+                properties: {
+                  ruling: { type: 'string' },
+                  reason: { type: 'string' },
+                  model: { type: 'string' },
+                },
+              },
             },
             required: ['severity', 'problem'],
           },
         },
         scope: { type: 'string' },
         round: { type: 'number' },
+        profile: { type: 'string' },
+        acceptance: {
+          type: 'array',
+          items: {
+            type: 'object',
+            additionalProperties: false,
+            properties: {
+              id: { type: 'string' },
+              criterion: { type: 'string' },
+              status: { type: 'string', enum: ['met', 'unmet', 'uncovered'] },
+            },
+            required: ['id', 'status'],
+          },
+        },
+        withdrawnFindings: {
+          type: 'array',
+          items: {
+            type: 'object',
+            additionalProperties: true,
+            properties: {
+              findingId: { type: 'string' },
+              severity: { type: 'string' },
+              problem: { type: 'string' },
+              reason: { type: 'string' },
+            },
+            required: ['findingId'],
+          },
+        },
+        secondOpinion: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            model: { type: 'string' },
+            effort: { type: 'string' },
+            status: { type: 'string' },
+            checked: { type: 'number' },
+            confirmed: { type: 'number' },
+            dissent: { type: 'number' },
+            reason: { type: 'string' },
+          },
+        },
+        disputes: {
+          type: 'array',
+          items: {
+            type: 'object',
+            additionalProperties: false,
+            properties: {
+              findingId: { type: 'string' },
+              ruling: { type: 'string', enum: ['withdraw', 'uphold'] },
+              reason: { type: 'string' },
+            },
+            required: ['findingId', 'ruling'],
+          },
+        },
         review: { type: 'string' },
         preflight: { type: 'string' },
         adaptive: { type: 'string' },

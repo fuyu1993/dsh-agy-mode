@@ -603,6 +603,14 @@ error: invalid model selection (--model "gemini-3.8-flash-low" --effort "high")
 - **质量门检查**：`agy_review`（`scope: repo`，`xhigh`）首轮发现 1 项 major（`resolveLargeDiffMode` 未读取 `agyModeDefaults` 且 `createReader` 未发布 `.largeDiffMode()`）及 4 项 minor / 1 项 nit，已全部修复并补回归；复审 `PASS with notes`，仅余 1 项 minor（分片 worker 未把单 hunk 裁剪的 `chunk.partial` 传给 reducer），随后在成功 / 异常两个返回对象补 `partial: true`、新增根集成回归（单 hunk 超预算 -> reducer 提示词包含 `PARTIAL:`），最终 `agy_review` 结论 **`PASS`**（无剩余问题）。
 - **边界**：本轮未在真实 DSH 桌面宿主中逐项点击新按钮 / 新策略开关，交互由 hooks shim 客户端回归与静态预览覆盖；未执行真实 `agy` 二进制调用（全部通过 mock spawn 与真实临时 Git 仓库验证）；版本号更新为 `1.4.0`，提交由 `scripts/release.sh` 推送 `main`、打 `v1.4.0` tag、经 GitHub Actions OIDC 发布 npm 并创建 GitHub Release；`test/` 按 `.gitignore` 保持本地未跟踪。
 
+### v1.5.0 — 评审闭环、计划驱动与交互体验（✅ 2026-12-30 已发布）
+
+- **范围**：`REV-03` ~ `REV-06`、`REV-08`、`UX-02`、`UX-05`、`UX-06`。实现细节见 [DETAIL.md](./DETAIL.md)。
+- **自动化**：`npm test` **683 项通过 / 0 失败**（6 个新增本地 v150 测试文件 + 评审修复回归文件 `test/v150-review-regressions.test.js` 3 项 + 更新的契约测试；测试目录按 `.gitignore` 保持本地未跟踪）；`npm run test:coverage` 683 项通过（**96.56% 行 / 83.02% 分支 / 93.73% 函数**，门槛 90 / 80 / 85 通过）；`npm run check:client`（15 modules，共享块同步且 `client.js` 由 `scripts/build-client.mjs` 生成）、`npm run check:patch`、`npm run check:schema` 均通过；`npm pack --dry-run` 产物 39 files / `1.5.0`，包含 `review-profiles.js`，`docs/rubrics/` 不随包发布。
+- **静态视觉复核**：`npm run preview:ui` 生成 241.9 KB 预览（新增 v1.5.0 误报确认、profile 徽标、第二意见摘要 / 调用行、验收标准、已撤回、结构化计划与「同步到待办」样例）；本机 Google Chrome headless 以真实 `GLOBAL_STYLE` 渲染 `review/v150-qa/preview-{light,dark}.png`、`panel-conclusion-{light,dark}.png` 与 `panel-process-dark.png`。探测结果：1440px 明暗两态页面 `scrollWidth == clientWidth == 1440`、三张面板 419/419 零溢出、零控制台错误；`.agy-orch-profile-badge` / `.agy-orch-withdrawn` / `.agy-orch-acceptance` / `.agy-orch-false-positives` / `.agy-orch-plan-steps` / `.agy-orch-call-tier[data-tier="second-opinion"]` 均渲染；窄窗探测 `scrollWidth == clientWidth == 500` 零溢出（`review/` 为本地忽略目录，截图不随包发布）。
+- **边界**：未在真实 DSH 桌面宿主里逐项点击新控件（交互由 hooks shim 客户端回归与静态预览覆盖）；未执行真实 `agy` 二进制调用（全部通过 mock spawn 与真实临时 Git 仓库验证）；版本号更新为 `1.5.0`，提交由 `scripts/release.sh` 推送 `main`、打 `v1.5.0` tag、经 GitHub Actions OIDC 发布 npm 并创建 GitHub Release；`test/` 按 `.gitignore` 保持本地未跟踪。
+- **质量门检查**：首轮 `agy_review`（`scope: repo`）**FAIL**（3 major / 3 minor）：修复结构化计划 `value.text` 返回渲染文本、分片评审 reducer 的 `acceptance`/`disputes` 转发（避免 unmet 验收与撤回裁决被丢弃）、客户端 `runAction` 错误传播（防止 `adopt-rubric` / `sync-plan-todos` 失败时假成功）；同时处理跨会话误报/同步状态泄漏、申诉理由脱敏与 `disputedFindings` 有界化、rubric 采用定位仓库根并记录 `adoptedAt`。新增 3 项回归并复跑全套后，复审 `agy_review`（`scope: repo`）**PASS**，无遗留 major / minor。
+
 ## 未验证
 
 - ~~一次完整的真实对话：用户作答 → `agy_consult` 出方案 → DSH 实现 → `agy_review` → 修复 → 汇报，由真实模型驱动而非测试替身。~~（已于 v1.1.2 QA-02 在 DSH `0.4.0-alpha.1` + `agy 1.6.4` 实机完成，见上节「1.1.2 真机基线」）

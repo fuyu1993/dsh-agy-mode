@@ -89,6 +89,17 @@ export function normalizeFinding(finding) {
   const severity = ['blocker', 'major', 'minor', 'nit'].includes(finding.severity)
     ? finding.severity
     : 'major'
+  const findingId = typeof finding.findingId === 'string' && finding.findingId.trim().length > 0
+    ? oneLine(finding.findingId, 64)
+    : undefined
+  const originalSeverity = ['blocker', 'major', 'minor', 'nit'].includes(finding.originalSeverity)
+    ? finding.originalSeverity
+    : undefined
+  const disputeStatus = typeof finding.disputeStatus === 'string'
+    && ['upheld', 'withdrawn'].includes(finding.disputeStatus)
+    ? finding.disputeStatus
+    : undefined
+  const secondOpinion = normalizeFindingSecondOpinion(finding.secondOpinion)
   return {
     severity,
     problem,
@@ -97,7 +108,116 @@ export function normalizeFinding(finding) {
     ...typeof finding.fix === 'string' && finding.fix.trim().length > 0
       ? { fix: oneLine(finding.fix, 300) }
       : {},
+    ...findingId === undefined ? {} : { findingId },
+    ...originalSeverity === undefined ? {} : { originalSeverity },
+    ...disputeStatus === undefined ? {} : { disputeStatus },
+    ...secondOpinion === undefined ? {} : { secondOpinion },
   }
+}
+
+/** Normalize one finding-level second-opinion annotation. */
+function normalizeFindingSecondOpinion(raw) {
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return undefined
+  const ruling = typeof raw.ruling === 'string' && raw.ruling.length > 0 ? oneLine(raw.ruling, 32) : undefined
+  if (ruling === undefined) return undefined
+  return {
+    ruling,
+    ...typeof raw.reason === 'string' && raw.reason.trim().length > 0 ? { reason: oneLine(raw.reason, 300) } : {},
+    ...typeof raw.model === 'string' && raw.model.length > 0 ? { model: oneLine(raw.model, 120) } : {},
+  }
+}
+
+/** Normalize structured plan steps for the record. */
+function normalizePlanSteps(steps) {
+  if (!Array.isArray(steps)) return []
+  const out = []
+  for (const item of steps) {
+    if (typeof item === 'string') {
+      const title = oneLine(item, 400)
+      if (title.length > 0) out.push({ id: `s${out.length + 1}`, title })
+      continue
+    }
+    if (item === null || typeof item !== 'object' || Array.isArray(item)) continue
+    const rawTitle = item.title ?? item.text ?? item.description ?? item.content
+    const title = typeof rawTitle === 'string' ? oneLine(rawTitle, 400) : ''
+    if (title.length === 0) continue
+    out.push({
+      id: typeof item.id === 'string' && item.id.trim().length > 0 ? oneLine(item.id, 80) : `s${out.length + 1}`,
+      title,
+      ...typeof item.detail === 'string' && item.detail.trim().length > 0 ? { detail: oneLine(item.detail, 400) } : {},
+    })
+    if (out.length >= 40) break
+  }
+  return out
+}
+
+/** Normalize structured plan acceptance criteria for the record. */
+function normalizePlanAcceptance(items) {
+  if (!Array.isArray(items)) return []
+  const out = []
+  for (const item of items) {
+    if (typeof item === 'string') {
+      const criterion = oneLine(item, 400)
+      if (criterion.length > 0) out.push({ id: `AC-${out.length + 1}`, criterion })
+      continue
+    }
+    if (item === null || typeof item !== 'object' || Array.isArray(item)) continue
+    const rawCriterion = item.criterion ?? item.text ?? item.description ?? item.title
+    const criterion = typeof rawCriterion === 'string' ? oneLine(rawCriterion, 400) : ''
+    if (criterion.length === 0) continue
+    out.push({
+      id: typeof item.id === 'string' && item.id.trim().length > 0 ? oneLine(item.id, 80) : `AC-${out.length + 1}`,
+      criterion,
+    })
+    if (out.length >= 40) break
+  }
+  return out
+}
+
+/** Normalize structured plan risks for the record. */
+function normalizePlanRisks(items) {
+  if (!Array.isArray(items)) return []
+  const out = []
+  for (const item of items) {
+    if (typeof item === 'string') {
+      const text = oneLine(item, 400)
+      if (text.length > 0) out.push({ text })
+      continue
+    }
+    if (item === null || typeof item !== 'object' || Array.isArray(item)) continue
+    const rawText = item.text ?? item.risk ?? item.description ?? item.problem
+    const text = typeof rawText === 'string' ? oneLine(rawText, 400) : ''
+    if (text.length === 0) continue
+    out.push({
+      text,
+      ...typeof item.mitigation === 'string' && item.mitigation.trim().length > 0
+        ? { mitigation: oneLine(item.mitigation, 400) }
+        : {},
+    })
+    if (out.length >= 40) break
+  }
+  return out
+}
+
+/** Normalize review acceptance statuses for the record. */
+function normalizeReviewAcceptance(items) {
+  if (!Array.isArray(items)) return []
+  const out = []
+  for (const item of items) {
+    if (item === null || typeof item !== 'object' || Array.isArray(item)) continue
+    const id = typeof item.id === 'string' && item.id.trim().length > 0 ? oneLine(item.id, 80) : ''
+    if (id.length === 0) continue
+    const status = ['met', 'unmet', 'uncovered'].includes(item.status) ? item.status : 'uncovered'
+    out.push({
+      id,
+      ...typeof item.criterion === 'string' && item.criterion.trim().length > 0
+        ? { criterion: oneLine(item.criterion, 400) }
+        : {},
+      status,
+    })
+    if (out.length >= 40) break
+  }
+  return out
 }
 
 /** Normalize a findings array, capped. */
@@ -718,17 +838,27 @@ export function createOrchestrationStore(options = {}) {
      * @param plan - `{ text, model, effort }`.
      */
     recordPlan(rootId, plan = {}) {
-      if (typeof plan.text !== 'string' || plan.text.trim().length === 0) return undefined
-      const text = plan.text.trim()
+      const rawText = typeof plan.text === 'string' ? plan.text.trim() : ''
+      const structured = plan.structured === true
+        || Array.isArray(plan.steps) || Array.isArray(plan.acceptance) || Array.isArray(plan.risks)
+      if (rawText.length === 0 && !structured) return undefined
+      const text = rawText.length > MAX_PLAN_CHARS ? `${rawText.slice(0, MAX_PLAN_CHARS)}\n…[truncated]` : rawText
       const previous = getRecord(rootId)?.planHistory
       const history = Array.isArray(previous) ? previous : []
       const lastVersion = history.length === 0 ? 0 : history[history.length - 1].version ?? history.length
       const entry = {
         version: (Number.isFinite(lastVersion) ? lastVersion : history.length) + 1,
-        text: text.length > MAX_PLAN_CHARS ? `${text.slice(0, MAX_PLAN_CHARS)}\n…[truncated]` : text,
+        text,
         at: now(),
         ...typeof plan.model === 'string' && plan.model.length > 0 ? { model: plan.model } : {},
         ...typeof plan.effort === 'string' && plan.effort.length > 0 ? { effort: plan.effort } : {},
+        ...structured ? { structured: true } : {},
+        ...typeof plan.summary === 'string' && plan.summary.trim().length > 0
+          ? { summary: oneLine(plan.summary, 800) }
+          : {},
+        ...Array.isArray(plan.steps) ? { steps: normalizePlanSteps(plan.steps) } : {},
+        ...Array.isArray(plan.acceptance) ? { acceptance: normalizePlanAcceptance(plan.acceptance) } : {},
+        ...Array.isArray(plan.risks) ? { risks: normalizePlanRisks(plan.risks) } : {},
       }
       // `plan` stays the latest version for 0.9.x-shaped consumers; `planHistory`
       // is the decision trail FEAT-10 shows. One version is still one record.
@@ -744,6 +874,52 @@ export function createOrchestrationStore(options = {}) {
      * @param review - `{ verdict, summary, findings, round, scope, model, effort, ms, tokens }`.
      */
     recordReview(rootId, review = {}) {
+      const withdrawnFindings = []
+      if (Array.isArray(review.withdrawnFindings)) {
+        for (const raw of review.withdrawnFindings) {
+          const normalized = normalizeFinding(raw)
+          if (normalized === undefined) continue
+          const reason = typeof raw?.reason === 'string' && raw.reason.trim().length > 0
+            ? oneLine(raw.reason, 400)
+            : undefined
+          withdrawnFindings.push({
+            ...normalized,
+            ...reason === undefined ? {} : { reason },
+          })
+          if (withdrawnFindings.length >= MAX_FINDINGS) break
+        }
+      }
+      let secondOpinion
+      if (review.secondOpinion !== null && typeof review.secondOpinion === 'object' && !Array.isArray(review.secondOpinion)) {
+        const raw = review.secondOpinion
+        secondOpinion = {
+          ...typeof raw.model === 'string' && raw.model.length > 0 ? { model: oneLine(raw.model, 120) } : {},
+          ...typeof raw.effort === 'string' && raw.effort.length > 0 ? { effort: oneLine(raw.effort, 40) } : {},
+          ...typeof raw.status === 'string' && raw.status.length > 0 ? { status: oneLine(raw.status, 40) } : {},
+          ...typeof raw.checked === 'number' && Number.isFinite(raw.checked) ? { checked: Math.max(0, Math.trunc(raw.checked)) } : {},
+          ...typeof raw.confirmed === 'number' && Number.isFinite(raw.confirmed) ? { confirmed: Math.max(0, Math.trunc(raw.confirmed)) } : {},
+          ...typeof raw.dissent === 'number' && Number.isFinite(raw.dissent) ? { dissent: Math.max(0, Math.trunc(raw.dissent)) } : {},
+          ...typeof raw.reason === 'string' && raw.reason.trim().length > 0 ? { reason: oneLine(raw.reason, 400) } : {},
+        }
+      }
+      const disputes = []
+      if (Array.isArray(review.disputes)) {
+        for (const raw of review.disputes) {
+          if (raw === null || typeof raw !== 'object') continue
+          if (typeof raw.findingId !== 'string' || raw.findingId.length === 0) continue
+          const ruling = raw.ruling === 'withdraw' ? 'withdraw' : raw.ruling === 'uphold' ? 'uphold' : undefined
+          if (ruling === undefined) continue
+          disputes.push({
+            findingId: oneLine(raw.findingId, 64),
+            ruling,
+            ...typeof raw.reason === 'string' && raw.reason.trim().length > 0 ? { reason: oneLine(raw.reason, 400) } : {},
+          })
+          if (disputes.length >= 40) break
+        }
+      }
+      const disputedFindingIds = Array.isArray(review.disputedFindingIds)
+        ? [...new Set(review.disputedFindingIds.filter(id => typeof id === 'string' && id.length > 0).map(id => oneLine(id, 64)))].slice(0, 40)
+        : []
       const entry = {
         // `stale` is a pass whose directory changed while agy was still running
         // (V1.1.1-FIX-06): history and gate both name it instead of counting it
@@ -758,6 +934,12 @@ export function createOrchestrationStore(options = {}) {
           ? { summary: oneLine(review.summary, 800) }
           : {},
         findings: normalizeFindings(review.findings),
+        ...typeof review.profile === 'string' && review.profile.length > 0 ? { profile: oneLine(review.profile, 40) } : {},
+        ...Array.isArray(review.acceptance) ? { acceptance: normalizeReviewAcceptance(review.acceptance) } : {},
+        ...withdrawnFindings.length === 0 ? {} : { withdrawnFindings },
+        ...secondOpinion === undefined ? {} : { secondOpinion },
+        ...disputes.length === 0 ? {} : { disputes },
+        ...disputedFindingIds.length === 0 ? {} : { disputedFindingIds },
         ...review.partial === true ? { partial: true } : {},
         ...Array.isArray(review.omittedFiles) && review.omittedFiles.length > 0
           ? { omittedFiles: review.omittedFiles.filter(file => typeof file === 'string').slice(0, 20).map(file => oneLine(file, 240)) }

@@ -844,6 +844,58 @@ export function resolveDelegation(input = {}) {
   }
 }
 
+/** Normalize persisted false-positive statistics for the panel snapshot. */
+function normalizeFalsePositivesSnapshot(input) {
+  if (input === undefined || input === null) return undefined
+  const rawItems = Array.isArray(input)
+    ? input
+    : (Array.isArray(input.items) ? input.items : [])
+  if (rawItems.length === 0) return undefined
+  const items = []
+  let total = 0
+  for (const raw of rawItems) {
+    if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) continue
+    const key = typeof raw.key === 'string' && raw.key.length > 0 ? oneLine(raw.key, 120) : undefined
+    const problem = oneLine(raw.problem, 400)
+    if (key === undefined || problem.length === 0) continue
+    const count = typeof raw.count === 'number' && Number.isFinite(raw.count) && raw.count > 0
+      ? Math.max(1, Math.trunc(raw.count))
+      : 1
+    total += count
+    const rubric = typeof raw.rubric === 'string' && raw.rubric.trim().length > 0
+      ? oneLine(raw.rubric, 240)
+      : undefined
+    const item = {
+      key,
+      problem,
+      count,
+      ...typeof raw.file === 'string' && raw.file.length > 0 ? { file: oneLine(raw.file, 240) } : {},
+      ...typeof raw.line === 'number' && Number.isFinite(raw.line) ? { line: Math.trunc(raw.line) } : {},
+      ...typeof raw.severity === 'string' && raw.severity.length > 0 ? { severity: oneLine(raw.severity, 20) } : {},
+      ...typeof raw.category === 'string' && raw.category.length > 0 ? { category: oneLine(raw.category, 40) } : {},
+      ...rubric === undefined ? {} : { rubric },
+      ...Array.isArray(raw.findingIds)
+        ? { findingIds: raw.findingIds.filter(id => typeof id === 'string' && id.length > 0).slice(0, 20).map(id => oneLine(id, 64)) }
+        : {},
+      ...typeof raw.lastSeenAt === 'number' && Number.isFinite(raw.lastSeenAt) ? { lastSeenAt: raw.lastSeenAt } : {},
+    }
+    items.push(item)
+    if (items.length >= 40) break
+  }
+  if (items.length === 0) return undefined
+  const suggestions = items
+    .filter(item => item.count >= 2 && typeof item.rubric === 'string' && item.rubric.length > 0)
+    .map(item => ({
+      key: item.key,
+      problem: item.problem,
+      count: item.count,
+      rubric: item.rubric,
+      ...item.category === undefined ? {} : { category: item.category },
+      ...item.file === undefined ? {} : { file: item.file },
+    }))
+  return { total, items, suggestions }
+}
+
 /**
  * Assemble the panel payload.
  *
@@ -946,11 +998,13 @@ export function buildOrchestrationSnapshot(input = {}) {
   })
   const reviewHistory = reviews.slice(-MAX_REVIEW_HISTORY)
   const review = reviewHistory[reviewHistory.length - 1]
+  const falsePositives = normalizeFalsePositivesSnapshot(input.falsePositives)
   const active = typeof input.active === 'boolean' ? input.active : input.preset === 'agy'
   const hasHistory = calls.length > 0
     || reviews.length > 0
     || plan !== undefined
     || planHistory.length > 0
+    || falsePositives !== undefined
     || record?.gate !== undefined
     || input.persistedGate !== undefined
     || usage !== undefined
@@ -993,6 +1047,7 @@ export function buildOrchestrationSnapshot(input = {}) {
     ...record?.redaction === undefined || record?.redaction === null
       ? {}
       : { redaction: record.redaction },
+    ...falsePositives === undefined ? {} : { falsePositives },
     derived,
     updatedAt: typeof input.now === 'number' ? input.now : Date.now(),
   }

@@ -18,6 +18,7 @@
  */
 
 import { existsSync } from 'node:fs'
+import { createHash } from 'node:crypto'
 import { join, resolve } from 'node:path'
 
 /** Maximum tracked task roots per in-memory map, so a long-lived process stays bounded. */
@@ -52,6 +53,52 @@ export function boundedSet(map, key, value, maxEntries = MAX_TRACKED_ROOTS) {
     if (oldest === undefined) break
     map.delete(oldest)
   }
+}
+
+/** Collapse whitespace to one line, trimming the ends. */
+function flatText(value) {
+  return typeof value === 'string' ? value.replace(/\s+/g, ' ').trim() : ''
+}
+
+/**
+ * Coarse category for a false-positive report, used to group suggestions.
+ * Accepts a finding-shaped object or a problem string.
+ */
+export function falsePositiveCategory(input) {
+  const problem = (typeof input === 'string' ? input : input?.problem ?? '').toLowerCase()
+  if (/security|auth|injection|xss|csrf|secret|token|password|credential|permission|sanitiz/.test(problem)) return 'security'
+  if (/accessib|a11y|keyboard|screen.?reader|aria|contrast|focus/.test(problem)) return 'accessibility'
+  if (/performance|latency|memory|leak|slow|quadratic|optimi|cache/.test(problem)) return 'performance'
+  if (/api|compatib|breaking|contract|schema|version/.test(problem)) return 'api-compatibility'
+  if (/test|coverage|assert|fixture/.test(problem)) return 'tests'
+  if (/style|format|lint|naming|whitespace|typo/.test(problem)) return 'style'
+  if (/doc|comment|readme/.test(problem)) return 'docs'
+  return 'general'
+}
+
+/**
+ * Turn one repeated false-positive report into a repository rubric rule.
+ * Always mentions "false positive" so an adopted rule records why it exists.
+ */
+export function falsePositiveRubric(input) {
+  const problemText = flatText(typeof input === 'string' ? input : input?.problem)
+  const problem = problemText.length > 0 ? problemText : 'repeated finding'
+  const file = flatText(input?.file).replace(/\\/g, '/')
+  const category = typeof input?.category === 'string' && input.category.length > 0
+    ? input.category
+    : falsePositiveCategory({ problem })
+  const prefix = `Treat this ${category} report as a false positive unless proven with a failing case: `
+  const suffix = file.length > 0 ? ` (${file})` : ''
+  const room = Math.max(24, 240 - prefix.length - suffix.length)
+  const clipped = problem.length > room ? `${problem.slice(0, Math.max(1, room - 1))}…` : problem
+  return `${prefix}${clipped}${suffix}`.slice(0, 240)
+}
+
+/** Stable key: normalized problem text plus normalized file path. */
+export function falsePositiveKey(input) {
+  const problem = flatText(typeof input === 'string' ? input : input?.problem).toLowerCase()
+  const file = flatText(input?.file).replace(/\\/g, '/').replace(/^\.\//, '').toLowerCase()
+  return `fp_${createHash('sha256').update(`${file}\0${problem}`).digest('hex').slice(0, 16)}`
 }
 
 /** Read a Cordis service without letting an absent registry throw. */

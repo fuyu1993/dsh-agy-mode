@@ -417,6 +417,7 @@
       const [confirmReset, setConfirmReset] = useState(false)
       const [saving, setSaving] = useState(false)
       const [err, setErr] = useState(undefined)
+      const [refreshNote, setRefreshNote] = useState(undefined)
       const modalRef = useRef(undefined)
 
       // Dirty means the draft differs from the values the dialog was
@@ -442,6 +443,7 @@
           setConfirmClose(false)
           setConfirmReset(false)
           setErr(undefined)
+          setRefreshNote(undefined)
           return
         }
         if (state === undefined) return
@@ -744,10 +746,25 @@
 
       const onRefreshModels = async () => {
         setSaving(true)
+        setErr(undefined)
+        setRefreshNote(undefined)
         try {
-          await configStore.save({ sessionId: dialog.sessionId, refreshModels: true })
-        } catch {
-          setErr(t('saveFailed'))
+          const data = await configStore.save({ sessionId: dialog.sessionId, refreshModels: true })
+          const result = data?.refreshModels
+          if (result?.refreshed === false) {
+            const reason = typeof result.reason === 'string' && result.reason.length > 0 ? result.reason : undefined
+            setErr(reason === undefined ? t('modelsRefreshFailed') : `${t('modelsRefreshFailed')}: ${reason}`)
+            setRefreshNote(undefined)
+          } else {
+            setErr(undefined)
+            setRefreshNote(result?.refreshed === true ? t('modelsRefreshed') : undefined)
+          }
+        } catch (error) {
+          const reason = String(error?.message ?? error ?? '')
+          setErr(reason.length > 0 && reason !== 'undefined'
+            ? `${t('modelsRefreshFailed')}: ${reason}`
+            : t('modelsRefreshFailed'))
+          setRefreshNote(undefined)
         } finally {
           setSaving(false)
         }
@@ -826,6 +843,7 @@
           role: 'dialog',
           'aria-modal': 'true',
           'aria-labelledby': 'agy-quick-title',
+          'aria-describedby': 'agy-quick-description',
           onClick: (event) => { if (event.target === event.currentTarget) requestClose() },
         },
           h('div', {
@@ -876,7 +894,7 @@
                   }, t('quickScopeGlobal')),
                 ),
               ),
-              h('span', { className: 'agy-hint agy-quick-scope-hint' }, isSessionScope ? t('quickScopeHint') : t('quickScopeBlankHint')),
+              h('span', { className: 'agy-hint agy-quick-scope-hint', id: 'agy-quick-description' }, isSessionScope ? t('quickScopeHint') : t('quickScopeBlankHint')),
             ),
             h('div', { className: 'agy-quick-sec', key: 'activation' },
               h('span', { className: 'agy-row-label' }, t('activeTitle')),
@@ -943,8 +961,9 @@
                   h('span', null, t('activationGlobal')),
                 ),
                 h('div', { className: 'agy-field', key: 'presets' },
-                  h('span', { className: 'agy-hint' }, t('activationPresets')),
+                  h('label', { className: 'agy-hint', htmlFor: 'agy-quick-activation-defaultPresets' }, t('activationPresets')),
                   h('textarea', {
+                    id: 'agy-quick-activation-defaultPresets',
                     className: 'agy-textarea',
                     'data-agy-field': 'activation-defaultPresets',
                     rows: 2,
@@ -1109,8 +1128,9 @@
               ),
               h('div', { className: 'agy-grid-2' },
                 h('div', { className: 'agy-field' },
-                  h('span', { className: 'agy-hint' }, t('maxChildren')),
+                  h('label', { className: 'agy-hint', htmlFor: 'agy-quick-delegation-maxChildren' }, t('maxChildren')),
                   h('input', {
+                    id: 'agy-quick-delegation-maxChildren',
                     className: 'agy-input',
                     type: 'number',
                     'data-agy-field': 'delegation-maxChildren',
@@ -1125,8 +1145,9 @@
                   }),
                 ),
                 h('div', { className: 'agy-field' },
-                  h('span', { className: 'agy-hint' }, t('maxDepth')),
+                  h('label', { className: 'agy-hint', htmlFor: 'agy-quick-delegation-maxDepth' }, t('maxDepth')),
                   h('input', {
+                    id: 'agy-quick-delegation-maxDepth',
                     className: 'agy-input',
                     type: 'number',
                     'data-agy-field': 'delegation-maxDepth',
@@ -1179,7 +1200,10 @@
                     ? null
                     : h('span', { className: 'agy-hint agy-quick-repo-policy-warn', key: 'warn' }, policyLine.warning),
                 ]),
-            err ? h('div', { className: 'agy-note agy-note-err' }, err) : null,
+            err ? h('div', { className: 'agy-note agy-note-err', role: 'alert' }, err) : null,
+            refreshNote === undefined
+              ? null
+              : h('div', { className: 'agy-note agy-quick-refresh-note', role: 'status' }, refreshNote),
             h('div', { className: 'agy-quick-foot' },
               confirmClose && dirty
                 ? h('div', { className: 'agy-quick-confirm', role: 'group', 'aria-labelledby': 'agy-quick-confirm-text', key: 'confirm' },

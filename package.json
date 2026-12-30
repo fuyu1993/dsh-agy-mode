@@ -1,6 +1,6 @@
 {
   "name": "dsh-agy-mode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "type": "module",
   "description": "反重力协同：本机反重力 CLI（agy）负责规划、评审与质量签收，DSH 负责执行，作为独立的跨模式插件可叠加在 Standard / PTC / Creator / Minimal 及自定义预设之上。三档模型、子代理预算、跨模式激活与任务状态持久化，仓库级 .dsh-agy.json、一键场景、预检、自适应快审、成本护栏与右侧栏编排面板。",
   "license": "MIT",
@@ -60,6 +60,7 @@
     "./stream-parser": "./stream-parser.js",
     "./state-store": "./state-store.js",
     "./repo-config": "./repo-config.js",
+    "./review-profiles": "./review-profiles.js",
     "./schema": "./schema/dsh-agy.schema.json",
     "./shared": "./shared.js",
     "./review-parser": "./review-parser.js"
@@ -88,7 +89,8 @@
     "state-store.js",
     "repo-config.js",
     "shared.js",
-    "review-parser.js"
+    "review-parser.js",
+    "review-profiles.js"
   ],
   "dependencies": {
     "@deepseek-ai/schemastery": "^3.18.5"

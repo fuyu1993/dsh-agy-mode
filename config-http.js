@@ -462,9 +462,39 @@ export function createConfigHandler(options) {
           return
         }
         const sessionId = typeof body.sessionId === 'string' && body.sessionId.length > 0 ? body.sessionId : undefined
+        // UX-06: when the Host exposes a sessions registry, a named but unknown
+        // session is refused before any write or model probe. Hosts without that
+        // service (or a legacy stub with no `get`) stay permissive.
+        if (sessionId !== undefined) {
+          let sessions
+          try {
+            sessions = ctx.get('sessions')
+          } catch {
+            sessions = undefined
+          }
+          if (sessions !== undefined && sessions !== null && typeof sessions.get === 'function') {
+            let known = true
+            try {
+              known = sessions.get(sessionId) !== undefined
+            } catch {
+              known = true
+            }
+            if (!known) {
+              sendJson(res, 404, {
+                ok: false,
+                error: 'session-not-found',
+                message: `未知会话 / session not found: ${sessionId}`,
+              })
+              return
+            }
+          }
+        }
         if (body.refreshModels === true) {
-          await configBridge.refreshModels?.()
-          sendJson(res, 200, buildConfigPayload(ctx, configBridge, sessionId))
+          const refreshModels = await configBridge.refreshModels?.()
+          sendJson(res, 200, {
+            ...buildConfigPayload(ctx, configBridge, sessionId),
+            ...refreshModels === undefined ? {} : { refreshModels },
+          })
           return
         }
         const info = inspectSession(ctx, sessionId)

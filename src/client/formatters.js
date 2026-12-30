@@ -652,26 +652,84 @@
       const findings = []
       const summaryLines = []
       let current
+      let currentMode = 'problem'
       let seenFinding = false
       let foot = ''
+      let ignoredSection = false
+      // Rendered review sections added in v1.5.0 (profile, finding ids, plan
+      // acceptance, withdrawn findings, second opinion) are metadata, not review
+      // prose. Their header lines and indented detail lines are skipped.
+      const isRenderedSection = function (text) {
+        return /^(?:Review profile|Finding ids?|Acceptance|Withdrawn|Second opinion)\b/i.test(text)
+      }
       for (let index = (headIndex === -1 ? 0 : headIndex) + 1; index < lines.length; index += 1) {
         const line = lines[index]
+        const trimmed = line.trim()
+        if (trimmed.length === 0) {
+          // A blank line ends a continuation and any open metadata section.
+          current = undefined
+          currentMode = 'problem'
+          ignoredSection = false
+          continue
+        }
+        const indented = /^\s/.test(line)
+        if (indented) {
+          if (ignoredSection) continue
+          if (current === undefined) continue
+          const fixContinuation = /^fix:\s*(.+)$/i.exec(trimmed)
+          if (fixContinuation !== null) {
+            currentMode = 'fix'
+            const text = fixContinuation[1].trim()
+            current.fix = current.fix === undefined || current.fix.length === 0
+              ? text
+              : `${current.fix} ${text}`
+            continue
+          }
+          if (currentMode === 'fix') {
+            current.fix = current.fix === undefined || current.fix.length === 0
+              ? trimmed
+              : `${current.fix} ${trimmed}`
+          } else {
+            current.problem = current.problem.length === 0 ? trimmed : `${current.problem} ${trimmed}`
+          }
+          continue
+        }
         const findingMatch = /^- \[(blocker|major|minor|nit)\]\s+(.+)$/i.exec(line)
         if (findingMatch !== null) {
           seenFinding = true
+          ignoredSection = false
           current = { severity: findingMatch[1].toLowerCase(), problem: findingMatch[2].trim() }
+          currentMode = 'problem'
           findings.push(current)
           continue
         }
-        const fixMatch = /^\s+fix:\s+(.+)$/i.exec(line)
+        const fixMatch = /^fix:\s+(.+)$/i.exec(trimmed)
         if (fixMatch !== null) {
-          if (current !== undefined) current.fix = fixMatch[1].trim()
+          if (current !== undefined) {
+            currentMode = 'fix'
+            const text = fixMatch[1].trim()
+            current.fix = current.fix === undefined || current.fix.length === 0
+              ? text
+              : `${current.fix} ${text}`
+          }
           continue
         }
         if (/^scope:\s+/i.test(line)) {
           foot = line.trim()
+          current = undefined
+          currentMode = 'problem'
+          ignoredSection = false
           continue
         }
+        if (isRenderedSection(trimmed)) {
+          ignoredSection = true
+          current = undefined
+          currentMode = 'problem'
+          continue
+        }
+        ignoredSection = false
+        current = undefined
+        currentMode = 'problem'
         if (/^Fix every blocker and major/i.test(line)) continue
         if (/^PARTIAL REVIEW\b/i.test(line)) continue
         if (/^The quality gate stays closed\b/i.test(line)) continue
@@ -685,19 +743,31 @@
         // `renderReview` appends the location as `- [major] problem (file:12)`;
         // a finding whose location carries no line still parses as
         // `- [minor] problem (file.js)`. A trailing parenthetical only counts as a
-        // location when it looks like a path and (for the line form) ends in
-        // `:digits` — otherwise it is prose such as `- [minor] Missing check (edge
-        // case)` and stays in the problem.
+        // location when it looks like a path (spaces allowed) and (for the line
+        // form) ends in `:digits` — otherwise it is prose such as
+        // `- [minor] Missing check (edge case)` and stays in the problem.
         const looksLikePath = function (token) {
-          return /^\S+$/.test(token) && (token.includes('/') || token.includes('\\') || /\.[A-Za-z0-9]{1,10}(?::\d+)?$/.test(token))
+          if (typeof token !== 'string') return false
+          const value = token.trim()
+          if (value.length === 0) return false
+          if (value.includes('/') || value.includes('\\')) return true
+          return /^[^/\\]+\.[A-Za-z0-9]{1,10}$/.test(value)
         }
         for (const finding of findings) {
-          const located = /^(.*)\s\(([^()]+?)(?::(\d+))?\)$/.exec(finding.problem)
+          const located = /^(.*)\s\(([^()]+)\)$/.exec(finding.problem)
           if (located === null) continue
-          if (located[3] === undefined && !looksLikePath(located[2])) continue
-          finding.problem = located[1]
-          finding.file = located[2]
-          if (located[3] !== undefined) finding.line = Number(located[3])
+          let token = located[2].trim()
+          let lineNumber
+          const lineMatch = /^(.*):(\d+)$/.exec(token)
+          if (lineMatch !== null) {
+            token = lineMatch[1].trim()
+            lineNumber = Number(lineMatch[2])
+          }
+          if (token.length === 0) continue
+          if (lineNumber === undefined && !looksLikePath(token)) continue
+          finding.problem = located[1].trim()
+          finding.file = token
+          if (lineNumber !== undefined) finding.line = lineNumber
         }
       }
       const parsed = { head, summary: summaryLines.join(' '), findings }
@@ -796,4 +866,50 @@
       return parts.join(' · ')
     }
 
-    export { HOST_PRESET_NAMES, activeSourceLabel, classifyToolError, compactSceneSummary, doctorAdviceCommand, doctorLines, duration, fillTemplate, findingClipboardText, fixPromptMarkdown, formatActivity, formatCount, formatReviewCycleLabel, formatTokenBits, gateSummaryLine, hostModeLabel, hostPresetLabel, isSessionMissing404, middleEllipsis, modelEffortSuffix, modelListPosition, nextPopoverFocusIndex, orderTierCatalog, parseReviewText, parseReviewTextCore, parseToolResultText, popoverPosition, presetLabel, presetMatchesTiers, repoPolicyLine, sceneTierPayload, scopeLabel, severityLabel, shortModel, snapshotHasHistory, toggleOnKey, toolResultMetrics, toolSeverityCounts, usageBarTone }
+    /**
+     * Whether a host input API can accept a review draft (UX-02).
+     * Both the newer insertText/captureInsertion pair and the plain setDraft
+     * API qualify; a host with only submit() must not grow an insert button.
+     */
+    function insertDraftAvailable(inputActions) {
+      if (inputActions === null || inputActions === undefined) return false
+      return typeof inputActions.insertText === 'function' || typeof inputActions.setDraft === 'function'
+    }
+
+    /**
+     * The follow-up draft for one finding: file:line (when known), problem and
+     * suggested fix. Kept pure so both the panel and the tool card agree.
+     */
+    function findingDraftText(finding, lookup) {
+      const t = typeof lookup === 'function' ? lookup : key => key
+      if (finding === null || typeof finding !== 'object') return ''
+      const location = typeof finding.file === 'string' && finding.file.length > 0
+        ? `${finding.file}${typeof finding.line === 'number' ? `:${finding.line}` : ''}`
+        : undefined
+      const problem = typeof finding.problem === 'string' ? finding.problem : ''
+      const fix = typeof finding.fix === 'string' ? finding.fix : ''
+      const lines = [t('orchFixPromptTitle')]
+      if (location !== undefined) lines.push(`- ${location}`)
+      if (problem.length > 0) lines.push(`- ${t('orchFixPromptProblem')}: ${problem}`)
+      if (fix.length > 0) lines.push(`- ${t('orchFixPromptFix')}: ${fix}`)
+      lines.push(t('orchFixPromptOutro'))
+      return lines.join('\n')
+    }
+
+    /**
+     * Write a draft through the host API, preferring the richer
+     * insertText(text, captureInsertion()) path. Never submits.
+     */
+    function applyFindingDraft(inputActions, text) {
+      if (inputActions === null || inputActions === undefined) return undefined
+      if (typeof inputActions.insertText === 'function') {
+        if (typeof inputActions.captureInsertion === 'function') {
+          return inputActions.insertText(text, inputActions.captureInsertion())
+        }
+        return inputActions.insertText(text)
+      }
+      if (typeof inputActions.setDraft === 'function') return inputActions.setDraft(text)
+      return undefined
+    }
+
+    export { HOST_PRESET_NAMES, activeSourceLabel, applyFindingDraft, classifyToolError, compactSceneSummary, doctorAdviceCommand, doctorLines, duration, fillTemplate, findingClipboardText, findingDraftText, fixPromptMarkdown, formatActivity, formatCount, formatReviewCycleLabel, formatTokenBits, gateSummaryLine, hostModeLabel, hostPresetLabel, insertDraftAvailable, isSessionMissing404, middleEllipsis, modelEffortSuffix, modelListPosition, nextPopoverFocusIndex, orderTierCatalog, parseReviewText, parseReviewTextCore, parseToolResultText, popoverPosition, presetLabel, presetMatchesTiers, repoPolicyLine, sceneTierPayload, scopeLabel, severityLabel, shortModel, snapshotHasHistory, toggleOnKey, toolResultMetrics, toolSeverityCounts, usageBarTone }

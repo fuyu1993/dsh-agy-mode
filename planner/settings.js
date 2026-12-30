@@ -5,7 +5,7 @@
  * is read through ctx.get() at call time so volatile plugin-page edits stay live.
  */
 import { isAbsolute, resolve } from 'node:path'
-import { readCliOptions, readCliSafety, readGuardrails, readLargeDiffMode, readRedactionPolicy, readReviewPolicy } from '../config-model.js'
+import { readCliOptions, readCliSafety, readGuardrails, readLargeDiffMode, readRedactionPolicy, readRepoPolicy, readReviewPolicy } from '../config-model.js'
 import { PROMPT_LIMIT_BYTES, STDIN_PROMPT_LIMIT_BYTES } from '../agy-git.js'
 
 export function createSettings(ctx, config = {}, sharedRuntimeState) {
@@ -71,6 +71,27 @@ export function createSettings(ctx, config = {}, sharedRuntimeState) {
   const allowedRoots = Array.isArray(config.allowedRoots) ? config.allowedRoots.map(String) : []
 
   /**
+   * Read one method from the Host configuration row when that row exposes it.
+   *
+   * The Host row owns these policy blocks; a returned value is used verbatim,
+   * never mixed with the planner row's legacy static config. A bare/partial
+   * stub without that method falls back per method.
+   */
+  function hostedMethod(method) {
+    const hosted = ctx.get('agyModeDefaults')
+    if (hosted === null || hosted === undefined || typeof hosted[method] !== 'function') {
+      return { present: false, value: undefined }
+    }
+    let value
+    try {
+      value = hosted[method]()
+    } catch {
+      return { present: false, value: undefined }
+    }
+    return { present: true, value }
+  }
+
+  /**
    * The executable to run.
    *
    * The Host row is where the plugin page stores an override (and where the
@@ -104,7 +125,8 @@ export function createSettings(ctx, config = {}, sharedRuntimeState) {
    * model routes do: it is the copy the plugin page edits live.
    */
   function resolvePreflight(repoPolicy) {
-    const hosted = ctx.get('agyModeDefaults')?.preflight?.()
+    const host = hostedMethod('preflight')
+    const hosted = host.present ? host.value : undefined
     const fromPage = typeof hosted?.command === 'string' && hosted.command.trim().length > 0
       ? hosted.command.trim()
       : undefined
@@ -116,60 +138,69 @@ export function createSettings(ctx, config = {}, sharedRuntimeState) {
     // not touched by the change under review.
     const repo = resolveRepoPolicy()
     const fromRepo = repoPolicy?.trusted === true && repo.allowRepoPreflight === true
-      && typeof repoPolicy?.config?.preflightCommand === 'string' && repoPolicy.config.preflightCommand.length > 0
-      ? repoPolicy.config.preflightCommand
+      && typeof repoPolicy?.config?.preflightCommand === 'string' && repoPolicy.config.preflightCommand.trim().length > 0
+      ? repoPolicy.config.preflightCommand.trim()
       : undefined
-    const command = fromPage ?? own ?? fromRepo
-    if (command === undefined) return undefined
-    const source = fromPage !== undefined ? 'host' : own !== undefined ? 'config' : 'repo'
-    const hostedTimeout = hosted?.timeoutSeconds
-    const ownTimeout = config.preflightTimeoutSeconds
-    const timeoutSeconds = typeof hostedTimeout === 'number' && Number.isFinite(hostedTimeout)
-      ? hostedTimeout
-      : typeof ownTimeout === 'number' && Number.isFinite(ownTimeout)
-        ? ownTimeout
+    // The Host row owns both command and timeout when its preflight method is
+    // exposed. Legacy config is never consulted in that case; repo preflight
+    // remains the separate lowest layer and uses the Host timeout.
+    if (host.present) {
+      const rawTimeout = hosted?.timeoutSeconds
+      const timeoutSeconds = typeof rawTimeout === 'number' && Number.isFinite(rawTimeout)
+        ? Math.max(1, Math.min(3600, Math.trunc(rawTimeout)))
         : 180
-    return { command, timeoutSeconds: Math.max(1, Math.min(3600, Math.trunc(timeoutSeconds))), source }
+      if (fromPage !== undefined) return { command: fromPage, timeoutSeconds, source: 'host' }
+      if (fromRepo !== undefined) return { command: fromRepo, timeoutSeconds, source: 'repo' }
+      return undefined
+    }
+    if (own !== undefined) {
+      const rawTimeout = config.preflightTimeoutSeconds
+      const timeoutSeconds = typeof rawTimeout === 'number' && Number.isFinite(rawTimeout)
+        ? Math.max(1, Math.min(3600, Math.trunc(rawTimeout)))
+        : 180
+      return { command: own, timeoutSeconds, source: 'config' }
+    }
+    // Legacy-only (no Host preflight reader): a trusted repo preflight may run
+    // when allowed, with the documented default timeout.
+    if (fromRepo !== undefined) return { command: fromRepo, timeoutSeconds: 180, source: 'repo' }
+    return undefined
   }
 
   /** Repo-config switches from the Host row. */
   function resolveRepoPolicy() {
-    const hosted = ctx.get('agyModeDefaults')?.repo?.()
-    if (hosted !== undefined) return hosted
-    return {
-      allowRepoConfig: config.allowRepoConfig !== false,
-      allowRepoPreflight: config.allowRepoPreflight === true,
-    }
+    const hosted = hostedMethod('repo')
+    return hosted.present ? hosted.value : readRepoPolicy(config)
   }
 
   /** Adaptive-review policy from the Host row. */
   function resolveReviewPolicy() {
-    const hosted = ctx.get('agyModeDefaults')?.reviewPolicy?.()
-    return hosted ?? readReviewPolicy(config)
+    const hosted = hostedMethod('reviewPolicy')
+    return hosted.present ? hosted.value : readReviewPolicy(config)
   }
 
   /** CLI linkage options from the Host row. */
   function resolveCliOptions() {
-    const hosted = ctx.get('agyModeDefaults')?.cli?.()
-    return hosted ?? readCliOptions(config)
+    const hosted = hostedMethod('cli')
+    return hosted.present ? hosted.value : readCliOptions(config)
   }
 
   /** SEC-03: official permission posture (sandbox / deny / Turbo) from the Host row. */
   function resolveCliSafety() {
-    const hosted = ctx.get('agyModeDefaults')?.safety?.()
-    return hosted ?? readCliSafety(config)
+    const hosted = hostedMethod('safety')
+    return hosted.present ? hosted.value : readCliSafety(config)
   }
 
   /** REV-01: chunked map-reduce (default) or strict clipping for over-budget diffs. */
   function resolveLargeDiffMode() {
-    const hosted = ctx.get('agyModeDefaults')?.largeDiffMode?.()
-    return hosted === 'strict' || hosted === 'chunked' ? hosted : readLargeDiffMode(config)
+    const hosted = hostedMethod('largeDiffMode')
+    if (hosted.present && (hosted.value === 'strict' || hosted.value === 'chunked')) return hosted.value
+    return readLargeDiffMode(config)
   }
 
   /** SEC-01: secret redaction switch (default on; repo config cannot turn it off). */
   function resolveRedactionPolicy() {
-    const hosted = ctx.get('agyModeDefaults')?.redaction?.()
-    return hosted ?? readRedactionPolicy(config)
+    const hosted = hostedMethod('redaction')
+    return hosted.present ? hosted.value : readRedactionPolicy(config)
   }
 
   /**
@@ -202,8 +233,8 @@ export function createSettings(ctx, config = {}, sharedRuntimeState) {
 
   /** Soft per-task spend limits from the Host row. */
   function resolveGuardrails() {
-    const hosted = ctx.get('agyModeDefaults')?.guardrails?.()
-    return hosted ?? readGuardrails(config)
+    const hosted = hostedMethod('guardrails')
+    return hosted.present ? hosted.value : readGuardrails(config)
   }
 
   /** Effective default model & effort for a tier, factoring in task-level `agy_routes` overrides. */

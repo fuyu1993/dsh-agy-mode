@@ -124,8 +124,8 @@ dsh plugin --profile <你的 profile> add /绝对路径/dsh-agy-mode
 
 | 工具 | 作用 |
 |---|---|
-| `agy_consult` | 以只读方式向 `agy` 咨询：`mode: plan`（默认，规划档）产出方案，`mode: quick`（快问档）低成本快答，`mode: review`（审核档）产出文字批评。 |
-| `agy_review` | 质量闸门：默认收集工作区真实 diff（含新增未跟踪文件与任务内提交；非 Git 目录自动切为有界文件快照）直送 `agy`，返回结构化 `verdict` 与按严重度分级的 findings；支持可选 `screenshots` / `artifacts` 进行视觉与产物审校。 |
+| `agy_consult` | 以只读方式向 `agy` 咨询：`mode: plan`（默认，规划档）产出方案，`mode: quick`（快问档）低成本快答，`mode: review`（审核档）产出文字批评；`structured: true` 时规划档以 JSON Schema 输出结构化 `steps[]` / `acceptance[]` / `risks[]`。 |
+| `agy_review` | 质量闸门：默认收集工作区真实 diff（含新增未跟踪文件与任务内提交；非 Git 目录自动切为有界文件快照）直送 `agy`，返回结构化 `verdict` 与按严重度分级的 findings；支持可选 `disputes: [{ findingId, reason }]` 逐条申诉当前 findings（同一 finding 仅一次，撤回不再阻塞、维持仍关闭闸门）、可选 `profile` 指定专项评审，并自动按最新结构化计划的验收标准返回 `acceptance` 状态（`unmet` 按 major 计）；支持可选 `screenshots` / `artifacts` 进行视觉与产物审校。 |
 | `agy_models` | 列出本机 `agy` 可用的模型 ID、思考强度档位与当前生效路由。 |
 | `agy_routes` | 记录本任务的 `agy` 模型与强度覆盖，供主代理后续轮次使用（子代理不可调用 `agy_*` 工具，仅继续受委派预算约束）。 |
 | `agy_delegation_budget` | 记录本任务的子代理预算（是否允许、最大并发数、最大递归深度）；未覆盖时沿用插件页默认值。 |
@@ -148,6 +148,12 @@ dsh plugin --profile <你的 profile> add /绝对路径/dsh-agy-mode
 - **官方权限引擎纵深防御**：`cliSandbox` 启用官方 `--sandbox` 与一次性 `--settings '{"enableTerminalSandbox":true}'`；`cliPermissionDeny` 在同一个一次性 `--settings` 中注入会话级 `permissions.deny` 只读规则；`cliTurbo` 控制是否传 `--dangerously-skip-permissions`（受管 Workspace 策略拒绝时给出关闭 Turbo 的诊断）。旧版 CLI 不支持 `--sandbox` / `--settings` 时各自动回退一次；`extraArgs` 会拒绝覆盖 `--mode` 为可写模式、内部未公开 flag 及与安全策略冲突的参数。
 - **大改动分片评审（默认）**：`largeDiffMode: 'chunked'` 将超预算 diff 按目录 / 模块切片并维护覆盖清单，每片走 `review` 档且并发受任务 `maxChildren` 约束，最后汇总去重、任意一片 blocker / major 即 fail；工具结果在调用前预估调用数与输入 token 并提示软上限，面板列出每片判定与耗时。也可切回 `'strict'` 保留原严格裁剪止血模式。
 - **评审报告导出**：面板评审区与 `agy_review` 工具卡均提供「复制为 Markdown」与「导出 JSON」；Markdown 可直接贴入 PR 描述，JSON 带 `schemaVersion: 1`，包含判定、摘要、findings（`file:line`）、预检证据、分片、轮次、模型、成本与脱敏计数。
+- **Finding 申诉与误报闭环（REV-03）**：`agy_review` 接受 `disputes: [{ findingId, reason }]`，同一条 finding 最多申诉一次；agy 逐条裁决「维持 / 撤回」，撤回项进入已撤回列表且不再阻塞闸门，未裁决默认维持。面板每条 finding 提供仅用户可点的「误报」按钮，误报统计跨重启保留；同类误报累计 ≥ 2 次后建议沉淀为 rubric，需内联二次确认（`confirm: true`）后才写入 `.dsh-agy.json`。
+- **结构化计划与验收（REV-04）**：`agy_consult` 支持 `structured: true`，以 JSON Schema 输出 `steps[]` / `acceptance[]` / `risks[]`；面板可一键同步计划步骤为 DSH 待办。`agy_review` 自动带上最新计划的验收标准并逐条返回 `met / unmet / uncovered`，`unmet` 按 major 计并保持闸门关闭，面板显示验收完成度。
+- **第二意见复核（REV-05，默认关闭）**：开启 `secondOpinion` 后，仅当首轮出现 blocker 且改动命中敏感文件（依赖 / 安全 / 迁移 / 配置等）或审核档位为 `xhigh` / `max` 时，用 `secondOpinionModel`（缺省复用审核模型）只复核这些 blocker；分歧会将其降为 major 并标注原因，调用以「第二意见」独立成行并计入成本。
+- **专项评审 profile 与 rubric 模板（REV-06）**：内置 `security` / `performance` / `accessibility` / `api-compatibility` 四套专项评审 profile，`agy_review` 可传 `profile`，`.dsh-agy.json` 也可设默认 `profile`；提示词自动注入对应 focus 与 rubric。按语言 / 框架整理的模板见 `docs/rubrics/`（Node、Python、Go、前端），可直接复制并微调。
+- **评审文本往返、草稿插入与可访问性（REV-08 / UX-02 / UX-05）**：`renderReview → parseReviewText` 支持多行 problem/fix、含空格路径与 `:line`，重启后评审历史不丢失；finding 旁可通过宿主输入 API「插入草稿」而不自动发送；快捷弹窗与策略表单补齐 label、`aria-describedby`、`role="alert"` / `role="status"` 与完整键盘流程。
+- **配置接口反馈与来源收口（UX-06）**：`refreshModels` 返回结构化 `{ refreshed, count | reason }`，失败不更新时间戳且前端展示原因；`POST /config` 对未知 `sessionId`（宿主提供 `sessions.get` 时）返回 404 `session-not-found` 且不落盘；Host 配置行方法返回值原样生效，缺失时才逐项回落到旧 planner 配置，预检分层为 Host 命令 / 超时 > 可信仓库预检 > 旧配置兜底。
 - **增量复审与上限保护**：复审时自动携带上一轮 findings 聚焦核验；评审期间若有并发改动，此次 `pass` 作废并要求重审；连续失败达到 `maxReviewRounds`（默认 3）后停止自动循环，交由用户人工决策。
 
 #### 三档路由、一键场景与成本护栏
@@ -179,6 +185,7 @@ dsh plugin --profile <你的 profile> add /绝对路径/dsh-agy-mode
 
 ```json
 {
+  "profile": "security",
   "rubric": ["不要将临时调试开关带入提交", "公开 API 变更必须附带迁移说明"],
   "focus": ["安全", "错误处理"],
   "ignoreGlobs": ["vendor/**", "fixtures/**"],
@@ -187,6 +194,8 @@ dsh plugin --profile <你的 profile> add /绝对路径/dsh-agy-mode
   "redactionPatterns": ["CORP-[0-9]{6}"]
 }
 ```
+
+`profile` 为可选内置专项评审（`security` / `performance` / `accessibility` / `api-compatibility`）；`docs/rubrics/` 提供 Node / Python / Go / 前端模板供复制。
 
 安全护栏采用 **fail-closed** 策略：
 - 若本次任务修改了 `.dsh-agy.json`（或无法取得任务基线），该文件的预检、忽略、降权、rubric 与 focus 规则**全部失效**并在送审提示词与面板中告警，防止 agent 篡改评审标准。
@@ -231,13 +240,15 @@ dsh plugin --profile <你的 profile> add /绝对路径/dsh-agy-mode
 
 | 页签 | 展示内容 |
 |---|---|
-| **结论**（默认） | **质量闸门**（状态、失败轮次、按目录 / 按文件摘要、`.dsh-agy.json` 生效状态与四个手动控制）、**评审**（最新裁定、严重度筛选与全文搜索、修复建议复制、`新增/仍存在/已消除` 问题演进与轮次时间线）、**计划与进度**（DSH 待办进度条 + 最近 5 版 `agy` 计划回看，支持「预览 / Markdown」切换）。 |
+| **结论**（默认） | **质量闸门**（状态、失败轮次、按目录 / 按文件摘要、`.dsh-agy.json` 生效状态、误报统计与 rubric 建议及手动控制）、**评审**（最新裁定、profile 徽标、严重度筛选与全文搜索、修复建议复制与「插入草稿」、`新增/仍存在/已消除` 问题演进与轮次时间线、申诉维持 / 撤回与第二意见摘要、验收标准完成度）、**计划与进度**（DSH 待办进度条 + 最近 5 版 `agy` 计划回看，结构化步骤 / 验收 / 风险与「同步到待办」，支持「预览 / Markdown」切换）。 |
 | **过程** | 本任务用量统计、运行中实时活动（stdout 增量解析 `step_update`）、**agy 调用记录**（支持仅看异常与失败原始报错展开）、**本回合步骤流**（区分 planner / executor）。 |
 | **配置** | 三档**实际生效**席位与来源（本任务覆盖 / 全局默认 / CLI 默认，点击直达快捷配置）、子代理预算与运行中子会话数。 |
 
 `agy` 计划以及对话内 `agy_consult` / `agy_review` 工具卡片的回答均支持 **Markdown 文档「预览 / Markdown」切换**：预览安全渲染标题、段落、强调、行内代码、列表、引用、代码块、表格与链接（不执行模型输出中的原始 HTML），`file://` 链接在宿主提供文件打开服务时可点击定位；结构化评审的原始输出折叠区保留同一组切换。
 
 面板提供四个**仅用户可点击**的人工控制（未暴露给任何工具，模型无法触发）：
+
+此外 finding 的「误报」、rubric 采用（内联二次确认）与计划「同步到待办」也只由用户点击触发；「第二意见」调用在过程页调用记录中独立成行并计入成本。
 - **中止运行中的 agy**：立即终止当前任务所有在跑的 `agy` 子进程（运行中工具卡片头部也提供快捷中止按钮）。
 - **重置 agy 会话**：丢弃当前续接会话，下次调用冷启动。
 - **接受现状放行**：仅在闸门因连续失败停滞（`stalled`）时出现，填写原因并二次确认后放行（后续真实代码改动会重新置脏）。
@@ -260,6 +271,8 @@ open review/ui-preview/index.html
 
 参数生效优先级（从高到低）：**单次工具调用参数 > 本任务 `agy_routes` / `agy_delegation_budget` > 插件页 `agy-planner-config` > 内置默认**。
 
+`agy-planner-config` 的 reader 方法（`preflight` / `repo` / `reviewPolicy` / `cli` / `safety` / `guardrails` / `largeDiffMode` / `redaction`）是这些策略块的唯一来源：只要 Host 行暴露该方法，其返回值就原样生效，不与旧 `agy-planner` 行配置混合；仅在方法缺失时逐项回落到旧配置。`allowedRoots` 仍是 Host 与旧配置的加法并集。
+
 #### 1. `agy-planner-config`（Host 层，插件页实时可改）
 
 | 分组 | 字段与默认值 | 说明 |
@@ -271,6 +284,7 @@ open review/ui-preview/index.html
 | **预检与仓库** | `preflightCommand` (`""`), `preflightTimeoutSeconds` (`180`), `allowRepoConfig` (`true`), `allowRepoPreflight` (`false`) | 本地预检命令与超时；是否读取 `.dsh-agy.json` 及是否信任仓库预检 |
 | **送审安全与权限** | `redactSecrets` (`true`), `cliSandbox` (`false`), `cliPermissionDeny` (`false`), `cliTurbo` (`true`), `largeDiffMode` (`chunked`) | 送审前密钥脱敏；官方沙箱 / 会话级权限拒绝规则 / Turbo 开关；大改动分片或严格裁剪 |
 | **自适应快审** | `adaptiveReview` (`false`), `adaptiveDocsMaxLines` (`400`), `adaptiveTinyCode` (`false`), `adaptiveMaxLines` (`30`) | 纯文档与极小源码改动的降档评审策略 |
+| **专项评审与第二意见** | `secondOpinion` (`false`), `secondOpinionModel` (`""`) | 高风险首轮 blocker 的可选第二意见复核；模型留空时复用审核档位 |
 | **成本护栏** | `softCallLimit` (`0`), `softTokenLimit` (`0`) | 单任务调用次数与总 token（输入+输出+思考）软上限，`0` 为关闭 |
 | **CLI 联动** | `command` (`""`), `allowedRoots` (`""`), `passAllowedRootsToCli` (`true`), `disableSlashCommands` (`true`) | 自定义 `agy` 路径、额外可读目录（`--add-dir`）与禁用斜杠展开 |
 
@@ -439,8 +453,8 @@ When active, the root agent gains five tools (hidden via scoped tool restriction
 
 | Tool | Purpose |
 |---|---|
-| `agy_consult` | Runs one read-only `agy` turn: `mode: plan` (default, plan tier) for implementation plans, `mode: quick` (consult tier) for cheap lookups, `mode: review` (review tier) for prose critique. |
-| `agy_review` | Quality gate: collects the real working-tree diff (including untracked files and in-task commits; bounded file snapshot for non-Git directories) and returns a structured `verdict` with severity-ranked findings. Supports optional `screenshots` / `artifacts` for visual inspection. |
+| `agy_consult` | Runs one read-only `agy` turn: `mode: plan` (default, plan tier) for implementation plans, `mode: quick` (consult tier) for cheap lookups, `mode: review` (review tier) for prose critique; with `structured: true` a plan turn returns schema-enforced `steps[]` / `acceptance[]` / `risks[]`. |
+| `agy_review` | Quality gate: collects the real working-tree diff (including untracked files and in-task commits; bounded file snapshot for non-Git directories) and returns a structured `verdict` with severity-ranked findings. Supports optional `disputes: [{ findingId, reason }]` (one dispute per finding; withdrawn findings no longer block, upheld ones keep the gate closed), optional `profile` for specialised review, and returns `acceptance` statuses for the latest structured plan (`unmet` counts as major). Supports optional `screenshots` / `artifacts` for visual inspection. |
 | `agy_models` | Lists model IDs supported by the local `agy` CLI, available reasoning efforts, and current effective routes. |
 | `agy_routes` | Records per-task `agy` model and effort overrides for subsequent root-agent calls; subagents may not call `agy_*` tools and remain governed by the delegation budget. |
 | `agy_delegation_budget` | Records per-task subagent rules (allow/deny, max concurrency, max recursion depth); falls back to plugin defaults when unset. |
@@ -463,6 +477,12 @@ Two guardrails are enforced only when collaboration is active:
 - **Official Permission-Engine Hardening**: `cliSandbox` adds official `--sandbox` plus a one-shot `--settings '{"enableTerminalSandbox":true}'`; `cliPermissionDeny` injects session-scoped `permissions.deny` read-only rules in the same one-shot `--settings`; `cliTurbo` controls `--dangerously-skip-permissions` with a diagnostic when managed Workspace policy refuses Turbo. Older CLIs that reject `--sandbox` / `--settings` fall back once per capability; `extraArgs` rejects writable `--mode` overrides, undocumented internal flags, and safety-policy conflicts.
 - **Chunked Large-Diff Review (default)**: `largeDiffMode: 'chunked'` partitions over-budget diffs by directory/module with a coverage manifest, reviews each slice on the `review` tier with concurrency bounded by the task `maxChildren`, then deduplicates and merges findings; any blocker/major or failed chunk fails the whole review. The tool result includes a pre-call cost estimate and soft-limit warning, and the panel lists each chunk verdict and duration. `'strict'` preserves the legacy clip-only gate behavior.
 - **Review Report Export**: The panel review section and `agy_review` tool card offer **Copy as Markdown** and **Export JSON**. Markdown is PR-ready; JSON carries `schemaVersion: 1` with verdict, summary, findings (`file:line`), preflight evidence, chunks, round, model, effort, cost, and redaction count.
+- **Finding Disputes & False-Positive Loop (REV-03)**: `agy_review` accepts `disputes: [{ findingId, reason }]`; each finding may be disputed once. `agy` rules withdraw or uphold per item — withdrawn findings move to a separate list and stop blocking, unruled disputes stay upheld (fail-closed). Each finding row has a user-only false-positive button whose statistics survive restarts; repeated reports (≥ 2) suggest a rubric rule that is written to `.dsh-agy.json` only after an inline confirmation (`confirm: true`).
+- **Structured Plans & Acceptance (REV-04)**: `agy_consult` with `structured: true` returns schema-validated `steps[]` / `acceptance[]` / `risks[]`; the panel can sync plan steps to DSH todos. `agy_review` includes the latest plan's acceptance criteria and returns `met / unmet / uncovered` per criterion; `unmet` counts as a major finding and keeps the gate closed, and the panel shows acceptance progress.
+- **Second-Opinion Review (REV-05, off by default)**: With `secondOpinion` enabled, a first-round blocker review on sensitive paths (dependencies, security, migrations, config, etc.) or an explicit `xhigh` / `max` review tier runs one stateless second opinion using `secondOpinionModel` (falling back to the review tier model). Dissent downgrades the blocker to major with the reason recorded; the call renders as its own “Second opinion” row and counts toward cost.
+- **Specialised Review Profiles & Rubric Templates (REV-06)**: Four built-in profiles — `security`, `performance`, `accessibility`, `api-compatibility` — can be selected with `agy_review`'s `profile` argument or the repository `.dsh-agy.json` default; their focus and rubric are injected into the review prompt. Copy-ready language/framework templates live in `docs/rubrics/` (Node, Python, Go, frontend).
+- **Review Text Roundtrip, Draft Insertion & Accessibility (REV-08 / UX-02 / UX-05)**: `renderReview → parseReviewText` preserves multi-line problem/fix text, spaced paths and `:line`; finding rows can insert a draft through the host input API without submitting; the quick dialog and policy forms now wire labels, `aria-describedby`, `role="alert"` / `role="status"` and the full keyboard path.
+- **Configuration Feedback & Source Precedence (UX-06)**: `refreshModels` returns `{ refreshed, count | reason }` without touching the catalog/timestamp on failure and shows the reason in the UI; `POST /config` returns 404 `session-not-found` for an unknown `sessionId` when the host exposes `sessions.get`; Host-row method values win verbatim and only missing methods fall back per method, with preflight layered Host command/timeout > trusted repo preflight > legacy config.
 - **Incremental Re-Review & Round Cap**: Follow-up reviews include previous findings so `agy` focuses on verification; concurrent workspace edits during a review invalidate a `pass`; hitting `maxReviewRounds` (default 3) stops automatic loops and hands the decision to you.
 
 #### Three-Tier Routing, Scenes & Cost Guardrails
@@ -494,6 +514,7 @@ Place `.dsh-agy.json` in the repository root to version team review rules alongs
 
 ```json
 {
+  "profile": "security",
   "rubric": ["Do not commit temporary debug flags", "Public API changes require migration notes"],
   "focus": ["security", "error handling"],
   "ignoreGlobs": ["vendor/**", "fixtures/**"],
@@ -502,6 +523,8 @@ Place `.dsh-agy.json` in the repository root to version team review rules alongs
   "redactionPatterns": ["CORP-[0-9]{6}"]
 }
 ```
+
+`profile` is an optional built-in review profile (`security`, `performance`, `accessibility`, `api-compatibility`); `docs/rubrics/` contains copy-ready Node, Python, Go and frontend templates.
 
 Security is **fail-closed**:
 - If `.dsh-agy.json` was modified in the current task (or no trusted task baseline exists), its preflight, ignore, downweight, rubric, and focus rules are **all disabled** with a warning in both the review prompt and the UI.
@@ -546,13 +569,15 @@ Open via `◈ Orchestration` in the session header, `/agy`, or the plugin page. 
 
 | Tab | Contents |
 |---|---|
-| **Summary** (default) | **Quality Gate** (status, round count, per-directory / per-file summary, `.dsh-agy.json` trust status, and 4 manual controls), **Review** (latest verdict, severity filters & full-text search, copyable fix prompts, `new / persisted / resolved` finding evolution, and round timeline), **Plan & Progress** (DSH todo progress bar + up to 5 saved `agy` plan versions with a Preview / Markdown switch). |
+| **Summary** (default) | **Quality Gate** (status, round count, per-directory / per-file summary, `.dsh-agy.json` trust status, false-positive stats / rubric suggestions and manual controls), **Review** (latest verdict, profile badge, severity filters & full-text search, copyable fixes and insert-draft, `new / persisted / resolved` finding evolution, dispute upheld / withdrawn and second-opinion summary, acceptance progress), **Plan & Progress** (DSH todo progress bar + up to 5 saved `agy` plan versions, structured steps / acceptance / risks and Sync to todos, with a Preview / Markdown switch). |
 | **Process** | Task token usage, live streaming activity (`step_update` parsed incrementally from stdout), **agy Calls** (filterable by errors, expandable raw CLI diagnostics), and **Turn Steps** (tagged planner vs executor). |
 | **Config** | Effective **Seats** across all three tiers with override source (click to open quick config) and active **Subagent Budget** with live child count. |
 
 `agy` plans and inline `agy_consult` / `agy_review` tool card answers support a **Markdown Preview / Markdown switch**: preview safely renders headings, paragraphs, emphasis, inline code, lists, quotes, fenced code, tables and links (raw HTML from model output is never executed), and `file://` links open through the host file opener when available; structured review raw output keeps the same switch inside its folded details area.
 
 Four **user-only** manual controls (never exposed as tools, unreachable by the model):
+
+Finding false-positive reports, rubric adoption (inline second confirmation) and Sync to todos are also user-click-only; “Second opinion” calls appear as their own row in the process call list and count toward cost.
 - **Abort running agy**: Immediately kills all active `agy` subprocesses for the task (also available directly on running tool cards).
 - **Reset agy conversation**: Drops the resumed conversation so the next call starts fresh.
 - **Accept & bypass**: Appears only when the gate is `stalled` after hitting the round cap; requires a reason and confirmation (future real edits re-dirty the gate).
@@ -575,6 +600,8 @@ open review/ui-preview/index.html
 
 Effective precedence (highest first): **Per-call arguments > Per-task `agy_routes` / `agy_delegation_budget` > Plugin Page `agy-planner-config` > Built-in defaults**.
 
+The reader methods on `agy-planner-config` (`preflight` / `repo` / `reviewPolicy` / `cli` / `safety` / `guardrails` / `largeDiffMode` / `redaction`) are the sole source for those policy blocks: when the Host row exposes a method its value is used verbatim, never mixed with legacy `agy-planner` row config; legacy values are consulted only per missing method. `allowedRoots` remains the additive union of Host and legacy roots.
+
 #### 1. `agy-planner-config` (Host Row, Live-Editable in Plugins Page)
 
 | Group | Keys & Defaults | Description |
@@ -586,6 +613,7 @@ Effective precedence (highest first): **Per-call arguments > Per-task `agy_route
 | **Preflight & Repo** | `preflightCommand` (`""`), `preflightTimeoutSeconds` (`180`), `allowRepoConfig` (`true`), `allowRepoPreflight` (`false`) | Local preflight command & timeout; `.dsh-agy.json` loading and repo preflight trust switch |
 | **Safety & Permissions** | `redactSecrets` (`true`), `cliSandbox` (`false`), `cliPermissionDeny` (`false`), `cliTurbo` (`true`), `largeDiffMode` (`chunked`) | Pre-review secret redaction; official sandbox / session deny rules / Turbo switch; chunked or strict large-diff mode |
 | **Adaptive Review** | `adaptiveReview` (`false`), `adaptiveDocsMaxLines` (`400`), `adaptiveTinyCode` (`false`), `adaptiveMaxLines` (`30`) | Opt-in fast-tier routing for bounded docs-only or tiny source diffs |
+| **Profiles & Second Opinion** | `secondOpinion` (`false`), `secondOpinionModel` (`""`) | Optional second-opinion check for first-round blockers on high-risk changes; empty model reuses the review tier |
 | **Cost Guardrails** | `softCallLimit` (`0`), `softTokenLimit` (`0`) | Per-task call and total token (`input + output + thinking`) soft warning limits (`0` = off) |
 | **CLI Integration** | `command` (`""`), `allowedRoots` (`""`), `passAllowedRootsToCli` (`true`), `disableSlashCommands` (`true`) | Custom `agy` binary path, extra read roots (`--add-dir`), and slash-command suppression |
 

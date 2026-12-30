@@ -267,6 +267,7 @@ window.__ModuleLoader__.load({
       cliDisableSlash: '透传 --disable-slash-commands',
       cliPassRoots: '把额外目录以 --add-dir 透传',
       cliAllowedRoots: '额外可读目录（每行一个）',
+      cliAllowedRootsHint: '每行一个额外可读目录，评审时以 --add-dir 透传。',
       adaptiveReview: '仅文档改动自动降级快问档评审',
       adaptiveTinyCode: '同时放行极小源码改动（几行≠低风险，默认关闭）',
       adaptiveMaxLines: '极小源码改动行数上限',
@@ -675,6 +676,44 @@ window.__ModuleLoader__.load({
       metaStackLabel: '状态标签（聚焦或点击展开，Esc 收起）',
       orchRolePlanner: 'agy',
       orchRoleExecutor: 'DSH',
+      // v1.5.0 review loop, structured plan and interaction keys
+      modelsRefreshFailed: '刷新模型失败',
+      orchInsertDraft: '插入草稿',
+      orchInserted: '已插入草稿',
+      profileSecurity: '安全',
+      profilePerformance: '性能',
+      profileAccessibility: '可访问性',
+      profileApiCompatibility: 'API 兼容性',
+      orchDisputeUpheld: '维持',
+      orchDisputeWithdrawn: '已撤回',
+      orchSecondDissent: '分歧',
+      orchSecondAgreed: '一致',
+      orchOriginally: '原为',
+      orchWithdrawn: '已撤回',
+      orchWithdrawnReason: '原因：{reason}',
+      orchSecondOpinion: '第二意见',
+      orchSecondChecked: '检查 {count}',
+      orchSecondDissentCount: '分歧 {count}',
+      orchAcceptanceSummary: '{met}/{total} 已满足',
+      orchAcceptanceMet: '已满足',
+      orchAcceptanceUnmet: '未满足',
+      orchAcceptanceUncovered: '未覆盖',
+      orchFalsePositive: '误报',
+      orchFalsePositiveTotal: '累计 {count} 次误报',
+      orchFpAdopt: '沉淀为规则',
+      orchFpConfirm: '确认将这条规则写入 .dsh-agy.json',
+      orchFpConfirmAction: '确认写入',
+      orchFpWritten: '已写入 .dsh-agy.json',
+      orchFpWriteFailed: '写入失败',
+      orchSyncTodos: '同步到待办',
+      orchSyncedTodos: '已同步到待办',
+      orchPlanSteps: '计划步骤',
+      orchPlanAcceptance: '验收标准',
+      orchPlanRisks: '风险',
+      secondOpinion: '高风险改动启用第二意见复核',
+      secondOpinionModel: '第二意见模型',
+      secondOpinionHint: '仅在首轮出现阻塞项且命中敏感文件或严格把关时启用；用另一个模型只复核这些阻塞项，默认关闭。',
+      policySecondOpinionTitle: '第二意见复核',
     }
 
     const en = {
@@ -830,6 +869,7 @@ window.__ModuleLoader__.load({
       cliDisableSlash: 'Pass --disable-slash-commands',
       cliPassRoots: 'Pass extra roots as --add-dir',
       cliAllowedRoots: 'Extra readable roots (one per line)',
+      cliAllowedRootsHint: 'One extra readable root per line, passed to review as --add-dir.',
       adaptiveReview: 'Auto-downgrade docs-only changes to the quick tier',
       adaptiveTinyCode: 'Also allow tiny source changes (few lines ≠ low risk; off by default)',
       adaptiveMaxLines: 'Tiny-source line ceiling',
@@ -1238,6 +1278,44 @@ window.__ModuleLoader__.load({
       metaStackLabel: 'Status tags (focus or click to expand, Esc to collapse)',
       orchRolePlanner: 'agy',
       orchRoleExecutor: 'DSH',
+      // v1.5.0 review loop, structured plan and interaction keys
+      modelsRefreshFailed: 'Model refresh failed',
+      orchInsertDraft: 'Insert draft',
+      orchInserted: 'Draft inserted',
+      profileSecurity: 'Security',
+      profilePerformance: 'Performance',
+      profileAccessibility: 'Accessibility',
+      profileApiCompatibility: 'API compatibility',
+      orchDisputeUpheld: 'Upheld',
+      orchDisputeWithdrawn: 'Withdrawn',
+      orchSecondDissent: 'Dissent',
+      orchSecondAgreed: 'Agreed',
+      orchOriginally: 'was',
+      orchWithdrawn: 'Withdrawn',
+      orchWithdrawnReason: 'Reason: {reason}',
+      orchSecondOpinion: 'Second opinion',
+      orchSecondChecked: 'checked {count}',
+      orchSecondDissentCount: 'dissent {count}',
+      orchAcceptanceSummary: '{met}/{total} met',
+      orchAcceptanceMet: 'met',
+      orchAcceptanceUnmet: 'unmet',
+      orchAcceptanceUncovered: 'uncovered',
+      orchFalsePositive: 'False positive',
+      orchFalsePositiveTotal: '{count} false positive(s) total',
+      orchFpAdopt: 'Save as rule',
+      orchFpConfirm: 'Write this rule to .dsh-agy.json?',
+      orchFpConfirmAction: 'Confirm write',
+      orchFpWritten: 'Written to .dsh-agy.json',
+      orchFpWriteFailed: 'Write failed',
+      orchSyncTodos: 'Sync to todos',
+      orchSyncedTodos: 'Synced to todos',
+      orchPlanSteps: 'Plan steps',
+      orchPlanAcceptance: 'Acceptance criteria',
+      orchPlanRisks: 'Risks',
+      secondOpinion: 'Second-opinion review for high-risk changes',
+      secondOpinionModel: 'Second-opinion model',
+      secondOpinionHint: 'Only when the first round has blockers and the change touches sensitive files or runs under strict review; a second model rechecks those blockers only. Off by default.',
+      policySecondOpinionTitle: 'Second-opinion review',
     }
     /** Globally injected stylesheet: the settings card, the quick dialog and the inline tool cards. */
     const GLOBAL_STYLE = `/* ===== agy design tokens — Deep Blue Whale (深蓝鲸) · the only place with raw colour values ===== */
@@ -2462,6 +2540,45 @@ window.__ModuleLoader__.load({
 .agy-orch-step-role,.agy-orch-call-tier,.agy-orch-review-search-clear,.agy-pill-scene,.agy-pill-action,.agy-effort-segment,.agy-switch>input[type="checkbox"]{border:1px solid CanvasText}
 .agy-switch>input[type="checkbox"]:checked{background:Highlight;forced-color-adjust:none}
 }
+
+/* ===== v1.5.0: review loop, structured plan and false-positive feedback ===== */
+.agy-orch-profile-badge,.agy-orch-dispute,.agy-orch-second-badge,.agy-orch-downgraded{display:inline-flex;align-items:center;height:16px;padding:0 var(--agy-space-1);border:1px solid var(--agy-border-2);border-radius:var(--agy-radius-pill);background:var(--agy-bg-2);color:var(--agy-text-2);font-size:var(--agy-fs-2xs);font-weight:700;line-height:1;white-space:nowrap}
+.agy-orch-profile-badge{border-color:var(--agy-brand-soft-border);background:var(--agy-brand-soft-bg);color:var(--agy-brand)}
+.agy-orch-dispute[data-status="upheld"],.agy-orch-second-badge[data-status="dissent"],.agy-orch-downgraded{color:var(--agy-warning-fg);border-color:var(--agy-warning-border);background:var(--agy-warning-bg)}
+.agy-orch-second-badge[data-status="agreed"],.agy-orch-dispute[data-status="withdrawn"]{color:var(--agy-success-fg);border-color:var(--agy-success-border);background:var(--agy-success-bg)}
+.agy-orch-finding-actions{display:flex;flex-direction:column;gap:var(--agy-space-1);flex:none}
+.agy-orch-insert-draft,.agy-orch-false-positive,.agy-orch-fp-adopt,.agy-orch-fp-confirm-action,.agy-orch-fp-cancel,.agy-orch-sync-todos{white-space:nowrap}
+.agy-orch-insert-draft,.agy-orch-fp-adopt,.agy-orch-sync-todos{color:var(--agy-brand);border-color:var(--agy-brand-soft-border);background:var(--agy-brand-soft-bg)}
+.agy-orch-false-positive,.agy-orch-fp-cancel{color:var(--agy-warning-fg);border-color:var(--agy-warning-border)}
+.agy-orch-fp-confirm-action{color:var(--agy-on-brand);border-color:transparent;background:var(--agy-brand-fill)}
+.agy-orch-action-error,.agy-orch-control-error{font-size:var(--agy-fs-xs);line-height:16px;color:var(--agy-danger-fg);overflow-wrap:anywhere}
+.agy-orch-finding-second{margin-top:var(--agy-space-1);font-size:var(--agy-fs-xs);line-height:16px;color:var(--agy-text-2);overflow-wrap:anywhere}
+.agy-orch-withdrawn,.agy-orch-acceptance,.agy-orch-false-positives,.agy-orch-second-opinion,.agy-orch-fp-suggestion,.agy-orch-fp-confirm{display:flex;flex-direction:column;gap:var(--agy-space-1);padding:var(--agy-space-2);border:1px solid var(--agy-border-2);border-radius:var(--agy-radius-xs);background:var(--agy-bg-2);font-size:var(--agy-fs-xs);line-height:16px}
+.agy-orch-withdrawn{border-color:var(--agy-success-border);background:color-mix(in srgb,var(--agy-success-bg) 45%,var(--agy-bg-1))}
+.agy-orch-withdrawn-head,.agy-orch-acceptance-head,.agy-orch-fp-head,.agy-orch-second-opinion-title{font-weight:700;color:var(--agy-text-2)}
+.agy-orch-withdrawn-item,.agy-orch-acceptance-item,.agy-orch-fp-suggestion,.agy-orch-plan-step,.agy-orch-plan-acceptance-item,.agy-orch-plan-risk{display:flex;flex-direction:column;gap:2px;min-width:0}
+.agy-orch-withdrawn-loc,.agy-orch-acceptance-id,.agy-orch-plan-step-id,.agy-orch-plan-acceptance-id{font-family:var(--agy-mono);color:var(--agy-text-3)}
+.agy-orch-withdrawn-reason,.agy-orch-plan-step-detail,.agy-orch-plan-risk-mitigation{color:var(--agy-text-3)}
+.agy-orch-acceptance-item{flex-direction:row;flex-wrap:wrap;align-items:baseline;gap:var(--agy-space-1)}
+.agy-orch-acceptance-item[data-status="met"] .agy-orch-acceptance-status{color:var(--agy-success-fg)}
+.agy-orch-acceptance-item[data-status="unmet"] .agy-orch-acceptance-status{color:var(--agy-danger-fg)}
+.agy-orch-acceptance-item[data-status="uncovered"] .agy-orch-acceptance-status{color:var(--agy-warning-fg)}
+.agy-orch-second-opinion{flex-direction:row;flex-wrap:wrap;align-items:baseline;gap:var(--agy-space-2)}
+.agy-orch-second-opinion[data-status="dissent"]{border-color:var(--agy-warning-border);background:var(--agy-warning-bg);color:var(--agy-warning-fg)}
+.agy-orch-second-opinion-model,.agy-orch-fp-problem{font-weight:600;color:var(--agy-text-1)}
+.agy-orch-fp-suggestions{display:flex;flex-direction:column;gap:var(--agy-space-2)}
+.agy-orch-fp-suggestion{border-color:var(--agy-border-2);background:var(--agy-bg-1)}
+.agy-orch-fp-confirm{border-color:var(--agy-warning-border);background:var(--agy-warning-bg);color:var(--agy-warning-fg)}
+.agy-orch-fp-confirm-actions{display:flex;align-items:center;gap:var(--agy-space-2);flex-wrap:wrap}
+.agy-orch-fp-result{font-size:var(--agy-fs-xs);color:var(--agy-success-fg)}
+.agy-orch-plan-steps,.agy-orch-plan-acceptance,.agy-orch-plan-risks{display:flex;flex-direction:column;gap:var(--agy-space-1);margin-top:var(--agy-space-2)}
+.agy-orch-plan-block-title{font-size:var(--agy-fs-2xs);font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--agy-text-3)}
+.agy-orch-plan-step,.agy-orch-plan-risk{padding:var(--agy-space-1) var(--agy-space-2);border:1px solid var(--agy-border-2);border-radius:var(--agy-radius-xs);background:var(--agy-bg-2)}
+.agy-orch-plan-step-title{font-weight:600;color:var(--agy-text-1)}
+.agy-orch-plan-acceptance-item{flex-direction:row;flex-wrap:wrap;gap:var(--agy-space-2)}
+.agy-orch-sync-todos{align-self:flex-start;margin-top:var(--agy-space-2)}
+.agy-quick-refresh-note{color:var(--agy-success-fg)}
+.agy-tool-finding-actions{display:flex;align-items:center;gap:var(--agy-space-2);flex-wrap:wrap;margin-top:var(--agy-space-1)}
 `
 
     /**
@@ -3116,26 +3233,84 @@ window.__ModuleLoader__.load({
       const findings = []
       const summaryLines = []
       let current
+      let currentMode = 'problem'
       let seenFinding = false
       let foot = ''
+      let ignoredSection = false
+      // Rendered review sections added in v1.5.0 (profile, finding ids, plan
+      // acceptance, withdrawn findings, second opinion) are metadata, not review
+      // prose. Their header lines and indented detail lines are skipped.
+      const isRenderedSection = function (text) {
+        return /^(?:Review profile|Finding ids?|Acceptance|Withdrawn|Second opinion)\b/i.test(text)
+      }
       for (let index = (headIndex === -1 ? 0 : headIndex) + 1; index < lines.length; index += 1) {
         const line = lines[index]
+        const trimmed = line.trim()
+        if (trimmed.length === 0) {
+          // A blank line ends a continuation and any open metadata section.
+          current = undefined
+          currentMode = 'problem'
+          ignoredSection = false
+          continue
+        }
+        const indented = /^\s/.test(line)
+        if (indented) {
+          if (ignoredSection) continue
+          if (current === undefined) continue
+          const fixContinuation = /^fix:\s*(.+)$/i.exec(trimmed)
+          if (fixContinuation !== null) {
+            currentMode = 'fix'
+            const text = fixContinuation[1].trim()
+            current.fix = current.fix === undefined || current.fix.length === 0
+              ? text
+              : `${current.fix} ${text}`
+            continue
+          }
+          if (currentMode === 'fix') {
+            current.fix = current.fix === undefined || current.fix.length === 0
+              ? trimmed
+              : `${current.fix} ${trimmed}`
+          } else {
+            current.problem = current.problem.length === 0 ? trimmed : `${current.problem} ${trimmed}`
+          }
+          continue
+        }
         const findingMatch = /^- \[(blocker|major|minor|nit)\]\s+(.+)$/i.exec(line)
         if (findingMatch !== null) {
           seenFinding = true
+          ignoredSection = false
           current = { severity: findingMatch[1].toLowerCase(), problem: findingMatch[2].trim() }
+          currentMode = 'problem'
           findings.push(current)
           continue
         }
-        const fixMatch = /^\s+fix:\s+(.+)$/i.exec(line)
+        const fixMatch = /^fix:\s+(.+)$/i.exec(trimmed)
         if (fixMatch !== null) {
-          if (current !== undefined) current.fix = fixMatch[1].trim()
+          if (current !== undefined) {
+            currentMode = 'fix'
+            const text = fixMatch[1].trim()
+            current.fix = current.fix === undefined || current.fix.length === 0
+              ? text
+              : `${current.fix} ${text}`
+          }
           continue
         }
         if (/^scope:\s+/i.test(line)) {
           foot = line.trim()
+          current = undefined
+          currentMode = 'problem'
+          ignoredSection = false
           continue
         }
+        if (isRenderedSection(trimmed)) {
+          ignoredSection = true
+          current = undefined
+          currentMode = 'problem'
+          continue
+        }
+        ignoredSection = false
+        current = undefined
+        currentMode = 'problem'
         if (/^Fix every blocker and major/i.test(line)) continue
         if (/^PARTIAL REVIEW\b/i.test(line)) continue
         if (/^The quality gate stays closed\b/i.test(line)) continue
@@ -3149,19 +3324,31 @@ window.__ModuleLoader__.load({
         // `renderReview` appends the location as `- [major] problem (file:12)`;
         // a finding whose location carries no line still parses as
         // `- [minor] problem (file.js)`. A trailing parenthetical only counts as a
-        // location when it looks like a path and (for the line form) ends in
-        // `:digits` — otherwise it is prose such as `- [minor] Missing check (edge
-        // case)` and stays in the problem.
+        // location when it looks like a path (spaces allowed) and (for the line
+        // form) ends in `:digits` — otherwise it is prose such as
+        // `- [minor] Missing check (edge case)` and stays in the problem.
         const looksLikePath = function (token) {
-          return /^\S+$/.test(token) && (token.includes('/') || token.includes('\\') || /\.[A-Za-z0-9]{1,10}(?::\d+)?$/.test(token))
+          if (typeof token !== 'string') return false
+          const value = token.trim()
+          if (value.length === 0) return false
+          if (value.includes('/') || value.includes('\\')) return true
+          return /^[^/\\]+\.[A-Za-z0-9]{1,10}$/.test(value)
         }
         for (const finding of findings) {
-          const located = /^(.*)\s\(([^()]+?)(?::(\d+))?\)$/.exec(finding.problem)
+          const located = /^(.*)\s\(([^()]+)\)$/.exec(finding.problem)
           if (located === null) continue
-          if (located[3] === undefined && !looksLikePath(located[2])) continue
-          finding.problem = located[1]
-          finding.file = located[2]
-          if (located[3] !== undefined) finding.line = Number(located[3])
+          let token = located[2].trim()
+          let lineNumber
+          const lineMatch = /^(.*):(\d+)$/.exec(token)
+          if (lineMatch !== null) {
+            token = lineMatch[1].trim()
+            lineNumber = Number(lineMatch[2])
+          }
+          if (token.length === 0) continue
+          if (lineNumber === undefined && !looksLikePath(token)) continue
+          finding.problem = located[1].trim()
+          finding.file = token
+          if (lineNumber !== undefined) finding.line = lineNumber
         }
       }
       const parsed = { head, summary: summaryLines.join(' '), findings }
@@ -3258,6 +3445,52 @@ window.__ModuleLoader__.load({
       if (unresolved > 0) parts.push(`${unresolved} ${lookup('orchGateUnresolved')}`)
       else if (typeof gate.dirty === 'number' && gate.dirty > 0) parts.push(`${gate.dirty} ${lookup('orchGateDirtyDirs')}`)
       return parts.join(' · ')
+    }
+
+    /**
+     * Whether a host input API can accept a review draft (UX-02).
+     * Both the newer insertText/captureInsertion pair and the plain setDraft
+     * API qualify; a host with only submit() must not grow an insert button.
+     */
+    function insertDraftAvailable(inputActions) {
+      if (inputActions === null || inputActions === undefined) return false
+      return typeof inputActions.insertText === 'function' || typeof inputActions.setDraft === 'function'
+    }
+
+    /**
+     * The follow-up draft for one finding: file:line (when known), problem and
+     * suggested fix. Kept pure so both the panel and the tool card agree.
+     */
+    function findingDraftText(finding, lookup) {
+      const t = typeof lookup === 'function' ? lookup : key => key
+      if (finding === null || typeof finding !== 'object') return ''
+      const location = typeof finding.file === 'string' && finding.file.length > 0
+        ? `${finding.file}${typeof finding.line === 'number' ? `:${finding.line}` : ''}`
+        : undefined
+      const problem = typeof finding.problem === 'string' ? finding.problem : ''
+      const fix = typeof finding.fix === 'string' ? finding.fix : ''
+      const lines = [t('orchFixPromptTitle')]
+      if (location !== undefined) lines.push(`- ${location}`)
+      if (problem.length > 0) lines.push(`- ${t('orchFixPromptProblem')}: ${problem}`)
+      if (fix.length > 0) lines.push(`- ${t('orchFixPromptFix')}: ${fix}`)
+      lines.push(t('orchFixPromptOutro'))
+      return lines.join('\n')
+    }
+
+    /**
+     * Write a draft through the host API, preferring the richer
+     * insertText(text, captureInsertion()) path. Never submits.
+     */
+    function applyFindingDraft(inputActions, text) {
+      if (inputActions === null || inputActions === undefined) return undefined
+      if (typeof inputActions.insertText === 'function') {
+        if (typeof inputActions.captureInsertion === 'function') {
+          return inputActions.insertText(text, inputActions.captureInsertion())
+        }
+        return inputActions.insertText(text)
+      }
+      if (typeof inputActions.setDraft === 'function') return inputActions.setDraft(text)
+      return undefined
     }
 
     /**
@@ -5574,6 +5807,10 @@ window.__ModuleLoader__.load({
       const parsed = text === '' ? Number.NaN : Number(text)
       const valid = draft === undefined || (text !== '' && Number.isInteger(parsed) && parsed >= min && parsed <= max)
       const errorText = valid ? undefined : fillTemplate(t('numberRangeHint'), { min, max })
+      const describedBy = [
+        errorText === undefined ? undefined : `${id}-error`,
+        hint === undefined ? undefined : `${id}-hint`,
+      ].filter(Boolean).join(' ')
 
       const commit = async (raw) => {
         debounce.cancel()
@@ -5618,7 +5855,7 @@ window.__ModuleLoader__.load({
           disabled: !writable,
           value: shown,
           'aria-invalid': valid ? undefined : 'true',
-          'aria-describedby': errorText === undefined ? undefined : `${id}-error`,
+          'aria-describedby': describedBy.length === 0 ? undefined : describedBy,
           onChange: (event) => {
             const next = event.target.value
             setDraft(next)
@@ -5637,7 +5874,7 @@ window.__ModuleLoader__.load({
           },
         }),
         errorText === undefined ? null : h('span', { className: 'agy-field-error', id: `${id}-error`, role: 'alert' }, errorText),
-        hint === undefined ? null : h('span', { className: 'agy-hint' }, hint),
+        hint === undefined ? null : h('span', { className: 'agy-hint', id: `${id}-hint` }, hint),
       )
     }
 
@@ -5678,6 +5915,7 @@ window.__ModuleLoader__.load({
         disabled: !writable,
         placeholder,
         value: shown,
+        'aria-describedby': hint === undefined ? undefined : `${id}-hint`,
         onChange: (event) => {
           const next = event.target.value
           setDraft(next)
@@ -5700,7 +5938,7 @@ window.__ModuleLoader__.load({
         multiline === true
           ? h('textarea', { ...shared, rows: rows ?? 2 })
           : h('input', { ...shared, type: 'text' }),
-        hint === undefined ? null : h('span', { className: 'agy-hint' }, hint),
+        hint === undefined ? null : h('span', { className: 'agy-hint', id: `${id}-hint` }, hint),
       )
     }
 
@@ -6356,6 +6594,7 @@ window.__ModuleLoader__.load({
       const passRoots = value?.passAllowedRootsToCli !== false
       const rootsWritable = writable && passRoots
       const rootsHint = passRoots ? undefined : fillTemplate(t('policyLinkedHint'), { label: t('cliPassRoots') })
+      const rootsHintText = rootsHint ?? t('cliAllowedRootsHint')
       const adaptiveOn = value?.adaptiveReview === true
       const adaptiveWritable = writable && adaptiveOn
       const adaptiveHint = adaptiveOn ? undefined : fillTemplate(t('policyLinkedHint'), { label: t('adaptiveReview') })
@@ -6397,8 +6636,8 @@ window.__ModuleLoader__.load({
             save,
             status: statuses?.allowedRoots,
             t,
-            hint: rootsHint,
-            highlight: match(`${t('cliAllowedRoots')} ${rootsHint ?? ''}`),
+            hint: rootsHintText,
+            highlight: match(`${t('cliAllowedRoots')} ${rootsHintText}`),
           }),
         ]),
         card('adaptive', 'policyAdaptiveTitle', [
@@ -6454,6 +6693,20 @@ window.__ModuleLoader__.load({
               highlight: match(`${t('adaptiveDocsMaxLines')} ${adaptiveHint ?? ''}`),
             }),
           ),
+          check('secondOpinion', t('secondOpinion'), false),
+          h(TextInputField, {
+            id: 'agy-policy-secondOpinionModel',
+            field: 'secondOpinionModel',
+            label: t('secondOpinionModel'),
+            value: typeof value?.secondOpinionModel === 'string' ? value.secondOpinionModel : '',
+            placeholder: t('modelPlaceholder'),
+            writable,
+            save,
+            status: statuses?.secondOpinionModel,
+            t,
+            hint: t('secondOpinionHint'),
+            highlight: match(`${t('secondOpinionModel')} ${t('secondOpinionHint')} ${t('secondOpinion')}`),
+          }),
         ]),
         card('cost', 'policyCostTitle', [
           h('div', { className: 'agy-grid-2', key: 'limits' },
@@ -7244,7 +7497,14 @@ window.__ModuleLoader__.load({
       const refreshModels = async () => {
         await runAction('models', async () => {
           const data = await configStore.save({ refreshModels: true })
-          if (data !== undefined) setRemote(data)
+          const result = data?.refreshModels
+          if (result !== undefined && result !== null && result.refreshed === false) {
+            const reason = typeof result.reason === 'string' && result.reason.length > 0
+              ? result.reason
+              : t.t('modelsFailed')
+            throw new Error(reason)
+          }
+          if (data !== undefined && (result === undefined || result === null || result.refreshed === true)) setRemote(data)
         }, 'models')
       }
 
@@ -7337,7 +7597,7 @@ window.__ModuleLoader__.load({
         overview: ['groupOverview', 'groupOverviewHint', 'overviewActivation', 'overviewDoctor', 'overviewUsage', 'overviewActiveOn', 'overviewActiveOff', 'overviewUnknown', 'overviewDoctorNone', 'overviewDoctorSummary', 'overviewUsageSummary', 'statsEmpty'],
         models: ['groupModels', 'groupModelsHint', 'matrixTier', 'model', 'effort', 'tierPlan', 'tierConsult', 'tierReview', 'tierPlanHint', 'tierConsultHint', 'tierReviewHint', 'modelPlaceholder', 'effortDefault', 'modelHint', 'modelPickerHint', 'listModels', 'presetTitle', 'presetHint', 'presetFrugal', 'presetBalanced', 'presetStrict', 'presetTaglineFrugal', 'presetTaglineBalanced', 'presetTaglineStrict', 'settingsSceneApply', 'settingsSceneActive', 'catalogAt', 'modelsEmpty'],
         behavior: ['groupBehavior', 'groupBehaviorHint', 'activationTitle', 'activationHint', 'activationGlobal', 'activationPresets', 'delegationTitle', 'delegationDesc', 'allowSubagents', 'maxChildren', 'maxDepth', 'behaviorTitle', 'skipStartup', 'skipStartupHint', 'interruptOnMsg', 'interruptOnMsgHint', 'behaviorGlobalHint'],
-        review: ['groupReview', 'groupReviewHint', 'preflightTitle', 'preflightHint', 'preflightCommand', 'preflightPlaceholder', 'preflightTimeout', 'preflightNote', 'strategyTitle', 'policyTrustTitle', 'policyCliTitle', 'policyAdaptiveTitle', 'policyCostTitle', 'policyRepoPreflightBadge', 'policyRepoPreflightWarn', 'policyUnlimited', 'policyLinkedHint', 'repoConfigAllow', 'redactSecrets', 'repoPreflightAllow', 'cliSandbox', 'cliPermissionDeny', 'cliTurbo', 'cliTurboOffHint', 'largeDiffMode', 'largeDiffChunked', 'largeDiffStrict', 'cliDisableSlash', 'cliPassRoots', 'cliAllowedRoots', 'adaptiveReview', 'adaptiveTinyCode', 'adaptiveMaxLines', 'adaptiveDocsMaxLines', 'softCallLimit', 'softTokenLimit'],
+        review: ['groupReview', 'groupReviewHint', 'preflightTitle', 'preflightHint', 'preflightCommand', 'preflightPlaceholder', 'preflightTimeout', 'preflightNote', 'strategyTitle', 'policyTrustTitle', 'policyCliTitle', 'policyAdaptiveTitle', 'policyCostTitle', 'policyRepoPreflightBadge', 'policyRepoPreflightWarn', 'policyUnlimited', 'policyLinkedHint', 'repoConfigAllow', 'redactSecrets', 'repoPreflightAllow', 'cliSandbox', 'cliPermissionDeny', 'cliTurbo', 'cliTurboOffHint', 'largeDiffMode', 'largeDiffChunked', 'largeDiffStrict', 'cliDisableSlash', 'cliPassRoots', 'cliAllowedRoots', 'cliAllowedRootsHint', 'adaptiveReview', 'adaptiveTinyCode', 'adaptiveMaxLines', 'adaptiveDocsMaxLines', 'softCallLimit', 'softTokenLimit', 'policySecondOpinionTitle', 'secondOpinion', 'secondOpinionModel', 'secondOpinionHint'],
         diagnostics: ['groupDiagnostics', 'groupDiagnosticsHint', 'doctorTitle', 'doctorHint', 'doctorRun', 'doctorRunning', 'statsTitle', 'statsHint', 'statsRefresh', 'statsRefreshing', 'statsToday', 'statsWeek', 'statsCached', 'statsInput', 'statsOutput', 'statsThinking'],
       }
       const groupMatches = {}
@@ -7391,6 +7651,7 @@ window.__ModuleLoader__.load({
         'cliSandbox', 'cliPermissionDeny', 'cliTurbo', 'largeDiffMode',
         'disableSlashCommands', 'passAllowedRootsToCli', 'allowedRoots', 'adaptiveReview',
         'adaptiveTinyCode', 'adaptiveMaxLines', 'adaptiveDocsMaxLines', 'softCallLimit', 'softTokenLimit',
+        'secondOpinion', 'secondOpinionModel',
       ]
 
       return h('div', { className: 'agy-card' },
@@ -8065,6 +8326,7 @@ window.__ModuleLoader__.load({
       const [confirmReset, setConfirmReset] = useState(false)
       const [saving, setSaving] = useState(false)
       const [err, setErr] = useState(undefined)
+      const [refreshNote, setRefreshNote] = useState(undefined)
       const modalRef = useRef(undefined)
 
       // Dirty means the draft differs from the values the dialog was
@@ -8090,6 +8352,7 @@ window.__ModuleLoader__.load({
           setConfirmClose(false)
           setConfirmReset(false)
           setErr(undefined)
+          setRefreshNote(undefined)
           return
         }
         if (state === undefined) return
@@ -8392,10 +8655,25 @@ window.__ModuleLoader__.load({
 
       const onRefreshModels = async () => {
         setSaving(true)
+        setErr(undefined)
+        setRefreshNote(undefined)
         try {
-          await configStore.save({ sessionId: dialog.sessionId, refreshModels: true })
-        } catch {
-          setErr(t('saveFailed'))
+          const data = await configStore.save({ sessionId: dialog.sessionId, refreshModels: true })
+          const result = data?.refreshModels
+          if (result?.refreshed === false) {
+            const reason = typeof result.reason === 'string' && result.reason.length > 0 ? result.reason : undefined
+            setErr(reason === undefined ? t('modelsRefreshFailed') : `${t('modelsRefreshFailed')}: ${reason}`)
+            setRefreshNote(undefined)
+          } else {
+            setErr(undefined)
+            setRefreshNote(result?.refreshed === true ? t('modelsRefreshed') : undefined)
+          }
+        } catch (error) {
+          const reason = String(error?.message ?? error ?? '')
+          setErr(reason.length > 0 && reason !== 'undefined'
+            ? `${t('modelsRefreshFailed')}: ${reason}`
+            : t('modelsRefreshFailed'))
+          setRefreshNote(undefined)
         } finally {
           setSaving(false)
         }
@@ -8474,6 +8752,7 @@ window.__ModuleLoader__.load({
           role: 'dialog',
           'aria-modal': 'true',
           'aria-labelledby': 'agy-quick-title',
+          'aria-describedby': 'agy-quick-description',
           onClick: (event) => { if (event.target === event.currentTarget) requestClose() },
         },
           h('div', {
@@ -8524,7 +8803,7 @@ window.__ModuleLoader__.load({
                   }, t('quickScopeGlobal')),
                 ),
               ),
-              h('span', { className: 'agy-hint agy-quick-scope-hint' }, isSessionScope ? t('quickScopeHint') : t('quickScopeBlankHint')),
+              h('span', { className: 'agy-hint agy-quick-scope-hint', id: 'agy-quick-description' }, isSessionScope ? t('quickScopeHint') : t('quickScopeBlankHint')),
             ),
             h('div', { className: 'agy-quick-sec', key: 'activation' },
               h('span', { className: 'agy-row-label' }, t('activeTitle')),
@@ -8591,8 +8870,9 @@ window.__ModuleLoader__.load({
                   h('span', null, t('activationGlobal')),
                 ),
                 h('div', { className: 'agy-field', key: 'presets' },
-                  h('span', { className: 'agy-hint' }, t('activationPresets')),
+                  h('label', { className: 'agy-hint', htmlFor: 'agy-quick-activation-defaultPresets' }, t('activationPresets')),
                   h('textarea', {
+                    id: 'agy-quick-activation-defaultPresets',
                     className: 'agy-textarea',
                     'data-agy-field': 'activation-defaultPresets',
                     rows: 2,
@@ -8757,8 +9037,9 @@ window.__ModuleLoader__.load({
               ),
               h('div', { className: 'agy-grid-2' },
                 h('div', { className: 'agy-field' },
-                  h('span', { className: 'agy-hint' }, t('maxChildren')),
+                  h('label', { className: 'agy-hint', htmlFor: 'agy-quick-delegation-maxChildren' }, t('maxChildren')),
                   h('input', {
+                    id: 'agy-quick-delegation-maxChildren',
                     className: 'agy-input',
                     type: 'number',
                     'data-agy-field': 'delegation-maxChildren',
@@ -8773,8 +9054,9 @@ window.__ModuleLoader__.load({
                   }),
                 ),
                 h('div', { className: 'agy-field' },
-                  h('span', { className: 'agy-hint' }, t('maxDepth')),
+                  h('label', { className: 'agy-hint', htmlFor: 'agy-quick-delegation-maxDepth' }, t('maxDepth')),
                   h('input', {
+                    id: 'agy-quick-delegation-maxDepth',
                     className: 'agy-input',
                     type: 'number',
                     'data-agy-field': 'delegation-maxDepth',
@@ -8827,7 +9109,10 @@ window.__ModuleLoader__.load({
                     ? null
                     : h('span', { className: 'agy-hint agy-quick-repo-policy-warn', key: 'warn' }, policyLine.warning),
                 ]),
-            err ? h('div', { className: 'agy-note agy-note-err' }, err) : null,
+            err ? h('div', { className: 'agy-note agy-note-err', role: 'alert' }, err) : null,
+            refreshNote === undefined
+              ? null
+              : h('div', { className: 'agy-note agy-quick-refresh-note', role: 'status' }, refreshNote),
             h('div', { className: 'agy-quick-foot' },
               confirmClose && dirty
                 ? h('div', { className: 'agy-quick-confirm', role: 'group', 'aria-labelledby': 'agy-quick-confirm-text', key: 'confirm' },
@@ -8910,7 +9195,7 @@ window.__ModuleLoader__.load({
     }
 
     /** Inline chat tool card for `agy_consult` and `agy_review` (elapsed time + collapsible verdict). */
-    function AgyToolView({ toolName, block, useDisclosure, sessionId, t, openFile }) {
+    function AgyToolView({ toolName, block, useDisclosure, sessionId, t, openFile, inputActions }) {
       const disclosure = typeof useDisclosure === 'function' ? useDisclosure() : { expanded: false, toggle: () => {} }
       const done = block !== undefined && block !== null && 'kind' in block
       const running = !done
@@ -8920,6 +9205,8 @@ window.__ModuleLoader__.load({
       // out a six-minute high-effort review must not require typing a new
       // message, which would also discard the call's answer.
       const [abortState, setAbortState] = useState('idle')
+      const [draftState, setDraftState] = useState({})
+      const drafts = draftState ?? {}
       // The live phase of the running call, read from the same snapshot the
       // panel polls. Only while the card is running: a finished card must not
       // keep a poll alive, and the request goes through the Host's revision
@@ -8932,7 +9219,7 @@ window.__ModuleLoader__.load({
       const { copied: outputCopied, markCopied: markOutputCopied, reset: resetOutputCopied } = useCopyFeedback()
       const { copied: reportCopied, markCopied: markReportCopied, reset: resetReportCopied } = useCopyFeedback()
       const rawOut = parseToolResultText(block)
-      useEffect(() => { resetOutputCopied(); resetReportCopied() }, [rawOut, block?.kind, block?.isError])
+      useEffect(() => { resetOutputCopied(); resetReportCopied(); setDraftState({}) }, [rawOut, block?.kind, block?.isError])
 
       const parsedArgs = (() => {
         if (!done) {
@@ -9088,6 +9375,21 @@ window.__ModuleLoader__.load({
         void Promise.resolve(clipboard.writeText(rawOut)).then(() => markOutputCopied(), () => {})
       }
 
+      const insertFindingDraft = (item, idx) => {
+        if (!insertDraftAvailable(inputActions)) return
+        const fail = (error) => setDraftState(prev => ({
+          ...prev,
+          [idx]: { inserted: false, error: String(error?.message ?? error) },
+        }))
+        try {
+          const result = applyFindingDraft(inputActions, findingDraftText(item, key => t(key)))
+          if (result !== null && result !== undefined && typeof result.then === 'function') result.catch(fail)
+          setDraftState(prev => ({ ...prev, [idx]: { inserted: true, error: undefined } }))
+        } catch (error) {
+          fail(error)
+        }
+      }
+
       // OBS-01: export the same review the card shows; enrich it from the
       // cached snapshot record only when that record clearly matches this card.
       const latestReviewRecord = reviewSnapshot?.current === true ? reviewSnapshot.snapshot?.review : undefined
@@ -9163,13 +9465,27 @@ window.__ModuleLoader__.load({
             parsedReview !== undefined && parsedReview.findings.length > 0
               ? h('div', null,
                 h('div', { className: 'agy-tool-sec' }, `${t('toolFindingsLabel')} (${parsedReview.findings.length})`),
-                h('div', { className: 'agy-tool-findings' }, ...parsedReview.findings.map((item, idx) => h('div', { key: idx, className: 'agy-tool-finding' },
-                  h('div', { className: 'agy-tool-finding-head' },
+                h('div', { className: 'agy-tool-findings' }, ...parsedReview.findings.map((item, idx) => h('div', { key: idx, className: 'agy-tool-finding' }, [
+                  h('div', { className: 'agy-tool-finding-head', key: 'head' },
                     h('span', { className: `agy-tool-sev agy-tool-sev-${item.severity}` }, severityLabel(item.severity, key => t(key))),
                     h('span', null, item.problem),
                   ),
-                  item.fix ? h('div', { className: 'agy-tool-fix' }, `${t('toolFixLabel')}${item.fix}`) : null,
-                ))),
+                  item.fix ? h('div', { className: 'agy-tool-fix', key: 'fix' }, `${t('toolFixLabel')}${item.fix}`) : null,
+                  insertDraftAvailable(inputActions)
+                    ? h('div', { className: 'agy-tool-finding-actions', key: 'actions' }, [
+                        h('button', {
+                          type: 'button',
+                          className: 'agy-orch-copy agy-tool-insert-draft',
+                          key: 'insert',
+                          title: t('orchInsertDraft'),
+                          onClick: () => insertFindingDraft(item, idx),
+                        }, drafts[idx]?.inserted === true ? t('orchInserted') : t('orchInsertDraft')),
+                        drafts[idx]?.error === undefined
+                          ? null
+                          : h('span', { className: 'agy-orch-action-error', role: 'alert', key: 'error' }, drafts[idx].error),
+                      ])
+                    : null,
+                ]))),
               )
               : null,
             parsedArgs.prompt
@@ -9388,6 +9704,15 @@ window.__ModuleLoader__.load({
           return t('orchSourceCli')
         }
 
+        /** Localized label for a review profile (REV-06). */
+        function reviewProfileLabel(profile) {
+          if (profile === 'security') return t('profileSecurity')
+          if (profile === 'performance') return t('profilePerformance')
+          if (profile === 'accessibility') return t('profileAccessibility')
+          if (profile === 'api-compatibility') return t('profileApiCompatibility')
+          return typeof profile === 'string' ? profile : ''
+        }
+
         /** Human label for one gate state. */
         function gateStateLabel(state) {
           if (state === 'clean') return t('orchGateClean')
@@ -9461,15 +9786,17 @@ window.__ModuleLoader__.load({
          * toggle; a file:line becomes a button only when the host exposes an
          * opener, otherwise it stays plain text and the copy action is unchanged.
          */
-        function FindingRow({ finding, resolved }) {
+        function FindingRow({ finding, resolved, inputActions, onAction }) {
           const { copied, markCopied, reset: resetCopied } = useCopyFeedback()
           const [expanded, setExpanded] = useState(false)
+          const [insertState, setInsertState] = useState({ inserted: false, error: undefined })
           // The same row index can be reused for a different finding (another
           // review round), and a stale "copied"/"expanded" there would claim the
           // new text was copied or opened when it never was.
           useEffect(() => {
             resetCopied()
             setExpanded(false)
+            setInsertState({ inserted: false, error: undefined })
           }, [finding?.problem, finding?.file, finding?.line, finding?.fix, finding?.severity, resolved])
           const severity = typeof finding?.severity === 'string' && finding.severity.length > 0
             ? finding.severity
@@ -9493,6 +9820,38 @@ window.__ModuleLoader__.load({
               () => {},
             )
           }
+          const failAction = (error) => {
+            setInsertState({ inserted: false, error: String(error?.message ?? error) })
+          }
+          const insertDraft = () => {
+            if (!insertDraftAvailable(inputActions)) return
+            try {
+              const result = applyFindingDraft(inputActions, findingDraftText(finding, key => t(key)))
+              if (result !== null && result !== undefined && typeof result.then === 'function') {
+                result.catch(failAction)
+              }
+              setInsertState({ inserted: true, error: undefined })
+            } catch (error) {
+              failAction(error)
+            }
+          }
+          const markFalsePositive = () => {
+            if (typeof onAction !== 'function') return
+            try {
+              const result = onAction('mark-false-positive', {
+                findingId: finding?.findingId,
+                problem,
+                file: finding?.file,
+                line: finding?.line,
+                severity,
+              })
+              if (result !== null && result !== undefined && typeof result.then === 'function') {
+                result.catch(failAction)
+              }
+            } catch (error) {
+              failAction(error)
+            }
+          }
           const metaTags = [
             h('span', { className: 'agy-orch-sev', key: 'sev', 'data-sev': severity }, severityLabel(severity, key => t(key))),
             resolved === true
@@ -9505,7 +9864,28 @@ window.__ModuleLoader__.load({
                   'data-evolution': finding.evolution,
                 }, finding.evolution === 'new' ? t('orchFindingNew') : t('orchFindingPersisted'))
               : null,
+            typeof finding?.disputeStatus === 'string' && finding.disputeStatus.length > 0
+              ? h('span', {
+                  className: 'agy-orch-dispute',
+                  key: 'dispute',
+                  'data-status': finding.disputeStatus,
+                }, finding.disputeStatus === 'withdrawn' ? t('orchDisputeWithdrawn') : t('orchDisputeUpheld'))
+              : null,
+            finding?.secondOpinion !== undefined && finding?.secondOpinion !== null
+              ? h('span', {
+                  className: 'agy-orch-second-badge',
+                  key: 'second-badge',
+                  'data-status': String(finding.secondOpinion.ruling ?? 'agreed'),
+                }, finding.secondOpinion.ruling === 'dissent' ? t('orchSecondDissent') : t('orchSecondAgreed'))
+              : null,
+            typeof finding?.originalSeverity === 'string' && finding.originalSeverity.length > 0
+              ? h('span', {
+                  className: 'agy-orch-downgraded',
+                  key: 'downgraded',
+                }, `${t('orchOriginally')} ${severityLabel(finding.originalSeverity, key => t(key))}`)
+              : null,
           ].filter(Boolean)
+          const insert = insertState ?? { inserted: false, error: undefined }
           return h('div', {
             className: resolved === true ? 'agy-orch-finding agy-orch-finding-resolved' : 'agy-orch-finding',
             'data-sev': severity,
@@ -9541,6 +9921,17 @@ window.__ModuleLoader__.load({
                       key: 'text',
                     }, fix),
                   ]),
+              finding?.secondOpinion !== undefined && finding?.secondOpinion !== null
+                ? h('div', { className: 'agy-orch-finding-second', key: 'second' }, [
+                    t('orchSecondOpinion'),
+                    typeof finding.secondOpinion.reason === 'string' && finding.secondOpinion.reason.length > 0
+                      ? finding.secondOpinion.reason
+                      : undefined,
+                    typeof finding.secondOpinion.model === 'string' && finding.secondOpinion.model.length > 0
+                      ? finding.secondOpinion.model
+                      : undefined,
+                  ].filter(part => part !== undefined && part !== null).join(' · '))
+                : null,
               long
                 ? h('button', {
                     type: 'button',
@@ -9550,7 +9941,31 @@ window.__ModuleLoader__.load({
                     onClick: () => setExpanded(value => value !== true),
                   }, expanded === true ? t('orchCollapse') : t('orchExpand'))
                 : null,
+              insert.error === undefined
+                ? null
+                : h('div', { className: 'agy-orch-action-error', role: 'alert', key: 'action-error' }, insert.error),
             ]),
+            insertDraftAvailable(inputActions) || (typeof onAction === 'function' && resolved !== true)
+              ? h('div', { className: 'agy-orch-finding-actions', key: 'actions' }, [
+                  insertDraftAvailable(inputActions)
+                    ? h('button', {
+                        type: 'button',
+                        className: 'agy-orch-copy agy-orch-insert-draft',
+                        key: 'insert',
+                        title: t('orchInsertDraft'),
+                        onClick: insertDraft,
+                      }, insert.inserted === true ? t('orchInserted') : t('orchInsertDraft'))
+                    : null,
+                  typeof onAction === 'function' && resolved !== true
+                    ? h('button', {
+                        type: 'button',
+                        className: 'agy-orch-copy agy-orch-false-positive',
+                        key: 'false-positive',
+                        onClick: markFalsePositive,
+                      }, t('orchFalsePositive'))
+                    : null,
+                ])
+              : null,
             h('button', {
               type: 'button',
               className: 'agy-orch-copy',
@@ -9665,7 +10080,7 @@ window.__ModuleLoader__.load({
          * or per-file summary (additive `gate.dirs`, absent on old snapshots),
          * facts and the unresolved findings.
          */
-        function GateSection({ gate, repoPolicy, latestReview, onReview }) {
+        function GateSection({ gate, repoPolicy, latestReview, onReview, inputActions, onAction }) {
           // Keep view and fold state in one slot: the test hooks shim positions
           // updates by hook order, so the component must not grow a new slot.
           const [storedSummary, setSummaryState] = useState({ view: 'dirs', open: false })
@@ -9835,7 +10250,7 @@ window.__ModuleLoader__.load({
                 // without a review section the gate must still show its blockers.
                 : h('div', { key: 'unresolved' }, [
                     h('div', { className: 'agy-orch-sub', key: 'title' }, `${t('orchGateUnresolved')} (${unresolved.length})`),
-                    ...unresolved.map((finding, index) => h(FindingRow, { key: `u${index}`, finding })),
+                    ...unresolved.map((finding, index) => h(FindingRow, { key: `u${index}`, finding, inputActions, onAction })),
                   ]),
           ])
         }
@@ -9874,6 +10289,10 @@ window.__ModuleLoader__.load({
             }
           }, [conversation?.turns])
           if (typeof onAction !== 'function') return null
+          const fire = (action, extra) => {
+            const pending = onAction(action, extra)
+            if (pending !== null && pending !== undefined && typeof pending.catch === 'function') pending.catch(() => {})
+          }
           const running = live?.status === 'running'
           const stalled = gate?.state === 'stalled'
           const turns = typeof conversation?.turns === 'number' ? conversation.turns : undefined
@@ -9889,7 +10308,7 @@ window.__ModuleLoader__.load({
             className: 'agy-orch-control',
             key,
             disabled,
-            onClick: () => onAction(action, extra),
+            onClick: () => fire(action, extra),
           }, label)
           const confirmableControl = (key, label, action) => h('button', {
             type: 'button',
@@ -9961,7 +10380,7 @@ window.__ModuleLoader__.load({
                       return
                     }
                     setConfirming(false)
-                    onAction('accept-stalled', { reason: reasonText })
+                    fire('accept-stalled', { reason: reasonText })
                   },
                 }, confirming === true ? t('orchAcceptConfirm') : t('orchAcceptStalled'))
               : null,
@@ -9992,7 +10411,7 @@ window.__ModuleLoader__.load({
                       if (disabled) return
                       const action = confirmResetAction
                       setConfirmResetAction(undefined)
-                      if (action === 'reset-conversation' || action === 'reset-rounds') onAction(action)
+                      if (action === 'reset-conversation' || action === 'reset-rounds') fire(action)
                     },
                   }, t('orchConfirmReset')),
                   h('button', {
@@ -10015,7 +10434,7 @@ window.__ModuleLoader__.load({
          * filter and a verdict-coloured timeline of earlier rounds (UI-07).
          * Filtering and switching rounds are local state only — no requests.
          */
-        function ReviewSection({ history, selected, onSelect, sessionId }) {
+        function ReviewSection({ history, selected, onSelect, sessionId, plan, inputActions, onAction }) {
           const [filter, setFilter] = useState('all')
           const [severity, setSeverity] = useState('all')
           const [query, setQuery] = useState('')
@@ -10038,6 +10457,12 @@ window.__ModuleLoader__.load({
           const active = list[index]
           const findings = Array.isArray(active?.findings) ? active.findings : []
           const resolvedList = Array.isArray(active?.resolvedFindings) ? active.resolvedFindings : []
+          const withdrawnList = Array.isArray(active?.withdrawnFindings) ? active.withdrawnFindings : []
+          const acceptanceList = Array.isArray(active?.acceptance) ? active.acceptance : []
+          const planAcceptance = Array.isArray(plan?.acceptance) ? plan.acceptance : []
+          const reviewSecond = active?.secondOpinion !== undefined && active?.secondOpinion !== null
+            ? active.secondOpinion
+            : undefined
           const sourceKey = active === undefined || active === null
             ? ''
             : findings.map(finding => findingClipboardText(finding)).join('\n') + '|' + resolvedList.length
@@ -10148,6 +10573,13 @@ window.__ModuleLoader__.load({
                 : undefined)
           return h('div', { className: 'agy-orch-review' }, [
             h('div', { className: 'agy-orch-review-head', key: 'head' }, [
+              typeof active.profile === 'string' && active.profile.length > 0
+                ? h('span', {
+                    className: 'agy-orch-profile-badge',
+                    key: 'profile',
+                    'data-profile': active.profile,
+                  }, reviewProfileLabel(active.profile))
+                : null,
               verdictChip(active),
               ...meta.map((part, metaIndex) => h('span', { className: 'agy-orch-meta', key: `m${metaIndex}` }, part)),
               active.derived === true ? h('span', { className: 'agy-orch-derived', key: 'derived' }, t('orchDerived')) : null,
@@ -10168,6 +10600,29 @@ window.__ModuleLoader__.load({
                 onClick: exportReportJson,
               }, t('orchExportJson')),
             ]),
+            reviewSecond === undefined
+              ? null
+              : h('div', {
+                  className: 'agy-orch-second-opinion',
+                  key: 'second-opinion',
+                  'data-status': typeof reviewSecond.status === 'string' ? reviewSecond.status : 'agreed',
+                }, [
+                  h('span', { className: 'agy-orch-second-opinion-title', key: 'title' }, t('orchSecondOpinion')),
+                  typeof reviewSecond.model === 'string' && reviewSecond.model.length > 0
+                    ? h('span', { className: 'agy-orch-second-opinion-model', key: 'model' }, reviewSecond.model)
+                    : null,
+                  typeof reviewSecond.reason === 'string' && reviewSecond.reason.length > 0
+                    ? h('span', { className: 'agy-orch-second-opinion-reason', key: 'reason' }, reviewSecond.reason)
+                    : null,
+                  typeof reviewSecond.checked === 'number'
+                    ? h('span', { className: 'agy-orch-second-opinion-checked', key: 'checked' },
+                        fillTemplate(t('orchSecondChecked'), { count: reviewSecond.checked }))
+                    : null,
+                  typeof reviewSecond.dissent === 'number'
+                    ? h('span', { className: 'agy-orch-second-opinion-dissent', key: 'dissent' },
+                        fillTemplate(t('orchSecondDissentCount'), { count: reviewSecond.dissent }))
+                    : null,
+                ]),
             typeof active.summary === 'string' && active.summary.length > 0
               ? h('div', { className: 'agy-orch-review-summary', key: 'summary' }, active.summary)
               : null,
@@ -10178,6 +10633,40 @@ window.__ModuleLoader__.load({
               ? h('div', { className: 'agy-orch-sub agy-orch-redaction', key: 'redaction' },
                   fillTemplate(t('orchRedactedNotice'), { count: formatCount(active.redactedCount) }))
               : null,
+            acceptanceList.length === 0
+              ? null
+              : h('div', { className: 'agy-orch-acceptance', key: 'acceptance' }, [
+                  h('div', { className: 'agy-orch-acceptance-head', key: 'head' },
+                    fillTemplate(t('orchAcceptanceSummary'), {
+                      met: acceptanceList.filter(item => item?.status === 'met').length,
+                      total: acceptanceList.length,
+                    })),
+                  ...acceptanceList.map((item, itemIndex) => {
+                    const status = item?.status === 'met' || item?.status === 'unmet' || item?.status === 'uncovered'
+                      ? item.status
+                      : 'uncovered'
+                    const labelKey = status === 'met'
+                      ? 'orchAcceptanceMet'
+                      : status === 'unmet' ? 'orchAcceptanceUnmet' : 'orchAcceptanceUncovered'
+                    const snapshotCriterion = planAcceptance.find(entry => entry?.id !== undefined && entry.id === item?.id)
+                    const criterion = typeof item?.criterion === 'string' && item.criterion.length > 0
+                      ? item.criterion
+                      : (typeof snapshotCriterion?.criterion === 'string' ? snapshotCriterion.criterion : undefined)
+                    return h('div', {
+                      className: 'agy-orch-acceptance-item',
+                      key: `acceptance-${typeof item?.id === 'string' ? item.id : itemIndex}`,
+                      'data-status': status,
+                    }, [
+                      h('span', { className: 'agy-orch-acceptance-status', key: 'status' }, t(labelKey)),
+                      item?.id === undefined || item?.id === null
+                        ? null
+                        : h('span', { className: 'agy-orch-acceptance-id', key: 'id' }, String(item.id)),
+                      criterion === undefined || criterion.length === 0
+                        ? null
+                        : h('span', { className: 'agy-orch-acceptance-text', key: 'text' }, criterion),
+                    ])
+                  }),
+                ]),
             chunks.length === 0
               ? null
               : h('div', { className: 'agy-orch-chunks', key: 'chunks' }, [
@@ -10201,6 +10690,31 @@ window.__ModuleLoader__.load({
                     }, [
                       h('span', { className: 'agy-orch-chunk-label', key: 'label' }, chunkLabel),
                       h('span', { className: 'agy-orch-chunk-meta', key: 'meta' }, chunkMeta),
+                    ])
+                  }),
+                ]),
+            withdrawnList.length === 0
+              ? null
+              : h('div', { className: 'agy-orch-withdrawn', key: 'withdrawn' }, [
+                  h('div', { className: 'agy-orch-withdrawn-head', key: 'head' },
+                    `${t('orchWithdrawn')} (${withdrawnList.length})`),
+                  ...withdrawnList.map((withdrawn, withdrawnIndex) => {
+                    const location = typeof withdrawn?.file === 'string' && withdrawn.file.length > 0
+                      ? `${withdrawn.file}${typeof withdrawn.line === 'number' ? `:${withdrawn.line}` : ''}`
+                      : undefined
+                    return h('div', {
+                      className: 'agy-orch-withdrawn-item',
+                      key: `withdrawn-${typeof withdrawn?.findingId === 'string' ? withdrawn.findingId : withdrawnIndex}`,
+                    }, [
+                      location === undefined
+                        ? null
+                        : h('span', { className: 'agy-orch-withdrawn-loc', key: 'loc' }, location),
+                      h('span', { className: 'agy-orch-withdrawn-problem', key: 'problem' },
+                        typeof withdrawn?.problem === 'string' ? withdrawn.problem : ''),
+                      typeof withdrawn?.reason === 'string' && withdrawn.reason.length > 0
+                        ? h('span', { className: 'agy-orch-withdrawn-reason', key: 'reason' },
+                            fillTemplate(t('orchWithdrawnReason'), { reason: withdrawn.reason }))
+                        : null,
                     ])
                   }),
                 ]),
@@ -10305,6 +10819,8 @@ window.__ModuleLoader__.load({
                         ...group.items.map((finding, findingIndex) => h(FindingRow, {
                           key: `f-${group.severity}-${findingIndex}`,
                           finding,
+                          inputActions,
+                          onAction,
                         })),
                       ]))),
                 ]),
@@ -10323,6 +10839,8 @@ window.__ModuleLoader__.load({
                       key: `r${resolvedIndex}`,
                       finding,
                       resolved: true,
+                      inputActions,
+                      onAction,
                     }))),
                 ])
               : null,
@@ -10362,6 +10880,102 @@ window.__ModuleLoader__.load({
           ])
         }
 
+        /**
+         * Local false-positive ledger (REV-03): totals, repeat suggestions and
+         * an inline-confirmed adopt action that writes a repo rubric rule.
+         */
+        function FalsePositivesSection({ falsePositives, sessionId, onAction }) {
+          const [state, setState] = useState({ armed: undefined, busy: false, result: undefined, error: undefined })
+          useEffect(() => {
+            setState({ armed: undefined, busy: false, result: undefined, error: undefined })
+          }, [sessionId])
+          const current = state ?? { armed: undefined, busy: false, result: undefined, error: undefined }
+          if (falsePositives === undefined || falsePositives === null || typeof falsePositives !== 'object') return null
+          const total = typeof falsePositives.total === 'number' && Number.isFinite(falsePositives.total)
+            ? falsePositives.total
+            : 0
+          const items = Array.isArray(falsePositives.items) ? falsePositives.items : []
+          const suggestions = Array.isArray(falsePositives.suggestions)
+            ? falsePositives.suggestions.filter(item => item !== null && typeof item === 'object' && typeof item.count === 'number' && item.count >= 2)
+            : []
+          if (total <= 0 && items.length === 0 && suggestions.length === 0) return null
+          const adopt = async (suggestion) => {
+            if (current.busy || typeof onAction !== 'function') return
+            setState(prev => ({ ...prev, busy: true, result: undefined, error: undefined }))
+            try {
+              await onAction('adopt-rubric', { key: suggestion?.key, confirm: true })
+              setState({ armed: undefined, busy: false, result: t('orchFpWritten'), error: undefined })
+            } catch (error) {
+              setState(prev => ({
+                ...prev,
+                armed: undefined,
+                busy: false,
+                error: `${t('orchFpWriteFailed')}: ${String(error?.message ?? error)}`,
+              }))
+            }
+          }
+          return h('div', { className: 'agy-orch-false-positives', 'data-total': total }, [
+            h('div', { className: 'agy-orch-fp-head', key: 'head' },
+              fillTemplate(t('orchFalsePositiveTotal'), { count: total })),
+            suggestions.length === 0
+              ? null
+              : h('div', { className: 'agy-orch-fp-suggestions', key: 'suggestions' }, suggestions.map((suggestion, suggestionIndex) => {
+                  const key = typeof suggestion.key === 'string' && suggestion.key.length > 0
+                    ? suggestion.key
+                    : `suggestion-${suggestionIndex}`
+                  const armed = current.armed === key
+                  const rubric = typeof suggestion.rubric === 'string' && suggestion.rubric.length > 0
+                    ? suggestion.rubric
+                    : (typeof suggestion.problem === 'string' ? suggestion.problem : '')
+                  return h('div', {
+                    className: 'agy-orch-fp-suggestion',
+                    key,
+                    'data-key': suggestion.key,
+                  }, [
+                    typeof suggestion.problem === 'string' && suggestion.problem.length > 0
+                      ? h('div', { className: 'agy-orch-fp-problem', key: 'problem' }, suggestion.problem)
+                      : null,
+                    h('div', { className: 'agy-orch-fp-rubric', key: 'rubric' }, rubric),
+                    typeof onAction !== 'function'
+                      ? null
+                      : armed
+                        ? h('div', { className: 'agy-orch-fp-confirm', key: 'confirm' }, [
+                            h('span', { className: 'agy-orch-fp-confirm-text', key: 'text' }, t('orchFpConfirm')),
+                            h('div', { className: 'agy-orch-fp-confirm-actions', key: 'actions' }, [
+                              h('button', {
+                                type: 'button',
+                                className: 'agy-orch-copy agy-orch-fp-cancel',
+                                key: 'cancel',
+                                disabled: current.busy === true,
+                                onClick: () => setState(prev => ({ ...prev, armed: undefined })),
+                              }, t('orchCancel')),
+                              h('button', {
+                                type: 'button',
+                                className: 'agy-orch-copy agy-orch-fp-confirm-action',
+                                key: 'confirm',
+                                disabled: current.busy === true,
+                                onClick: () => { void adopt(suggestion) },
+                              }, t('orchFpConfirmAction')),
+                            ]),
+                          ])
+                        : h('button', {
+                            type: 'button',
+                            className: 'agy-orch-copy agy-orch-fp-adopt',
+                            key: 'adopt',
+                            disabled: current.busy === true,
+                            onClick: () => setState(prev => ({ ...prev, armed: key, result: undefined, error: undefined })),
+                          }, t('orchFpAdopt')),
+                  ])
+                })),
+            current.result === undefined
+              ? null
+              : h('div', { className: 'agy-orch-fp-result', key: 'result', role: 'status' }, current.result),
+            current.error === undefined
+              ? null
+              : h('div', { className: 'agy-orch-control-error', key: 'error', role: 'alert' }, current.error),
+          ])
+        }
+
         /** One checklist entry the executor is working through. */
         function TodoRow({ todo }) {
           const state = todo?.status === 'completed'
@@ -10377,12 +10991,18 @@ window.__ModuleLoader__.load({
         }
 
         /** agy's plan, with the decision trail when there is more than one version. */
-        function PlanBlock({ plan, history, sessionId }) {
+        function PlanBlock({ plan, history, sessionId, onAction }) {
           const [open, setOpen] = useState(false)
           const [selected, setSelected] = useState(undefined)
+          const [syncState, setSyncState] = useState({ busy: false, done: false, error: undefined })
+          const sync = syncState ?? { busy: false, done: false, error: undefined }
           const list = Array.isArray(history) && history.length > 0 ? history : (plan === undefined ? [] : [plan])
           // A reused panel must not keep the previous task's selected plan version.
           useEffect(() => { setSelected(undefined) }, [sessionId])
+          const planHistoryKey = `${typeof plan?.version === 'number' ? plan.version : ''}:${Array.isArray(history) ? history.length : 0}`
+          useEffect(() => {
+            setSyncState({ busy: false, done: false, error: undefined })
+          }, [sessionId, planHistoryKey])
           if (list.length === 0) return null
           const index = Math.min(
             Math.max(0, typeof selected === 'number' ? selected : list.length - 1),
@@ -10390,7 +11010,10 @@ window.__ModuleLoader__.load({
           )
           const active = list[index] ?? plan
           const text = typeof active?.text === 'string' ? active.text : ''
-          if (text.length === 0) return null
+          const steps = Array.isArray(active?.steps) ? active.steps : []
+          const acceptance = Array.isArray(active?.acceptance) ? active.acceptance : []
+          const risks = Array.isArray(active?.risks) ? active.risks : []
+          if (text.length === 0 && steps.length === 0 && acceptance.length === 0 && risks.length === 0) return null
           const lines = text.split(/\r?\n/)
           const expandable = lines.length > 8 || text.length > 600
           const meta = [
@@ -10398,6 +11021,16 @@ window.__ModuleLoader__.load({
             typeof active?.model === 'string' ? active.model : undefined,
             active?.derived === true ? t('orchDerived') : undefined,
           ].filter(Boolean)
+          const syncPlanTodos = async () => {
+            if (sync.busy || typeof onAction !== 'function') return
+            setSyncState(prev => ({ ...prev, busy: true, error: undefined }))
+            try {
+              await onAction('sync-plan-todos')
+              setSyncState({ busy: false, done: true, error: undefined })
+            } catch (error) {
+              setSyncState({ busy: false, done: false, error: `${t('orchControlFailed')}: ${String(error?.message ?? error)}` })
+            }
+          }
           return h('div', { className: 'agy-orch-plan', 'data-open': open }, [
             list.length > 1
               ? h('div', { className: 'agy-orch-plan-trail', key: 'trail' }, list.map((entry, trailIndex) => h('button', {
@@ -10410,14 +11043,79 @@ window.__ModuleLoader__.load({
                 }, `v${typeof entry?.version === 'number' ? entry.version : trailIndex + 1}`)))
               : null,
             meta.length === 0 ? null : h('div', { className: 'agy-orch-plan-meta', key: 'meta' }, meta.join(' · ')),
-            h(MarkdownDocument, {
-              key: 'text',
-              text,
-              t,
-              contentClassName: 'agy-orch-plan-text',
-              openFile: findHostFileOpener(ctx) === undefined ? undefined : (file, line) => openFindingFile({ file, line }),
-              openTitle: t('orchOpenFile'),
-            }),
+            text.length === 0
+              ? null
+              : h(MarkdownDocument, {
+                  key: 'text',
+                  text,
+                  t,
+                  contentClassName: 'agy-orch-plan-text',
+                  openFile: findHostFileOpener(ctx) === undefined ? undefined : (file, line) => openFindingFile({ file, line }),
+                  openTitle: t('orchOpenFile'),
+                }),
+            steps.length === 0
+              ? null
+              : h('div', { className: 'agy-orch-plan-steps', key: 'steps' }, [
+                  h('div', { className: 'agy-orch-plan-block-title', key: 'title' }, t('orchPlanSteps')),
+                  ...steps.map((step, stepIndex) => h('div', {
+                    className: 'agy-orch-plan-step',
+                    key: `step-${typeof step?.id === 'string' ? step.id : stepIndex}`,
+                  }, [
+                    step?.id === undefined || step?.id === null
+                      ? null
+                      : h('span', { className: 'agy-orch-plan-step-id', key: 'id' }, String(step.id)),
+                    step?.title === undefined || step?.title === null
+                      ? null
+                      : h('span', { className: 'agy-orch-plan-step-title', key: 'step-title' }, String(step.title)),
+                    typeof step?.detail === 'string' && step.detail.length > 0
+                      ? h('span', { className: 'agy-orch-plan-step-detail', key: 'detail' }, step.detail)
+                      : null,
+                  ])),
+                ]),
+            acceptance.length === 0
+              ? null
+              : h('div', { className: 'agy-orch-plan-acceptance', key: 'acceptance' }, [
+                  h('div', { className: 'agy-orch-plan-block-title', key: 'title' }, t('orchPlanAcceptance')),
+                  ...acceptance.map((item, itemIndex) => h('div', {
+                    className: 'agy-orch-plan-acceptance-item',
+                    key: `plan-acceptance-${typeof item?.id === 'string' ? item.id : itemIndex}`,
+                  }, [
+                    item?.id === undefined || item?.id === null
+                      ? null
+                      : h('span', { className: 'agy-orch-plan-acceptance-id', key: 'id' }, String(item.id)),
+                    item?.criterion === undefined || item?.criterion === null
+                      ? null
+                      : h('span', { className: 'agy-orch-plan-acceptance-text', key: 'criterion' }, String(item.criterion)),
+                  ])),
+                ]),
+            risks.length === 0
+              ? null
+              : h('div', { className: 'agy-orch-plan-risks', key: 'risks' }, [
+                  h('div', { className: 'agy-orch-plan-block-title', key: 'title' }, t('orchPlanRisks')),
+                  ...risks.map((risk, riskIndex) => h('div', {
+                    className: 'agy-orch-plan-risk',
+                    key: `risk-${riskIndex}`,
+                  }, [
+                    risk?.text === undefined || risk?.text === null
+                      ? null
+                      : h('span', { className: 'agy-orch-plan-risk-text', key: 'text' }, String(risk.text)),
+                    typeof risk?.mitigation === 'string' && risk.mitigation.length > 0
+                      ? h('span', { className: 'agy-orch-plan-risk-mitigation', key: 'mitigation' }, risk.mitigation)
+                      : null,
+                  ])),
+                ]),
+            steps.length > 0 && typeof onAction === 'function'
+              ? h('button', {
+                  type: 'button',
+                  className: 'agy-orch-copy agy-orch-sync-todos',
+                  key: 'sync-todos',
+                  disabled: sync.busy === true,
+                  onClick: () => { void syncPlanTodos() },
+                }, sync.done === true ? t('orchSyncedTodos') : t('orchSyncTodos'))
+              : null,
+            sync.error === undefined
+              ? null
+              : h('div', { className: 'agy-orch-control-error', key: 'sync-error', role: 'alert' }, sync.error),
             expandable
               ? h('button', {
                   type: 'button',
@@ -10435,7 +11133,7 @@ window.__ModuleLoader__.load({
          * conclusion tab stays about the current outcome; the evidence remains
          * one click away and is still in the DOM for the existing tests.
          */
-        function PlanProgress({ plan, history, todos, sessionId, planVisible }) {
+        function PlanProgress({ plan, history, todos, sessionId, planVisible, onAction }) {
           const list = Array.isArray(todos) ? todos : []
           const done = list.filter(todo => todo?.status === 'completed').length
           const pct = list.length === 0 ? 0 : Math.round((done / list.length) * 100)
@@ -10472,7 +11170,7 @@ window.__ModuleLoader__.load({
                     h('span', { className: 'agy-orch-plan-summary-title', key: 'title' }, `${t('orchPlan')}${versionText}`),
                   ]),
                   h('div', { className: 'agy-orch-plan-details-body', key: 'body' },
-                    h(PlanBlock, { plan, history, sessionId })),
+                    h(PlanBlock, { plan, history, sessionId, onAction })),
                 ])
               : null,
           ])
@@ -10485,7 +11183,10 @@ window.__ModuleLoader__.load({
          */
         function CallRow({ call, ordinal }) {
           const [open, setOpen] = useState(false)
-          const tier = call?.tier === 'plan' ? t('tierPlanBadge') : (call?.tier === 'consult' ? t('tierQuickBadge') : t('tierReviewBadge'))
+          const secondOpinion = call?.mode === 'second-opinion'
+          const tier = secondOpinion
+            ? t('orchSecondOpinion')
+            : (call?.tier === 'plan' ? t('tierPlanBadge') : (call?.tier === 'consult' ? t('tierQuickBadge') : t('tierReviewBadge')))
           const modelFull = [call?.model, call?.effort].filter(Boolean).join(' · ')
           const model = middleEllipsis(modelFull, 32)
           const tokens = call?.tokens
@@ -10503,7 +11204,7 @@ window.__ModuleLoader__.load({
           const clickable = error !== undefined
           const toggle = () => setOpen(value => !value)
           const metricsText = tokenBits.map(bit => bit.text).join(' · ')
-          return h('div', { className: 'agy-orch-call', 'data-state': state, 'data-open': open === true ? 'true' : 'false' }, [
+          return h('div', { className: 'agy-orch-call', 'data-state': state, 'data-open': open === true ? 'true' : 'false', 'data-mode': call?.mode }, [
             h('div', {
               className: 'agy-orch-call-head',
               key: 'head',
@@ -10519,7 +11220,7 @@ window.__ModuleLoader__.load({
                 : {}),
             }, [
               indexLabel === '' ? null : h('span', { className: 'agy-orch-call-index', key: 'index' }, indexLabel),
-              h('span', { className: 'agy-orch-call-tier', key: 'tier', 'data-tier': call?.tier ?? 'consult' }, tier),
+              h('span', { className: 'agy-orch-call-tier', key: 'tier', 'data-tier': secondOpinion ? 'second-opinion' : (call?.tier ?? 'consult') }, tier),
               call?.downgraded === true
                 ? h('span', { className: 'agy-orch-fact', key: 'downgraded', title: t('reviewAdaptive') }, `↓${call.route ?? 'consult'}`)
                 : null,
@@ -10662,7 +11363,7 @@ window.__ModuleLoader__.load({
          * whole rendering testable from a fixture and keeps the polling hook the
          * only stateful part.
          */
-        function OrchestrationPanelView({ snapshot, now, onOpenSettings, limits, reviewIndex, onAction, actionBusy, actionError }) {
+        function OrchestrationPanelView({ snapshot, now, onOpenSettings, limits, reviewIndex, onAction, actionBusy, actionError, inputActions }) {
           const seats = Array.isArray(snapshot?.seats) ? snapshot.seats : []
           const steps = Array.isArray(snapshot?.steps) ? snapshot.steps : []
           const calls = Array.isArray(snapshot?.calls) ? snapshot.calls : []
@@ -10886,6 +11587,8 @@ window.__ModuleLoader__.load({
                     repoPolicy: snapshot.repoPolicy,
                     latestReview,
                     onReview: history.length > 0 ? focusReview : undefined,
+                    inputActions,
+                    onAction,
                   }),
                   h(GateControls, {
                     key: 'controls',
@@ -10917,6 +11620,9 @@ window.__ModuleLoader__.load({
                     selected: index,
                     onSelect: setSelectedRound,
                     sessionId: snapshot.sessionId,
+                    plan: snapshot.plan,
+                    inputActions,
+                    onAction,
                   }),
                 ],
               })
@@ -10938,6 +11644,7 @@ window.__ModuleLoader__.load({
                     todos,
                     sessionId: snapshot.sessionId,
                     planVisible,
+                    onAction,
                   }),
                 ],
               })
@@ -11061,7 +11768,14 @@ window.__ModuleLoader__.load({
                 ]),
               ])
             : null
-          const conclusionHasMain = gateSection !== null || reviewSection !== null
+          const falsePositivesSection = h(FalsePositivesSection, {
+            key: 'false-positives',
+            falsePositives: snapshot?.falsePositives,
+            sessionId: snapshot?.sessionId,
+            onAction,
+          })
+          const hasFalsePositives = snapshot?.falsePositives !== undefined && snapshot?.falsePositives !== null
+          const conclusionHasMain = gateSection !== null || reviewSection !== null || hasFalsePositives
           const conclusionHasSide = planSection !== null
           const conclusionHasSections = conclusionHasMain || conclusionHasSide
           const processToolbar = calls.length === 0 && steps.length === 0
@@ -11208,7 +11922,7 @@ window.__ModuleLoader__.load({
                     key: 'grid',
                   }, [
                     conclusionHasMain
-                      ? h('div', { className: 'agy-orch-col-main', key: 'main' }, [gateSection, reviewSection])
+                      ? h('div', { className: 'agy-orch-col-main', key: 'main' }, [gateSection, reviewSection, falsePositivesSection])
                       : null,
                     conclusionHasSide
                       ? h('div', { className: 'agy-orch-col-side', key: 'side' }, [planSection])
@@ -11318,7 +12032,7 @@ window.__ModuleLoader__.load({
          * by such a switch closes itself instead of showing an empty task.
          * Activation is orthogonal to the host preset.
          */
-        function OrchestrationPage({ store, sessionId, visible, tab }) {
+        function OrchestrationPage({ store, sessionId, visible, tab, inputActions }) {
           // The config route is the cheapest way to know whether collaboration
           // is active; the snapshot carries the same answer after a round trip.
           const configState = useConfigState(sessionId, store)
@@ -11352,6 +12066,9 @@ window.__ModuleLoader__.load({
               data.retry()
             } catch (error) {
               setActionState(prev => ({ ...prev, error: String(error?.message ?? error) }))
+              // Callers that show their own inline result (adopt-rubric, sync-plan-todos)
+              // must observe the rejection rather than reporting a false success.
+              throw error
             } finally {
               setActionState(prev => ({ ...prev, busy: false }))
             }
@@ -11493,6 +12210,7 @@ window.__ModuleLoader__.load({
               onAction: runAction,
               actionBusy: actionState?.busy === true,
               actionError: typeof actionState?.error === 'string' ? actionState.error : undefined,
+              inputActions,
             }),
             h(QuickConfigDialogHost, { hostId, t }),
           )
@@ -11575,6 +12293,7 @@ window.__ModuleLoader__.load({
                 sessionId: props?.sessionId,
                 visible: props?.tab?.visible !== false,
                 tab: props?.tab,
+                inputActions: props?.inputActions,
               })
               // A deterministic render for tests and debugging without a live host.
               Body.preview = (snapshot, options) => h(OrchestrationPanelView, {
@@ -11586,6 +12305,7 @@ window.__ModuleLoader__.load({
                 onAction: options?.onAction,
                 actionBusy: options?.actionBusy,
                 actionError: options?.actionError,
+                inputActions: options?.inputActions,
               })
               const offBody = ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({
                 name: 'sidebar.right.pane.tab',
@@ -11777,6 +12497,7 @@ window.__ModuleLoader__.load({
           sessionId: props?.sessionId,
           t,
           openFile: findHostFileOpener(ctx) === undefined ? undefined : (file, line) => openHostFile(ctx, file, line),
+          inputActions: props?.inputActions,
         })))
 
         ctx.slots.inject('tool.call.toolview', () => ctx.slots.register({
@@ -11791,6 +12512,7 @@ window.__ModuleLoader__.load({
           sessionId: props?.sessionId,
           t,
           openFile: findHostFileOpener(ctx) === undefined ? undefined : (file, line) => openHostFile(ctx, file, line),
+          inputActions: props?.inputActions,
         })))
 
         // `/agy` slash command (works both before and during a conversation).

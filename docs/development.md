@@ -1,6 +1,7 @@
 # 开发与演进规划 / Development Roadmap（v1.1.0 → v2.0.0）
 
-> 当前已发布版本：`v1.4.0`（2026-12-29 发布到 npm 与 GitHub），`npm test` **645 项通过**  
+> 当前已发布版本：`v1.5.0`（2026-12-30 发布到 npm 与 GitHub），`npm test` **683 项通过 / 0 失败**，`check:client` / `check:patch` / `check:schema` 通过  
+> 上一已发布版本：`v1.4.0`（2026-12-29 发布到 npm 与 GitHub），`npm test` **645 项通过**  
 > 上一版本：`v1.3.2`（2026-12-29 发布到 npm 与 GitHub），`npm test` **567 项通过**  
 > 上一版本：`v1.3.1`（repo scope 补丁，2026-12-29 已发布），`npm test` **554 项通过**  
 > 上一版本：`v1.3.0`（结构拆分与契约测试，2026-12-29 已发布），`npm test` **550 项通过**  
@@ -12,7 +13,8 @@
 > 上一版本：`v1.2.1`（编排面板与工具卡，2026-12-25 已发布），`npm test` **458 项通过**  
 > 上一版本：`v1.2.0`（UI 优化①：样式基座与插件页信息架构，2026-12-25 已发布），`npm test` **436 项通过**  
 > 上一版本：`v1.1.2`（发布守卫、CI、真机基线与 `agy` 1.6 对齐，2026-12-25 已发布），`npm test` **423 项通过**  
-> 下一个规划版本：`v1.5.0`（评审闭环、计划驱动与交互体验）  
+> 当前版本：`v1.5.0`（评审闭环、计划驱动与交互体验；✅ 2026-12-30 已发布）  
+> v1.5.0 更新：完成 `REV-03` ~ `REV-06`、`REV-08`、`UX-02`、`UX-05`、`UX-06`：finding 申诉 / 误报统计与 rubric 采用确认、结构化计划与验收逐条对照、可选第二意见复核、专项评审 profile 与 `docs/rubrics/` 模板、`renderReview → parseReviewText` 往返保真、finding 草稿插入、快捷弹窗与策略表单可访问性、`refreshModels` 结构化反馈与未知 session 404、Host→仓库预检来源优先级；`npm test` **683 项通过 / 0 失败**，`check:client` / `check:patch` / `check:schema` 通过  
 > 最近更新：2026-12-29（发布 `v1.4.0`：送审前密钥脱敏、预检最小环境与仓库预检一次性确认、官方 `--sandbox` / `--settings permissions.deny` / 可配 Turbo / `extraArgs` 护栏、大改动分片 map-reduce 评审、测试预检证据结构化、Prompt 尾部预算与特殊路径 diff 保真、状态存储跨进程锁与多窗口同步、Markdown/JSON 评审报告导出；`npm test` **645 项通过 / 0 失败**，`check:client` / `check:patch` / `check:schema` 通过）  
 > 上一版更新：2026-12-29（发布 `v1.3.2`：质量闸门支持按目录 / 按文件切换（按 `finding.file` 聚合、可点击定位）；计划正文与 `agy_consult` / `agy_review` 工具卡回答支持安全 Markdown「预览 / Markdown」切换；禁止子代理调用全部 `agy_*` 工具并保留根闸门、stale 检测与委派预算；放行临时目录送审产物并补齐评审卡片间距；`npm test` **567 项通过**，`check:client` / `check:patch` / `check:schema` 通过）  
 > 上一版更新：2026-12-29（发布 `v1.3.1` 补丁：修复 `agy_review` 显式 `scope: "repo"` 且未传 `work` 时误抛 `No working-tree diff was found` 的 bug；空 diff 拦截限定为 `wanted !== 'repo'`，`work` 统一 trim 判空并用于 tail，显式 `repo` 模式使用准确的全仓审查 prompt 文案，`git diff` 非零退出显式报错不静默回落；补充 4 项回归，`npm test` **554 项通过**，`check:client` / `check:patch` / `check:schema` 通过）  
@@ -95,7 +97,7 @@
 | **v1.3.1** | 修复 `agy_review` 显式 `scope: "repo"` 无 `work` 被误拒与 diff 失败静默回落（✅ 2026-12-29 已发布） | — |
 | **v1.3.2** | 质量闸门按目录 / 按文件、计划与评审卡片 Markdown 预览、子代理禁用 `agy_*`、临时目录送审产物（✅ 2026-12-29 已发布） | — |
 | **v1.4.0** | 送审安全、官方权限引擎加固、大改动评审与多进程同步（✅ 2026-12-29 已发布） | `SEC-01` ~ `SEC-03`、`REV-01`、`REV-02`、`REV-07`、`REL-01`、`OBS-01` |
-| **v1.5.0** | 评审闭环、计划驱动与交互体验 | `REV-03` ~ `REV-06`、`REV-08`、`UX-02`、`UX-05`、`UX-06` |
+| **v1.5.0** | 评审闭环、计划驱动与交互体验（✅ 2026-12-30 已发布） | `REV-03` ~ `REV-06`、`REV-08`、`UX-02`、`UX-05`、`UX-06` |
 | **v1.6.0** | 官方共享服务降冷启动、工具裁剪、成本与质量趋势 | `PERF-01` ~ `PERF-05`、`OBS-02`、`OBS-03` |
 | **v1.7.0** | 团队化与合规 CI 闸门 | `ECO-01` ~ `ECO-04`、`UX-03`、`UX-04` |
 | **v2.0.0** | 编排深化与兼容层清理 | `ORC-01`、`ENG-04` |
@@ -761,16 +763,19 @@ flowchart LR
 
 ### v1.5.0 — 评审闭环、计划驱动与交互体验
 
+> 状态：已实现并发布（`v1.5.0`，2026-12-30）。`REV-03` ~ `REV-06`、`REV-08`、`UX-02`、`UX-05`、`UX-06` 均已落地；`npm test` **683 项通过 / 0 失败**（全部测试在本地未跟踪的 `test/` 中），`check:client`（15 modules）/ `check:patch` / `check:schema` 通过，详见 [VERIFICATION.md](./VERIFICATION.md)。
+
 目标：让评审从单向变为可申诉、可对照计划验收的闭环，并收口文本解析往返、弹窗可访问性与配置 API 语义细节。
 
-- [ ] **REV-03：Finding 申诉与误报反馈**
+- [x] **REV-03：Finding 申诉与误报反馈**
   - 方案：
     1. `agy_review` 增加可选参数 `disputes: [{ findingId, reason }]`：DSH 认为某条 finding 不成立时附理由提交，agy 在复审里逐条裁决「维持 / 撤回」，判定结果仍由插件规则决定；
     2. 同一条 finding 最多申诉一次，防止来回拉扯；
     3. 面板每条 finding 加「误报」按钮（只有用户能点），误报计入本地统计；同类误报累计后，面板建议用户沉淀成 `.dsh-agy.json` 的 rubric（需用户确认后才写文件）。
   - 验收：申诉被接受时该 finding 进入「已撤回」并不再阻塞闸门；被维持时闸门仍关闭；误报统计跨重启保留。
+  - ✅ v1.5.0：`agy_review` 支持 `disputes: [{ findingId, reason }]`（同一 finding 仅可申诉一次、按当前轮 finding 校验），提示词附申诉项，结构化输出逐条返回 `withdraw` / `uphold`；撤回项进入 `withdrawnFindings` 且不再阻塞，维持项标记 `disputeStatus: "upheld"`；未裁决默认维持（fail-closed）。finding 使用稳定内容 ID `f_<10 hex>`。面板每条 finding 提供仅用户可点的「误报」按钮（`mark-false-positive` 动作），误报统计按归一化 problem+file 聚合且持久化跨重启；重复 ≥2 次的误报给出 rubric 建议，采用前必须内联二次确认（`confirm: true`），经普通文件校验（拒绝符号链接 / 超 32KB）后合并写入 `.dsh-agy.json`。
 
-- [ ] **REV-04：结构化计划与「计划-实现」逐条对照**
+- [x] **REV-04：结构化计划与「计划-实现」逐条对照**
   - 方案：
     1. `agy_consult` 的 plan 档可选结构化输出（`--json-schema`）：`steps[]`、`acceptance[]`、`risks[]`；
     2. 计划步骤可一键同步为 DSH 的 todo 清单；
@@ -778,37 +783,44 @@ flowchart LR
     4. 面板计划区显示验收标准完成度。
   - 依赖：`ENG-02`。
   - 验收：有计划的任务评审结果逐条列出验收标准状态；没有计划时行为不变。
+  - ✅ v1.5.0：新增 `PLAN_SCHEMA` 与 `validateStructuredPlan` / `renderStructuredPlan`；`agy_consult` 传 `structured: true` 时以 `--json-schema` 要求 `steps[]` / `acceptance[]` / `risks[]` 并记录到计划；`agy_review` 带入最新结构化的验收标准，在结构化输出中逐条返回 `acceptance: [{ id, status }]`，未覆盖默认 `uncovered`，任一 `unmet` 直接 `fail` 并生成 major「Acceptance criterion not met [id]」finding；面板在原 Markdown 计划旁展示结构化步骤 / 验收 / 风险与验收完成度，并提供「同步到待办」（`sync-plan-todos` 动作写入 `todo/write` 事件）；无计划时行为不变。
 
-- [ ] **REV-05：高风险改动的第二意见复核**
+- [x] **REV-05：高风险改动的第二意见复核**
   - 方案：仅当首轮判定出现 blocker 且改动命中敏感文件 / 场景为「严格把关」时，可选用另一个模型只复核这几条 blocker（不重审全量），两边一致才维持；不一致时降为 major 并在汇报里标出分歧。默认关闭。
   - 验收：开关关闭时零额外调用；开启后复核调用在面板单独成行并计入成本。
+  - ✅ v1.5.0：新增可选配置 `secondOpinion`（默认关闭，关闭时零额外调用）与 `secondOpinionModel`；仅首轮出现 blocker 且改动命中敏感文件（依赖清单 / 锁文件 / 认证安全 / 迁移 / 配置等）或审核使用 `xhigh` / `max` 的严格档位时，发起一次无状态第二意见调用，只复核这几条 blocker（提示词含 `second-opinion reviewer`）；一致确认维持 blocker，出现分歧则降级为 major 并保留 `originalSeverity` 与 `secondOpinion` 裁决；调用记录以 `mode: "second-opinion"` 单独成行并计入成本，复审摘要写入评审结果与快照。
 
-- [ ] **REV-06：专项评审 profile 与 rubric 模板库**
+- [x] **REV-06：专项评审 profile 与 rubric 模板库**
   - 方案：内置「安全 / 性能 / 可访问性 / API 兼容性」等专项 profile（各自一组 focus 与 rubric），`agy_review` 可传 `profile`，`.dsh-agy.json` 可设默认；附带按语言 / 框架整理的 rubric 模板（Node、Python、Go、前端），放在 `docs/rubrics/` 供复制。
   - 验收：指定 profile 后提示词包含对应 rubric；模板通过 `ENG-03` schema 校验。
+  - ✅ v1.5.0：新增顶层 `review-profiles.js`（导出 `REVIEW_PROFILES` / `REVIEW_PROFILE_IDS` / `getReviewProfile` / `isReviewProfileId` / `mergeReviewProfile`，内置 security / performance / accessibility / api-compatibility 四套 focus 与 rubric）；`.dsh-agy.json` 新增 `profile` 字段（trim + 小写、最长 40、`^[a-z0-9-]+$`），schema 同步再生成；`agy_review` 可显式传 `profile`（未知值报错），否则使用可信仓库默认；提示词注入 `Review rubric (profile: <id>)`、profile 与仓库 focus/rubric；结果与面板显示 profile 徽标。新增 `docs/rubrics/{node,python,go,frontend}.json` 模板并通过 schema 校验；`review-profiles.js` 已加入 `package.json#exports` / `files`（包内 31 个 JS 源文件）。
 
-- [ ] **REV-08：评审文本 `renderReview → parseReviewText` 往返完整度**（原 P2-5）
+- [x] **REV-08：评审文本 `renderReview → parseReviewText` 往返完整度**（原 P2-5）
   - 现状：`renderReview` 未折叠多行 `problem`/`fix`，而 `review-parser.js` 仅取首行且 `looksLikePath` 拒绝含空格路径，导致多行 finding 与含空格的 `file:line` 在重启后丢失。
   - 方案：渲染前将 `problem`/`fix` 折叠为单行（或使用固定缩进续行并让解析器支持），放宽 `looksLikePath` 允许路径含空格并优先从右侧解析 `:line`（保留对 `(edge case)` 等普通括号注记的防误判）。
   - 验收：多行 problem/fix、带空格路径与 `:line` 经 `renderReview → parseReviewText` 往返与运行时一致。
+  - ✅ v1.5.0：`renderReview` 将多行 `problem` / `fix` 折叠为单行并输出 `Finding id <id>` 与新增元信息段；`review-parser.js` 支持含空格路径与右侧 `:line` 解析（`(edge case)` 等普通括号仍留在 problem）、兼容历史缩进多行 problem/fix 续行、在空行/页脚处截止，并忽略 Review profile / Finding id(s) / Acceptance / Withdrawn / Second opinion 及其缩进续行；服务端与客户端共享块往返一致。
 
-- [ ] **UX-02：Finding 一键插入追问草稿**
+- [x] **UX-02：Finding 一键插入追问草稿**
   - 方案：若 Host 会话 UI 暴露输入框写入 API，在 finding 旁加「插入草稿」，将 `file:line + 问题 + 修复建议` 写进输入框；无该 API 时保持现有复制按钮。
   - 验收：有 API 时点击后输入框出现草稿且不自动发送。
+  - ✅ v1.5.0：编排面板 finding 行与 `agy_review` 工具卡在宿主提供 `inputActions` 的 `insertText` 或 `setDraft` 时显示「插入草稿」按钮，草稿包含 `file:line`、问题与修复建议；同时存在 `insertText` 与 `captureInsertion` 时优先以捕获位置插入，否则调用 `setDraft`，绝不调用 `submit`；插入失败以 `role="alert"` 报错；无宿主 API 时不渲染按钮，原复制按钮保持不变。
 
-- [ ] **UX-05：快捷配置弹窗与策略表单可访问性**（原 P2-8）
+- [x] **UX-05：快捷配置弹窗与策略表单可访问性**（原 P2-8）
   - 现状：`v1.2.2` / `v1.2.4` 已先行落地快捷配置弹窗的 `aria-labelledby`、初始聚焦、Tab 焦点闭环与关闭后焦点还原；剩余项为弹窗 `aria-describedby`、全量表单控件与 `<label>` / `aria-labelledby` 语义关联及系统性静态/渲染层可访问性守卫。
   - 方案：补齐弹窗 `aria-describedby` 与未关联控件的 `<label>` / `aria-labelledby`、错误提示 `role="alert"` / `aria-live`，并在 `ENG-01` 拆分后建立统一无障碍回归套件。
   - 依赖：`ENG-01`。
   - 验收：纯键盘完成打开 → 修改 → 保存 → Esc 关闭并回到触发按钮；加入静态/渲染层可访问性回归检查。
+  - ✅ v1.5.0：快捷配置弹窗补齐 `aria-describedby` 指向真实描述文本，默认预设 textarea 与子代理数值输入均有关联 `<label htmlFor>`，全部开关/控件具备可访问名称，刷新模型失败以 `role="alert"` 展示、成功以 `role="status"` 清除旧错误；配置页字段统一补齐标签、hint / error 的 `aria-describedby`、越界数字 `aria-invalid="true"` 与 `role="alert"` 错误节点（如 `agy-policy-softCallLimit-error`、`agy-policy-allowedRoots` 禁用提示、`agy-preflight-timeout` 标签）；键盘 open → edit → Ctrl/⌘+Enter save → Esc 关闭并归还焦点回归通过。
 
-- [ ] **UX-06：配置接口反馈、未知 session 校验与来源优先级收口**（原 P2-9）
+- [x] **UX-06：配置接口反馈、未知 session 校验与来源优先级收口**（原 P2-9）
   - 现状：`refreshModels` 忽略 `probeModels()` 失败结果仍返回 200；`inspectSession` 对未知 `sessionId` 返回 `rootId = sessionId` 允许写入无主覆盖占满 200 root 上限；`readPreflight` 等默认值遮蔽 `agy-planner` 行回退。
   - 方案：
     1. `refreshModels` 返回结构化 `{ refreshed, reason? }`（或非 2xx），失败不更新时间戳且 UI 展示原因；
     2. 区分「`sessions` 服务存在但查无此 `sessionId` → 返回 404 拒绝写入」与「极简宿主/旧测试桩无 `sessions` 服务 → 保持兼容」；
     3. 收口配置来源契约：明确 preflight/repo/reviewPolicy/cli/guardrails 归 Host 配置行（`agy-planner-config`）唯一管理（无 Host 行时才由 `agy-planner` 兜底），同步清理旧注释与文档。
   - 验收：probe 失败前端显示失败且 catalog 不变；向未知 `sessionId` 写 session scope 返回 404 且不落盘；配置来源说明与运行时一致。
+  - ✅ v1.5.0：`probeModels()` 返回结构化 `{ refreshed: true, count }` 或 `{ refreshed: false, reason }`（`subprocess-unavailable` / `resolve-failed` / `spawn-failed` / `exit-nonzero` / `empty-catalog` / `timeout` / `write-failed`），失败不写目录与时间戳，超时对挂起的 resolve 与 `done` 同样生效，且解析配置的 `command`；`POST /config` 的 `refreshModels` 在 200 响应中带回结果，前端失败显示本地化原因 + 后端 reason，成功清除旧错误并显示状态；当宿主存在 `sessions.get` 且查无此 `sessionId` 时 POST 返回 404 `session-not-found`（不探测、不落盘），无 `sessions` 服务的旧宿主保持兼容；`planner/settings.js` 收口为按方法 Host 优先（存在即原样使用、不与旧配置混用），缺失方法逐项回落旧配置，预检分层为 Host 命令/超时 > 可信仓库预检（沿用 Host 超时）> 旧 config 兜底。
 
 - **预研（v1.5 收尾）**：实测 `agy 1.6.x` 下 `agy server` + `--server`（`PERF-01`）与 `--agent` 只读白名单模板（`PERF-02`）的端到端延迟与 token 变化。
 

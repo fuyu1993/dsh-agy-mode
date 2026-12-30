@@ -5,8 +5,11 @@
  * owns the gate map and registers the tools/execute and turn-stopping hooks.
  */
 import { randomUUID } from 'node:crypto'
+import { lstat, readFile, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import { aggregateGateDirs, reviveGate, serializeGate } from '../orchestration-store.js'
-import { FILE_MUTATING_TOOLS, MUTATING_TOOLS, SHELL_TOOLS, boundedSet } from '../shared.js'
+import { FILE_MUTATING_TOOLS, MUTATING_TOOLS, SHELL_TOOLS, boundedSet, falsePositiveRubric, findRepoRootSync } from '../shared.js'
+import { MAX_REPO_CONFIG_BYTES, REPO_CONFIG_NAME, REPO_CONFIG_SPEC } from '../repo-config.js'
 import { BLOCKING, renderReview } from './review.js'
 
 /** Initial per-task gate shape. */
@@ -204,6 +207,101 @@ export function createGateRuntime({ ctx, config, settings, sharedRuntimeState, o
     },
     confirmPreflight(rootId) {
       return review.confirmPreflight(rootId)
+    },
+    markFalsePositive(rootId, payload = {}) {
+      if (typeof sharedRuntimeState?.recordFalsePositive !== 'function') {
+        throw new Error('false-positive statistics are unavailable on this runtime')
+      }
+      const entry = sharedRuntimeState.recordFalsePositive(rootId, payload)
+      if (entry === undefined) throw new Error('could not record the false positive')
+      syncOrchestration(rootId)
+      return entry
+    },
+    async adoptRubric(rootId, payload = {}) {
+      if (payload?.confirm !== true) {
+        throw new Error('adopting a rubric rule requires explicit confirmation (confirm: true)')
+      }
+      const key = typeof payload?.key === 'string' ? payload.key : ''
+      if (key.length === 0) throw new Error('adopting a rubric rule requires the false-positive key')
+      const entries = typeof sharedRuntimeState?.getFalsePositives === 'function'
+        ? sharedRuntimeState.getFalsePositives(rootId)
+        : []
+      const entry = Array.isArray(entries) ? entries.find(item => item?.key === key) : undefined
+      if (entry === undefined) throw new Error(`no false-positive entry with key ${key}`)
+      let sessions
+      try { sessions = ctx.get?.('sessions') } catch { sessions = undefined }
+      const session = sessions?.get?.(rootId)
+      const cwd = session?.header?.cwd ?? session?.cwd ?? session?.agent?.session?.header?.cwd
+      if (typeof cwd !== 'string' || cwd.length === 0) {
+        throw new Error('cannot adopt a rubric without the root session working directory')
+      }
+      const rule = (typeof entry.rubric === 'string' && entry.rubric.trim().length > 0
+        ? entry.rubric.trim()
+        : falsePositiveRubric(entry)).slice(0, REPO_CONFIG_SPEC.rubric.maxLength)
+      // Match loadReviewRepoPolicy: prefer an existing config in this directory,
+      // otherwise the git checkout root, otherwise the session cwd.
+      const directPath = join(cwd, REPO_CONFIG_NAME)
+      let targetDir = cwd
+      try {
+        await lstat(directPath)
+      } catch (error) {
+        if (error?.code !== 'ENOENT') throw error
+        const repoRoot = findRepoRootSync(cwd)
+        if (typeof repoRoot === 'string' && repoRoot.length > 0) targetDir = repoRoot
+      }
+      const path = join(targetDir, REPO_CONFIG_NAME)
+      let rawConfig = {}
+      // The repo config may be agent-writable: never follow a symlink or read an
+      // oversized file into the writer path.
+      try {
+        const stat = await lstat(path)
+        if (stat.isSymbolicLink() || !stat.isFile()) {
+          throw new Error(`${REPO_CONFIG_NAME} must be a regular file; symlinks and directories are refused`)
+        }
+        if (stat.size > MAX_REPO_CONFIG_BYTES) {
+          throw new Error(`${REPO_CONFIG_NAME} is larger than ${MAX_REPO_CONFIG_BYTES} bytes`)
+        }
+      } catch (error) {
+        if (error?.code !== 'ENOENT') throw error
+      }
+      try {
+        const text = await readFile(path, 'utf8')
+        const parsed = JSON.parse(text)
+        if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+          throw new Error(`${REPO_CONFIG_NAME} is not a JSON object`)
+        }
+        rawConfig = parsed
+      } catch (error) {
+        if (error?.code !== 'ENOENT') throw error
+      }
+      const rubric = Array.isArray(rawConfig.rubric)
+        ? rawConfig.rubric.filter(item => typeof item === 'string')
+        : []
+      if (!rubric.includes(rule)) rubric.push(rule)
+      rawConfig.rubric = rubric.slice(-REPO_CONFIG_SPEC.rubric.maxItems)
+      await writeFile(path, `${JSON.stringify(rawConfig, null, 2)}\n`, 'utf8')
+      sharedRuntimeState?.markFalsePositiveAdopted?.(rootId, key)
+      return { adopted: true, key, rule, path }
+    },
+    syncPlanTodos(rootId) {
+      const record = rootId === undefined ? undefined : sharedRuntimeState?.getRecord?.(rootId)
+      const steps = Array.isArray(record?.plan?.steps)
+        ? record.plan.steps.filter(step => step !== null && typeof step === 'object'
+          && typeof step.title === 'string' && step.title.trim().length > 0)
+        : []
+      if (steps.length === 0) throw new Error('this task has no structured plan steps to sync')
+      let sessions
+      try { sessions = ctx.get?.('sessions') } catch { sessions = undefined }
+      const session = sessions?.get?.(rootId)
+      if (session === undefined || session === null || typeof session.append !== 'function') {
+        throw new Error('the root session cannot accept todo events')
+      }
+      const todos = steps.map(step => ({
+        content: step.title.trim(),
+        status: 'pending',
+      }))
+      session.append('todo/write', { todos })
+      return { synced: true, count: todos.length }
     },
   }
 
@@ -456,6 +554,12 @@ export function createGateRuntime({ ctx, config, settings, sharedRuntimeState, o
       redactedCount: meta.redactedCount,
       chunks: meta.chunks,
       costEstimate: meta.costEstimate,
+      profile: meta.profile ?? value.profile,
+      acceptance: meta.acceptance ?? value.acceptance,
+      withdrawnFindings: meta.withdrawnFindings ?? value.withdrawnFindings,
+      secondOpinion: meta.secondOpinion ?? value.secondOpinion,
+      disputes: meta.disputes ?? value.disputes,
+      disputedFindingIds: meta.disputedFindingIds,
       partial: partial ? true : undefined,
       omittedFiles: partial ? (meta.omittedFiles ?? value.omittedFiles) : undefined,
     })
@@ -467,7 +571,15 @@ export function createGateRuntime({ ctx, config, settings, sharedRuntimeState, o
       value.verdict = 'stale'
       value.stale = true
       value.review = renderReview(
-        { verdict: 'stale', summary: value.summary ?? '', findings },
+        {
+          verdict: 'stale',
+          summary: value.summary ?? '',
+          findings,
+          ...typeof value.profile === 'string' ? { profile: value.profile } : {},
+          ...Array.isArray(value.acceptance) ? { acceptance: value.acceptance } : {},
+          ...Array.isArray(value.withdrawnFindings) ? { withdrawnFindings: value.withdrawnFindings } : {},
+          ...value.secondOpinion !== undefined && value.secondOpinion !== null ? { secondOpinion: value.secondOpinion } : {},
+        },
         { round: value.round, cost: value.cost, scope: value.scope, adaptive: value.adaptive },
       )
     }

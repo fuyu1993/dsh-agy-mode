@@ -1,0 +1,16 @@
+{
+  "$schema": "../../schema/dsh-agy.schema.json",
+  "focus": [
+    "async correctness and unhandled promise rejections",
+    "input validation and error propagation",
+    "dependency and package.json changes",
+    "test coverage for changed behavior"
+  ],
+  "rubric": [
+    "Every async path must handle rejection and avoid unhandled promise chains.",
+    "Validate external input at process, HTTP and filesystem boundaries.",
+    "Flag unbounded memory use, runaway timers and missing cleanup of listeners or handles.",
+    "New dependencies and package.json/lockfile changes need a concrete reason and a security check.",
+    "Behavior changes must include a focused test covering the failure case."
+  ]
+}

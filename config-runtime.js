@@ -29,7 +29,7 @@ import { createOrchestrationStore } from './orchestration-store.js'
 import { createOrchestrationHandler } from './orchestration-http.js'
 import { readRepoConfig } from './repo-config.js'
 import { createStateStore, resolveStateFile } from './state-store.js'
-import { MAX_TRACKED_ROOTS, boundedSet, findRepoRootSync } from './shared.js'
+import { MAX_TRACKED_ROOTS, boundedSet, falsePositiveCategory, falsePositiveKey, falsePositiveRubric, findRepoRootSync } from './shared.js'
 
 // Re-exported so callers holding the runtime module can reach the single
 // activation truth without a second import path.
@@ -99,10 +99,92 @@ export function createRuntimeState(options = {}) {
   // (instead of a one-time local copy) keeps this window in step after a merge.
   /** Listeners told when activation or the global activation defaults change. */
   const activationListeners = new Set()
+  /** In-memory fallback when a bare store double lacks false-positive methods. */
+  const falsePositiveFallback = new Map()
   const notifyActivation = (rootId) => {
     for (const listener of [...activationListeners]) {
       try { listener(rootId) } catch {}
     }
+  }
+  const readFalsePositives = (rootId) => {
+    if (typeof rootId !== 'string' || rootId.length === 0) return []
+    if (typeof store.getFalsePositives === 'function') {
+      refreshViews()
+      const entries = store.getFalsePositives(rootId)
+      return Array.isArray(entries) ? entries.map(entry => cloneRuntimeValue(entry)) : []
+    }
+    return (falsePositiveFallback.get(rootId) ?? []).map(entry => cloneRuntimeValue(entry))
+  }
+  const writeFalsePositives = (rootId, entries) => {
+    if (typeof store.setFalsePositives === 'function') {
+      store.setFalsePositives(rootId, entries)
+    } else {
+      boundedSet(falsePositiveFallback, rootId, entries.map(entry => cloneRuntimeValue(entry)))
+    }
+  }
+  /**
+   * REV-03: accumulate one user-reported false positive per normalized
+   * problem+file. The count and the derived rubric survive restarts.
+   */
+  const recordFalsePositive = (rootId, entry) => {
+    if (typeof rootId !== 'string' || rootId.length === 0) return undefined
+    const source = entry !== null && typeof entry === 'object' ? entry : {}
+    const problem = typeof source.problem === 'string' ? source.problem.replace(/\s+/g, ' ').trim() : ''
+    if (problem.length === 0) throw new Error('a false-positive report needs a problem')
+    const file = typeof source.file === 'string' ? source.file.trim().replace(/\\/g, '/') : ''
+    const key = falsePositiveKey({ problem, file })
+    const entries = readFalsePositives(rootId)
+    const index = entries.findIndex(item => item !== null && typeof item === 'object' && item.key === key)
+    const existing = index >= 0 ? entries[index] : undefined
+    const now = Date.now()
+    const findingIds = Array.isArray(existing?.findingIds)
+      ? existing.findingIds.filter(id => typeof id === 'string').slice(-19)
+      : []
+    if (typeof source.findingId === 'string' && source.findingId.length > 0 && !findingIds.includes(source.findingId)) {
+      findingIds.push(source.findingId)
+    }
+    const displayProblem = typeof existing?.problem === 'string' && existing.problem.trim().length > 0
+      ? existing.problem
+      : problem
+    const displayFile = file.length > 0 ? file : (typeof existing?.file === 'string' ? existing.file : '')
+    const category = falsePositiveCategory({ problem: displayProblem })
+    const line = Number.isInteger(source.line)
+      ? source.line
+      : (Number.isInteger(existing?.line) ? existing.line : undefined)
+    const severity = typeof source.severity === 'string' && source.severity.length > 0
+      ? source.severity
+      : (typeof existing?.severity === 'string' ? existing.severity : undefined)
+    const next = {
+      key,
+      problem: displayProblem,
+      ...displayFile.length > 0 ? { file: displayFile } : {},
+      ...line !== undefined ? { line } : {},
+      ...severity !== undefined ? { severity } : {},
+      count: (typeof existing?.count === 'number' && existing.count > 0 ? existing.count : 0) + 1,
+      category,
+      rubric: falsePositiveRubric({ problem: displayProblem, file: displayFile, category }),
+      ...findingIds.length > 0 ? { findingIds } : {},
+      firstSeenAt: typeof existing?.firstSeenAt === 'number' ? existing.firstSeenAt : now,
+      lastSeenAt: now,
+      ...typeof existing?.adoptedAt === 'number' ? { adoptedAt: existing.adoptedAt } : {},
+    }
+    if (index >= 0) entries[index] = next
+    else entries.push(next)
+    writeFalsePositives(rootId, entries)
+    return cloneRuntimeValue(next)
+  }
+  /** Stamp one adopted false-positive entry after its rubric rule was persisted. */
+  const markFalsePositiveAdopted = (rootId, key, at = Date.now()) => {
+    if (typeof rootId !== 'string' || rootId.length === 0 || typeof key !== 'string' || key.length === 0) return undefined
+    const entries = readFalsePositives(rootId)
+    const index = entries.findIndex(item => item !== null && typeof item === 'object' && item.key === key)
+    if (index < 0) return undefined
+    entries[index] = {
+      ...entries[index],
+      adoptedAt: typeof at === 'number' && Number.isFinite(at) ? at : Date.now(),
+    }
+    writeFalsePositives(rootId, entries)
+    return cloneRuntimeValue(entries[index])
   }
   return {
     routes,
@@ -212,6 +294,9 @@ export function createRuntimeState(options = {}) {
       if (typeof key !== 'string' || key.length === 0) return
       store.setPreflightApproval?.(key, undefined)
     },
+    recordFalsePositive,
+    markFalsePositiveAdopted,
+    getFalsePositives: rootId => readFalsePositives(rootId),
     // Task state survives a restart: these are the same values the preset fiber
     // kept in private maps before 1.0.0.
     getConversation: (rootId) => {
@@ -443,8 +528,13 @@ export function mountConfig(ctx, config = {}, options = {}) {
    * would take the whole configuration row down over a convenience control.
    */
   const probeModels = async () => {
+    const fail = reason => ({ refreshed: false, reason })
     const subprocess = ctx.get('subprocess')
-    if (subprocess === undefined) return false
+    if (subprocess === undefined || subprocess === null
+      || typeof subprocess.resolveExecutable !== 'function'
+      || typeof subprocess.spawn !== 'function') {
+      return fail('subprocess-unavailable')
+    }
     // `agy` from PATH is only the default: a CLI installed outside PATH is
     // configured on this row, and the probe must resolve the same executable the
     // planner row would run instead of a hardcoded name.
@@ -454,30 +544,69 @@ export function mountConfig(ctx, config = {}, options = {}) {
       : (typeof options.command === 'string' && options.command.trim().length > 0 ? options.command.trim() : 'agy')
     const controller = new AbortController()
     inflight.add(controller)
-    const timer = setTimeout(() => controller.abort(), probeTimeoutMs)
+    let timedOut = false
+    let resolveTimeout
+    const timeoutRace = new Promise(resolve => { resolveTimeout = resolve })
+    const timeoutTimer = setTimeout(() => {
+      timedOut = true
+      try { controller.abort(new Error('model probe timed out')) } catch {}
+      resolveTimeout({ kind: 'timeout' })
+    }, probeTimeoutMs)
+    const race = (promise) => Promise.race([
+      Promise.resolve(promise).then(
+        value => ({ kind: 'value', value }),
+        error => ({ kind: 'error', error }),
+      ),
+      timeoutRace,
+    ])
     try {
-      const executable = await subprocess.resolveExecutable(command, undefined, controller.signal)
-      const handle = subprocess.spawn({
-        argv: [executable, 'models'],
-        cwd: options.cwd ?? process.cwd(),
-        stdio: {
-          stdin: 'ignore',
-          stdout: { maxBytes: 256 * 1024 },
-          stderr: { maxBytes: 64 * 1024 },
-        },
-        graceMs: 5000,
-        signal: controller.signal,
-      })
-      const { exitCode } = await handle.done
-      if (exitCode !== 0) return false
-      const models = parseModelCatalog(handle.collected?.stdout?.readFrom(0)?.text)
-      if (models.length === 0) return false
+      let resolvePromise
+      try {
+        resolvePromise = subprocess.resolveExecutable(command, undefined, controller.signal)
+      } catch {
+        return fail('resolve-failed')
+      }
+      const resolved = await race(resolvePromise)
+      if (resolved.kind === 'timeout' || timedOut) return fail('timeout')
+      if (resolved.kind === 'error') return fail('resolve-failed')
+      const executable = resolved.value
+      let handle
+      try {
+        handle = subprocess.spawn({
+          argv: [executable, 'models'],
+          cwd: options.cwd ?? process.cwd(),
+          stdio: {
+            stdin: 'ignore',
+            stdout: { maxBytes: 256 * 1024 },
+            stderr: { maxBytes: 64 * 1024 },
+          },
+          graceMs: 5000,
+          signal: controller.signal,
+        })
+      } catch {
+        return timedOut ? fail('timeout') : fail('spawn-failed')
+      }
+      if (handle === undefined || handle === null) return fail('spawn-failed')
+      const done = await race(handle.done)
+      if (done.kind === 'timeout' || timedOut) return fail('timeout')
+      if (done.kind === 'error') return timedOut ? fail('timeout') : fail('spawn-failed')
+      const exitCode = done.value?.exitCode
+      if (exitCode !== 0) return fail('exit-nonzero')
+      let models = []
+      try {
+        models = parseModelCatalog(handle.collected?.stdout?.readFrom(0)?.text)
+      } catch {
+        return fail('empty-catalog')
+      }
+      if (!Array.isArray(models) || models.length === 0) return fail('empty-catalog')
       // One write, not two: every settings update recomposes the profile.
-      return publishPatch({ modelCatalog: models.join('\n'), modelCatalogAt: now() })
+      const published = await publishPatch({ modelCatalog: models.join('\n'), modelCatalogAt: now() })
+      if (published !== true) return fail('write-failed')
+      return { refreshed: true, count: models.length }
     } catch {
-      return false
+      return timedOut ? fail('timeout') : fail('spawn-failed')
     } finally {
-      clearTimeout(timer)
+      clearTimeout(timeoutTimer)
       inflight.delete(controller)
     }
   }

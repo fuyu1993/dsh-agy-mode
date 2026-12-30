@@ -24,6 +24,7 @@ import {
   workspaceSnapshot,
 } from '../agy-git.js'
 import { compileGlobs, matchesAny, readRepoConfig } from '../repo-config.js'
+import { getReviewProfile, isReviewProfileId, mergeReviewProfile } from '../review-profiles.js'
 import { MAX_ARTIFACT_SCAN_CHARS, compileExtraRedactionRules, isSensitiveSecretFile, redactArtifactText, redactDiff, redactText } from './redaction.js'
 import { buildPreflightEnv, clipPreflightOutput, hashPreflightCommand } from './preflight-security.js'
 import { parseTestEvidence } from './evidence-parser.js'
@@ -61,12 +62,97 @@ const REVIEW_SCHEMA = {
           line: { type: 'integer' },
           problem: { type: 'string', description: 'What is wrong.' },
           fix: { type: 'string', description: 'What to change.' },
+          findingId: { type: 'string', description: 'Stable id of this finding when adjudicating a dispute.' },
         },
         required: ['severity', 'problem'],
       },
     },
+    acceptance: {
+      type: 'array',
+      description: 'For each acceptance criterion from the latest structured plan, whether this change satisfies it.',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          id: { type: 'string' },
+          status: { type: 'string', enum: ['met', 'unmet', 'uncovered'] },
+        },
+        required: ['id', 'status'],
+      },
+    },
+    disputes: {
+      type: 'array',
+      description: 'Rulings for each disputed finding: withdraw it or uphold it.',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          findingId: { type: 'string' },
+          ruling: { type: 'string', enum: ['withdraw', 'uphold'] },
+          reason: { type: 'string' },
+        },
+        required: ['findingId', 'ruling'],
+      },
+    },
   },
   required: ['verdict', 'summary', 'findings'],
+}
+
+/** Schema for the second-opinion call that only re-checks blocker findings. */
+const SECOND_OPINION_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    decisions: {
+      type: 'array',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          findingId: { type: 'string' },
+          ruling: { type: 'string', enum: ['confirm', 'dissent'] },
+          reason: { type: 'string' },
+        },
+        required: ['findingId', 'ruling'],
+      },
+    },
+  },
+  required: ['decisions'],
+}
+
+/** Stable, content-derived finding id (REV-03): f_ + 10 lowercase hex. */
+export function findingIdOf(finding = {}) {
+  const severity = String(finding?.severity ?? '').trim().toLowerCase()
+  const file = String(finding?.file ?? '').replace(/\\/g, '/').trim()
+  const line = Number.isInteger(finding?.line) ? finding.line : null
+  const problem = String(finding?.problem ?? '').replace(/\s+/g, ' ').trim().toLowerCase()
+  const digest = createHash('sha256')
+    .update(JSON.stringify([severity, file, line, problem]))
+    .digest('hex')
+    .slice(0, 10)
+  return `f_${digest}`
+}
+
+/** Validate/normalize the optional dispute list on agy_review. */
+export function normalizeDisputeRequests(raw) {
+  if (raw === undefined || raw === null) return []
+  if (!Array.isArray(raw)) throw new Error('disputes must be an array of { findingId, reason }')
+  const out = []
+  const seen = new Set()
+  for (const item of raw) {
+    if (item === null || typeof item !== 'object' || Array.isArray(item)) {
+      throw new Error('each dispute must be an object with findingId and reason')
+    }
+    const findingId = typeof item.findingId === 'string' ? item.findingId.trim() : ''
+    const reason = typeof item.reason === 'string' ? item.reason.trim() : ''
+    if (findingId.length === 0) throw new Error('each dispute needs a non-empty findingId')
+    if (reason.length === 0) throw new Error(`dispute for ${findingId} needs a reason`)
+    if (seen.has(findingId)) throw new Error(`finding ${findingId} has already been disputed in this request`)
+    seen.add(findingId)
+    out.push({ findingId, reason: reason.length > 1000 ? reason.slice(0, 1000) : reason })
+    if (out.length >= 20) break
+  }
+  return out
 }
 
 /** The severities a review may name. Anything else is a malformed answer. */
@@ -122,18 +208,84 @@ export function validateStructuredReview(structured) {
     if (typeof finding.problem !== 'string' || finding.problem.trim().length === 0) {
       throw new Error(`agy returned a review whose ${at}.problem is empty or not a string (got ${previewShape(finding.problem)}). The quality gate stays closed.`)
     }
+    const findingId = typeof finding.findingId === 'string' && finding.findingId.trim().length > 0
+      ? finding.findingId.trim()
+      : undefined
+    const originalSeverity = REVIEW_SEVERITIES.has(finding.originalSeverity) ? finding.originalSeverity : undefined
+    const disputeStatus = typeof finding.disputeStatus === 'string' && ['upheld', 'withdrawn'].includes(finding.disputeStatus)
+      ? finding.disputeStatus
+      : undefined
+    const secondOpinion = finding.secondOpinion !== null && typeof finding.secondOpinion === 'object' && !Array.isArray(finding.secondOpinion)
+      ? {
+          ...typeof finding.secondOpinion.ruling === 'string' ? { ruling: finding.secondOpinion.ruling } : {},
+          ...typeof finding.secondOpinion.reason === 'string' ? { reason: finding.secondOpinion.reason } : {},
+          ...typeof finding.secondOpinion.model === 'string' ? { model: finding.secondOpinion.model } : {},
+        }
+      : undefined
     return {
       severity: finding.severity,
       ...typeof finding.file === 'string' && finding.file.length > 0 ? { file: finding.file } : {},
       ...Number.isInteger(finding.line) ? { line: finding.line } : {},
       problem: finding.problem,
       ...typeof finding.fix === 'string' && finding.fix.length > 0 ? { fix: finding.fix } : {},
+      ...findingId === undefined ? {} : { findingId },
+      ...originalSeverity === undefined ? {} : { originalSeverity },
+      ...disputeStatus === undefined ? {} : { disputeStatus },
+      ...secondOpinion === undefined || Object.keys(secondOpinion).length === 0 ? {} : { secondOpinion },
     }
   })
+  let acceptance
+  if (structured.acceptance !== undefined) {
+    if (!Array.isArray(structured.acceptance)) {
+      throw new Error(`agy returned a review whose acceptance is not an array (got ${previewShape(structured.acceptance)}). The quality gate stays closed.`)
+    }
+    acceptance = []
+    for (const [index, item] of structured.acceptance.entries()) {
+      if (item === null || typeof item !== 'object' || Array.isArray(item)) {
+        throw new Error(`agy returned a review whose acceptance[${index}] is not an object. The quality gate stays closed.`)
+      }
+      if (typeof item.id !== 'string' || item.id.trim().length === 0) {
+        throw new Error(`agy returned a review whose acceptance[${index}].id is missing. The quality gate stays closed.`)
+      }
+      if (item.status !== undefined && !['met', 'unmet', 'uncovered'].includes(item.status)) {
+        throw new Error(`agy returned a review whose acceptance[${index}].status is not met/unmet/uncovered. The quality gate stays closed.`)
+      }
+      acceptance.push({
+        id: item.id.trim(),
+        ...typeof item.criterion === 'string' && item.criterion.trim().length > 0 ? { criterion: item.criterion.trim() } : {},
+        status: item.status ?? 'uncovered',
+      })
+    }
+  }
+  let disputes
+  if (structured.disputes !== undefined) {
+    if (!Array.isArray(structured.disputes)) {
+      throw new Error(`agy returned a review whose disputes is not an array (got ${previewShape(structured.disputes)}). The quality gate stays closed.`)
+    }
+    disputes = []
+    for (const [index, item] of structured.disputes.entries()) {
+      if (item === null || typeof item !== 'object' || Array.isArray(item)) {
+        throw new Error(`agy returned a review whose disputes[${index}] is not an object. The quality gate stays closed.`)
+      }
+      if (typeof item.findingId !== 'string' || item.findingId.trim().length === 0) {
+        throw new Error(`agy returned a review whose disputes[${index}].findingId is missing. The quality gate stays closed.`)
+      }
+      if (item.ruling !== 'withdraw' && item.ruling !== 'uphold') {
+        throw new Error(`agy returned a review whose disputes[${index}].ruling is not withdraw/uphold. The quality gate stays closed.`)
+      }
+      disputes.push({
+        findingId: item.findingId.trim(),
+        ruling: item.ruling,
+        ...typeof item.reason === 'string' && item.reason.trim().length > 0 ? { reason: item.reason.trim() } : {},
+      })
+    }
+  }
   return {
     verdict: structured.verdict,
     summary: typeof structured.summary === 'string' ? structured.summary : '',
     findings,
+    ...acceptance === undefined ? {} : { acceptance },
+    ...disputes === undefined ? {} : { disputes },
   }
 }
 
@@ -156,6 +308,9 @@ export function resolveVerdict(structured) {
   // never turns a malformed finding like `critical` into a pass.
   if (findings.some((finding) => finding === null || typeof finding !== 'object' || !REVIEW_SEVERITIES.has(finding.severity))) return 'fail'
   const blocking = findings.some((finding) => BLOCKING.has(finding.severity))
+  const unmetAcceptance = Array.isArray(structured.acceptance)
+    && structured.acceptance.some(item => item !== null && typeof item === 'object' && item.status === 'unmet')
+  if (unmetAcceptance) return 'fail'
   if (structured?.verdict === 'fail') {
     // An empty `fail` is an unexplained failure: keep the gate shut.
     return findings.length === 0 || blocking ? 'fail' : 'pass'
@@ -179,9 +334,12 @@ export function tailClipped(text, limit = PREFLIGHT_TAIL_CHARS) {
 }
 
 /** Render one review as model-facing text, strongest findings first. */
-export function renderReview(review, { round, cost, scope, adaptive }) {
+export function renderReview(review, options = {}) {
+  const { round, cost, scope, adaptive } = options ?? {}
+  const collapse = value => String(value ?? '').replace(/\s+/g, ' ').trim()
   const order = { blocker: 0, major: 1, minor: 2, nit: 3 }
-  const findings = [...review.findings].sort((a, b) => (order[a.severity] ?? 9) - (order[b.severity] ?? 9))
+  const findings = [...(Array.isArray(review.findings) ? review.findings : [])]
+    .sort((a, b) => (order[a.severity] ?? 9) - (order[b.severity] ?? 9))
   const blocking = findings.filter((finding) => BLOCKING.has(finding.severity))
   const notes = findings.length === 0
     ? 'agy review: PASS'
@@ -193,19 +351,64 @@ export function renderReview(review, { round, cost, scope, adaptive }) {
       // is shut and the history says exactly that.
       ? `agy review: STALE — the workspace changed while the review was running, so this pass does not cover the current state (round ${round})`
       : `agy review: FAIL — ${blocking.length} blocking finding(s) remain (round ${round})`
-  const body = findings.map((finding) => {
+  const lines = [head]
+  const profile = typeof review.profile === 'string' && review.profile.length > 0
+    ? review.profile
+    : (typeof options?.profile === 'string' && options.profile.length > 0 ? options.profile : undefined)
+  if (profile !== undefined) lines.push(`Review profile: ${profile}`)
+  lines.push(String(review.summary ?? ''))
+  if (Array.isArray(review.acceptance) && review.acceptance.length > 0) {
+    lines.push('Acceptance criteria:')
+    for (const item of review.acceptance) {
+      lines.push(`  - [${item?.status ?? 'uncovered'}] ${item?.id ?? ''}${typeof item?.criterion === 'string' && item.criterion.length > 0 ? ` ${collapse(item.criterion)}` : ''}`)
+    }
+  }
+  const optionIds = Array.isArray(options?.findingIds) ? options.findingIds : []
+  const idFor = (finding, index) => {
+    if (typeof finding.findingId === 'string' && finding.findingId.length > 0) return finding.findingId
+    const match = optionIds.find(item => item !== null && typeof item === 'object'
+      && typeof item.findingId === 'string'
+      && (item.severity === undefined || item.severity === finding.severity)
+      && (item.problem === undefined || collapse(item.problem) === collapse(finding.problem))
+      && (item.file === undefined || item.file === finding.file)
+      && (item.line === undefined || item.line === finding.line))
+    if (match !== undefined) return match.findingId
+    const positional = optionIds[index]
+    if (typeof positional === 'string') return positional
+    if (positional !== null && typeof positional === 'object'
+      && typeof positional.findingId === 'string'
+      && positional.severity === undefined && positional.problem === undefined) return positional.findingId
+    return undefined
+  }
+  for (const [index, finding] of findings.entries()) {
     const where = finding.file === undefined
       ? ''
       : ` (${finding.file}${finding.line === undefined ? '' : `:${finding.line}`})`
-    const fix = finding.fix === undefined ? '' : `\n   fix: ${finding.fix}`
-    return `- [${finding.severity}] ${finding.problem}${where}${fix}`
-  })
+    lines.push(`- [${finding.severity}] ${collapse(finding.problem)}${where}`)
+    if (finding.fix !== undefined) lines.push(`   fix: ${collapse(finding.fix)}`)
+    const id = idFor(finding, index)
+    if (id !== undefined) lines.push(`Finding id ${id}`)
+  }
+  if (Array.isArray(review.withdrawnFindings) && review.withdrawnFindings.length > 0) {
+    lines.push('Withdrawn findings:')
+    for (const finding of review.withdrawnFindings) {
+      const where = finding.file === undefined
+        ? ''
+        : ` (${finding.file}${finding.line === undefined ? '' : `:${finding.line}`})`
+      lines.push(`  - [${finding.severity ?? 'major'}] ${collapse(finding.problem)}${where}${typeof finding.reason === 'string' && finding.reason.length > 0 ? ` — ${collapse(finding.reason)}` : ''}`)
+    }
+  }
+  if (review.secondOpinion !== null && typeof review.secondOpinion === 'object' && !Array.isArray(review.secondOpinion)) {
+    const second = review.secondOpinion
+    lines.push('Second opinion:')
+    lines.push(`  - ${second.model ?? 'second-opinion'} ${second.status ?? ''}${typeof second.reason === 'string' && second.reason.length > 0 ? ` — ${collapse(second.reason)}` : ''}`.trimEnd())
+  }
   const foot = [
     review.verdict === 'fail' ? 'Fix every blocker and major, then call agy_review again.' : undefined,
     review.verdict === 'stale' ? 'Call agy_review again on the current state.' : undefined,
     `scope: ${scope}${adaptive === undefined ? '' : ` · adaptive: ${adaptive}`}${cost === undefined ? '' : ` · ${cost}`}`,
   ].filter(line => line !== undefined)
-  return [head, review.summary, ...body, '', ...foot].join('\n')
+  return [...lines, '', ...foot].join('\n')
 }
 
 /**
@@ -232,6 +435,7 @@ export function createReviewRuntime({ ctx, config, settings, sharedRuntimeState,
   const {
     resolvePreflight, resolveRepoPolicy, resolveReviewPolicy, resolveRedactionPolicy, resolveLargeDiffMode,
     resolveGuardrails, diffBudgetUnits, argvPromptLimit, stdinPromptLimit, isTierEnabled, tierDisabledMessage,
+    resolveTierRoute,
   } = settings
   const {
     runCommand, canonicalCwd, assertAllowedCwd, assertAllowedFile, resolveCwd, dirtyKeyFor,
@@ -251,6 +455,28 @@ export function createReviewRuntime({ ctx, config, settings, sharedRuntimeState,
   const redactions = new Map()
   /** Fallback approvals when a bare runtime double has no durable store methods. */
   const localPreflightApprovals = new Map()
+  /** Finding ids already disputed, per task root (REV-03: at most one dispute). */
+  const disputedFindings = new Map()
+
+  /** Whether a first-round blocker review is high-risk enough for a second opinion. */
+  function isHighRiskChange(collected, args, reviewTier) {
+    const efforts = [args?.effort, reviewTier?.effort].filter(effort => typeof effort === 'string')
+    // Only an explicitly strict review (the one-click strict scene uses xhigh) or a
+    // sensitive path counts: the default 'high' review effort is not high-risk by itself.
+    if (efforts.some(effort => ['xhigh', 'max'].includes(effort))) return true
+    const parts = []
+    if (Array.isArray(collected?.files)) parts.push(...collected.files.map(String))
+    if (Array.isArray(collected?.untracked)) parts.push(...collected.untracked.map(String))
+    if (Array.isArray(collected?.omittedFiles)) parts.push(...collected.omittedFiles.map(String))
+    if (typeof collected?.diff === 'string') {
+      for (const line of collected.diff.split(/\r?\n/)) {
+        if (line.startsWith('diff --git ') || line.startsWith('+++ ') || line.startsWith('--- ')) parts.push(line)
+      }
+    }
+    const text = parts.join('\n')
+    if (text.length === 0) return false
+    return /(?:^|[\s/"'])(?:package(?:-lock)?\.json|pnpm-lock\.yaml|yarn\.lock|npm-shrinkwrap\.json|Cargo\.(?:toml|lock)|go\.(?:mod|sum)|requirements[^/\s]*\.txt|pyproject\.toml|poetry\.lock|Gemfile(?:\.lock)?|composer\.(?:json|lock)|\.env[^/\s]*|Dockerfile|docker-compose[^/\s]*|(?:auth|authentication|authorization|security|migrations?|permissions?|crypto|config|configuration|settings?)(?:\.[^/\s]+)?)(?:$|[\s/"'])/i.test(text)
+  }
 
   /** SEC-01 options for one review: Host switch plus append-only repo patterns. */
   function redactionOptionsFor(repoPolicy) {
@@ -304,7 +530,7 @@ export function createReviewRuntime({ ctx, config, settings, sharedRuntimeState,
     if (repoPolicy === undefined) return { status: 'absent' }
     const config = repoPolicy.config
     const warnings = Array.isArray(repoPolicy.warnings) ? repoPolicy.warnings : []
-    const known = ['rubric', 'focus', 'ignoreGlobs', 'downweightGlobs', 'preflightCommand', 'redactionPatterns']
+    const known = ['rubric', 'focus', 'profile', 'ignoreGlobs', 'downweightGlobs', 'preflightCommand', 'redactionPatterns']
     const fields = config === undefined ? [] : known.filter(field => config[field] !== undefined)
     // No file at all is the ordinary case, not a broken one: `readRepoConfig`
     // reports absence as `{ path }` with no warnings. Only a file that exists but
@@ -860,6 +1086,14 @@ export function createReviewRuntime({ ctx, config, settings, sharedRuntimeState,
         ? await canonicalCwd(resolveCwd(args, exec))
         : await assertAllowedCwd(resolveCwd(args, exec), exec)
       if (args.cwd !== undefined) args = { ...args, cwd }
+      let explicitProfileId
+      if (args.profile !== undefined && args.profile !== null) {
+        const candidate = typeof args.profile === 'string' ? args.profile.trim() : ''
+        if (!isReviewProfileId(candidate)) {
+          throw new Error(`unknown review profile: ${String(args.profile)}; use one of security, performance, accessibility or api-compatibility`)
+        }
+        explicitProfileId = candidate
+      }
       const rootId = exec.agent === undefined ? undefined : rootIdOf(exec.agent)
       const gateRuntime = getGate()
       const gate = rootId === undefined ? undefined : gateRuntime.gateOf(rootId)
@@ -874,11 +1108,54 @@ export function createReviewRuntime({ ctx, config, settings, sharedRuntimeState,
       const baseHead = rootId === undefined ? undefined : readBaseHead(rootId, baseline, cwd)
       const baseSnapshot = rootId === undefined ? undefined : workspace.getBaseSnapshot(rootId, baseline, cwd)
 
+      const disputesRequest = normalizeDisputeRequests(args.disputes)
+      const priorFindings = Array.isArray(dirState?.findings)
+        ? dirState.findings
+        : (Array.isArray(gate?.findings) ? gate.findings : [])
+      if (disputesRequest.length > 0) {
+        const historical = new Set(disputedFindings.get(rootId) ?? [])
+        const recordedReviews = rootId === undefined ? undefined : sharedRuntimeState?.getRecord?.(rootId)?.reviews
+        if (Array.isArray(recordedReviews)) {
+          for (const reviewEntry of recordedReviews) {
+            if (Array.isArray(reviewEntry?.disputedFindingIds)) {
+              for (const id of reviewEntry.disputedFindingIds) {
+                if (typeof id === 'string') historical.add(id)
+              }
+            }
+            if (Array.isArray(reviewEntry?.withdrawnFindings)) {
+              for (const finding of reviewEntry.withdrawnFindings) {
+                if (typeof finding?.findingId === 'string') historical.add(finding.findingId)
+              }
+            }
+          }
+        }
+        for (const request of disputesRequest) {
+          if (historical.has(request.findingId)) {
+            throw new Error(`finding ${request.findingId} has already been disputed; a finding may only be disputed once`)
+          }
+        }
+        for (const request of disputesRequest) {
+          if (!priorFindings.some(finding => finding?.findingId === request.findingId)) {
+            throw new Error(`cannot dispute finding ${request.findingId}: it is not one of the current review findings`)
+          }
+        }
+      }
+
       // Repository policy (FEAT-04). Loaded before the diff so its ignore and
       // downweight globs can shape collection, and dropped when the change
       // touches the file itself.
       const repoPolicy = await loadReviewRepoPolicy(cwd, baseHead, exec)
       const repoConfig = repoPolicy?.trusted === false ? undefined : repoPolicy?.config
+      const repoProfileId = typeof repoConfig?.profile === 'string' && isReviewProfileId(repoConfig.profile)
+        ? repoConfig.profile
+        : undefined
+      const selectedProfileId = explicitProfileId ?? repoProfileId
+      const selectedProfile = selectedProfileId === undefined ? undefined : getReviewProfile(selectedProfileId)
+      const mergedProfile = mergeReviewProfile({
+        profileId: selectedProfileId,
+        repoFocus: repoConfig?.focus,
+        repoRubric: repoConfig?.rubric,
+      })
       const redaction = redactionOptionsFor(repoPolicy)
       // Publish before the preflight and the review run: which rules are in
       // force is most useful exactly when one of those steps is about to fail.
@@ -941,8 +1218,8 @@ export function createReviewRuntime({ ctx, config, settings, sharedRuntimeState,
       // evidence the model did not have to take on the caller's word.
       const preflight = await runPreflight(cwd, exec, repoPolicy)
 
-      const repoFocus = Array.isArray(repoConfig?.focus) && repoConfig.focus.length > 0
-        ? repoConfig.focus.join(', ')
+      const repoFocus = mergedProfile.focus.length > 0
+        ? mergedProfile.focus.join(', ')
         : undefined
       const baseFocus = 'correctness, error handling, tests, and whether the work actually satisfies the requirement'
       const focus = args.focus === undefined || args.focus.length === 0
@@ -989,6 +1266,14 @@ export function createReviewRuntime({ ctx, config, settings, sharedRuntimeState,
       const requirements = args.requirements === undefined ? undefined : redactForPrompt(String(args.requirements))
       const evidence = args.evidence === undefined ? undefined : redactForPrompt(String(args.evidence))
       const preflightTail = preflight === undefined ? undefined : redactForPrompt(preflight.tail)
+      const latestPlan = rootId === undefined ? undefined : sharedRuntimeState?.getRecord?.(rootId)?.plan
+      const planAcceptance = Array.isArray(latestPlan?.acceptance)
+        ? latestPlan.acceptance
+            .filter(item => item !== null && typeof item === 'object'
+              && typeof item.id === 'string' && item.id.trim().length > 0
+              && typeof item.criterion === 'string' && item.criterion.trim().length > 0)
+            .map(item => ({ id: item.id.trim(), criterion: item.criterion.trim() }))
+        : []
       // REV-07: the grading rules / verdict contract live in one protected
       // section that `budgetReviewTail` never clips. Every other section has an
       // independent cap, so oversized evidence or findings cannot push it out.
@@ -1022,9 +1307,49 @@ export function createReviewRuntime({ ctx, config, settings, sharedRuntimeState,
         Array.isArray(repoConfig?.rubric) && repoConfig.rubric.length > 0
           ? { id: 'rubric', text: ['Repository review rules (from .dsh-agy.json):', ...repoConfig.rubric.map(rule => `  - ${rule}`)].join('\n') }
           : undefined,
+        selectedProfile === undefined
+          ? undefined
+          : {
+              id: 'reviewProfile',
+              text: [
+                `Review rubric (profile: ${selectedProfile.id}${selectedProfile.label ? ` — ${selectedProfile.label}` : ''}):`,
+                ...selectedProfile.focus.length === 0
+                  ? []
+                  : ['Profile focus:', ...selectedProfile.focus.map(item => `  - ${item}`)],
+                ...selectedProfile.rubric.length === 0
+                  ? []
+                  : ['Profile review rules:', ...selectedProfile.rubric.map(item => `  - ${item}`)],
+              ].join('\n'),
+            },
         Array.isArray(repoPolicy?.warnings) && repoPolicy.warnings.length > 0
           ? { id: 'repoNotices', text: ['Repository configuration notices:', ...repoPolicy.warnings.map(warning => `  - ${warning}`)].join('\n') }
           : undefined,
+        planAcceptance.length === 0
+          ? undefined
+          : {
+              id: 'acceptance',
+              text: [
+                'Latest structured plan acceptance criteria (return a status for each criterion: met, unmet or uncovered):',
+                ...planAcceptance.map(item => `  - [${item.id}] ${item.criterion}`),
+              ].join('\n'),
+            },
+        disputesRequest.length === 0
+          ? undefined
+          : {
+              id: 'disputes',
+              text: [
+                'The author disputes these findings and asks for a ruling on each (withdraw or uphold):',
+                ...disputesRequest.map(request => {
+                  const finding = priorFindings.find(item => item?.findingId === request.findingId)
+                  const where = typeof finding?.file === 'string' && finding.file.length > 0
+                    ? ` (${finding.file}${finding.line === undefined ? '' : `:${finding.line}`})`
+                    : ''
+                  const problem = typeof finding?.problem === 'string' ? redactForPrompt(finding.problem) : ''
+                  const reason = redactForPrompt(String(request.reason))
+                  return `  - ${request.findingId} [${finding?.severity ?? 'finding'}] ${problem}${where} — reason: ${reason}`
+                }),
+              ].join('\n'),
+            },
         visualLines.length > 0 ? { id: 'visual', text: visualLines.join('\n') } : undefined,
         // Incremental review: re-litigating findings already reported wastes a
         // full call. Ask about what remains instead.
@@ -1033,7 +1358,7 @@ export function createReviewRuntime({ ctx, config, settings, sharedRuntimeState,
               id: 'previousFindings',
               text: [
                 'A previous review already reported these. Check each against the code above and only repeat the ones that still stand:',
-                ...dirState.findings.map(finding => `  - [${finding.severity}] ${finding.problem}${finding.file === undefined ? '' : ` (${finding.file})`}`),
+                ...dirState.findings.map(finding => `  - ${typeof finding.findingId === 'string' && finding.findingId.length > 0 ? `${finding.findingId} ` : ''}[${finding.severity}] ${finding.problem}${finding.file === undefined ? '' : ` (${finding.file})`}`),
               ].join('\n'),
             }
           : undefined,
@@ -1441,6 +1766,8 @@ export function createReviewRuntime({ ctx, config, settings, sharedRuntimeState,
           verdict: merged.verdict,
           summary: merged.summary,
           findings: merged.findings,
+          ...reduceStructured.acceptance === undefined ? {} : { acceptance: reduceStructured.acceptance },
+          ...reduceStructured.disputes === undefined ? {} : { disputes: reduceStructured.disputes },
         })
         chunksMeta = merged.chunks
         const sumTokens = (list) => {
@@ -1498,12 +1825,240 @@ export function createReviewRuntime({ ctx, config, settings, sharedRuntimeState,
         partialReview = omittedRelevant.length > 0 || omittedFiles.length === 0
       }
 
-      const findings = structured.findings
-      const verdict = resolveVerdict(structured)
+      const syntheticFindingIds = new Set()
+      let findings = (Array.isArray(structured.findings) ? structured.findings : []).map((finding) => {
+        if (typeof finding.findingId === 'string' && finding.findingId.length > 0) {
+          return { ...finding, findingId: finding.findingId }
+        }
+        const synthetic = findingIdOf(finding)
+        syntheticFindingIds.add(synthetic)
+        return { ...finding, findingId: synthetic }
+      })
+      const withdrawnFindings = []
+      const disputesResult = []
+      if (disputesRequest.length > 0) {
+        const decisions = Array.isArray(structured.disputes) ? structured.disputes : []
+        for (const request of disputesRequest) {
+          const decision = decisions.find(item => item.findingId === request.findingId)
+          // Fail closed: an unruled dispute stays upheld (blocking) rather than
+          // silently withdrawing a finding the reviewer did not retract.
+          const ruling = decision?.ruling === 'withdraw' ? 'withdraw' : 'uphold'
+          const reason = typeof decision?.reason === 'string' && decision.reason.length > 0
+            ? decision.reason
+            : request.reason
+          disputesResult.push({ findingId: request.findingId, ruling, reason })
+          const prior = priorFindings.find(item => item?.findingId === request.findingId)
+          if (ruling === 'withdraw') {
+            const currentIndex = findings.findIndex(item => item.findingId === request.findingId)
+            const currentFinding = currentIndex >= 0 ? findings[currentIndex] : undefined
+            if (currentIndex >= 0) findings.splice(currentIndex, 1)
+            withdrawnFindings.push({
+              ...(prior ?? {}),
+              ...(currentFinding ?? {}),
+              findingId: request.findingId,
+              reason,
+            })
+          } else {
+            const index = findings.findIndex(item => item.findingId === request.findingId)
+            if (index >= 0) findings[index] = { ...findings[index], disputeStatus: 'upheld' }
+            else if (prior !== undefined) findings.push({ ...prior, disputeStatus: 'upheld' })
+          }
+        }
+        if (rootId !== undefined) {
+          let disputed = disputedFindings.get(rootId)
+          if (disputed === undefined) {
+            disputed = new Set()
+          }
+          for (const request of disputesRequest) disputed.add(request.findingId)
+          boundedSet(disputedFindings, rootId, disputed)
+        }
+      }
+      let acceptance
+      if (planAcceptance.length > 0) {
+        const returned = new Map()
+        if (Array.isArray(structured.acceptance)) {
+          for (const item of structured.acceptance) {
+            if (item !== null && typeof item === 'object' && typeof item.id === 'string') returned.set(item.id, item)
+          }
+        }
+        acceptance = planAcceptance.map((planItem) => {
+          const observed = returned.get(planItem.id)
+          const status = observed?.status === 'met' || observed?.status === 'unmet' || observed?.status === 'uncovered'
+            ? observed.status
+            : 'uncovered'
+          return { id: planItem.id, criterion: planItem.criterion, status }
+        })
+        for (const item of acceptance) {
+          if (item.status !== 'unmet') continue
+          const problem = `Acceptance criterion not met [${item.id}]: ${item.criterion}`
+          if (findings.some(finding => finding.severity === 'major' && finding.problem === problem)) continue
+          const synthesized = {
+            severity: 'major',
+            problem,
+            fix: `Satisfy the acceptance criterion: ${item.criterion}`,
+          }
+          synthesized.findingId = findingIdOf(synthesized)
+          findings.push(synthesized)
+        }
+      }
+
+      let secondOpinionSummary
+      const reviewTier = typeof resolveTierRoute === 'function' ? resolveTierRoute(rootId, 'review') : {}
+      const blockerFindings = findings.filter(finding => finding.severity === 'blocker')
+      if (reviewPolicy.secondOpinion === true
+        && blockerFindings.length > 0
+        && (dirState?.rounds ?? 0) === 0
+        && isHighRiskChange(collected, args, reviewTier)) {
+        const configuredSecondModel = typeof reviewPolicy.secondOpinionModel === 'string'
+          ? reviewPolicy.secondOpinionModel.trim()
+          : ''
+        const secondArgs = {
+          ...args,
+          ...configuredSecondModel.length > 0 ? { model: configuredSecondModel } : {},
+        }
+        const secondPrompt = [
+          'You are a second-opinion reviewer checking only these blocker findings from another reviewer\'s first-round agy_review. Do not re-review the whole change.',
+          'For each finding id below, decide whether the blocker is confirmed (ruling: "confirm") or contested (ruling: "dissent"), with a short reason.',
+          '',
+          'Blocker findings:',
+          ...blockerFindings.map((finding) => {
+            const where = typeof finding.file === 'string' && finding.file.length > 0
+              ? `${finding.file}${finding.line === undefined ? '' : `:${finding.line}`}`
+              : '(unknown file)'
+            return `- findingId: ${finding.findingId}\n  file: ${where}\n  problem: ${String(finding.problem ?? '').replace(/\s+/g, ' ')}\n  fix: ${typeof finding.fix === 'string' ? finding.fix.replace(/\s+/g, ' ') : '(none)'}`
+          }),
+          '',
+          'Return JSON: { "decisions": [{ "findingId": "...", "ruling": "confirm" | "dissent", "reason": "..." }] }',
+        ].join('\n')
+        try {
+          const secondResponse = await runAgy(secondArgs, exec, {
+            purpose: 'review',
+            mode: 'second-opinion',
+            schema: SECOND_OPINION_SCHEMA,
+            prompt: secondPrompt,
+            stateless: true,
+          })
+          const rawDecisions = Array.isArray(secondResponse.structured?.decisions)
+            ? secondResponse.structured.decisions
+            : []
+          const decisions = []
+          for (const [index, raw] of rawDecisions.entries()) {
+            if (raw === null || typeof raw !== 'object') continue
+            let findingId = typeof raw.findingId === 'string' && raw.findingId.length > 0
+              ? raw.findingId
+              : undefined
+            if (findingId === undefined && rawDecisions.length === blockerFindings.length) {
+              findingId = blockerFindings[index]?.findingId
+            }
+            if (typeof findingId !== 'string' || findingId.length === 0) continue
+            decisions.push({
+              findingId,
+              ruling: raw.ruling === 'dissent' ? 'dissent' : 'confirm',
+              reason: typeof raw.reason === 'string' ? raw.reason : '',
+            })
+          }
+          if (decisions.length === 0) throw new Error('second opinion returned no decisions')
+          let confirmed = 0
+          let dissent = 0
+          const dissentReasons = []
+          for (const blocker of blockerFindings) {
+            const decision = decisions.find(item => item.findingId === blocker.findingId)
+            const index = findings.findIndex(item => item.findingId === blocker.findingId)
+            if (decision === undefined) {
+              confirmed += 1
+              continue
+            }
+            const secondModel = secondResponse.model ?? (configuredSecondModel.length > 0 ? configuredSecondModel : reviewTier?.model)
+            if (decision.ruling === 'dissent') {
+              dissent += 1
+              if (decision.reason.length > 0) dissentReasons.push(decision.reason)
+              if (index >= 0) {
+                findings[index] = {
+                  ...findings[index],
+                  severity: 'major',
+                  originalSeverity: findings[index].originalSeverity ?? findings[index].severity,
+                  secondOpinion: {
+                    ruling: 'dissent',
+                    ...decision.reason.length > 0 ? { reason: decision.reason } : {},
+                    model: secondModel ?? '',
+                  },
+                }
+              }
+            } else {
+              confirmed += 1
+              if (index >= 0) {
+                findings[index] = {
+                  ...findings[index],
+                  secondOpinion: {
+                    ruling: 'confirm',
+                    ...decision.reason.length > 0 ? { reason: decision.reason } : {},
+                    model: secondModel ?? '',
+                  },
+                }
+              }
+            }
+          }
+          const secondModel = secondResponse.model ?? (configuredSecondModel.length > 0 ? configuredSecondModel : reviewTier?.model)
+          const secondEffort = secondResponse.effort ?? secondArgs.effort ?? reviewTier?.effort ?? ''
+          secondOpinionSummary = {
+            model: secondModel ?? '',
+            effort: secondEffort,
+            status: dissent > 0 ? 'dissent' : 'agreed',
+            checked: blockerFindings.length,
+            confirmed,
+            dissent,
+            reason: dissent > 0
+              ? (dissentReasons.join('; ') || `${dissent} of ${blockerFindings.length} blocker(s) contested`)
+              : `${confirmed} blocker(s) confirmed`,
+          }
+          if (typeof secondResponse.cost === 'string' && secondResponse.cost.length > 0) {
+            result = { ...result, cost: secondResponse.cost }
+          }
+        } catch (error) {
+          secondOpinionSummary = {
+            model: configuredSecondModel.length > 0 ? configuredSecondModel : (reviewTier?.model ?? ''),
+            effort: reviewTier?.effort ?? '',
+            status: 'error',
+            checked: blockerFindings.length,
+            confirmed: 0,
+            dissent: 0,
+            reason: String(error?.message ?? error).slice(0, 400),
+          }
+        }
+      }
+
+      const effectiveStructured = {
+        ...structured,
+        findings,
+        ...acceptance === undefined ? {} : { acceptance },
+      }
+      if (withdrawnFindings.length > 0 && findings.length === 0 && effectiveStructured.verdict === 'fail') {
+        effectiveStructured.verdict = 'pass'
+      }
+      const verdict = resolveVerdict(effectiveStructured)
+      // Passing reviews keep their historical shape: generated ids exist only
+      // to track blocking findings through disputes/second opinion/gate state.
+      if (verdict !== 'fail') {
+        findings = findings.map((finding) => {
+          if (typeof finding.findingId === 'string' && syntheticFindingIds.has(finding.findingId)) {
+            const { findingId: _synthetic, ...rest } = finding
+            return rest
+          }
+          return finding
+        })
+      }
       const summary = structured.summary
       const round = dirState === undefined ? 1 : dirState.rounds + 1
       const cycle = dirState === undefined ? 1 : (typeof dirState.cycle === 'number' && dirState.cycle >= 1 ? dirState.cycle : 1)
-      const review = { verdict, summary, findings }
+      const review = {
+        verdict,
+        summary,
+        findings,
+        ...selectedProfileId === undefined ? {} : { profile: selectedProfileId },
+        ...acceptance === undefined ? {} : { acceptance },
+        ...withdrawnFindings.length === 0 ? {} : { withdrawnFindings },
+        ...secondOpinionSummary === undefined ? {} : { secondOpinion: secondOpinionSummary },
+      }
 
       // Gate state and the panel's review trail are settled together by the
       // `tools/execute` middleware (`settleReview`, V1.1.1-FIX-06), which knows
@@ -1557,6 +2112,11 @@ export function createReviewRuntime({ ctx, config, settings, sharedRuntimeState,
         // `severity ?? 'minor'` / `problem ?? ''` fallback can fabricate a
         // readable finding out of a malformed one (V1.1.1-FIX-01).
         findings,
+        ...selectedProfileId === undefined ? {} : { profile: selectedProfileId },
+        ...acceptance === undefined ? {} : { acceptance },
+        ...withdrawnFindings.length === 0 ? {} : { withdrawnFindings },
+        ...secondOpinionSummary === undefined ? {} : { secondOpinion: secondOpinionSummary },
+        ...disputesResult.length === 0 ? {} : { disputes: disputesResult },
         scope,
         round,
         review: renderReview(review, { round, cost: costText, scope, adaptive: adaptiveLabel })
@@ -1626,6 +2186,12 @@ export function createReviewRuntime({ ctx, config, settings, sharedRuntimeState,
         costEstimate,
         chunked: chunked || undefined,
         reduceError,
+        profile: selectedProfileId,
+        acceptance,
+        withdrawnFindings: withdrawnFindings.length === 0 ? undefined : withdrawnFindings,
+        secondOpinion: secondOpinionSummary,
+        disputes: disputesResult.length === 0 ? undefined : disputesResult,
+        disputedFindingIds: disputesRequest.length === 0 ? undefined : disputesRequest.map(request => request.findingId),
       })
       return value
   }

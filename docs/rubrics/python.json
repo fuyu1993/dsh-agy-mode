@@ -1,0 +1,16 @@
+{
+  "$schema": "../../schema/dsh-agy.schema.json",
+  "focus": [
+    "exception handling and resource cleanup",
+    "typing and API boundaries",
+    "SQL/query and injection safety",
+    "test coverage for changed behavior"
+  ],
+  "rubric": [
+    "Do not swallow exceptions; preserve the cause and fail with a useful message.",
+    "Use context managers or explicit cleanup for files, sockets, locks and database sessions.",
+    "Parameterize SQL queries and never build shell commands from untrusted input.",
+    "Avoid mutable default arguments and keep public type contracts explicit.",
+    "Behavior changes must include a focused test covering the failure case."
+  ]
+}

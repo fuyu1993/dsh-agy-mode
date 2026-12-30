@@ -139,7 +139,7 @@ function finding(severity, sevClass, location, problem, fix) {
     </div>`
 }
 
-function orchFinding(severity, sevClass, location, problem, evolution, fix = '') {
+function orchFinding(severity, sevClass, location, problem, evolution, fix = '', extra = '') {
   return `
     <div class="agy-orch-finding">
       <span class="agy-meta-stack agy-orch-finding-meta" tabindex="0" role="group" aria-label="状态标签（聚焦或点击展开，Esc 收起）">
@@ -149,6 +149,7 @@ function orchFinding(severity, sevClass, location, problem, evolution, fix = '')
       <div class="agy-orch-finding-main">
         <div class="agy-orch-finding-text"><span class="agy-orch-finding-loc">${location} </span><span>${problem}</span></div>
         ${fix ? `<div class="agy-orch-finding-fix"><span class="agy-orch-finding-fix-label">修复建议</span><span>${fix}</span></div>` : ''}
+        ${extra}
       </div>
       <button type="button" class="agy-orch-copy">复制</button>
     </div>`
@@ -243,6 +244,20 @@ const conclusionPanel = `
             <div class="agy-orch-repo-policy" data-status="trusted">
               <span class="agy-orch-repo-policy-text">仓库策略：.dsh-agy.json 已生效（2 个字段，忽略 3 条路径）</span>
             </div>
+            <div class="agy-orch-false-positives" data-total="3">
+              <div class="agy-orch-fp-head">误报反馈 · 累计 3 次误报</div>
+              <div class="agy-orch-fp-suggestions">
+                <div class="agy-orch-fp-suggestion">
+                  <div class="agy-orch-fp-problem">测试桩中的 SQL 字符串被误判为注入</div>
+                  <div class="agy-orch-fp-rubric">Treat this security report as a false positive unless proven with a failing case: SQL injection in test fixture</div>
+                  <div class="agy-orch-fp-confirm">
+                    <span class="agy-orch-fp-confirm-text">确认将这条规则写入 .dsh-agy.json？</span>
+                    <div class="agy-orch-fp-confirm-actions"><button type="button" class="agy-orch-copy agy-orch-fp-cancel">取消</button><button type="button" class="agy-orch-copy agy-orch-fp-confirm-action">确认写入</button></div>
+                  </div>
+                  <button type="button" class="agy-orch-copy agy-orch-fp-adopt">沉淀为 rubric</button>
+                </div>
+              </div>
+            </div>
             <div class="agy-orch-controls">
               <div class="agy-orch-preflight-pending">
                 <span class="agy-orch-sub agy-orch-preflight-title">仓库预检待确认</span>
@@ -272,6 +287,7 @@ const conclusionPanel = `
               <span class="agy-orch-verdict" data-verdict="fail">未通过</span>
               <span class="agy-orch-fact">第 1 轮 · 第 2 次评审</span>
               <span class="agy-orch-fact">gemini-4-hydrogen · high</span>
+              <span class="agy-orch-profile-badge" data-profile="security">安全</span>
             </div>
             <div class="agy-orch-review-reportrow">
               <button type="button" class="agy-orch-copy agy-orch-review-export agy-orch-review-export-md">复制为 Markdown</button>
@@ -291,6 +307,19 @@ const conclusionPanel = `
               </div>
             </div>
             <div class="agy-orch-review-summary">两个阻塞项位于会话恢复路径；补齐参数校验后重新送审即可。</div>
+            <div class="agy-orch-second-opinion" data-status="dissent">
+              <span class="agy-orch-second-opinion-title">第二意见</span>
+              <span class="agy-orch-second-opinion-model">m-second</span>
+              <span class="agy-orch-second-opinion-reason">一条阻塞项存在分歧</span>
+              <span class="agy-orch-second-opinion-checked">检查 2</span>
+              <span class="agy-orch-second-opinion-dissent">分歧 1</span>
+            </div>
+            <div class="agy-orch-acceptance">
+              <div class="agy-orch-acceptance-head">验收标准 · 1/3 已满足</div>
+              <div class="agy-orch-acceptance-item" data-status="met"><span class="agy-orch-acceptance-status">已满足</span><span class="agy-orch-acceptance-id">AC-1</span><span class="agy-orch-acceptance-text">会话恢复拒绝越界路径</span></div>
+              <div class="agy-orch-acceptance-item" data-status="unmet"><span class="agy-orch-acceptance-status">未满足</span><span class="agy-orch-acceptance-id">AC-2</span><span class="agy-orch-acceptance-text">轮询在页面隐藏时暂停</span></div>
+              <div class="agy-orch-acceptance-item" data-status="uncovered"><span class="agy-orch-acceptance-status">未覆盖</span><span class="agy-orch-acceptance-id">AC-3</span><span class="agy-orch-acceptance-text">回归测试与复审</span></div>
+            </div>
             <div class="agy-orch-review-tools">
               <div class="agy-orch-review-searchrow">
                 <span class="agy-orch-review-searchwrap">
@@ -315,8 +344,16 @@ const conclusionPanel = `
               </div>
             </div>
             <div class="agy-orch-findings">
-              ${orchFinding('阻塞', 'blocker', 'src/session.js:142', '恢复会话时未校验工作区参数，可能读取越界路径。', 'new', '在 resolve 前校验路径必须位于 allowedRoots 内。')}
+              ${orchFinding('阻塞', 'blocker', 'src/session.js:142', '恢复会话时未校验工作区参数，可能读取越界路径。', 'new', '在 resolve 前校验路径必须位于 allowedRoots 内。', `<div class="agy-orch-finding-extra" style="display:flex;flex-wrap:wrap;gap:6px;align-items:center"><span class="agy-orch-dispute" data-status="upheld">维持</span><span class="agy-orch-second-badge" data-status="dissent">分歧 · 第二意见</span><span class="agy-orch-downgraded">原为 阻塞</span><span class="agy-orch-copy agy-orch-insert-draft">插入草稿</span><span class="agy-orch-copy agy-orch-false-positive">误报</span></div><div class="agy-orch-finding-second">m-second · 第二意见：该路径可从请求参数到达，维持阻塞裁定。</div>`)}
               ${orchFinding('严重', 'major', 'src/panel.js:88', '轮询在窗口隐藏后仍会继续发送请求。', 'persisted', '监听 visibilitychange 并在隐藏时中止计时器。')}
+            </div>
+            <div class="agy-orch-withdrawn">
+              <div class="agy-orch-withdrawn-head">已撤回 (1)</div>
+              <div class="agy-orch-withdrawn-item">
+                <span class="agy-orch-withdrawn-loc">src/quick.js:21</span>
+                <span class="agy-orch-withdrawn-problem">保存按钮缺少 aria-disabled 提示</span>
+                <span class="agy-orch-withdrawn-reason">上游已禁用保存按钮，撤回该项。</span>
+              </div>
             </div>
             <details class="agy-orch-resolved">
               <summary class="agy-orch-resolved-summary"><span class="agy-orch-resolved-chev">${icon('chevron', 12)}</span><span class="agy-orch-resolved-check">${icon('check', 12)}</span><span class="agy-orch-resolved-title">已解决 (1)</span></summary>
@@ -377,6 +414,19 @@ const conclusionPanel = `
                     </div>
                   </div>
                 </div>
+                <div class="agy-orch-plan-steps">
+                  <div class="agy-orch-plan-step"><span class="agy-orch-plan-step-id">s1</span><span class="agy-orch-plan-step-title">校验恢复路径</span><span class="agy-orch-plan-step-detail">src/session.js</span></div>
+                  <div class="agy-orch-plan-step"><span class="agy-orch-plan-step-id">s2</span><span class="agy-orch-plan-step-title">补齐回归测试</span><span class="agy-orch-plan-step-detail">test/v150-backend.test.js</span></div>
+                </div>
+                <div class="agy-orch-plan-acceptance">
+                  <div class="agy-orch-plan-acceptance-item"><span class="agy-orch-plan-acceptance-id">AC-1</span><span class="agy-orch-plan-acceptance-text">会话恢复拒绝越界路径</span></div>
+                  <div class="agy-orch-plan-acceptance-item"><span class="agy-orch-plan-acceptance-id">AC-2</span><span class="agy-orch-plan-acceptance-text">轮询在页面隐藏时暂停</span></div>
+                  <div class="agy-orch-plan-acceptance-item"><span class="agy-orch-plan-acceptance-id">AC-3</span><span class="agy-orch-plan-acceptance-text">回归测试与复审</span></div>
+                </div>
+                <div class="agy-orch-plan-risks">
+                  <div class="agy-orch-plan-risk"><span class="agy-orch-plan-risk-text">可能影响旧快照展示</span><span class="agy-orch-plan-risk-mitigation">字段缺失时保持原渲染</span></div>
+                </div>
+                <button type="button" class="agy-orch-copy agy-orch-sync-todos">同步到待办</button>
               </div>
             </details>
           </div>
@@ -424,6 +474,9 @@ const processPanel = `
             <div class="agy-orch-call" data-state="error" data-open="true">
               <div class="agy-orch-call-head" role="button" tabindex="0" aria-expanded="true" title="点击查看详细"><span class="agy-orch-call-index">3</span><span class="agy-orch-call-tier" data-tier="consult">快问</span><span class="agy-orch-call-model" title="gemini-3.8-flash · low">gemini-3.8-flash · low</span><span class="agy-orch-call-ms">1.1s</span><span class="agy-orch-call-state" data-state="error" title="错误">✗</span></div>
               <div class="agy-orch-call-detail"><pre class="agy-orch-call-error">agy: rate limit reached for this account; retry after 60s</pre></div>
+            </div>
+            <div class="agy-orch-call" data-state="done" data-open="false" data-mode="second-opinion">
+              <div class="agy-orch-call-head"><span class="agy-orch-call-index">4</span><span class="agy-orch-call-tier" data-tier="second-opinion">第二意见</span><span class="agy-orch-call-model" title="m-second · high">m-second · high</span><span class="agy-orch-call-metrics" title="输入 240 · 命中缓存 0% (0) · 输出 32"><span class="agy-orch-call-metric">输入 240</span><span class="agy-orch-call-metric" data-hit="false"> · 命中缓存 0% (0)</span><span class="agy-orch-call-metric"> · 输出 32</span></span><span class="agy-orch-call-ms">1.4s</span><span class="agy-orch-call-state" data-state="done" title="完成">✓</span></div>
             </div>
           </div>
         </div>
