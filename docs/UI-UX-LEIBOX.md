@@ -129,7 +129,7 @@
 
 - `npm test`：全量通过（v1.2.6 新增 `test/ui-v126.test.js` 的样式 / 预览 / 文档守卫，并扩充胶囊、编排、设置与弹窗回归）。
 - `npm run check:client`、`npm run check:patch`：通过。
-- 本机 Google Chrome headless 对生成预览做明暗双态 × 280 / 320 / 380 / 1024px 检查：三张编排面板无横向溢出，页面 `scrollWidth == clientWidth`，无控制台错误或未处理异常；完整记录见 `docs/VERIFICATION.md`。
+- 本机 Google Chrome headless 对生成预览做明暗双态 × 280 / 320 / 380 / 1024px 检查：三张编排面板无横向溢出，页面 `scrollWidth == clientWidth`，无控制台错误或未处理异常；完整记录见 [验证归档](./archive/verification-history.md)。
 - **未覆盖**：未在真实 DSH 桌面宿主里逐项点击轻浮层 / 开关 / 分段条与宿主窄侧栏，真实宿主截图与明暗切换瞬间仍留待发布前真机复核；本轮以 hooks shim 渲染交互回归、真实样式表静态预览与全量自动化作为替代。
 
 ### 7.4 署名补充

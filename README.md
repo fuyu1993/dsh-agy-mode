@@ -370,11 +370,12 @@ open review/ui-preview/index.html
 
 ### 文档、测试与贡献
 
+- **文档索引**：[docs/README.md](docs/README.md)（当前文档与历史归档入口）
 - **架构与实现细则**：[docs/DETAIL.md](docs/DETAIL.md)
 - **英文文档**：[README.en.md](https://github.com/fuyu1993/dsh-agy-mode/blob/main/README.en.md) · [docs/DETAIL.en.md](https://github.com/fuyu1993/dsh-agy-mode/blob/main/docs/DETAIL.en.md)
-- **验证基线与实机记录**：[docs/VERIFICATION.md](docs/VERIFICATION.md)
+- **验证基线**：[docs/VERIFICATION.md](docs/VERIFICATION.md)（历史记录见 [docs/archive/verification-history.md](docs/archive/verification-history.md)）
 - **视觉与交互规范**：[docs/UI-DEEP-BLUE-WHALE.md](docs/UI-DEEP-BLUE-WHALE.md) · [docs/UI-UX-LEIBOX.md](docs/UI-UX-LEIBOX.md)
-- **开发记录**：[docs/development.md](docs/development.md)
+- **开发指南**：[docs/development.md](docs/development.md)（已完成版本归档于 [docs/archive/](docs/archive/)）
 - **贡献与发布规范**：[CONTRIBUTING.md](CONTRIBUTING.md)（提交信息与 Release Notes 均须中英双语；许可证见 [LICENSE](LICENSE)）
 
 常用开发与发布检查命令：
@@ -752,11 +753,12 @@ The reader methods on `agy-planner-config` (`preflight` / `repo` / `reviewPolicy
 
 ### Documentation, Testing & Contributing
 
+- **Documentation Index**: [docs/README.md](docs/README.md) (current docs and historical archive)
 - **Architecture & Implementation Details**: [docs/DETAIL.md](docs/DETAIL.md)
 - **English Documentation**: [README.en.md](https://github.com/fuyu1993/dsh-agy-mode/blob/main/README.en.md) · [docs/DETAIL.en.md](https://github.com/fuyu1993/dsh-agy-mode/blob/main/docs/DETAIL.en.md)
-- **Verification Baseline**: [docs/VERIFICATION.md](docs/VERIFICATION.md)
+- **Verification Baseline**: [docs/VERIFICATION.md](docs/VERIFICATION.md) (history in [docs/archive/verification-history.md](docs/archive/verification-history.md))
 - **UI & UX Specifications**: [docs/UI-DEEP-BLUE-WHALE.md](docs/UI-DEEP-BLUE-WHALE.md) · [docs/UI-UX-LEIBOX.md](docs/UI-UX-LEIBOX.md)
-- **Development Log**: [docs/development.md](docs/development.md)
+- **Development Guide**: [docs/development.md](docs/development.md) (completed versions archived under [docs/archive/](docs/archive/))
 - **Contributing & Release Workflow**: [CONTRIBUTING.md](CONTRIBUTING.md) (bilingual commits and release notes required; MIT licensed, see [LICENSE](LICENSE))
 
 Common verification and release commands:

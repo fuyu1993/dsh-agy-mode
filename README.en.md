@@ -365,11 +365,12 @@ The reader methods on `agy-planner-config` (`preflight` / `repo` / `reviewPolicy
 
 ## Documentation, Testing & Contributing
 
+- **Documentation Index**: [docs/README.md](docs/README.md) (current docs and historical archive)
 - **Architecture & Implementation Details**: [docs/DETAIL.en.md](docs/DETAIL.en.md) · [中文](docs/DETAIL.md)
 - **English Documentation**: [README.en.md](https://github.com/fuyu1993/dsh-agy-mode/blob/main/README.en.md) · [docs/DETAIL.en.md](https://github.com/fuyu1993/dsh-agy-mode/blob/main/docs/DETAIL.en.md)
-- **Verification Baseline**: [docs/VERIFICATION.md](docs/VERIFICATION.md)
+- **Verification Baseline**: [docs/VERIFICATION.md](docs/VERIFICATION.md) (history in [docs/archive/verification-history.md](docs/archive/verification-history.md))
 - **UI & UX Specifications**: [docs/UI-DEEP-BLUE-WHALE.md](docs/UI-DEEP-BLUE-WHALE.md) · [docs/UI-UX-LEIBOX.md](docs/UI-UX-LEIBOX.md)
-- **Development Log**: [docs/development.md](docs/development.md)
+- **Development Guide**: [docs/development.md](docs/development.md) (completed versions archived under [docs/archive/](docs/archive/))
 - **Contributing & Release Workflow**: [CONTRIBUTING.md](CONTRIBUTING.md) (bilingual commits and release notes required; MIT licensed, see [LICENSE](LICENSE))
 
 Common verification and release commands:

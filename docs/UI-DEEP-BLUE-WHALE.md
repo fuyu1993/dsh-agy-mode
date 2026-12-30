@@ -157,7 +157,7 @@
 | `scripts/ui-preview.mjs` | 新增静态预览生成器：抽取真实 `GLOBAL_STYLE`，渲染胶囊、设置页、快捷弹窗、三页编排面板、工具卡与状态视图，支持模拟宿主明暗与 380 / 320 / 280 面板宽度切换 |
 | `package.json` | 新增 `preview:ui` 脚本 |
 | `docs/UI-DEEP-BLUE-WHALE.md` | 本文档：设计规范、token 表、组件约定、验证步骤 |
-| `docs/VERIFICATION.md` | 新增本次深蓝鲸重构的验证记录 |
+| `docs/VERIFICATION.md` | 新增本次深蓝鲸重构的验证记录（历史记录已归档至 [archive/verification-history.md](./archive/verification-history.md)） |
 | `README.md` | 补充界面风格说明与预览命令 |
 
 ## 5. 本地验证步骤
