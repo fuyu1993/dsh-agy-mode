@@ -156,9 +156,17 @@ export const Config = z.object({
     .description('通过一次性 --settings 注入会话级 permissions.deny 只读规则，即使开启 Turbo 也拦截写文件与危险命令。'),
   cliTurbo: z.boolean().default(true).volatile()
     .description('是否传入 --dangerously-skip-permissions（Turbo 预设）。受管 Workspace / Gemini Enterprise 锁定权限时请关闭；关闭后不再传递该参数。'),
-  /** REV-01: how an over-budget diff is reviewed. */
-  largeDiffMode: z.union([z.const('chunked'), z.const('strict')]).default('chunked').volatile()
-    .description('大改动超过 diff 预算时的评审方式：chunked 按目录/模块分片并汇总（默认）；strict 保留裁剪止血行为，缺文件时判为 PARTIAL REVIEW。'),
+  /**
+   * How an over-budget diff is reviewed. `repo` is the default: the review
+   * stays a single agy call and switches to a repository-wide read when the
+   * diff exceeds the direct budget. `strict` keeps the V1.1.1-FIX-05 clipping
+   * behavior. Legacy `chunked` values are normalized to `repo` on load.
+   */
+  largeDiffMode: z.transform(
+    z.union([z.const('repo'), z.const('strict'), z.const('chunked')]),
+    value => value === 'strict' ? 'strict' : 'repo',
+  ).default('repo').volatile()
+    .description('大改动超过 diff 预算时的评审方式：repo 自动转单次仓库按需评审（默认）；strict 保留裁剪止血行为，缺文件时判为 PARTIAL REVIEW。旧配置 chunked 会静默按 repo 处理。'),
   /** Adaptive review routing for tiny/doc-only changes. */
   adaptiveReview: z.boolean().default(false).volatile()
     .description('允许仅文档改动在阈值内自动走快问档（Flash）评审，仍使用同一套 JSON Schema 与质量闸门。'),
@@ -168,11 +176,6 @@ export const Config = z.object({
     .description('自适应评审中“极小源码改动”的行数上限（5–200），仅在开启 adaptiveTinyCode 时生效。'),
   adaptiveDocsMaxLines: z.number().default(400).volatile()
     .description('自适应评审中文档分支的改动行数上限（10–20000）：超过上限的文档重构仍走强档评审。'),
-  /** REV-05: opt-in second opinion on high-risk first-round blockers. */
-  secondOpinion: z.boolean().default(false).volatile()
-    .description('开启后，仅当首轮评审出现 blocker 且改动命中敏感文件或采用严格把关时，再用另一个模型复核这些 blocker。默认关闭。'),
-  secondOpinionModel: z.string().default('').volatile()
-    .description('第二意见复核使用的模型 id；留空沿用评审档模型。'),
   /** Soft per-task spend guardrails; warnings only, never blocks. */
   softCallLimit: z.number().default(0).volatile()
     .description('单任务 agy 调用次数的软上限，0 表示不提醒；超限只在工具结果与面板标黄，不拦截调用。'),

@@ -611,6 +611,12 @@ error: invalid model selection (--model "gemini-3.8-flash-low" --effort "high")
 - **边界**：未在真实 DSH 桌面宿主里逐项点击新控件（交互由 hooks shim 客户端回归与静态预览覆盖）；未执行真实 `agy` 二进制调用（全部通过 mock spawn 与真实临时 Git 仓库验证）；版本号更新为 `1.5.0`，提交由 `scripts/release.sh` 推送 `main`、打 `v1.5.0` tag、经 GitHub Actions OIDC 发布 npm 并创建 GitHub Release；`test/` 按 `.gitignore` 保持本地未跟踪。
 - **质量门检查**：首轮 `agy_review`（`scope: repo`）**FAIL**（3 major / 3 minor）：修复结构化计划 `value.text` 返回渲染文本、分片评审 reducer 的 `acceptance`/`disputes` 转发（避免 unmet 验收与撤回裁决被丢弃）、客户端 `runAction` 错误传播（防止 `adopt-rubric` / `sync-plan-todos` 失败时假成功）；同时处理跨会话误报/同步状态泄漏、申诉理由脱敏与 `disputedFindings` 有界化、rubric 采用定位仓库根并记录 `adoptedAt`。新增 3 项回归并复跑全套后，复审 `agy_review`（`scope: repo`）**PASS**，无遗留 major / minor。
 
+### v1.5.1 — agy_review 瘦身：移除分片评审与第二意见（✅ 2026-12-30 已发布）
+
+- **范围**：彻底移除 `planner/chunked-review.js` 与分片 map-reduce / 成本预估逻辑；移除 `secondOpinion` / `secondOpinionModel`、`SECOND_OPINION_SCHEMA`、高风险第二意见调用及客户端设置项；`largeDiffMode` 默认 `'repo'`（仅 `'repo'` / `'strict'`，旧 `'chunked'` 静默回落），`diffMaxBytes` 默认 `160000`。`repo` 模式下 diff 超预算或发生裁剪时自动改为单次 `scope: "repo"` 评审，保留完整变更文件清单（含已提交与未跟踪文件）、`git diff --stat`（含无 HEAD 的 staged+unstaged 回补）、commits、SEC-01 脱敏与敏感文件告警及全部上下文，结果 / footer / reviewMeta / 历史记录带 `autoSwitch`，pass 不标 `partial` 并正常开闸推进基线；`strict` 保留 `V1.1.1-FIX-05` 裁剪与 `PARTIAL REVIEW` 锁门。
+- **自动化**：`npm test` **686 项通过 / 0 失败**（新增 `test/review-slimming.test.js` 9 项回归，覆盖默认 repo + 160KB、旧 chunked 回落、超预算单次 repo pass 并推进基线、完整性上下文与 acceptance/disputes、strict partial 锁门、无 HEAD stat、commits SEC-01 脱敏、历史 chunks/secondOpinion 宽容读取）；`npm run check:client`（15 modules）、`npm run check:patch`、`npm run check:schema` 均通过；`git diff --stat` 显示受控文件净减 1425 行（核心生产代码净减 1248 行，`planner/chunked-review.js` 删除 733 行）。
+- **边界**：`test/` 按 `.gitignore` 保持本地未跟踪；历史发版文档 [development.md](./development.md) / 本节旧版本条目保留原样，仅追加 v1.5.1 记录。版本号更新为 `1.5.1`，提交由 `scripts/release.sh` 推送 `main`、打 `v1.5.1` tag、经 GitHub Actions OIDC 发布 npm 并创建 GitHub Release。
+
 ## 未验证
 
 - ~~一次完整的真实对话：用户作答 → `agy_consult` 出方案 → DSH 实现 → `agy_review` → 修复 → 汇报，由真实模型驱动而非测试替身。~~（已于 v1.1.2 QA-02 在 DSH `0.4.0-alpha.1` + `agy 1.6.4` 实机完成，见上节「1.1.2 真机基线」）

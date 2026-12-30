@@ -207,6 +207,15 @@ config-runtime.js（Host 配置行）┘                 │
 
 这么做的依据：同一份改动把 diff 放进提示词审核耗 10913 token；让 agy 自己去仓库里重新发现耗 10807 token，而且只转 1 轮、一个文件都没读就答完了。钱一样多，答案却无从验证。需要跨文件追踪调用方时，用 `scope: "repo"` 退回探索模式。
 
+### 大改动：默认自动转仓库评审
+
+`diffMaxBytes` 默认 160000 字节。`largeDiffMode` 只保留两个有效值：
+
+- `repo`（默认）：diff 未超过预算时直传；超预算时同一轮只发一次 `scope: "repo"` 评审，附变更清单、`git diff --stat`、提交列表、脱敏告警与全部上下文，由 `agy` 在仓库内按需阅读。仍走同一个 `review` 档、同一个 `REVIEW_SCHEMA` 与同一道质量闸门；记录里以 `autoSwitch: { from, to, reason, diffBytes, diffBudget }` 留痕。
+- `strict`：保留 `V1.1.1-FIX-05` 的严格裁剪；被省略的文件会令评审标记 `partial`，以 `PARTIAL REVIEW` 锁定闸门。
+
+旧配置 `largeDiffMode: "chunked"` 静默按 `repo` 处理；分片评审（`planner/chunked-review.js`）、分片成本预估、面板分片列表与导出分片章节均已移除。
+
 ## 成本
 
 三档，因为所有调用都用同一档强度，要么浪费要么太浅：
@@ -246,29 +255,35 @@ config-runtime.js（Host 配置行）┘                 │
 - 编排页按会话激活态显隐，不绑定宿主预设：关闭协同且无历史数据时提示未启用并关闭；有历史时保留可读；切换宿主预设不会误判失效。
 - 未开启反重力协同的会话零侵入：不注入提示词、不执行 git/fs 采样、不写基线、不拦收尾与子代理、不抢打断，`agy_*` 工具隐藏（旧宿主无按会话隐藏 API 时由守卫拒绝）。子代理无论主任务是否激活都隐藏全部 `agy_*` 工具并由守卫与工具入口拒绝调用，不注入协作提示词；其文件/命令改动仍由主任务闸门标脏，委派预算也继续作用于嵌套子代理。
 
-## v1.4.0 送审安全、权限纵深、分片评审与跨进程同步
+## v1.4.0 送审安全、权限纵深、自动转仓库评审与跨进程同步
 
 - **SEC-01 送审前密钥脱敏**：新增叶子模块 `planner/redaction.js`，内置私钥块（包括未闭合 PEM）、AWS / GCP / GitHub / OpenAI token、JWT 与高熵赋值检测，输出 `[REDACTED:<TYPE>]` 占位符且对已有占位符幂等；`.env*`（排除 `example/sample/template`）、`*.pem`、`*.key`、`id_rsa*`、`id_ed25519*` 等敏感文件默认按文件名直接省略内容、只报路径。`collectDiff`、`collectNonGitDiff`、`untracked`、`work/requirements/evidence`、预检输出与 `artifacts` 检查都过同一套规则；仓库 `.dsh-agy.json` 的 `redactionPatterns` 只能追加（最多 16 条 × 160 字符，拒绝非法 / 嵌套量词正则），`redactSecrets` 在仓库配置中被警告并忽略，内置规则不能关闭。`redaction` 摘要随工具结果 `redactedCount` / `omittedSecretFiles`、编排记录与快照进入面板。
 - **SEC-02 预检执行加固**：`planner/preflight-security.js` 提供最小环境变量白名单（大小写不敏感 + 凭据名 deny 兜底）、`sha256(resolve(repoRoot) + NUL + command)` 命令哈希与头尾截断（默认 800 + 1600 字符）。仓库来源预检命令（`source: 'repo'`）首次或命令变化时必须由 `confirm-preflight` 面板动作确认一次，按哈希持久化审批；未确认时在快照发布 `pendingPreflight` 并抛错，不启动子进程；通过时子进程只带过滤后的环境。
 - **SEC-03 官方权限引擎纵深防御**：`planner/cli-policy.js` 生成三层只读参数（`--mode plan`、可选 `--sandbox` + 一次性 `--settings '{"enableTerminalSandbox":true}'`、可选会话级 `permissions.deny` 默认拒绝写文件 / 打开或下载 URL / `rm`/`mv`/`chmod`/`chown`/`sudo`/`git commit|push|reset|clean|checkout`）。`cliTurbo` 控制 `--dangerously-skip-permissions`，受管策略拒绝时 `failureHint` 给出关闭 Turbo 的诊断；旧 CLI 拒绝 `--sandbox` 或 `--settings` 时按能力一次性回退并记住，不循环重试。`runAgy` 入口在 spawn 前校验 `extraArgs`：拒绝 `--mode auto/accept-edits` 等写模式覆盖、内部未公开 flag 与安全策略冲突参数。`config-runtime.js` 自检报告的 `safety` 反映实时配置。
-- **REV-01 大改动分片评审**：`planner/chunked-review.js` 提供 `partitionDiffChunks`、`estimateChunkedReviewCost`、`buildChunkPrompt`、`buildReducePrompt`、`mergeChunkResults` 与 `runBoundedPool`。默认 `largeDiffMode: 'chunked'`；超预算 diff 先完整收集（上限 8 MB）再按目录分组 / 切片并生成覆盖清单，每片走 `review` 档、无状态调用并按任务 `delegation.maxChildren` 限制并发，最后一次 reducer 汇总去重。任意一片 blocker / major、失败或非法输出都 fail-closed；切片截断或遗漏文件令评审 `partial`，闸门保持关闭。成本预估（调用数、输入 token、软上限告警）在结果与提示词尾部说明；面板显示每片判定 / 耗时 / 问题数。`'strict'` 选项保留原 `V1.1.1-FIX-05` 严格裁剪模式。
+- **REV-01 大改动自动转仓库评审**：默认 `largeDiffMode: 'repo'`；diff 未超过 `diffMaxBytes`（默认 160000 字节）时直传，超预算时自动改为一次 `scope: "repo"` 评审，附变更清单、`git diff --stat`、提交列表、脱敏告警与全部上下文，由 `agy` 在仓库内按需阅读；仍是单次 `review` 档调用，沿用同一套结构化裁定与质量闸门，评审记录通过 `autoSwitch` 元数据（`from` / `to` / `reason` / `diffBytes` / `diffBudget`）留痕。`'strict'` 保留 `V1.1.1-FIX-05` 严格裁剪与缺文件时的 `PARTIAL REVIEW` 锁门；旧配置 `chunked` 静默按 `repo` 处理，分片评审与成本预估已移除。
 - **REV-02 预检证据结构化**：`planner/evidence-parser.js` 解析 `node --test` TAP、Jest / Vitest、pytest 与 `go test` 的通过 / 失败 / 跳过 / 覆盖率和耗时摘要（如 `✓ pnpm test · 349 passed · 0 failed · 3.2s`）；在截断前解析完整输出，摘要进入结构化预检证据、提示词、工具结果、编排记录与面板，解析失败回落到原退出码摘要。
 - **REV-07 Prompt 尾部预算、增量对比与 Git 路径保真**：`planner/prompt-budget.js` 为 work / requirements / evidence / previousFindings / preflight / rubric / visual / repoNotices / incremental 设独立上限与优先级，保护评分规则段永不被裁剪并在截断处注明省略单位数。`agy-git.js` 的 `compareDiffSince` 在 `clipped === true` 或 `complete === false` 时抑制增量对比（使用完整 `allChunks` 时才计算 reverted，展示集与全集分开），避免裁剪轮次误报 reverted / unchanged；`diffChunkPath` / `unquoteGitPath` 支持 Git C 风格引号、混合引号、含空格 / 字面 ` b/` 路径与 rename / `+++` / `---` 回退，无法解析的 chunk 保留并标未知路径，`ignoreGlobs` 匹配前先解码。
 - **REL-01 状态存储跨进程互斥与多窗口同步**：`state-store.js` 用 `stateFile.lock`（`wx` 排他创建 `{ pid, createdAt, writerId }`）包裹读-合并-写，写后校验 revision，热路径有界退避后交给异步重试，`dispose()` 允许较长等待；回收死进程 / 超时 / 损坏锁，Windows 兼容 read/replace 重试与半截文件防护。数据增加字段级合并（routes / budgets 与 baseline 合并）与附加花费 / 每日统计保留。`config-runtime.js` 的 getter / snapshot / info 按文件 stat 签名懒刷新磁盘状态，`routes` / `budgets` Map 视图原地同步，`agy-planner` 的路由 / 预算读取优先走共享运行态实时 getter；新增 `getPreflightApproval` / `setPreflightApproval` 持久化预检审批。
-- **OBS-01 评审报告导出**：新增零依赖客户端模块 `src/client/report-export.js`（15 个客户端模块之一，需重建 `client.js`），`buildReviewReport` 规范化判定 / findings / `file:line` / 预检证据 / 分片 / 轮次 / 模型 / 成本 / 脱敏计数并标注 `schemaVersion: 1`；`formatReviewReportMarkdown` 生成可直接贴 PR 的 Markdown，`formatReviewReportJson` 生成格式化 JSON，`triggerJsonDownload` 做文件名清洗与无 DOM 安全降级。面板评审区与 `agy_review` 工具卡提供「复制为 Markdown」「导出 JSON」，面板还显示预检摘要、分片判定 / 耗时、脱敏计数与待确认仓库预检按钮。
+- **OBS-01 评审报告导出**：新增零依赖客户端模块 `src/client/report-export.js`（15 个客户端模块之一，需重建 `client.js`），`buildReviewReport` 规范化判定 / findings / `file:line` / 预检证据 / 轮次 / 模型 / 成本 / 脱敏计数并标注 `schemaVersion: 1`；`formatReviewReportMarkdown` 生成可直接贴 PR 的 Markdown，`formatReviewReportJson` 生成格式化 JSON，`triggerJsonDownload` 做文件名清洗与无 DOM 安全降级。面板评审区与 `agy_review` 工具卡提供「复制为 Markdown」「导出 JSON」，面板还显示预检摘要、脱敏计数与待确认仓库预检按钮；历史 `chunks` / `secondOpinion` 字段被宽容忽略，不再写入导出。
 - **配置与界面**：新增 volatile 配置 `redactSecrets`、`cliSandbox`、`cliPermissionDeny`、`cliTurbo`、`largeDiffMode`，同步到配置模型 / schema / 插件页「评审与安全」策略卡；新增 i18n 中英文键与面板样式。状态文档仍为 `version: 1`（加法字段：`approvedPreflights` 等）。
 
 ## v1.5.0 评审闭环、计划驱动与交互体验
 
 - **REV-03 申诉与误报**：`agy_review` 新增 `disputes: [{ findingId, reason }]`，finding id 为内容派生的 `f_<10 hex>`，同一 finding 只能申诉一次（运行时内存 + 评审记录 `disputedFindingIds` 双重复核）；提示词包含申诉项与理由，结构化输出 `disputes: [{ findingId, ruling: 'withdraw' | 'uphold', reason }]`；`withdraw` 移入 `withdrawnFindings` 并从阻塞集合移除，`uphold` 标记 `disputeStatus: 'upheld'`，缺失裁决按维持 fail-closed。误报统计存于状态文档 `falsePositives`（按 rootId 字段级合并，跨窗口/重启保留；`falsePositiveKey` = 归一化 problem+file 的 sha256 前 16 位，`falsePositiveRubric` 生成含 false positive 的 ≤240 字规则）；`orchestration-http.js` 新增动作 `mark-false-positive` / `adopt-rubric` / `sync-plan-todos`。`adoptRubric` 需 `confirm: true`，校验 `.dsh-agy.json` 为普通文件且 ≤32KB（拒绝符号链接与目录），保留既有字段并追加/去重 rubric（上限 10 条）。
 - **REV-04 结构化计划与验收对照**：`planner/consult.js` 导出 `PLAN_SCHEMA`、`validateStructuredPlan`、`renderStructuredPlan`；`agy_consult` 的 `structured: true` 仅 plan 档生效，传入 `--json-schema`，校验并记录 `{ structured, steps, acceptance, risks }` 到 `recordPlan`；`planner/review.js` 从运行态取最新计划 acceptance 注入提示词，`REVIEW_SCHEMA` 增补 `acceptance`，缺失/未返回项记为 `uncovered`，`unmet` 在 `resolveVerdict` 直接 fail 并合成 `major` finding `Acceptance criterion not met [id]: criterion`；`controls.syncPlanTodos` 将步骤以 `todo/write` 事件追加到根会话（`{ content, status: 'pending' }`），不经过模型。面板在 Markdown 计划旁展示结构化步骤/验收/风险、验收完成度与「同步到待办」按钮。
-- **REV-05 第二意见复核**：配置新增 volatile `secondOpinion`（默认 `false`）与 `secondOpinionModel`（默认 `""`），经 `readReviewPolicy` 进入评审运行时；仅在开关开启、首轮（`dirs.rounds === 0`）、存在 blocker，且改动命中敏感路径（依赖/锁文件/环境/认证安全/迁移/配置等）或 review 档位为 `xhigh`/`max` 时触发。第二意见走无状态 `runAgy(..., { purpose: 'review', mode: 'second-opinion', schema: SECOND_OPINION_SCHEMA })`，只传 blocker 摘要与 findingId，不重审全量；`confirm` 保留 blocker，`dissent` 降为 `major` 并写 `originalSeverity: 'blocker'`、finding 级 `secondOpinion` 与评审级 `secondOpinion` 汇总（model/effort/status/checked/confirmed/dissent/reason）。调用记录单独成行并进入成本统计；调用失败记为 `status: 'error'` 且 blocker 保持不变（fail-closed）。
 - **REV-06 专项 profile 与模板**：新增顶层 `review-profiles.js`（5 个导出、4 个 profile、clone 与去重合并），`.dsh-agy.json` 增补 `profile` 规格并再生成 schema；`agy_review` 显式 `profile` 非法直接报错，否则采用可信仓库默认；提示词注入 `Review rubric (profile: <id>)` + profile/repo focus 与 rubric，结果与快照带 `profile`，面板显示本地化徽标。`docs/rubrics/{node,python,go,frontend}.json` 通过 schema 与 `parseRepoConfig` 校验（模板不随 npm 包发布）。
-- **REV-08 文本往返**：`renderReview` 将换行折叠为空格、输出 `Finding id <id>` / `Review profile` / `Acceptance criteria` / `Withdrawn findings` / `Second opinion` 段；`review-parser.js` 支持含空格路径与右端 `:line`、历史多行 problem/fix 续行（空行/页脚/段标题截止），跳过新增元信息段及其缩进行；`scripts/sync-client-shared.mjs` 将同一解析器同步进客户端 `formatters.js`。
+- **REV-08 文本往返**：`renderReview` 将换行折叠为空格、输出 `Finding id <id>` / `Review profile` / `Acceptance criteria` / `Withdrawn findings` 段；`review-parser.js` 支持含空格路径与右端 `:line`、历史多行 problem/fix 续行（空行/页脚/段标题截止），跳过新增元信息段及其缩进行；`scripts/sync-client-shared.mjs` 将同一解析器同步进客户端 `formatters.js`。
 - **UX-02 插入草稿**：`entry.js` 将宿主 slot 的 `inputActions` 透传给编排面板和 `agy_review` 工具卡；仅当存在 `insertText` 或 `setDraft` 时显示按钮，同时有 `insertText` + `captureInsertion` 时优先按捕获位置插入，否则 `setDraft`，永不调用 `submit()`；插入失败以 `role="alert"` 呈现。草稿格式包含 `file:line`、问题与修复建议。
-- **UX-05 可访问性**：快捷弹窗为 dialog 增加 `aria-describedby` 指向实际描述节点，默认预设 textarea 与子代理数值输入补齐 `<label htmlFor>` 与 id，所有开关/按钮具可访问名称；刷新模型失败显示 `role="alert"`，成功清除旧错误并显示 `role="status"`。设置页为 `NumberInputField`/`TextInputField` 生成 `${id}-hint` / `${id}-error`，数字越界时 `aria-invalid="true"` 且 `aria-describedby` 含错误 id（`role="alert"`）；策略卡新增 `secondOpinion` 开关与模型输入。
+- **UX-05 可访问性**：快捷弹窗为 dialog 增加 `aria-describedby` 指向实际描述节点，默认预设 textarea 与子代理数值输入补齐 `<label htmlFor>` 与 id，所有开关/按钮具可访问名称；刷新模型失败显示 `role="alert"`，成功清除旧错误并显示 `role="status"`。设置页为 `NumberInputField`/`TextInputField` 生成 `${id}-hint` / `${id}-error`，数字越界时 `aria-invalid="true"` 且 `aria-describedby` 含错误 id（`role="alert"`）；策略卡只保留当前仍生效的配置项。
 - **UX-06 配置接口与来源优先级**：`probeModels()` 返回 `{ refreshed: true, count }` / `{ refreshed: false, reason }`（7 种稳定 reason），对 `resolveExecutable` 与 `handle.done` 统一做 timeout race，失败不写入 catalog/timestamp，使用配置的 `command`；`POST /config { refreshModels: true }` 把结果并入 200 响应；`POST /config` 在 Host 暴露 `sessions.get` 且查无此 `sessionId` 时先返回 404 `session-not-found`（GET 与无 sessions 或旧 stub 兼容）。`planner/settings.js` 的 `hostedMethod` 按方法读取 Host reader 原值（不混旧配置），缺失方法逐项回落 `config-model` reader；预检优先 Host 命令与超时（超时缺省 180），Host 存在但未配命令时才可使用可信仓库预检并沿用 Host 超时，Host 无方法时才看旧配置；`allowedRoots` 保持并集。
 - **验证与发布**：见 [VERIFICATION.md](VERIFICATION.md)。版本号更新为 `1.5.0`（2026-12-30 已发布）；测试 `npm test` 683 项通过，覆盖率 96.56% 行 / 83.02% 分支 / 93.73% 函数。
+
+## v1.5.1 瘦身：移除分片评审与第二意见
+
+- 配置与设置页：`largeDiffMode` 下拉仅保留 `repo`（默认）与 `strict`；`secondOpinion` / `secondOpinionModel` 从 schema、reader、设置页与中英文字典移除，旧配置键被忽略。
+- 客户端：编排面板不再渲染 `review.chunks`、评审级 / finding 级 `secondOpinion` 或 `second-opinion` 特殊调用行；历史持久化数据含这些字段时直接忽略、不报错。
+- 报告导出：JSON / Markdown 不再写入或渲染 `chunks`（以及旧 `secondOpinion`），但旧记录中的这些字段不会导致抛错。
+- 存储：`recordReview` 不再写入 finding/review 的 `secondOpinion`、`review.chunks` 与 `costEstimate`；历史记录原样兼容读取。新增可选 `autoSwitch` 规范化写入（仅保留 `from` / `to` / `reason` / `diffBytes` / `diffBudget` 中的有效字段）。
 
 ## 验证
 

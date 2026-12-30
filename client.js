@@ -262,7 +262,7 @@ window.__ModuleLoader__.load({
       cliTurbo: '启用 Turbo（--dangerously-skip-permissions）',
       cliTurboOffHint: '受管 Workspace / Gemini Enterprise 锁定权限时请关闭',
       largeDiffMode: '大改动评审方式',
-      largeDiffChunked: '分片评审（map-reduce）',
+      largeDiffRepo: '自动转仓库评审（默认）',
       largeDiffStrict: '严格裁剪（PARTIAL REVIEW）',
       cliDisableSlash: '透传 --disable-slash-commands',
       cliPassRoots: '把额外目录以 --add-dir 透传',
@@ -412,9 +412,6 @@ window.__ModuleLoader__.load({
       orchPreflightPendingHint: '来自 .dsh-agy.json；确认一次后按命令哈希记住，命令变化时需重新确认。',
       orchPreflightConfirm: '确认并允许执行',
       orchRedactedNotice: '已脱敏 {count} 处密钥',
-      orchChunksTitle: '分片评审（{count} 片）',
-      orchChunkPass: '通过',
-      orchChunkFail: '未通过',
       orchFindingNew: '新增',
       orchFindingPersisted: '仍存在',
       orchResolved: '已解决',
@@ -686,14 +683,9 @@ window.__ModuleLoader__.load({
       profileApiCompatibility: 'API 兼容性',
       orchDisputeUpheld: '维持',
       orchDisputeWithdrawn: '已撤回',
-      orchSecondDissent: '分歧',
-      orchSecondAgreed: '一致',
       orchOriginally: '原为',
       orchWithdrawn: '已撤回',
       orchWithdrawnReason: '原因：{reason}',
-      orchSecondOpinion: '第二意见',
-      orchSecondChecked: '检查 {count}',
-      orchSecondDissentCount: '分歧 {count}',
       orchAcceptanceSummary: '{met}/{total} 已满足',
       orchAcceptanceMet: '已满足',
       orchAcceptanceUnmet: '未满足',
@@ -710,10 +702,6 @@ window.__ModuleLoader__.load({
       orchPlanSteps: '计划步骤',
       orchPlanAcceptance: '验收标准',
       orchPlanRisks: '风险',
-      secondOpinion: '高风险改动启用第二意见复核',
-      secondOpinionModel: '第二意见模型',
-      secondOpinionHint: '仅在首轮出现阻塞项且命中敏感文件或严格把关时启用；用另一个模型只复核这些阻塞项，默认关闭。',
-      policySecondOpinionTitle: '第二意见复核',
     }
 
     const en = {
@@ -864,7 +852,7 @@ window.__ModuleLoader__.load({
       cliTurbo: 'Enable Turbo (--dangerously-skip-permissions)',
       cliTurboOffHint: 'Turn off for managed Workspace / Gemini Enterprise permission caps',
       largeDiffMode: 'Large-diff review mode',
-      largeDiffChunked: 'Chunked review (map-reduce)',
+      largeDiffRepo: 'Auto repo review (default)',
       largeDiffStrict: 'Strict clipping (PARTIAL REVIEW)',
       cliDisableSlash: 'Pass --disable-slash-commands',
       cliPassRoots: 'Pass extra roots as --add-dir',
@@ -1014,9 +1002,6 @@ window.__ModuleLoader__.load({
       orchPreflightPendingHint: 'Declared by .dsh-agy.json; confirmation is remembered by command hash and required again when the command changes.',
       orchPreflightConfirm: 'Confirm and allow',
       orchRedactedNotice: 'Redacted {count} secret occurrence(s)',
-      orchChunksTitle: 'Chunked review ({count} chunks)',
-      orchChunkPass: 'PASS',
-      orchChunkFail: 'FAIL',
       orchFindingNew: 'new',
       orchFindingPersisted: 'still present',
       orchResolved: 'Resolved',
@@ -1288,14 +1273,9 @@ window.__ModuleLoader__.load({
       profileApiCompatibility: 'API compatibility',
       orchDisputeUpheld: 'Upheld',
       orchDisputeWithdrawn: 'Withdrawn',
-      orchSecondDissent: 'Dissent',
-      orchSecondAgreed: 'Agreed',
       orchOriginally: 'was',
       orchWithdrawn: 'Withdrawn',
       orchWithdrawnReason: 'Reason: {reason}',
-      orchSecondOpinion: 'Second opinion',
-      orchSecondChecked: 'checked {count}',
-      orchSecondDissentCount: 'dissent {count}',
       orchAcceptanceSummary: '{met}/{total} met',
       orchAcceptanceMet: 'met',
       orchAcceptanceUnmet: 'unmet',
@@ -1312,10 +1292,6 @@ window.__ModuleLoader__.load({
       orchPlanSteps: 'Plan steps',
       orchPlanAcceptance: 'Acceptance criteria',
       orchPlanRisks: 'Risks',
-      secondOpinion: 'Second-opinion review for high-risk changes',
-      secondOpinionModel: 'Second-opinion model',
-      secondOpinionHint: 'Only when the first round has blockers and the change touches sensitive files or runs under strict review; a second model rechecks those blockers only. Off by default.',
-      policySecondOpinionTitle: 'Second-opinion review',
     }
     /** Globally injected stylesheet: the settings card, the quick dialog and the inline tool cards. */
     const GLOBAL_STYLE = `/* ===== agy design tokens — Deep Blue Whale (深蓝鲸) · the only place with raw colour values ===== */
@@ -2188,11 +2164,6 @@ window.__ModuleLoader__.load({
 .agy-orch-review-export:hover:not(:disabled){border-color:var(--agy-brand-soft-border);background:var(--agy-bg-1);color:var(--agy-brand)}
 .agy-orch-preflight{color:var(--agy-text-2)}
 .agy-orch-redaction{color:var(--agy-warning-fg)}
-.agy-orch-chunks{display:flex;flex-direction:column;gap:var(--agy-space-1);padding:var(--agy-space-2);border:1px solid var(--agy-border-2);border-radius:var(--agy-radius-md);background:var(--agy-bg-2)}
-.agy-orch-chunk{display:flex;align-items:baseline;justify-content:space-between;gap:var(--agy-space-2);flex-wrap:wrap;font-size:var(--agy-fs-2xs);color:var(--agy-text-2)}
-.agy-orch-chunk-label{font-family:var(--agy-mono);min-width:0;overflow-wrap:anywhere}
-.agy-orch-chunk-meta{color:var(--agy-text-3);font-variant-numeric:tabular-nums}
-.agy-orch-chunk[data-verdict="fail"] .agy-orch-chunk-meta{color:var(--agy-danger-fg)}
 .agy-orch-preflight-pending{display:flex;flex-direction:column;align-items:flex-start;gap:var(--agy-space-1);flex:1 1 100%;padding:var(--agy-space-2) var(--agy-space-3);border:1px solid var(--agy-warning-border);border-radius:var(--agy-radius-md);background:var(--agy-warning-bg)}
 .agy-orch-preflight-title{font-weight:600;color:var(--agy-warning-fg)}
 .agy-orch-preflight-command{font-family:var(--agy-mono);font-size:var(--agy-fs-xs);color:var(--agy-text-1);overflow-wrap:anywhere}
@@ -2542,20 +2513,19 @@ window.__ModuleLoader__.load({
 }
 
 /* ===== v1.5.0: review loop, structured plan and false-positive feedback ===== */
-.agy-orch-profile-badge,.agy-orch-dispute,.agy-orch-second-badge,.agy-orch-downgraded{display:inline-flex;align-items:center;height:16px;padding:0 var(--agy-space-1);border:1px solid var(--agy-border-2);border-radius:var(--agy-radius-pill);background:var(--agy-bg-2);color:var(--agy-text-2);font-size:var(--agy-fs-2xs);font-weight:700;line-height:1;white-space:nowrap}
+.agy-orch-profile-badge,.agy-orch-dispute,.agy-orch-downgraded{display:inline-flex;align-items:center;height:16px;padding:0 var(--agy-space-1);border:1px solid var(--agy-border-2);border-radius:var(--agy-radius-pill);background:var(--agy-bg-2);color:var(--agy-text-2);font-size:var(--agy-fs-2xs);font-weight:700;line-height:1;white-space:nowrap}
 .agy-orch-profile-badge{border-color:var(--agy-brand-soft-border);background:var(--agy-brand-soft-bg);color:var(--agy-brand)}
-.agy-orch-dispute[data-status="upheld"],.agy-orch-second-badge[data-status="dissent"],.agy-orch-downgraded{color:var(--agy-warning-fg);border-color:var(--agy-warning-border);background:var(--agy-warning-bg)}
-.agy-orch-second-badge[data-status="agreed"],.agy-orch-dispute[data-status="withdrawn"]{color:var(--agy-success-fg);border-color:var(--agy-success-border);background:var(--agy-success-bg)}
+.agy-orch-dispute[data-status="upheld"],.agy-orch-downgraded{color:var(--agy-warning-fg);border-color:var(--agy-warning-border);background:var(--agy-warning-bg)}
+.agy-orch-dispute[data-status="withdrawn"]{color:var(--agy-success-fg);border-color:var(--agy-success-border);background:var(--agy-success-bg)}
 .agy-orch-finding-actions{display:flex;flex-direction:column;gap:var(--agy-space-1);flex:none}
 .agy-orch-insert-draft,.agy-orch-false-positive,.agy-orch-fp-adopt,.agy-orch-fp-confirm-action,.agy-orch-fp-cancel,.agy-orch-sync-todos{white-space:nowrap}
 .agy-orch-insert-draft,.agy-orch-fp-adopt,.agy-orch-sync-todos{color:var(--agy-brand);border-color:var(--agy-brand-soft-border);background:var(--agy-brand-soft-bg)}
 .agy-orch-false-positive,.agy-orch-fp-cancel{color:var(--agy-warning-fg);border-color:var(--agy-warning-border)}
 .agy-orch-fp-confirm-action{color:var(--agy-on-brand);border-color:transparent;background:var(--agy-brand-fill)}
 .agy-orch-action-error,.agy-orch-control-error{font-size:var(--agy-fs-xs);line-height:16px;color:var(--agy-danger-fg);overflow-wrap:anywhere}
-.agy-orch-finding-second{margin-top:var(--agy-space-1);font-size:var(--agy-fs-xs);line-height:16px;color:var(--agy-text-2);overflow-wrap:anywhere}
-.agy-orch-withdrawn,.agy-orch-acceptance,.agy-orch-false-positives,.agy-orch-second-opinion,.agy-orch-fp-suggestion,.agy-orch-fp-confirm{display:flex;flex-direction:column;gap:var(--agy-space-1);padding:var(--agy-space-2);border:1px solid var(--agy-border-2);border-radius:var(--agy-radius-xs);background:var(--agy-bg-2);font-size:var(--agy-fs-xs);line-height:16px}
+.agy-orch-withdrawn,.agy-orch-acceptance,.agy-orch-false-positives,.agy-orch-fp-suggestion,.agy-orch-fp-confirm{display:flex;flex-direction:column;gap:var(--agy-space-1);padding:var(--agy-space-2);border:1px solid var(--agy-border-2);border-radius:var(--agy-radius-xs);background:var(--agy-bg-2);font-size:var(--agy-fs-xs);line-height:16px}
 .agy-orch-withdrawn{border-color:var(--agy-success-border);background:color-mix(in srgb,var(--agy-success-bg) 45%,var(--agy-bg-1))}
-.agy-orch-withdrawn-head,.agy-orch-acceptance-head,.agy-orch-fp-head,.agy-orch-second-opinion-title{font-weight:700;color:var(--agy-text-2)}
+.agy-orch-withdrawn-head,.agy-orch-acceptance-head,.agy-orch-fp-head{font-weight:700;color:var(--agy-text-2)}
 .agy-orch-withdrawn-item,.agy-orch-acceptance-item,.agy-orch-fp-suggestion,.agy-orch-plan-step,.agy-orch-plan-acceptance-item,.agy-orch-plan-risk{display:flex;flex-direction:column;gap:2px;min-width:0}
 .agy-orch-withdrawn-loc,.agy-orch-acceptance-id,.agy-orch-plan-step-id,.agy-orch-plan-acceptance-id{font-family:var(--agy-mono);color:var(--agy-text-3)}
 .agy-orch-withdrawn-reason,.agy-orch-plan-step-detail,.agy-orch-plan-risk-mitigation{color:var(--agy-text-3)}
@@ -2563,9 +2533,7 @@ window.__ModuleLoader__.load({
 .agy-orch-acceptance-item[data-status="met"] .agy-orch-acceptance-status{color:var(--agy-success-fg)}
 .agy-orch-acceptance-item[data-status="unmet"] .agy-orch-acceptance-status{color:var(--agy-danger-fg)}
 .agy-orch-acceptance-item[data-status="uncovered"] .agy-orch-acceptance-status{color:var(--agy-warning-fg)}
-.agy-orch-second-opinion{flex-direction:row;flex-wrap:wrap;align-items:baseline;gap:var(--agy-space-2)}
-.agy-orch-second-opinion[data-status="dissent"]{border-color:var(--agy-warning-border);background:var(--agy-warning-bg);color:var(--agy-warning-fg)}
-.agy-orch-second-opinion-model,.agy-orch-fp-problem{font-weight:600;color:var(--agy-text-1)}
+.agy-orch-fp-problem{font-weight:600;color:var(--agy-text-1)}
 .agy-orch-fp-suggestions{display:flex;flex-direction:column;gap:var(--agy-space-2)}
 .agy-orch-fp-suggestion{border-color:var(--agy-border-2);background:var(--agy-bg-1)}
 .agy-orch-fp-confirm{border-color:var(--agy-warning-border);background:var(--agy-warning-bg);color:var(--agy-warning-fg)}
@@ -4216,29 +4184,6 @@ window.__ModuleLoader__.load({
       return reviewReportIsRecord(clone) && Object.keys(clone).length > 0 ? clone : undefined
     }
 
-    function reviewReportNormalizeChunks(raw) {
-      if (!Array.isArray(raw)) return undefined
-      const out = []
-      for (const chunk of raw) {
-        if (!reviewReportIsRecord(chunk)) continue
-        const entry = {}
-        const id = chunk.id ?? chunk.chunkId ?? chunk.index
-        if (typeof id === 'string' && id.trim().length > 0) entry.id = id.trim()
-        else if (typeof id === 'number' && Number.isFinite(id)) entry.id = Math.trunc(id)
-        const label = chunk.label ?? chunk.name ?? chunk.path ?? chunk.file
-        if (typeof label === 'string' && label.trim().length > 0) entry.label = label.trim()
-        const verdict = reviewReportNormalizeVerdict(chunk, [])
-        if (verdict !== 'unknown') entry.verdict = verdict
-        const ms = reviewReportNonNegative(chunk.ms ?? chunk.durationMs)
-        if (ms !== undefined) entry.ms = ms
-        let count = reviewReportNonNegative(chunk.findingsCount ?? chunk.findings_count)
-        if (count === undefined && Array.isArray(chunk.findings)) count = chunk.findings.length
-        if (count !== undefined) entry.findingsCount = Math.trunc(count)
-        if (Object.keys(entry).length > 0) out.push(entry)
-      }
-      return out
-    }
-
     function reviewReportParseText(rawText) {
       const lines = String(rawText ?? '').split(/\r?\n/)
       const headIndex = lines.findIndex(line => /^agy review:\s*(?:PASS|FAIL|STALE)\b/i.test(line))
@@ -4298,7 +4243,7 @@ window.__ModuleLoader__.load({
      * @param review - a runtime review record, review tool value, parseReviewText
      *   result, or raw rendered review text.
      * @param meta - optional metadata (`sessionId`, `exportedAt`, `model`,
-     *   `effort`, `ms`, `tokens`, `preflight`, `redactedCount`, `chunks`).
+     *   `effort`, `ms`, `tokens`, `preflight`, `redactedCount`).
      */
     function buildReviewReport(review, meta = {}) {
       const metaRecord = reviewReportIsRecord(meta) ? meta : {}
@@ -4356,8 +4301,6 @@ window.__ModuleLoader__.load({
       if (preflight !== undefined) report.preflight = preflight
       const redacted = reviewReportNonNegative(pick('redactedCount'))
       report.redactedCount = redacted === undefined ? 0 : Math.trunc(redacted)
-      const rawChunks = pick('chunks')
-      if (Array.isArray(rawChunks)) report.chunks = reviewReportNormalizeChunks(rawChunks) ?? []
       report.findings = findings
       return report
     }
@@ -4552,27 +4495,6 @@ window.__ModuleLoader__.load({
             lines.push(...evidenceText.replace(/\n+$/, '').split('\n'))
             lines.push(fence)
           }
-        }
-        lines.push('')
-      }
-
-      const chunks = reviewReportNormalizeChunks(source.chunks)
-      if (Array.isArray(chunks) && chunks.length > 0) {
-        lines.push(`## ${label('reviewReportChunks', 'Chunks')}`)
-        lines.push('')
-        for (const chunk of chunks) {
-          const heading = []
-          if (chunk.id !== undefined) heading.push(String(chunk.id))
-          if (chunk.label !== undefined) heading.push(chunk.label)
-          const title = heading.length > 0 ? heading.map(part => reviewReportEscapeText(part)).join(' — ') : 'chunk'
-          const facts = []
-          if (chunk.verdict !== undefined) facts.push(reviewReportVerdictText(chunk.verdict))
-          const chunkMs = reviewReportDurationText(chunk.ms)
-          if (chunkMs !== undefined) facts.push(chunkMs)
-          if (chunk.findingsCount !== undefined) {
-            facts.push(`${chunk.findingsCount} ${label('reviewReportFindingsCount', 'findings')}`)
-          }
-          lines.push(`- **${title}**${facts.length > 0 ? ` — ${facts.join(' · ')}` : ''}`)
         }
         lines.push('')
       }
@@ -6650,10 +6572,10 @@ window.__ModuleLoader__.load({
               id: 'agy-policy-largeDiffMode',
               className: 'agy-select',
               disabled: !writable,
-              value: value?.largeDiffMode === 'strict' ? 'strict' : 'chunked',
-              onChange: (event) => { void save('largeDiffMode', event.target.value === 'strict' ? 'strict' : 'chunked') },
+              value: value?.largeDiffMode === 'strict' ? 'strict' : 'repo',
+              onChange: (event) => { void save('largeDiffMode', event.target.value === 'strict' ? 'strict' : 'repo') },
             }, [
-              h('option', { key: 'chunked', value: 'chunked' }, t('largeDiffChunked')),
+              h('option', { key: 'repo', value: 'repo' }, t('largeDiffRepo')),
               h('option', { key: 'strict', value: 'strict' }, t('largeDiffStrict')),
             ]),
           ),
@@ -6693,20 +6615,6 @@ window.__ModuleLoader__.load({
               highlight: match(`${t('adaptiveDocsMaxLines')} ${adaptiveHint ?? ''}`),
             }),
           ),
-          check('secondOpinion', t('secondOpinion'), false),
-          h(TextInputField, {
-            id: 'agy-policy-secondOpinionModel',
-            field: 'secondOpinionModel',
-            label: t('secondOpinionModel'),
-            value: typeof value?.secondOpinionModel === 'string' ? value.secondOpinionModel : '',
-            placeholder: t('modelPlaceholder'),
-            writable,
-            save,
-            status: statuses?.secondOpinionModel,
-            t,
-            hint: t('secondOpinionHint'),
-            highlight: match(`${t('secondOpinionModel')} ${t('secondOpinionHint')} ${t('secondOpinion')}`),
-          }),
         ]),
         card('cost', 'policyCostTitle', [
           h('div', { className: 'agy-grid-2', key: 'limits' },
@@ -7597,7 +7505,7 @@ window.__ModuleLoader__.load({
         overview: ['groupOverview', 'groupOverviewHint', 'overviewActivation', 'overviewDoctor', 'overviewUsage', 'overviewActiveOn', 'overviewActiveOff', 'overviewUnknown', 'overviewDoctorNone', 'overviewDoctorSummary', 'overviewUsageSummary', 'statsEmpty'],
         models: ['groupModels', 'groupModelsHint', 'matrixTier', 'model', 'effort', 'tierPlan', 'tierConsult', 'tierReview', 'tierPlanHint', 'tierConsultHint', 'tierReviewHint', 'modelPlaceholder', 'effortDefault', 'modelHint', 'modelPickerHint', 'listModels', 'presetTitle', 'presetHint', 'presetFrugal', 'presetBalanced', 'presetStrict', 'presetTaglineFrugal', 'presetTaglineBalanced', 'presetTaglineStrict', 'settingsSceneApply', 'settingsSceneActive', 'catalogAt', 'modelsEmpty'],
         behavior: ['groupBehavior', 'groupBehaviorHint', 'activationTitle', 'activationHint', 'activationGlobal', 'activationPresets', 'delegationTitle', 'delegationDesc', 'allowSubagents', 'maxChildren', 'maxDepth', 'behaviorTitle', 'skipStartup', 'skipStartupHint', 'interruptOnMsg', 'interruptOnMsgHint', 'behaviorGlobalHint'],
-        review: ['groupReview', 'groupReviewHint', 'preflightTitle', 'preflightHint', 'preflightCommand', 'preflightPlaceholder', 'preflightTimeout', 'preflightNote', 'strategyTitle', 'policyTrustTitle', 'policyCliTitle', 'policyAdaptiveTitle', 'policyCostTitle', 'policyRepoPreflightBadge', 'policyRepoPreflightWarn', 'policyUnlimited', 'policyLinkedHint', 'repoConfigAllow', 'redactSecrets', 'repoPreflightAllow', 'cliSandbox', 'cliPermissionDeny', 'cliTurbo', 'cliTurboOffHint', 'largeDiffMode', 'largeDiffChunked', 'largeDiffStrict', 'cliDisableSlash', 'cliPassRoots', 'cliAllowedRoots', 'cliAllowedRootsHint', 'adaptiveReview', 'adaptiveTinyCode', 'adaptiveMaxLines', 'adaptiveDocsMaxLines', 'softCallLimit', 'softTokenLimit', 'policySecondOpinionTitle', 'secondOpinion', 'secondOpinionModel', 'secondOpinionHint'],
+        review: ['groupReview', 'groupReviewHint', 'preflightTitle', 'preflightHint', 'preflightCommand', 'preflightPlaceholder', 'preflightTimeout', 'preflightNote', 'strategyTitle', 'policyTrustTitle', 'policyCliTitle', 'policyAdaptiveTitle', 'policyCostTitle', 'policyRepoPreflightBadge', 'policyRepoPreflightWarn', 'policyUnlimited', 'policyLinkedHint', 'repoConfigAllow', 'redactSecrets', 'repoPreflightAllow', 'cliSandbox', 'cliPermissionDeny', 'cliTurbo', 'cliTurboOffHint', 'largeDiffMode', 'largeDiffRepo', 'largeDiffStrict', 'cliDisableSlash', 'cliPassRoots', 'cliAllowedRoots', 'cliAllowedRootsHint', 'adaptiveReview', 'adaptiveTinyCode', 'adaptiveMaxLines', 'adaptiveDocsMaxLines', 'softCallLimit', 'softTokenLimit'],
         diagnostics: ['groupDiagnostics', 'groupDiagnosticsHint', 'doctorTitle', 'doctorHint', 'doctorRun', 'doctorRunning', 'statsTitle', 'statsHint', 'statsRefresh', 'statsRefreshing', 'statsToday', 'statsWeek', 'statsCached', 'statsInput', 'statsOutput', 'statsThinking'],
       }
       const groupMatches = {}
@@ -7651,7 +7559,6 @@ window.__ModuleLoader__.load({
         'cliSandbox', 'cliPermissionDeny', 'cliTurbo', 'largeDiffMode',
         'disableSlashCommands', 'passAllowedRootsToCli', 'allowedRoots', 'adaptiveReview',
         'adaptiveTinyCode', 'adaptiveMaxLines', 'adaptiveDocsMaxLines', 'softCallLimit', 'softTokenLimit',
-        'secondOpinion', 'secondOpinionModel',
       ]
 
       return h('div', { className: 'agy-card' },
@@ -9871,13 +9778,6 @@ window.__ModuleLoader__.load({
                   'data-status': finding.disputeStatus,
                 }, finding.disputeStatus === 'withdrawn' ? t('orchDisputeWithdrawn') : t('orchDisputeUpheld'))
               : null,
-            finding?.secondOpinion !== undefined && finding?.secondOpinion !== null
-              ? h('span', {
-                  className: 'agy-orch-second-badge',
-                  key: 'second-badge',
-                  'data-status': String(finding.secondOpinion.ruling ?? 'agreed'),
-                }, finding.secondOpinion.ruling === 'dissent' ? t('orchSecondDissent') : t('orchSecondAgreed'))
-              : null,
             typeof finding?.originalSeverity === 'string' && finding.originalSeverity.length > 0
               ? h('span', {
                   className: 'agy-orch-downgraded',
@@ -9921,17 +9821,6 @@ window.__ModuleLoader__.load({
                       key: 'text',
                     }, fix),
                   ]),
-              finding?.secondOpinion !== undefined && finding?.secondOpinion !== null
-                ? h('div', { className: 'agy-orch-finding-second', key: 'second' }, [
-                    t('orchSecondOpinion'),
-                    typeof finding.secondOpinion.reason === 'string' && finding.secondOpinion.reason.length > 0
-                      ? finding.secondOpinion.reason
-                      : undefined,
-                    typeof finding.secondOpinion.model === 'string' && finding.secondOpinion.model.length > 0
-                      ? finding.secondOpinion.model
-                      : undefined,
-                  ].filter(part => part !== undefined && part !== null).join(' · '))
-                : null,
               long
                 ? h('button', {
                     type: 'button',
@@ -10460,9 +10349,6 @@ window.__ModuleLoader__.load({
           const withdrawnList = Array.isArray(active?.withdrawnFindings) ? active.withdrawnFindings : []
           const acceptanceList = Array.isArray(active?.acceptance) ? active.acceptance : []
           const planAcceptance = Array.isArray(plan?.acceptance) ? plan.acceptance : []
-          const reviewSecond = active?.secondOpinion !== undefined && active?.secondOpinion !== null
-            ? active.secondOpinion
-            : undefined
           const sourceKey = active === undefined || active === null
             ? ''
             : findings.map(finding => findingClipboardText(finding)).join('\n') + '|' + resolvedList.length
@@ -10565,7 +10451,6 @@ window.__ModuleLoader__.load({
             const suffix = report.round === undefined ? '' : `-round-${report.round}`
             triggerJsonDownload(`agy-review-${typeof sessionId === 'string' && sessionId.length > 0 ? sessionId : 'report'}${suffix}.json`, formatReviewReportJson(report))
           }
-          const chunks = Array.isArray(active.chunks) ? active.chunks : []
           const preflightText = typeof active.preflight?.summary === 'string' && active.preflight.summary.length > 0
             ? active.preflight.summary
             : (typeof active.preflight?.command === 'string' && active.preflight.command.length > 0
@@ -10600,29 +10485,6 @@ window.__ModuleLoader__.load({
                 onClick: exportReportJson,
               }, t('orchExportJson')),
             ]),
-            reviewSecond === undefined
-              ? null
-              : h('div', {
-                  className: 'agy-orch-second-opinion',
-                  key: 'second-opinion',
-                  'data-status': typeof reviewSecond.status === 'string' ? reviewSecond.status : 'agreed',
-                }, [
-                  h('span', { className: 'agy-orch-second-opinion-title', key: 'title' }, t('orchSecondOpinion')),
-                  typeof reviewSecond.model === 'string' && reviewSecond.model.length > 0
-                    ? h('span', { className: 'agy-orch-second-opinion-model', key: 'model' }, reviewSecond.model)
-                    : null,
-                  typeof reviewSecond.reason === 'string' && reviewSecond.reason.length > 0
-                    ? h('span', { className: 'agy-orch-second-opinion-reason', key: 'reason' }, reviewSecond.reason)
-                    : null,
-                  typeof reviewSecond.checked === 'number'
-                    ? h('span', { className: 'agy-orch-second-opinion-checked', key: 'checked' },
-                        fillTemplate(t('orchSecondChecked'), { count: reviewSecond.checked }))
-                    : null,
-                  typeof reviewSecond.dissent === 'number'
-                    ? h('span', { className: 'agy-orch-second-opinion-dissent', key: 'dissent' },
-                        fillTemplate(t('orchSecondDissentCount'), { count: reviewSecond.dissent }))
-                    : null,
-                ]),
             typeof active.summary === 'string' && active.summary.length > 0
               ? h('div', { className: 'agy-orch-review-summary', key: 'summary' }, active.summary)
               : null,
@@ -10664,32 +10526,6 @@ window.__ModuleLoader__.load({
                       criterion === undefined || criterion.length === 0
                         ? null
                         : h('span', { className: 'agy-orch-acceptance-text', key: 'text' }, criterion),
-                    ])
-                  }),
-                ]),
-            chunks.length === 0
-              ? null
-              : h('div', { className: 'agy-orch-chunks', key: 'chunks' }, [
-                  h('div', { className: 'agy-orch-sub agy-orch-chunks-title', key: 'title' },
-                    fillTemplate(t('orchChunksTitle'), { count: chunks.length })),
-                  ...chunks.map((chunk, chunkIndex) => {
-                    const chunkLabel = [typeof chunk?.id === 'string' ? chunk.id : `#${chunkIndex + 1}`, typeof chunk?.label === 'string' ? chunk.label : '']
-                      .filter(Boolean).join(' ')
-                    const verdictText = chunk?.verdict === 'pass' ? t('orchChunkPass') : t('orchChunkFail')
-                    const chunkMeta = [
-                      verdictText,
-                      typeof chunk?.ms === 'number' ? duration(chunk.ms) : undefined,
-                      typeof chunk?.findingsCount === 'number' ? `${chunk.findingsCount} ${t('toolFindings')}` : undefined,
-                      typeof chunk?.error === 'string' && chunk.error.length > 0 ? t('toolError') : undefined,
-                      chunk?.invalid === true ? t('toolError') : undefined,
-                    ].filter(Boolean).join(' · ')
-                    return h('div', {
-                      className: 'agy-orch-chunk',
-                      key: `chunk-${typeof chunk?.id === 'string' ? chunk.id : chunkIndex}`,
-                      'data-verdict': chunk?.verdict === 'pass' ? 'pass' : 'fail',
-                    }, [
-                      h('span', { className: 'agy-orch-chunk-label', key: 'label' }, chunkLabel),
-                      h('span', { className: 'agy-orch-chunk-meta', key: 'meta' }, chunkMeta),
                     ])
                   }),
                 ]),
@@ -11183,10 +11019,7 @@ window.__ModuleLoader__.load({
          */
         function CallRow({ call, ordinal }) {
           const [open, setOpen] = useState(false)
-          const secondOpinion = call?.mode === 'second-opinion'
-          const tier = secondOpinion
-            ? t('orchSecondOpinion')
-            : (call?.tier === 'plan' ? t('tierPlanBadge') : (call?.tier === 'consult' ? t('tierQuickBadge') : t('tierReviewBadge')))
+          const tier = call?.tier === 'plan' ? t('tierPlanBadge') : (call?.tier === 'consult' ? t('tierQuickBadge') : t('tierReviewBadge'))
           const modelFull = [call?.model, call?.effort].filter(Boolean).join(' · ')
           const model = middleEllipsis(modelFull, 32)
           const tokens = call?.tokens
@@ -11220,7 +11053,7 @@ window.__ModuleLoader__.load({
                 : {}),
             }, [
               indexLabel === '' ? null : h('span', { className: 'agy-orch-call-index', key: 'index' }, indexLabel),
-              h('span', { className: 'agy-orch-call-tier', key: 'tier', 'data-tier': secondOpinion ? 'second-opinion' : (call?.tier ?? 'consult') }, tier),
+              h('span', { className: 'agy-orch-call-tier', key: 'tier', 'data-tier': call?.tier ?? 'consult' }, tier),
               call?.downgraded === true
                 ? h('span', { className: 'agy-orch-fact', key: 'downgraded', title: t('reviewAdaptive') }, `↓${call.route ?? 'consult'}`)
                 : null,

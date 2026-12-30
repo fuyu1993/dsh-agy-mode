@@ -1,6 +1,7 @@
 # 开发与演进规划 / Development Roadmap（v1.1.0 → v2.0.0）
 
-> 当前已发布版本：`v1.5.0`（2026-12-30 发布到 npm 与 GitHub），`npm test` **683 项通过 / 0 失败**，`check:client` / `check:patch` / `check:schema` 通过  
+> 当前已发布版本：`v1.5.1`（2026-12-30 发布到 npm 与 GitHub），`npm test` **686 项通过 / 0 失败**，`check:client` / `check:patch` / `check:schema` 通过  
+> 上一版本：`v1.5.0`（2026-12-30 发布到 npm 与 GitHub），`npm test` **683 项通过**  
 > 上一已发布版本：`v1.4.0`（2026-12-29 发布到 npm 与 GitHub），`npm test` **645 项通过**  
 > 上一版本：`v1.3.2`（2026-12-29 发布到 npm 与 GitHub），`npm test` **567 项通过**  
 > 上一版本：`v1.3.1`（repo scope 补丁，2026-12-29 已发布），`npm test` **554 项通过**  
@@ -13,7 +14,9 @@
 > 上一版本：`v1.2.1`（编排面板与工具卡，2026-12-25 已发布），`npm test` **458 项通过**  
 > 上一版本：`v1.2.0`（UI 优化①：样式基座与插件页信息架构，2026-12-25 已发布），`npm test` **436 项通过**  
 > 上一版本：`v1.1.2`（发布守卫、CI、真机基线与 `agy` 1.6 对齐，2026-12-25 已发布），`npm test` **423 项通过**  
-> 当前版本：`v1.5.0`（评审闭环、计划驱动与交互体验；✅ 2026-12-30 已发布）  
+> 当前版本：`v1.5.1`（agy_review 瘦身、默认自动转仓库评审与移除分片/第二意见；✅ 2026-12-30 已发布）  
+> v1.5.1 更新：删除 `planner/chunked-review.js` 与全部分片 map-reduce 逻辑，移除 `secondOpinion` / `secondOpinionModel`；`largeDiffMode` 默认 `'repo'`（仅 `repo` / `strict`，旧 `chunked` 静默回落）、`diffMaxBytes` 默认 `160000`；超预算或裁剪自动改为单次 `scope: "repo"` 并附完整变更清单 / stat / commits / SEC-01 告警与全部上下文，`autoSwitch` 元数据留痕，pass 正常开闸推进基线；`strict` 保留 `PARTIAL REVIEW` 锁门；`npm test` **686 项通过 / 0 失败**，`check:client` / `check:patch` / `check:schema` 通过  
+> 上一版本：`v1.5.0`（评审闭环、计划驱动与交互体验；✅ 2026-12-30 已发布）  
 > v1.5.0 更新：完成 `REV-03` ~ `REV-06`、`REV-08`、`UX-02`、`UX-05`、`UX-06`：finding 申诉 / 误报统计与 rubric 采用确认、结构化计划与验收逐条对照、可选第二意见复核、专项评审 profile 与 `docs/rubrics/` 模板、`renderReview → parseReviewText` 往返保真、finding 草稿插入、快捷弹窗与策略表单可访问性、`refreshModels` 结构化反馈与未知 session 404、Host→仓库预检来源优先级；`npm test` **683 项通过 / 0 失败**，`check:client` / `check:patch` / `check:schema` 通过  
 > 最近更新：2026-12-29（发布 `v1.4.0`：送审前密钥脱敏、预检最小环境与仓库预检一次性确认、官方 `--sandbox` / `--settings permissions.deny` / 可配 Turbo / `extraArgs` 护栏、大改动分片 map-reduce 评审、测试预检证据结构化、Prompt 尾部预算与特殊路径 diff 保真、状态存储跨进程锁与多窗口同步、Markdown/JSON 评审报告导出；`npm test` **645 项通过 / 0 失败**，`check:client` / `check:patch` / `check:schema` 通过）  
 > 上一版更新：2026-12-29（发布 `v1.3.2`：质量闸门支持按目录 / 按文件切换（按 `finding.file` 聚合、可点击定位）；计划正文与 `agy_consult` / `agy_review` 工具卡回答支持安全 Markdown「预览 / Markdown」切换；禁止子代理调用全部 `agy_*` 工具并保留根闸门、stale 检测与委派预算；放行临时目录送审产物并补齐评审卡片间距；`npm test` **567 项通过**，`check:client` / `check:patch` / `check:schema` 通过）  
@@ -98,6 +101,7 @@
 | **v1.3.2** | 质量闸门按目录 / 按文件、计划与评审卡片 Markdown 预览、子代理禁用 `agy_*`、临时目录送审产物（✅ 2026-12-29 已发布） | — |
 | **v1.4.0** | 送审安全、官方权限引擎加固、大改动评审与多进程同步（✅ 2026-12-29 已发布） | `SEC-01` ~ `SEC-03`、`REV-01`、`REV-02`、`REV-07`、`REL-01`、`OBS-01` |
 | **v1.5.0** | 评审闭环、计划驱动与交互体验（✅ 2026-12-30 已发布） | `REV-03` ~ `REV-06`、`REV-08`、`UX-02`、`UX-05`、`UX-06` |
+| **v1.5.1** | agy_review 瘦身：移除分片评审与第二意见，默认自动转仓库评审（✅ 2026-12-30 已发布） | — |
 | **v1.6.0** | 官方共享服务降冷启动、工具裁剪、成本与质量趋势 | `PERF-01` ~ `PERF-05`、`OBS-02`、`OBS-03` |
 | **v1.7.0** | 团队化与合规 CI 闸门 | `ECO-01` ~ `ECO-04`、`UX-03`、`UX-04` |
 | **v2.0.0** | 编排深化与兼容层清理 | `ORC-01`、`ENG-04` |
@@ -760,6 +764,16 @@ flowchart LR
   - 验收：导出内容与面板一致；JSON 带版本号字段，便于 `ECO-01` 复用。
 
 ---
+
+### v1.5.1 — agy_review 瘦身：移除分片评审与第二意见
+
+> 状态：已实现并发布（`v1.5.1`，2026-12-30）。删除 `planner/chunked-review.js`（733 行）及 `planner/review.js` 中的分片 map-reduce / 成本预估逻辑，移除 `secondOpinion` / `secondOpinionModel` 与客户端第二意见设置项。
+
+- ✅ `largeDiffMode` 默认 `'repo'`，有效模式仅 `'repo'` / `'strict'`，旧配置 `'chunked'` 在 schema / reader / settings 三层静默回落；`diffMaxBytes` 默认 `160000` 字节。
+- ✅ `repo` 模式先完整收集 diff；超过直传预算、发生裁剪或仅未跟踪文件被裁剪时，只发一次 `scope: "repo"` 评审，不标记 `partial`。提示词不含完整 diff 正文，但保留完整变更文件清单（含已提交与未跟踪文件）、`git diff --stat`（含无 HEAD 的 staged+unstaged 回补）、commits、SEC-01 脱敏/敏感文件告警以及 work / requirements / evidence / preflight / rubric / profile / acceptance / disputes / screenshots / artifacts / previousFindings；`autoSwitch: { from, to, reason, diffBytes, diffBudget }` 写入结果、footer、reviewMeta 与历史记录，pass 正常开闸并推进基线。
+- ✅ `strict` 保留 `V1.1.1-FIX-05` 严格裁剪与缺文件时的 `PARTIAL REVIEW` 锁门语义。
+- ✅ `planner/tools.js` 输出 schema 删除 `chunks` / `costEstimate` / `secondOpinion`，新增 `autoSwitch`；`orchestration-store.js` 与客户端面板 / 导出不再写入旧字段，历史持久化数据中的旧 `chunks` / `costEstimate` / `secondOpinion` 宽容忽略；`client.js` 已重建。
+- ✅ `npm test` **686 项通过 / 0 失败**；新增 `test/review-slimming.test.js` 等回归覆盖默认配置、旧值回落、单次自动转 repo、上下文完整保留、strict 锁门与历史数据兼容；`check:client`（15 modules）/ `check:patch` / `check:schema` 通过。
 
 ### v1.5.0 — 评审闭环、计划驱动与交互体验
 

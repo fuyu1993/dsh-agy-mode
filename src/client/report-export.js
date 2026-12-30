@@ -210,29 +210,6 @@
       return reviewReportIsRecord(clone) && Object.keys(clone).length > 0 ? clone : undefined
     }
 
-    function reviewReportNormalizeChunks(raw) {
-      if (!Array.isArray(raw)) return undefined
-      const out = []
-      for (const chunk of raw) {
-        if (!reviewReportIsRecord(chunk)) continue
-        const entry = {}
-        const id = chunk.id ?? chunk.chunkId ?? chunk.index
-        if (typeof id === 'string' && id.trim().length > 0) entry.id = id.trim()
-        else if (typeof id === 'number' && Number.isFinite(id)) entry.id = Math.trunc(id)
-        const label = chunk.label ?? chunk.name ?? chunk.path ?? chunk.file
-        if (typeof label === 'string' && label.trim().length > 0) entry.label = label.trim()
-        const verdict = reviewReportNormalizeVerdict(chunk, [])
-        if (verdict !== 'unknown') entry.verdict = verdict
-        const ms = reviewReportNonNegative(chunk.ms ?? chunk.durationMs)
-        if (ms !== undefined) entry.ms = ms
-        let count = reviewReportNonNegative(chunk.findingsCount ?? chunk.findings_count)
-        if (count === undefined && Array.isArray(chunk.findings)) count = chunk.findings.length
-        if (count !== undefined) entry.findingsCount = Math.trunc(count)
-        if (Object.keys(entry).length > 0) out.push(entry)
-      }
-      return out
-    }
-
     function reviewReportParseText(rawText) {
       const lines = String(rawText ?? '').split(/\r?\n/)
       const headIndex = lines.findIndex(line => /^agy review:\s*(?:PASS|FAIL|STALE)\b/i.test(line))
@@ -292,7 +269,7 @@
      * @param review - a runtime review record, review tool value, parseReviewText
      *   result, or raw rendered review text.
      * @param meta - optional metadata (`sessionId`, `exportedAt`, `model`,
-     *   `effort`, `ms`, `tokens`, `preflight`, `redactedCount`, `chunks`).
+     *   `effort`, `ms`, `tokens`, `preflight`, `redactedCount`).
      */
     function buildReviewReport(review, meta = {}) {
       const metaRecord = reviewReportIsRecord(meta) ? meta : {}
@@ -350,8 +327,6 @@
       if (preflight !== undefined) report.preflight = preflight
       const redacted = reviewReportNonNegative(pick('redactedCount'))
       report.redactedCount = redacted === undefined ? 0 : Math.trunc(redacted)
-      const rawChunks = pick('chunks')
-      if (Array.isArray(rawChunks)) report.chunks = reviewReportNormalizeChunks(rawChunks) ?? []
       report.findings = findings
       return report
     }
@@ -546,27 +521,6 @@
             lines.push(...evidenceText.replace(/\n+$/, '').split('\n'))
             lines.push(fence)
           }
-        }
-        lines.push('')
-      }
-
-      const chunks = reviewReportNormalizeChunks(source.chunks)
-      if (Array.isArray(chunks) && chunks.length > 0) {
-        lines.push(`## ${label('reviewReportChunks', 'Chunks')}`)
-        lines.push('')
-        for (const chunk of chunks) {
-          const heading = []
-          if (chunk.id !== undefined) heading.push(String(chunk.id))
-          if (chunk.label !== undefined) heading.push(chunk.label)
-          const title = heading.length > 0 ? heading.map(part => reviewReportEscapeText(part)).join(' — ') : 'chunk'
-          const facts = []
-          if (chunk.verdict !== undefined) facts.push(reviewReportVerdictText(chunk.verdict))
-          const chunkMs = reviewReportDurationText(chunk.ms)
-          if (chunkMs !== undefined) facts.push(chunkMs)
-          if (chunk.findingsCount !== undefined) {
-            facts.push(`${chunk.findingsCount} ${label('reviewReportFindingsCount', 'findings')}`)
-          }
-          lines.push(`- **${title}**${facts.length > 0 ? ` — ${facts.join(' · ')}` : ''}`)
         }
         lines.push('')
       }

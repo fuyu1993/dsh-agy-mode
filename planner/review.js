@@ -29,7 +29,6 @@ import { MAX_ARTIFACT_SCAN_CHARS, compileExtraRedactionRules, isSensitiveSecretF
 import { buildPreflightEnv, clipPreflightOutput, hashPreflightCommand } from './preflight-security.js'
 import { parseTestEvidence } from './evidence-parser.js'
 import { budgetReviewTail } from './prompt-budget.js'
-import { buildChunkPrompt, buildReducePrompt, estimateChunkedReviewCost, mergeChunkResults, partitionDiffChunks, runBoundedPool } from './chunked-review.js'
 
 const PREFLIGHT_TAIL_CHARS = 1600
 const GIT_QUOTEPATH = ['-c', 'core.quotepath=false']
@@ -96,28 +95,6 @@ const REVIEW_SCHEMA = {
     },
   },
   required: ['verdict', 'summary', 'findings'],
-}
-
-/** Schema for the second-opinion call that only re-checks blocker findings. */
-const SECOND_OPINION_SCHEMA = {
-  type: 'object',
-  additionalProperties: false,
-  properties: {
-    decisions: {
-      type: 'array',
-      items: {
-        type: 'object',
-        additionalProperties: false,
-        properties: {
-          findingId: { type: 'string' },
-          ruling: { type: 'string', enum: ['confirm', 'dissent'] },
-          reason: { type: 'string' },
-        },
-        required: ['findingId', 'ruling'],
-      },
-    },
-  },
-  required: ['decisions'],
 }
 
 /** Stable, content-derived finding id (REV-03): f_ + 10 lowercase hex. */
@@ -215,13 +192,6 @@ export function validateStructuredReview(structured) {
     const disputeStatus = typeof finding.disputeStatus === 'string' && ['upheld', 'withdrawn'].includes(finding.disputeStatus)
       ? finding.disputeStatus
       : undefined
-    const secondOpinion = finding.secondOpinion !== null && typeof finding.secondOpinion === 'object' && !Array.isArray(finding.secondOpinion)
-      ? {
-          ...typeof finding.secondOpinion.ruling === 'string' ? { ruling: finding.secondOpinion.ruling } : {},
-          ...typeof finding.secondOpinion.reason === 'string' ? { reason: finding.secondOpinion.reason } : {},
-          ...typeof finding.secondOpinion.model === 'string' ? { model: finding.secondOpinion.model } : {},
-        }
-      : undefined
     return {
       severity: finding.severity,
       ...typeof finding.file === 'string' && finding.file.length > 0 ? { file: finding.file } : {},
@@ -231,7 +201,6 @@ export function validateStructuredReview(structured) {
       ...findingId === undefined ? {} : { findingId },
       ...originalSeverity === undefined ? {} : { originalSeverity },
       ...disputeStatus === undefined ? {} : { disputeStatus },
-      ...secondOpinion === undefined || Object.keys(secondOpinion).length === 0 ? {} : { secondOpinion },
     }
   })
   let acceptance
@@ -336,6 +305,7 @@ export function tailClipped(text, limit = PREFLIGHT_TAIL_CHARS) {
 /** Render one review as model-facing text, strongest findings first. */
 export function renderReview(review, options = {}) {
   const { round, cost, scope, adaptive } = options ?? {}
+  const autoSwitch = options?.autoSwitch ?? review?.autoSwitch
   const collapse = value => String(value ?? '').replace(/\s+/g, ' ').trim()
   const order = { blocker: 0, major: 1, minor: 2, nit: 3 }
   const findings = [...(Array.isArray(review.findings) ? review.findings : [])]
@@ -398,15 +368,15 @@ export function renderReview(review, options = {}) {
       lines.push(`  - [${finding.severity ?? 'major'}] ${collapse(finding.problem)}${where}${typeof finding.reason === 'string' && finding.reason.length > 0 ? ` — ${collapse(finding.reason)}` : ''}`)
     }
   }
-  if (review.secondOpinion !== null && typeof review.secondOpinion === 'object' && !Array.isArray(review.secondOpinion)) {
-    const second = review.secondOpinion
-    lines.push('Second opinion:')
-    lines.push(`  - ${second.model ?? 'second-opinion'} ${second.status ?? ''}${typeof second.reason === 'string' && second.reason.length > 0 ? ` — ${collapse(second.reason)}` : ''}`.trimEnd())
-  }
+  const switchNote = autoSwitch !== null && typeof autoSwitch === 'object'
+    ? (autoSwitch.reason === 'diff-clipped'
+        ? ` · auto-switched from diff (clipped at ${autoSwitch.diffBytes ?? '?'} bytes; budget ${autoSwitch.diffBudget ?? '?'} bytes)`
+        : ` · auto-switched from diff (${autoSwitch.diffBytes ?? '?'} bytes > direct budget ${autoSwitch.diffBudget ?? '?'} bytes)`)
+    : ''
   const foot = [
     review.verdict === 'fail' ? 'Fix every blocker and major, then call agy_review again.' : undefined,
     review.verdict === 'stale' ? 'Call agy_review again on the current state.' : undefined,
-    `scope: ${scope}${adaptive === undefined ? '' : ` · adaptive: ${adaptive}`}${cost === undefined ? '' : ` · ${cost}`}`,
+    `scope: ${scope}${adaptive === undefined ? '' : ` · adaptive: ${adaptive}`}${switchNote}${cost === undefined ? '' : ` · ${cost}`}`,
   ].filter(line => line !== undefined)
   return [...lines, '', ...foot].join('\n')
 }
@@ -434,8 +404,7 @@ export function preflightSummary(preflight) {
 export function createReviewRuntime({ ctx, config, settings, sharedRuntimeState, workspace, consult, getGate, rootIdOf, assertSessionActive, syncOrchestration, delegation }) {
   const {
     resolvePreflight, resolveRepoPolicy, resolveReviewPolicy, resolveRedactionPolicy, resolveLargeDiffMode,
-    resolveGuardrails, diffBudgetUnits, argvPromptLimit, stdinPromptLimit, isTierEnabled, tierDisabledMessage,
-    resolveTierRoute,
+    diffBudgetUnits, argvPromptLimit, stdinPromptLimit, isTierEnabled, tierDisabledMessage,
   } = settings
   const {
     runCommand, canonicalCwd, assertAllowedCwd, assertAllowedFile, resolveCwd, dirtyKeyFor,
@@ -457,26 +426,6 @@ export function createReviewRuntime({ ctx, config, settings, sharedRuntimeState,
   const localPreflightApprovals = new Map()
   /** Finding ids already disputed, per task root (REV-03: at most one dispute). */
   const disputedFindings = new Map()
-
-  /** Whether a first-round blocker review is high-risk enough for a second opinion. */
-  function isHighRiskChange(collected, args, reviewTier) {
-    const efforts = [args?.effort, reviewTier?.effort].filter(effort => typeof effort === 'string')
-    // Only an explicitly strict review (the one-click strict scene uses xhigh) or a
-    // sensitive path counts: the default 'high' review effort is not high-risk by itself.
-    if (efforts.some(effort => ['xhigh', 'max'].includes(effort))) return true
-    const parts = []
-    if (Array.isArray(collected?.files)) parts.push(...collected.files.map(String))
-    if (Array.isArray(collected?.untracked)) parts.push(...collected.untracked.map(String))
-    if (Array.isArray(collected?.omittedFiles)) parts.push(...collected.omittedFiles.map(String))
-    if (typeof collected?.diff === 'string') {
-      for (const line of collected.diff.split(/\r?\n/)) {
-        if (line.startsWith('diff --git ') || line.startsWith('+++ ') || line.startsWith('--- ')) parts.push(line)
-      }
-    }
-    const text = parts.join('\n')
-    if (text.length === 0) return false
-    return /(?:^|[\s/"'])(?:package(?:-lock)?\.json|pnpm-lock\.yaml|yarn\.lock|npm-shrinkwrap\.json|Cargo\.(?:toml|lock)|go\.(?:mod|sum)|requirements[^/\s]*\.txt|pyproject\.toml|poetry\.lock|Gemfile(?:\.lock)?|composer\.(?:json|lock)|\.env[^/\s]*|Dockerfile|docker-compose[^/\s]*|(?:auth|authentication|authorization|security|migrations?|permissions?|crypto|config|configuration|settings?)(?:\.[^/\s]+)?)(?:$|[\s/"'])/i.test(text)
-  }
 
   /** SEC-01 options for one review: Host switch plus append-only repo patterns. */
   function redactionOptionsFor(repoPolicy) {
@@ -796,6 +745,23 @@ export function createReviewRuntime({ ctx, config, settings, sharedRuntimeState,
   }
 
   /**
+   * Complete `git diff --stat` for the collected ref. Unborn repositories have
+   * no HEAD: both the staged and unstaged views are part of the change.
+   */
+  async function fetchDiffStat(cwd, { hasHead, diffRef }, exec) {
+    if (hasHead) {
+      const res = await runCommand(['git', ...GIT_QUOTEPATH, '--no-pager', 'diff', '--stat', diffRef], cwd, exec.signal, 128 * 1024)
+      return res.exitCode === 0 ? res.stdout.trim() : ''
+    }
+    const unstaged = await runCommand(['git', ...GIT_QUOTEPATH, '--no-pager', 'diff', '--stat'], cwd, exec.signal, 128 * 1024)
+    const staged = await runCommand(['git', ...GIT_QUOTEPATH, '--no-pager', 'diff', '--stat', '--cached'], cwd, exec.signal, 128 * 1024)
+    return [
+      unstaged.exitCode === 0 ? unstaged.stdout.trim() : '',
+      staged.exitCode === 0 ? staged.stdout.trim() : '',
+    ].filter(Boolean).join('\n')
+  }
+
+  /**
    * Lightweight non-Git change collector so prototype folders (HTML/SVG/scripts)
    * still get diff-first reviews instead of forcing a cold-start `scope: "repo"`.
    */
@@ -961,6 +927,26 @@ export function createReviewRuntime({ ctx, config, settings, sharedRuntimeState,
       }
       body = kept.join('')
     }
+    // Complete touched-file list: porcelain status only names uncommitted
+    // paths, while changes committed during the task only appear in the diff
+    // against the task baseline. Merge both, preferring status markers.
+    const diffFileEntries = []
+    for (const chunk of splitDiffChunks(body)) {
+      if (typeof chunk.file !== 'string' || chunk.file.length === 0) continue
+      if (isUntrackedNoise(chunk.file) || matchesAny(ignoreMatchers, chunk.file)) continue
+      const marker = /^--- \/dev\/null$/m.test(chunk.chunk)
+        ? 'A'
+        : /^\+\+\+ \/dev\/null$/m.test(chunk.chunk) ? 'D' : 'M'
+      diffFileEntries.push(`${marker} ${chunk.file}`)
+    }
+    const changedFiles = files.filter(line => !isUntrackedNoise(porcelainPath(line)) && !matchesAny(ignoreMatchers, porcelainPath(line)))
+    const knownChangedPaths = new Set(changedFiles.map(line => porcelainPath(line)))
+    for (const entry of diffFileEntries) {
+      const path = entry.slice(2)
+      if (knownChangedPaths.has(path)) continue
+      knownChangedPaths.add(path)
+      changedFiles.push(entry)
+    }
     // SEC-01: sensitive files are omitted (path only) and every remaining
     // secret occurrence is replaced before any budget is spent or prompt built.
     const omittedSecretFiles = []
@@ -1000,11 +986,11 @@ export function createReviewRuntime({ ctx, config, settings, sharedRuntimeState,
     })
     if (body.trim().length === 0 && keptUntracked.length === 0) {
       if (omittedSecretFiles.length === 0) {
-        return { empty: true, files: [], untracked: keptUntracked, omittedUntracked: [], skippedNoise: 0, diff: '', stat: '', commits, clipped: false, omittedFiles: [], repoIgnored, baseLabel, redactedCount, redactedByType, omittedSecretFiles }
+        return { empty: true, files: [], untracked: keptUntracked, omittedUntracked: [], skippedNoise: 0, diff: '', stat: '', commits, clipped: false, omittedFiles: [], repoIgnored, baseLabel, redactedCount, redactedByType, omittedSecretFiles, git: true, hasHead, diffRef: hasHead ? diffRef : undefined }
       }
       return {
         empty: false,
-        files: files.filter(line => !isUntrackedNoise(porcelainPath(line)) && !matchesAny(ignoreMatchers, porcelainPath(line))),
+        files: changedFiles,
         untracked: keptUntracked,
         omittedUntracked: [],
         skippedNoise: noiseSkipped,
@@ -1018,15 +1004,15 @@ export function createReviewRuntime({ ctx, config, settings, sharedRuntimeState,
         redactedCount,
         redactedByType,
         omittedSecretFiles,
+        git: true,
+        hasHead,
+        ...hasHead ? { diffRef } : {},
       }
     }
 
     let statText = ''
     if (promptUnits(body) > budgetUnits) {
-      const statRes = hasHead
-        ? await runCommand(['git', ...GIT_QUOTEPATH, '--no-pager', 'diff', '--stat', diffRef], cwd, exec.signal, 128 * 1024)
-        : await runCommand(['git', ...GIT_QUOTEPATH, '--no-pager', 'diff', '--stat', '--cached'], cwd, exec.signal, 128 * 1024)
-      if (statRes.exitCode === 0) statText = statRes.stdout.trim()
+      statText = await fetchDiffStat(cwd, { hasHead, diffRef }, exec)
     }
 
     // Files whose chunk digest differs from the previous review are this
@@ -1049,7 +1035,7 @@ export function createReviewRuntime({ ctx, config, settings, sharedRuntimeState,
       // The touched-file list is what agy reads first, so it must not advertise
       // editor state either: a path listed here but absent from the diff reads
       // as "changed and not shown", which is worse than not listing it.
-      files: files.filter(line => !isUntrackedNoise(porcelainPath(line)) && !matchesAny(ignoreMatchers, porcelainPath(line))),
+      files: changedFiles,
       untracked: keptUntracked.filter(path => !isUntrackedNoise(path)),
       omittedUntracked: untrackedResult.omitted,
       skippedNoise: noiseSkipped + untrackedResult.skippedNoise,
@@ -1065,6 +1051,9 @@ export function createReviewRuntime({ ctx, config, settings, sharedRuntimeState,
       redactedCount,
       redactedByType,
       omittedSecretFiles,
+      git: true,
+      hasHead,
+      ...hasHead ? { diffRef } : {},
     }
   }
 
@@ -1399,7 +1388,7 @@ export function createReviewRuntime({ ctx, config, settings, sharedRuntimeState,
       // A diff is ground truth; a description is not. Collect one unless the
       // caller explicitly asks agy to explore the checkout instead.
       const wanted = args.scope ?? 'diff'
-      const largeDiffMode = typeof resolveLargeDiffMode === 'function' ? resolveLargeDiffMode() : 'chunked'
+      const largeDiffMode = typeof resolveLargeDiffMode === 'function' ? resolveLargeDiffMode() : 'repo'
       const ignoreMatchers = repoConfig === undefined ? [] : compileGlobs(repoConfig.ignoreGlobs)
       const downweightMatchers = repoConfig === undefined ? [] : compileGlobs(repoConfig.downweightGlobs)
       // FEAT-07 needs the previous round *before* clipping, so files changed
@@ -1411,10 +1400,11 @@ export function createReviewRuntime({ ctx, config, settings, sharedRuntimeState,
         && previousRound.cycle === (dirState?.cycle ?? 1)
         ? previousRound
         : undefined
-      // REV-01: in chunked mode collect the complete diff first (up to the git
-      // collector's 8 MB ceiling) so every file can be partitioned; strict mode
-      // keeps collecting only up to the single-call budget.
-      const collectBudget = largeDiffMode === 'chunked' ? Math.max(diffBudget, 8 * 1024 * 1024) : diffBudget
+      // REV-01: repo mode collects the complete diff first (up to the git
+      // collector's 8 MB ceiling) so it can be measured, redacted and indexed by
+      // files/stat/commits before deciding whether the direct budget suffices.
+      // Strict mode keeps collecting only up to the single-call budget.
+      const collectBudget = largeDiffMode === 'repo' ? Math.max(diffBudget, 8 * 1024 * 1024) : diffBudget
       const collected = wanted === 'diff'
         ? await collectDiff(cwd, exec, baseHead, collectBudget, baseSnapshot, {
             ignoreMatchers,
@@ -1426,7 +1416,33 @@ export function createReviewRuntime({ ctx, config, settings, sharedRuntimeState,
       if (wanted === 'diff' && collected === undefined) {
         throw new Error('agy_review could not collect the working-tree diff (`git diff` exited non-zero). Retry, or call agy_review with scope: "repo" to let agy inspect the checkout itself.')
       }
-      const scope = collected !== undefined && !collected.empty ? 'diff' : 'repo'
+      const collectedScope = collected !== undefined && !collected.empty ? 'diff' : 'repo'
+      const diffUnits = collectedScope === 'diff' ? promptUnits(collected.diff) : 0
+      // REV-01: an over-budget diff under the default `repo` mode becomes ONE
+      // repository-wide review. It is not a partial review: agy gets the change
+      // index and reads the checkout itself, so a clean pass can advance the
+      // baseline normally.
+      const untrackedClipped = collectedScope === 'diff'
+        && Array.isArray(collected.omittedUntracked) && collected.omittedUntracked.length > 0
+      const autoRepo = largeDiffMode === 'repo' && collectedScope === 'diff' && wanted === 'diff'
+        && (diffUnits > diffBudget || collected.clipped === true || untrackedClipped)
+      const scope = autoRepo ? 'repo' : collectedScope
+      const autoSwitch = autoRepo
+        ? {
+            from: 'diff',
+            to: 'repo',
+            reason: diffUnits > diffBudget ? 'diff-budget' : 'diff-clipped',
+            diffBytes: diffUnits,
+            diffBudget,
+          }
+        : undefined
+      if (autoRepo && !collected.stat && collected.git === true) {
+        // The full-diff collector only runs --stat when collection itself was
+        // clipped; for a merely over-budget diff fetch it once against the same ref.
+        collected.stat = await fetchDiffStat(cwd, { hasHead: collected.hasHead === true, diffRef: collected.diffRef }, exec)
+      }
+      // SEC-01: commit messages are free text from the work under review too.
+      const redactedCommits = collected?.commits ? redactForPrompt(collected.commits) : ''
       if (rootId !== undefined && typeof collected?.repoIgnored === 'number' && collected.repoIgnored > 0) {
         boundedSet(repoPolicies, rootId, {
           ...(repoPolicies.get(rootId) ?? describeRepoPolicy(repoPolicy)),
@@ -1435,13 +1451,9 @@ export function createReviewRuntime({ ctx, config, settings, sharedRuntimeState,
         syncOrchestration(rootId)
       }
 
-      if (wanted !== 'repo' && scope === 'repo' && work === undefined && resolvedScreenshots.length === 0 && resolvedArtifacts.length === 0) {
+      if (!autoRepo && wanted !== 'repo' && scope === 'repo' && work === undefined && resolvedScreenshots.length === 0 && resolvedArtifacts.length === 0) {
         throw new Error('No working-tree diff was found and no `work` description was given. Describe what changed, or set scope "repo" to let agy explore.')
       }
-
-      const fullChunks = scope === 'diff' ? splitDiffChunks(collected.diff) : []
-      const chunked = largeDiffMode === 'chunked' && scope === 'diff'
-        && (promptUnits(collected.diff) > diffBudget || collected.clipped === true)
 
       // V1.1.1-FIX-05: an incomplete diff cannot sign the work off. Clipping
       // lockfiles and build artifacts is fine (they are low-signal), but a
@@ -1460,78 +1472,12 @@ export function createReviewRuntime({ ctx, config, settings, sharedRuntimeState,
       let hasOmissions = scope === 'diff' && (omittedFiles.length > 0 || collected.clipped === true)
       let partialReview = hasOmissions && (omittedRelevant.length > 0 || omittedFiles.length === 0)
 
-      let partition
-      let costEstimate
-      if (chunked) {
-        // REV-01: partition the complete diff by directory/module into bounded
-        // slices. Any omitted file or clipped single hunk still makes the
-        // review partial; the gate never treats a slice as the whole change.
-        // Measure the chunk wrapper/context overhead and keep each chunk inside
-        // both the active transport ceiling and the diff budget (including the
-        // smaller argv fallback, in which chunk calls have no prompt rebuild).
-        const chunkTransportCeiling = Math.min(budgetCeiling, argvPromptLimit)
-        const chunkProbe = buildChunkPrompt(
-          { id: 'chunk-1', label: 'probe', files: ['(probe)'], diff: '' },
-          { totalFiles: fullChunks.length, coveredFiles: [], omittedFiles: [], chunkCount: 1 },
-          preliminaryTail,
-        )
-        const chunkPromptOverhead = promptUnits(chunkProbe)
-        // The final tail (with incremental/redaction notes) may grow beyond the
-        // preliminary tail, but is capped by tailBudget and the chunk context
-        // clip; reserve exactly that possible growth plus a small wrapper margin.
-        const tailGrowthReserve = Math.max(0, Math.min(tailBudget, 16_000) - Math.min(promptUnits(preliminaryTail), 16_000))
-        const chunkPromptRoom = Math.max(0, chunkTransportCeiling - chunkPromptOverhead - tailGrowthReserve - 256)
-        let chunkBudget = Math.max(128, Math.min(diffBudget, 96_000, chunkPromptRoom))
-        partition = partitionDiffChunks(fullChunks, chunkBudget, { maxChunks: 24 })
-        // The packed file list can add prompt weight beyond the empty probe;
-        // measure each slice's wrapper once and repartition tighter if any
-        // slice would exceed the active transport ceiling.
-        for (let attempt = 0; attempt < 2; attempt += 1) {
-          const maxOverhead = partition.chunks.reduce((max, chunk) => {
-            const overhead = promptUnits(buildChunkPrompt(
-              { ...chunk, diff: '' },
-              partition.coverageManifest,
-              preliminaryTail,
-            ))
-            return Math.max(max, overhead)
-          }, chunkPromptOverhead)
-          const safeDiffRoom = chunkTransportCeiling - maxOverhead - tailGrowthReserve - 64
-          const over = partition.chunks.some(chunk => chunk.units > safeDiffRoom)
-          if (!over) break
-          const nextBudget = Math.max(128, Math.min(chunkBudget, safeDiffRoom))
-          if (nextBudget >= chunkBudget) break
-          chunkBudget = nextBudget
-          partition = partitionDiffChunks(fullChunks, chunkBudget, { maxChunks: 24 })
-        }
-        const coverage = partition.coverageManifest
-        const partitionPartial = coverage.omittedFiles.length > 0 || partition.chunks.some(chunk => chunk.partial === true)
-        if (partitionPartial) {
-          for (const file of coverage.omittedFiles) {
-            if (!omittedFiles.includes(file)) omittedFiles.push(file)
-          }
-          for (const chunk of partition.chunks) {
-            if (chunk.partial !== true) continue
-            for (const file of chunk.files) {
-              if (!omittedFiles.includes(file)) omittedFiles.push(file)
-            }
-          }
-          omittedRelevant = omittedFiles.filter(file => !LOW_PRIORITY_DIFF_RE.test(String(file).replace(/\s+\([^()]*\)$/, '')))
-          hasOmissions = true
-          partialReview = omittedRelevant.length > 0 || omittedFiles.length === 0
-        }
-        costEstimate = estimateChunkedReviewCost(partition, {
-          spend: rootId === undefined ? undefined : consult.getSpend(rootId),
-          limits: typeof resolveGuardrails === 'function' ? resolveGuardrails() : {},
-        })
-      }
-
       // FEAT-08: opt-in adaptive routing. Only a first-round, diff-scoped,
       // unsupported-by-explicit-choice change is eligible; the tier switches,
-      // the schema and the gate all still apply. A chunked review always stays
-      // on the review tier.
+      // the schema and the gate all still apply. An auto-switched repo review
+      // stays on the review tier because its scope is no longer `diff`.
       const reviewPolicy = resolveReviewPolicy()
       const adaptiveAllowed = reviewPolicy.adaptiveReview === true
-        && !chunked
         && args.model === undefined && args.effort === undefined
         && resolvedScreenshots.length === 0 && resolvedArtifacts.length === 0
         && (dirState?.rounds ?? 0) === 0
@@ -1555,15 +1501,11 @@ export function createReviewRuntime({ ctx, config, settings, sharedRuntimeState,
       // it did not actually compare.
       let incremental
       if (scope === 'diff' && previousReview !== undefined && previousReview.incomplete !== true) {
-        const shownChunks = chunked ? fullChunks : splitDiffChunks(collected.diff)
+        const shownChunks = splitDiffChunks(collected.diff)
         // REV-07: a clipped/partial collection must not compare a subset of
-        // files and call the missing ones "reverted" or "unchanged". Chunked
-        // mode can compare the complete chunk set; if collection itself was
-        // clipped, suppress incremental wording entirely.
+        // files and call the missing ones "reverted" or "unchanged".
         const incompleteCollection = collected.clipped === true || partialReview
-        incremental = compareDiffSince(shownChunks, previousReview.files, chunked
-          ? (incompleteCollection ? { clipped: true } : { allChunks: fullChunks })
-          : { clipped: incompleteCollection })
+        incremental = compareDiffSince(shownChunks, previousReview.files, { clipped: incompleteCollection })
         if (incremental.suppressed === true) incremental = undefined
       }
       const incrementalSection = incremental === undefined
@@ -1617,17 +1559,7 @@ export function createReviewRuntime({ ctx, config, settings, sharedRuntimeState,
       // The parts of the prompt that never depend on the diff budget. The
       // assembled prompt is rebuilt per transport from a copy of this.
       const baseLines = [preamble, '']
-      if (scope === 'diff') {
-        baseLines.push(`This is the change under review (${collected.baseLabel}). Files touched:`)
-        baseLines.push(collected.files.map(file => `  ${file}`).join('\n') || '  (committed since task start)')
-        if (collected.commits) {
-          // The commit list and the stat are not the change itself, so they are
-          // clipped rather than allowed to crowd out the diff.
-          baseLines.push('', 'Commits created during this task:', clipToUnits(collected.commits, 4_000, '…[more commits omitted]'))
-        }
-        if (collected.stat) {
-          baseLines.push('', 'Diff stat:', clipToUnits(collected.stat, 4_000, '…[stat truncated]'))
-        }
+      const pushChangeNotes = () => {
         if (collected.omittedUntracked.length > 0) {
           baseLines.push(`Untracked files omitted due to size/binary/budget (open if needed): ${clipToUnits(collected.omittedUntracked.join(', '), 2_000, '…')}`)
         }
@@ -1637,6 +1569,31 @@ export function createReviewRuntime({ ctx, config, settings, sharedRuntimeState,
         if (typeof collected.repoIgnored === 'number' && collected.repoIgnored > 0) {
           baseLines.push(`Repository ignoreGlobs skipped ${collected.repoIgnored} path(s); they are not part of this change.`)
         }
+      }
+      if (scope === 'diff') {
+        baseLines.push(`This is the change under review (${collected.baseLabel}). Files touched:`)
+        baseLines.push(collected.files.map(file => `  ${file}`).join('\n') || '  (committed since task start)')
+        if (redactedCommits) {
+          // The commit list and the stat are not the change itself, so they are
+          // clipped rather than allowed to crowd out the diff.
+          baseLines.push('', 'Commits created during this task:', clipToUnits(redactedCommits, 4_000, '…[more commits omitted]'))
+        }
+        if (collected.stat) {
+          baseLines.push('', 'Diff stat:', clipToUnits(collected.stat, 4_000, '…[stat truncated]'))
+        }
+        pushChangeNotes()
+      } else if (autoRepo) {
+        const switchReasonText = autoSwitch.reason === 'diff-budget'
+          ? `The diff (${autoSwitch.diffBytes} bytes) exceeds the direct review budget (${autoSwitch.diffBudget} bytes)`
+          : `Part of the change was clipped during diff collection (${autoSwitch.diffBytes} bytes captured; direct review budget ${autoSwitch.diffBudget} bytes)`
+        baseLines.push(
+          `${switchReasonText}, so this review was automatically switched to a repository-wide on-demand review (scope: "repo"). Use the changed-file list, diff stat and commits below as the change index; read the relevant changed files and inspect the working-tree changes (run \`git diff\` when this is a Git checkout) yourself as needed to complete the review. Do not assume the written description is accurate.`,
+        )
+        baseLines.push('', `Changed files under review (${collected.baseLabel}):`)
+        baseLines.push(collected.files.map(file => `  ${file}`).join('\n') || '  (committed since task start)')
+        baseLines.push('', 'Commits created during this task:', redactedCommits ? clipToUnits(redactedCommits, 8_000, '…[more commits omitted]') : '  (none)')
+        baseLines.push('', 'Diff stat:', collected.stat ? clipToUnits(collected.stat, 8_000, '…[stat truncated]') : '  (no tracked diff stat available; see changed files)')
+        pushChangeNotes()
       } else if (wanted === 'repo') {
         baseLines.push('The caller explicitly requested a repository-wide review (scope: "repo"). Inspect the repository yourself, including the current working-tree changes and relevant callers, and do not assume the written description is accurate.')
       } else {
@@ -1701,117 +1658,24 @@ export function createReviewRuntime({ ctx, config, settings, sharedRuntimeState,
 
       let result
       let structured
-      let chunksMeta
-      let reduceError
-      if (chunked) {
-        // REV-01 map-reduce: one review-tier call per slice, bounded by the
-        // task's subagent concurrency budget, then one lightweight reducer.
-        const startedChunkedAt = Date.now()
-        const maxChildren = delegation?.effectiveDelegationBudget?.(rootId)?.maxChildren
-        const concurrency = Math.max(1, Math.min(4, Number.isFinite(maxChildren) ? Math.trunc(maxChildren) : 2))
-        const chunkResults = await runBoundedPool(partition.chunks, concurrency, async (chunk) => {
-          const startedAt = Date.now()
-          try {
-            const response = await runAgy(args, exec, {
-              purpose: 'review',
-              mode: 'review',
-              schema: REVIEW_SCHEMA,
-              prompt: buildChunkPrompt(chunk, partition.coverageManifest, tail),
-              stateless: true,
-            })
-            return {
-              id: chunk.id,
-              label: chunk.label,
-              files: chunk.files,
-              ...(chunk.partial === true ? { partial: true } : {}),
-              ...(response.structured === undefined
-                ? { invalid: true, error: 'agy did not return a structured verdict' }
-                : { structured: response.structured }),
-              ms: response.durationMs ?? Math.max(0, Date.now() - startedAt),
-              ...(response.model === undefined ? {} : { model: response.model }),
-              ...(response.effort === undefined ? {} : { effort: response.effort }),
-              ...(response.tokens === undefined ? {} : { tokens: response.tokens }),
-              ...(response.cost === undefined ? {} : { cost: response.cost }),
-            }
-          } catch (error) {
-            return {
-              id: chunk.id,
-              label: chunk.label,
-              files: chunk.files,
-              ...(chunk.partial === true ? { partial: true } : {}),
-              error: String(error?.message ?? error),
-              ms: Math.max(0, Date.now() - startedAt),
-            }
-          }
-        })
-        let reduceResponse
-        try {
-          reduceResponse = await runAgy(args, exec, {
-            purpose: 'review',
-            mode: 'review',
-            schema: REVIEW_SCHEMA,
-            prompt: buildReducePrompt(chunkResults, partition.coverageManifest, tail, {
-              maxUnits: Math.min(budgetCeiling, argvPromptLimit),
-            }),
-            stateless: true,
-          })
-        } catch (error) {
-          reduceError = String(error?.message ?? error)
-        }
-        // A missing or malformed reducer answer must fail closed; an all-pass
-        // chunk set with no reducer cannot silently pass the whole review.
-        const reduceStructured = reduceResponse?.structured ?? { verdict: 'invalid', summary: '', findings: [] }
-        const merged = mergeChunkResults(chunkResults, reduceStructured)
-        structured = validateStructuredReview({
-          verdict: merged.verdict,
-          summary: merged.summary,
-          findings: merged.findings,
-          ...reduceStructured.acceptance === undefined ? {} : { acceptance: reduceStructured.acceptance },
-          ...reduceStructured.disputes === undefined ? {} : { disputes: reduceStructured.disputes },
-        })
-        chunksMeta = merged.chunks
-        const sumTokens = (list) => {
-          let total
-          for (const tokens of list) {
-            if (tokens === undefined || tokens === null) continue
-            if (total === undefined) total = { input: 0, output: 0, cached: 0, thinking: 0 }
-            total.input += tokens.input ?? 0
-            total.output += tokens.output ?? 0
-            total.cached += tokens.cached ?? 0
-            total.thinking += tokens.thinking ?? 0
-          }
-          return total
-        }
-        const aggregateTokens = sumTokens([...chunkResults.map(item => item.tokens), reduceResponse?.tokens])
-        const fallbackModel = chunkResults.find(item => typeof item.model === 'string')?.model
-        const fallbackEffort = chunkResults.find(item => typeof item.effort === 'string')?.effort
-        result = {
-          structured,
-          plain: '',
-          model: reduceResponse?.model ?? fallbackModel,
-          effort: reduceResponse?.effort ?? fallbackEffort,
-          tokens: aggregateTokens,
-          cost: [reduceResponse?.cost, ...chunkResults.map(item => item.cost)].filter(Boolean).join('\n') || undefined,
-          durationMs: Math.max(0, Date.now() - startedChunkedAt),
-        }
-      } else {
-        result = await runAgy(args, exec, {
-          purpose: 'review',
-          mode: 'review',
-          schema: REVIEW_SCHEMA,
-          prompt: assembleReview(budgetCeiling),
-          rebuildPrompt: assembleReview,
-          ...adaptive.eligible ? { route: 'consult' } : {},
-        })
-        if (result.structured === undefined) {
-          // Without a structured answer there is no verdict to trust: report the
-          // prose so the caller can judge, and say the gate did not run.
-          throw new Error(`agy did not return a structured verdict. Its answer:\n${result.plain}`)
-        }
-        // V1.1.1-FIX-01: the shape is checked before any verdict is derived, so a
-        // malformed answer fails the call instead of opening the gate.
-        structured = validateStructuredReview(result.structured)
+      // REV-01: every review is exactly ONE agy call — either a direct diff
+      // review, an automatic repository-wide fallback, or an explicit repo call.
+      result = await runAgy(args, exec, {
+        purpose: 'review',
+        mode: 'review',
+        schema: REVIEW_SCHEMA,
+        prompt: assembleReview(budgetCeiling),
+        rebuildPrompt: assembleReview,
+        ...adaptive.eligible ? { route: 'consult' } : {},
+      })
+      if (result.structured === undefined) {
+        // Without a structured answer there is no verdict to trust: report the
+        // prose so the caller can judge, and say the gate did not run.
+        throw new Error(`agy did not return a structured verdict. Its answer:\n${result.plain}`)
       }
+      // V1.1.1-FIX-01: the shape is checked before any verdict is derived, so a
+      // malformed answer fails the call instead of opening the gate.
+      structured = validateStructuredReview(result.structured)
 
       // The prompt that was actually sent clipped the diff (V1.1.1-FIX-05):
       // fold what did not fit into the partial-review verdict before the
@@ -1902,131 +1766,6 @@ export function createReviewRuntime({ ctx, config, settings, sharedRuntimeState,
         }
       }
 
-      let secondOpinionSummary
-      const reviewTier = typeof resolveTierRoute === 'function' ? resolveTierRoute(rootId, 'review') : {}
-      const blockerFindings = findings.filter(finding => finding.severity === 'blocker')
-      if (reviewPolicy.secondOpinion === true
-        && blockerFindings.length > 0
-        && (dirState?.rounds ?? 0) === 0
-        && isHighRiskChange(collected, args, reviewTier)) {
-        const configuredSecondModel = typeof reviewPolicy.secondOpinionModel === 'string'
-          ? reviewPolicy.secondOpinionModel.trim()
-          : ''
-        const secondArgs = {
-          ...args,
-          ...configuredSecondModel.length > 0 ? { model: configuredSecondModel } : {},
-        }
-        const secondPrompt = [
-          'You are a second-opinion reviewer checking only these blocker findings from another reviewer\'s first-round agy_review. Do not re-review the whole change.',
-          'For each finding id below, decide whether the blocker is confirmed (ruling: "confirm") or contested (ruling: "dissent"), with a short reason.',
-          '',
-          'Blocker findings:',
-          ...blockerFindings.map((finding) => {
-            const where = typeof finding.file === 'string' && finding.file.length > 0
-              ? `${finding.file}${finding.line === undefined ? '' : `:${finding.line}`}`
-              : '(unknown file)'
-            return `- findingId: ${finding.findingId}\n  file: ${where}\n  problem: ${String(finding.problem ?? '').replace(/\s+/g, ' ')}\n  fix: ${typeof finding.fix === 'string' ? finding.fix.replace(/\s+/g, ' ') : '(none)'}`
-          }),
-          '',
-          'Return JSON: { "decisions": [{ "findingId": "...", "ruling": "confirm" | "dissent", "reason": "..." }] }',
-        ].join('\n')
-        try {
-          const secondResponse = await runAgy(secondArgs, exec, {
-            purpose: 'review',
-            mode: 'second-opinion',
-            schema: SECOND_OPINION_SCHEMA,
-            prompt: secondPrompt,
-            stateless: true,
-          })
-          const rawDecisions = Array.isArray(secondResponse.structured?.decisions)
-            ? secondResponse.structured.decisions
-            : []
-          const decisions = []
-          for (const [index, raw] of rawDecisions.entries()) {
-            if (raw === null || typeof raw !== 'object') continue
-            let findingId = typeof raw.findingId === 'string' && raw.findingId.length > 0
-              ? raw.findingId
-              : undefined
-            if (findingId === undefined && rawDecisions.length === blockerFindings.length) {
-              findingId = blockerFindings[index]?.findingId
-            }
-            if (typeof findingId !== 'string' || findingId.length === 0) continue
-            decisions.push({
-              findingId,
-              ruling: raw.ruling === 'dissent' ? 'dissent' : 'confirm',
-              reason: typeof raw.reason === 'string' ? raw.reason : '',
-            })
-          }
-          if (decisions.length === 0) throw new Error('second opinion returned no decisions')
-          let confirmed = 0
-          let dissent = 0
-          const dissentReasons = []
-          for (const blocker of blockerFindings) {
-            const decision = decisions.find(item => item.findingId === blocker.findingId)
-            const index = findings.findIndex(item => item.findingId === blocker.findingId)
-            if (decision === undefined) {
-              confirmed += 1
-              continue
-            }
-            const secondModel = secondResponse.model ?? (configuredSecondModel.length > 0 ? configuredSecondModel : reviewTier?.model)
-            if (decision.ruling === 'dissent') {
-              dissent += 1
-              if (decision.reason.length > 0) dissentReasons.push(decision.reason)
-              if (index >= 0) {
-                findings[index] = {
-                  ...findings[index],
-                  severity: 'major',
-                  originalSeverity: findings[index].originalSeverity ?? findings[index].severity,
-                  secondOpinion: {
-                    ruling: 'dissent',
-                    ...decision.reason.length > 0 ? { reason: decision.reason } : {},
-                    model: secondModel ?? '',
-                  },
-                }
-              }
-            } else {
-              confirmed += 1
-              if (index >= 0) {
-                findings[index] = {
-                  ...findings[index],
-                  secondOpinion: {
-                    ruling: 'confirm',
-                    ...decision.reason.length > 0 ? { reason: decision.reason } : {},
-                    model: secondModel ?? '',
-                  },
-                }
-              }
-            }
-          }
-          const secondModel = secondResponse.model ?? (configuredSecondModel.length > 0 ? configuredSecondModel : reviewTier?.model)
-          const secondEffort = secondResponse.effort ?? secondArgs.effort ?? reviewTier?.effort ?? ''
-          secondOpinionSummary = {
-            model: secondModel ?? '',
-            effort: secondEffort,
-            status: dissent > 0 ? 'dissent' : 'agreed',
-            checked: blockerFindings.length,
-            confirmed,
-            dissent,
-            reason: dissent > 0
-              ? (dissentReasons.join('; ') || `${dissent} of ${blockerFindings.length} blocker(s) contested`)
-              : `${confirmed} blocker(s) confirmed`,
-          }
-          if (typeof secondResponse.cost === 'string' && secondResponse.cost.length > 0) {
-            result = { ...result, cost: secondResponse.cost }
-          }
-        } catch (error) {
-          secondOpinionSummary = {
-            model: configuredSecondModel.length > 0 ? configuredSecondModel : (reviewTier?.model ?? ''),
-            effort: reviewTier?.effort ?? '',
-            status: 'error',
-            checked: blockerFindings.length,
-            confirmed: 0,
-            dissent: 0,
-            reason: String(error?.message ?? error).slice(0, 400),
-          }
-        }
-      }
-
       const effectiveStructured = {
         ...structured,
         findings,
@@ -2037,7 +1776,7 @@ export function createReviewRuntime({ ctx, config, settings, sharedRuntimeState,
       }
       const verdict = resolveVerdict(effectiveStructured)
       // Passing reviews keep their historical shape: generated ids exist only
-      // to track blocking findings through disputes/second opinion/gate state.
+      // to track blocking findings through disputes and gate state.
       if (verdict !== 'fail') {
         findings = findings.map((finding) => {
           if (typeof finding.findingId === 'string' && syntheticFindingIds.has(finding.findingId)) {
@@ -2057,7 +1796,6 @@ export function createReviewRuntime({ ctx, config, settings, sharedRuntimeState,
         ...selectedProfileId === undefined ? {} : { profile: selectedProfileId },
         ...acceptance === undefined ? {} : { acceptance },
         ...withdrawnFindings.length === 0 ? {} : { withdrawnFindings },
-        ...secondOpinionSummary === undefined ? {} : { secondOpinion: secondOpinionSummary },
       }
 
       // Gate state and the panel's review trail are settled together by the
@@ -2083,19 +1821,10 @@ export function createReviewRuntime({ ctx, config, settings, sharedRuntimeState,
 
       const preflightLine = preflightSummary(preflight)
       const guard = rootId === undefined ? undefined : guardLine(rootId)
-      const costText = [result.cost, guard, costEstimate?.warning].filter(Boolean).join('\n') || undefined
+      const costText = [result.cost, guard].filter(Boolean).join('\n') || undefined
       const redactionLine = totalRedacted > 0 || omittedSecretFiles.length > 0
         ? `Redaction: ${totalRedacted} secret occurrence(s) replaced; ${omittedSecretFiles.length} sensitive file(s) omitted (path only)${omittedSecretFiles.length > 0 ? `: ${omittedSecretFiles.slice(0, 20).join(', ')}` : ''}.`
         : undefined
-      const chunkLines = chunksMeta === undefined
-        ? undefined
-        : [
-            `Chunked review (${chunksMeta.length} chunk(s), ${costEstimate.estimatedCalls} call(s) including reduce):`,
-            ...chunksMeta.map(chunk => `- ${chunk.id} ${chunk.label}: ${chunk.verdict} · ${Math.round(chunk.ms ?? 0)}ms · ${chunk.findingsCount} finding(s)${chunk.error === undefined ? '' : ' · error'}${chunk.invalid === true ? ' · invalid' : ''}`),
-          ].join('\n')
-      const estimateLine = costEstimate === undefined
-        ? undefined
-        : `Cost estimate: ~${costEstimate.estimatedCalls} call(s), ~${costEstimate.estimatedInputTokens} input tokens${costEstimate.wouldExceedSoftLimit ? ' · exceeds soft limit (warn only)' : ''}.`
       const partialNote = partialReview
         ? [
             'PARTIAL REVIEW — not signed off: '
@@ -2115,14 +1844,12 @@ export function createReviewRuntime({ ctx, config, settings, sharedRuntimeState,
         ...selectedProfileId === undefined ? {} : { profile: selectedProfileId },
         ...acceptance === undefined ? {} : { acceptance },
         ...withdrawnFindings.length === 0 ? {} : { withdrawnFindings },
-        ...secondOpinionSummary === undefined ? {} : { secondOpinion: secondOpinionSummary },
         ...disputesResult.length === 0 ? {} : { disputes: disputesResult },
         scope,
+        ...autoSwitch === undefined ? {} : { autoSwitch },
         round,
-        review: renderReview(review, { round, cost: costText, scope, adaptive: adaptiveLabel })
+        review: renderReview(review, { round, cost: costText, scope, adaptive: adaptiveLabel, autoSwitch })
           + (redactionLine === undefined ? '' : `\n\n${redactionLine}`)
-          + (chunkLines === undefined ? '' : `\n\n${chunkLines}`)
-          + (estimateLine === undefined ? '' : `\n\n${estimateLine}`)
           + (partialNote === undefined ? '' : `\n\n${partialNote}`),
         ...preflightLine === undefined ? {} : { preflight: preflightLine },
         ...adaptiveLabel === undefined ? {} : { adaptive: adaptiveLabel },
@@ -2130,31 +1857,6 @@ export function createReviewRuntime({ ctx, config, settings, sharedRuntimeState,
         ...partialReview ? { partial: true, omittedFiles } : {},
         ...totalRedacted > 0 ? { redactedCount: totalRedacted } : {},
         ...omittedSecretFiles.length > 0 ? { omittedSecretFiles } : {},
-        ...chunksMeta === undefined
-          ? {}
-          : {
-              chunks: chunksMeta.map(chunk => ({
-                ...(typeof chunk.id === 'string' ? { id: chunk.id } : {}),
-                ...(typeof chunk.label === 'string' ? { label: chunk.label } : {}),
-                ...(Array.isArray(chunk.files) ? { files: chunk.files } : {}),
-                verdict: chunk.verdict,
-                ...(typeof chunk.ms === 'number' ? { ms: chunk.ms } : {}),
-                ...(typeof chunk.findingsCount === 'number' ? { findingsCount: chunk.findingsCount } : {}),
-                ...(typeof chunk.error === 'string' && chunk.error.length > 0 ? { error: chunk.error.slice(0, 400) } : {}),
-                ...(chunk.invalid === true ? { invalid: true } : {}),
-              })),
-            },
-        ...costEstimate === undefined
-          ? {}
-          : {
-              costEstimate: {
-                chunkCount: costEstimate.chunkCount,
-                estimatedCalls: costEstimate.estimatedCalls,
-                estimatedInputTokens: costEstimate.estimatedInputTokens,
-                wouldExceedSoftLimit: costEstimate.wouldExceedSoftLimit,
-                ...(costEstimate.warning === undefined ? {} : { warning: costEstimate.warning }),
-              },
-            },
       }
       // Hand the settlement transition what only this call knows: model,
       // effort, duration, tokens, preflight timing and the adaptive/routing
@@ -2165,6 +1867,7 @@ export function createReviewRuntime({ ctx, config, settings, sharedRuntimeState,
         round,
         cycle,
         scope,
+        autoSwitch,
         model: result.model,
         effort: result.effort,
         ms: result.durationMs,
@@ -2182,14 +1885,9 @@ export function createReviewRuntime({ ctx, config, settings, sharedRuntimeState,
         adaptive: adaptive.eligible ? { reason: adaptive.reason, tier: 'consult', lines: adaptive.lines } : undefined,
         omittedFiles: partialReview ? omittedFiles.slice(0, 40) : undefined,
         redactedCount: totalRedacted,
-        chunks: chunksMeta,
-        costEstimate,
-        chunked: chunked || undefined,
-        reduceError,
         profile: selectedProfileId,
         acceptance,
         withdrawnFindings: withdrawnFindings.length === 0 ? undefined : withdrawnFindings,
-        secondOpinion: secondOpinionSummary,
         disputes: disputesResult.length === 0 ? undefined : disputesResult,
         disputedFindingIds: disputesRequest.length === 0 ? undefined : disputesRequest.map(request => request.findingId),
       })

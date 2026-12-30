@@ -552,12 +552,10 @@ export function createGateRuntime({ ctx, config, settings, sharedRuntimeState, o
       preflight: meta.preflight,
       adaptive: meta.adaptive,
       redactedCount: meta.redactedCount,
-      chunks: meta.chunks,
-      costEstimate: meta.costEstimate,
+      autoSwitch: meta.autoSwitch ?? value.autoSwitch,
       profile: meta.profile ?? value.profile,
       acceptance: meta.acceptance ?? value.acceptance,
       withdrawnFindings: meta.withdrawnFindings ?? value.withdrawnFindings,
-      secondOpinion: meta.secondOpinion ?? value.secondOpinion,
       disputes: meta.disputes ?? value.disputes,
       disputedFindingIds: meta.disputedFindingIds,
       partial: partial ? true : undefined,
@@ -578,9 +576,15 @@ export function createGateRuntime({ ctx, config, settings, sharedRuntimeState, o
           ...typeof value.profile === 'string' ? { profile: value.profile } : {},
           ...Array.isArray(value.acceptance) ? { acceptance: value.acceptance } : {},
           ...Array.isArray(value.withdrawnFindings) ? { withdrawnFindings: value.withdrawnFindings } : {},
-          ...value.secondOpinion !== undefined && value.secondOpinion !== null ? { secondOpinion: value.secondOpinion } : {},
+          ...value.autoSwitch !== undefined && value.autoSwitch !== null ? { autoSwitch: value.autoSwitch } : {},
         },
-        { round: value.round, cost: value.cost, scope: value.scope, adaptive: value.adaptive },
+        {
+          round: value.round,
+          cost: value.cost,
+          scope: value.scope,
+          adaptive: value.adaptive,
+          ...value.autoSwitch !== undefined && value.autoSwitch !== null ? { autoSwitch: value.autoSwitch } : {},
+        },
       )
     }
 

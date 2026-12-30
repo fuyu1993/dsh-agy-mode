@@ -320,13 +320,6 @@
                   'data-status': finding.disputeStatus,
                 }, finding.disputeStatus === 'withdrawn' ? t('orchDisputeWithdrawn') : t('orchDisputeUpheld'))
               : null,
-            finding?.secondOpinion !== undefined && finding?.secondOpinion !== null
-              ? h('span', {
-                  className: 'agy-orch-second-badge',
-                  key: 'second-badge',
-                  'data-status': String(finding.secondOpinion.ruling ?? 'agreed'),
-                }, finding.secondOpinion.ruling === 'dissent' ? t('orchSecondDissent') : t('orchSecondAgreed'))
-              : null,
             typeof finding?.originalSeverity === 'string' && finding.originalSeverity.length > 0
               ? h('span', {
                   className: 'agy-orch-downgraded',
@@ -370,17 +363,6 @@
                       key: 'text',
                     }, fix),
                   ]),
-              finding?.secondOpinion !== undefined && finding?.secondOpinion !== null
-                ? h('div', { className: 'agy-orch-finding-second', key: 'second' }, [
-                    t('orchSecondOpinion'),
-                    typeof finding.secondOpinion.reason === 'string' && finding.secondOpinion.reason.length > 0
-                      ? finding.secondOpinion.reason
-                      : undefined,
-                    typeof finding.secondOpinion.model === 'string' && finding.secondOpinion.model.length > 0
-                      ? finding.secondOpinion.model
-                      : undefined,
-                  ].filter(part => part !== undefined && part !== null).join(' · '))
-                : null,
               long
                 ? h('button', {
                     type: 'button',
@@ -909,9 +891,6 @@
           const withdrawnList = Array.isArray(active?.withdrawnFindings) ? active.withdrawnFindings : []
           const acceptanceList = Array.isArray(active?.acceptance) ? active.acceptance : []
           const planAcceptance = Array.isArray(plan?.acceptance) ? plan.acceptance : []
-          const reviewSecond = active?.secondOpinion !== undefined && active?.secondOpinion !== null
-            ? active.secondOpinion
-            : undefined
           const sourceKey = active === undefined || active === null
             ? ''
             : findings.map(finding => findingClipboardText(finding)).join('\n') + '|' + resolvedList.length
@@ -1014,7 +993,6 @@
             const suffix = report.round === undefined ? '' : `-round-${report.round}`
             triggerJsonDownload(`agy-review-${typeof sessionId === 'string' && sessionId.length > 0 ? sessionId : 'report'}${suffix}.json`, formatReviewReportJson(report))
           }
-          const chunks = Array.isArray(active.chunks) ? active.chunks : []
           const preflightText = typeof active.preflight?.summary === 'string' && active.preflight.summary.length > 0
             ? active.preflight.summary
             : (typeof active.preflight?.command === 'string' && active.preflight.command.length > 0
@@ -1049,29 +1027,6 @@
                 onClick: exportReportJson,
               }, t('orchExportJson')),
             ]),
-            reviewSecond === undefined
-              ? null
-              : h('div', {
-                  className: 'agy-orch-second-opinion',
-                  key: 'second-opinion',
-                  'data-status': typeof reviewSecond.status === 'string' ? reviewSecond.status : 'agreed',
-                }, [
-                  h('span', { className: 'agy-orch-second-opinion-title', key: 'title' }, t('orchSecondOpinion')),
-                  typeof reviewSecond.model === 'string' && reviewSecond.model.length > 0
-                    ? h('span', { className: 'agy-orch-second-opinion-model', key: 'model' }, reviewSecond.model)
-                    : null,
-                  typeof reviewSecond.reason === 'string' && reviewSecond.reason.length > 0
-                    ? h('span', { className: 'agy-orch-second-opinion-reason', key: 'reason' }, reviewSecond.reason)
-                    : null,
-                  typeof reviewSecond.checked === 'number'
-                    ? h('span', { className: 'agy-orch-second-opinion-checked', key: 'checked' },
-                        fillTemplate(t('orchSecondChecked'), { count: reviewSecond.checked }))
-                    : null,
-                  typeof reviewSecond.dissent === 'number'
-                    ? h('span', { className: 'agy-orch-second-opinion-dissent', key: 'dissent' },
-                        fillTemplate(t('orchSecondDissentCount'), { count: reviewSecond.dissent }))
-                    : null,
-                ]),
             typeof active.summary === 'string' && active.summary.length > 0
               ? h('div', { className: 'agy-orch-review-summary', key: 'summary' }, active.summary)
               : null,
@@ -1113,32 +1068,6 @@
                       criterion === undefined || criterion.length === 0
                         ? null
                         : h('span', { className: 'agy-orch-acceptance-text', key: 'text' }, criterion),
-                    ])
-                  }),
-                ]),
-            chunks.length === 0
-              ? null
-              : h('div', { className: 'agy-orch-chunks', key: 'chunks' }, [
-                  h('div', { className: 'agy-orch-sub agy-orch-chunks-title', key: 'title' },
-                    fillTemplate(t('orchChunksTitle'), { count: chunks.length })),
-                  ...chunks.map((chunk, chunkIndex) => {
-                    const chunkLabel = [typeof chunk?.id === 'string' ? chunk.id : `#${chunkIndex + 1}`, typeof chunk?.label === 'string' ? chunk.label : '']
-                      .filter(Boolean).join(' ')
-                    const verdictText = chunk?.verdict === 'pass' ? t('orchChunkPass') : t('orchChunkFail')
-                    const chunkMeta = [
-                      verdictText,
-                      typeof chunk?.ms === 'number' ? duration(chunk.ms) : undefined,
-                      typeof chunk?.findingsCount === 'number' ? `${chunk.findingsCount} ${t('toolFindings')}` : undefined,
-                      typeof chunk?.error === 'string' && chunk.error.length > 0 ? t('toolError') : undefined,
-                      chunk?.invalid === true ? t('toolError') : undefined,
-                    ].filter(Boolean).join(' · ')
-                    return h('div', {
-                      className: 'agy-orch-chunk',
-                      key: `chunk-${typeof chunk?.id === 'string' ? chunk.id : chunkIndex}`,
-                      'data-verdict': chunk?.verdict === 'pass' ? 'pass' : 'fail',
-                    }, [
-                      h('span', { className: 'agy-orch-chunk-label', key: 'label' }, chunkLabel),
-                      h('span', { className: 'agy-orch-chunk-meta', key: 'meta' }, chunkMeta),
                     ])
                   }),
                 ]),
@@ -1632,10 +1561,7 @@
          */
         function CallRow({ call, ordinal }) {
           const [open, setOpen] = useState(false)
-          const secondOpinion = call?.mode === 'second-opinion'
-          const tier = secondOpinion
-            ? t('orchSecondOpinion')
-            : (call?.tier === 'plan' ? t('tierPlanBadge') : (call?.tier === 'consult' ? t('tierQuickBadge') : t('tierReviewBadge')))
+          const tier = call?.tier === 'plan' ? t('tierPlanBadge') : (call?.tier === 'consult' ? t('tierQuickBadge') : t('tierReviewBadge'))
           const modelFull = [call?.model, call?.effort].filter(Boolean).join(' · ')
           const model = middleEllipsis(modelFull, 32)
           const tokens = call?.tokens
@@ -1669,7 +1595,7 @@
                 : {}),
             }, [
               indexLabel === '' ? null : h('span', { className: 'agy-orch-call-index', key: 'index' }, indexLabel),
-              h('span', { className: 'agy-orch-call-tier', key: 'tier', 'data-tier': secondOpinion ? 'second-opinion' : (call?.tier ?? 'consult') }, tier),
+              h('span', { className: 'agy-orch-call-tier', key: 'tier', 'data-tier': call?.tier ?? 'consult' }, tier),
               call?.downgraded === true
                 ? h('span', { className: 'agy-orch-fact', key: 'downgraded', title: t('reviewAdaptive') }, `↓${call.route ?? 'consult'}`)
                 : null,

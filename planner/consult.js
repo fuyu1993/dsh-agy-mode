@@ -1010,7 +1010,7 @@ export function createConsultRuntime({ ctx, config, settings, sharedRuntimeState
         releaseController()
       }
     }
-    // `stateless` (SEC-03 / REV-01 chunked review) skips the per-root mutex and
+      // `stateless` (SEC-03 / REV-01 independent review) skips the per-root mutex and
     // conversation reuse so independent chunks can run concurrently; spend,
     // activity and abort handling still apply.
     const running = stateless ? runOnce() : withRootLock(rootId, runOnce)

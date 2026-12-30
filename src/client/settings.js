@@ -1133,10 +1133,10 @@
               id: 'agy-policy-largeDiffMode',
               className: 'agy-select',
               disabled: !writable,
-              value: value?.largeDiffMode === 'strict' ? 'strict' : 'chunked',
-              onChange: (event) => { void save('largeDiffMode', event.target.value === 'strict' ? 'strict' : 'chunked') },
+              value: value?.largeDiffMode === 'strict' ? 'strict' : 'repo',
+              onChange: (event) => { void save('largeDiffMode', event.target.value === 'strict' ? 'strict' : 'repo') },
             }, [
-              h('option', { key: 'chunked', value: 'chunked' }, t('largeDiffChunked')),
+              h('option', { key: 'repo', value: 'repo' }, t('largeDiffRepo')),
               h('option', { key: 'strict', value: 'strict' }, t('largeDiffStrict')),
             ]),
           ),
@@ -1176,20 +1176,6 @@
               highlight: match(`${t('adaptiveDocsMaxLines')} ${adaptiveHint ?? ''}`),
             }),
           ),
-          check('secondOpinion', t('secondOpinion'), false),
-          h(TextInputField, {
-            id: 'agy-policy-secondOpinionModel',
-            field: 'secondOpinionModel',
-            label: t('secondOpinionModel'),
-            value: typeof value?.secondOpinionModel === 'string' ? value.secondOpinionModel : '',
-            placeholder: t('modelPlaceholder'),
-            writable,
-            save,
-            status: statuses?.secondOpinionModel,
-            t,
-            hint: t('secondOpinionHint'),
-            highlight: match(`${t('secondOpinionModel')} ${t('secondOpinionHint')} ${t('secondOpinion')}`),
-          }),
         ]),
         card('cost', 'policyCostTitle', [
           h('div', { className: 'agy-grid-2', key: 'limits' },
@@ -2080,7 +2066,7 @@
         overview: ['groupOverview', 'groupOverviewHint', 'overviewActivation', 'overviewDoctor', 'overviewUsage', 'overviewActiveOn', 'overviewActiveOff', 'overviewUnknown', 'overviewDoctorNone', 'overviewDoctorSummary', 'overviewUsageSummary', 'statsEmpty'],
         models: ['groupModels', 'groupModelsHint', 'matrixTier', 'model', 'effort', 'tierPlan', 'tierConsult', 'tierReview', 'tierPlanHint', 'tierConsultHint', 'tierReviewHint', 'modelPlaceholder', 'effortDefault', 'modelHint', 'modelPickerHint', 'listModels', 'presetTitle', 'presetHint', 'presetFrugal', 'presetBalanced', 'presetStrict', 'presetTaglineFrugal', 'presetTaglineBalanced', 'presetTaglineStrict', 'settingsSceneApply', 'settingsSceneActive', 'catalogAt', 'modelsEmpty'],
         behavior: ['groupBehavior', 'groupBehaviorHint', 'activationTitle', 'activationHint', 'activationGlobal', 'activationPresets', 'delegationTitle', 'delegationDesc', 'allowSubagents', 'maxChildren', 'maxDepth', 'behaviorTitle', 'skipStartup', 'skipStartupHint', 'interruptOnMsg', 'interruptOnMsgHint', 'behaviorGlobalHint'],
-        review: ['groupReview', 'groupReviewHint', 'preflightTitle', 'preflightHint', 'preflightCommand', 'preflightPlaceholder', 'preflightTimeout', 'preflightNote', 'strategyTitle', 'policyTrustTitle', 'policyCliTitle', 'policyAdaptiveTitle', 'policyCostTitle', 'policyRepoPreflightBadge', 'policyRepoPreflightWarn', 'policyUnlimited', 'policyLinkedHint', 'repoConfigAllow', 'redactSecrets', 'repoPreflightAllow', 'cliSandbox', 'cliPermissionDeny', 'cliTurbo', 'cliTurboOffHint', 'largeDiffMode', 'largeDiffChunked', 'largeDiffStrict', 'cliDisableSlash', 'cliPassRoots', 'cliAllowedRoots', 'cliAllowedRootsHint', 'adaptiveReview', 'adaptiveTinyCode', 'adaptiveMaxLines', 'adaptiveDocsMaxLines', 'softCallLimit', 'softTokenLimit', 'policySecondOpinionTitle', 'secondOpinion', 'secondOpinionModel', 'secondOpinionHint'],
+        review: ['groupReview', 'groupReviewHint', 'preflightTitle', 'preflightHint', 'preflightCommand', 'preflightPlaceholder', 'preflightTimeout', 'preflightNote', 'strategyTitle', 'policyTrustTitle', 'policyCliTitle', 'policyAdaptiveTitle', 'policyCostTitle', 'policyRepoPreflightBadge', 'policyRepoPreflightWarn', 'policyUnlimited', 'policyLinkedHint', 'repoConfigAllow', 'redactSecrets', 'repoPreflightAllow', 'cliSandbox', 'cliPermissionDeny', 'cliTurbo', 'cliTurboOffHint', 'largeDiffMode', 'largeDiffRepo', 'largeDiffStrict', 'cliDisableSlash', 'cliPassRoots', 'cliAllowedRoots', 'cliAllowedRootsHint', 'adaptiveReview', 'adaptiveTinyCode', 'adaptiveMaxLines', 'adaptiveDocsMaxLines', 'softCallLimit', 'softTokenLimit'],
         diagnostics: ['groupDiagnostics', 'groupDiagnosticsHint', 'doctorTitle', 'doctorHint', 'doctorRun', 'doctorRunning', 'statsTitle', 'statsHint', 'statsRefresh', 'statsRefreshing', 'statsToday', 'statsWeek', 'statsCached', 'statsInput', 'statsOutput', 'statsThinking'],
       }
       const groupMatches = {}
@@ -2134,7 +2120,6 @@
         'cliSandbox', 'cliPermissionDeny', 'cliTurbo', 'largeDiffMode',
         'disableSlashCommands', 'passAllowedRootsToCli', 'allowedRoots', 'adaptiveReview',
         'adaptiveTinyCode', 'adaptiveMaxLines', 'adaptiveDocsMaxLines', 'softCallLimit', 'softTokenLimit',
-        'secondOpinion', 'secondOpinionModel',
       ]
 
       return h('div', { className: 'agy-card' },

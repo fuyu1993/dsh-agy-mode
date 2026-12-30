@@ -385,10 +385,6 @@ export function readReviewPolicy(config) {
     adaptiveTinyCode: unwrap(config?.adaptiveTinyCode) === true,
     adaptiveMaxLines: wholeNumber(unwrap(config?.adaptiveMaxLines), 5, 200, 30),
     adaptiveDocsMaxLines: wholeNumber(unwrap(config?.adaptiveDocsMaxLines), 10, 20_000, 400),
-    secondOpinion: unwrap(config?.secondOpinion) === true,
-    secondOpinionModel: typeof unwrap(config?.secondOpinionModel) === 'string'
-      ? unwrap(config?.secondOpinionModel).trim()
-      : '',
   }
 }
 
@@ -451,12 +447,14 @@ export function readCliSafety(config) {
 
 /**
  * REV-01: how a diff larger than the budget is reviewed.
- * `chunked` is the new default; `strict` preserves the V1.1.1-FIX-05 clipping
- * behaviour where an omitted file yields a PARTIAL REVIEW.
+ * `repo` is the default: over-budget diffs switch to one repository-wide
+ * review. `strict` preserves the V1.1.1-FIX-05 clipping behaviour where an
+ * omitted file yields a PARTIAL REVIEW. Legacy `chunked` silently falls back
+ * to `repo`.
  * @param config - the config row, whose fields may be volatile references.
  */
 export function readLargeDiffMode(config) {
-  return unwrap(config?.largeDiffMode) === 'strict' ? 'strict' : 'chunked'
+  return unwrap(config?.largeDiffMode) === 'strict' ? 'strict' : 'repo'
 }
 
 /**

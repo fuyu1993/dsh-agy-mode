@@ -57,7 +57,7 @@ export function createSettings(ctx, config = {}, sharedRuntimeState) {
    * called without an explicit budget.
    */
   const diffBudgetUnits = Math.min(
-    config.diffMaxBytes ?? config.diffMaxChars ?? 48_000,
+    config.diffMaxBytes ?? config.diffMaxChars ?? 160_000,
     stdinPromptLimit,
   )
   /** Extra attempts for a transient gateway or throttle failure. */
@@ -190,10 +190,10 @@ export function createSettings(ctx, config = {}, sharedRuntimeState) {
     return hosted.present ? hosted.value : readCliSafety(config)
   }
 
-  /** REV-01: chunked map-reduce (default) or strict clipping for over-budget diffs. */
+  /** REV-01: automatic repo fallback (default) or strict clipping for over-budget diffs. */
   function resolveLargeDiffMode() {
     const hosted = hostedMethod('largeDiffMode')
-    if (hosted.present && (hosted.value === 'strict' || hosted.value === 'chunked')) return hosted.value
+    if (hosted.present) return hosted.value === 'strict' ? 'strict' : 'repo'
     return readLargeDiffMode(config)
   }
 

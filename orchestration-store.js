@@ -99,7 +99,6 @@ export function normalizeFinding(finding) {
     && ['upheld', 'withdrawn'].includes(finding.disputeStatus)
     ? finding.disputeStatus
     : undefined
-  const secondOpinion = normalizeFindingSecondOpinion(finding.secondOpinion)
   return {
     severity,
     problem,
@@ -111,20 +110,35 @@ export function normalizeFinding(finding) {
     ...findingId === undefined ? {} : { findingId },
     ...originalSeverity === undefined ? {} : { originalSeverity },
     ...disputeStatus === undefined ? {} : { disputeStatus },
-    ...secondOpinion === undefined ? {} : { secondOpinion },
   }
 }
 
-/** Normalize one finding-level second-opinion annotation. */
-function normalizeFindingSecondOpinion(raw) {
+/**
+ * Normalize the optional large-diff auto-switch metadata written by the gate.
+ *
+ * The review stays one `repo` call when a diff exceeds its budget; the panel
+ * and exports do not need to render this, but keeping the bounded facts in the
+ * review trail makes the switch auditable and never affects old records.
+ */
+function normalizeAutoSwitch(raw) {
   if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return undefined
-  const ruling = typeof raw.ruling === 'string' && raw.ruling.length > 0 ? oneLine(raw.ruling, 32) : undefined
-  if (ruling === undefined) return undefined
-  return {
-    ruling,
-    ...typeof raw.reason === 'string' && raw.reason.trim().length > 0 ? { reason: oneLine(raw.reason, 300) } : {},
-    ...typeof raw.model === 'string' && raw.model.length > 0 ? { model: oneLine(raw.model, 120) } : {},
+  const from = typeof raw.from === 'string' && raw.from.trim().length > 0 ? oneLine(raw.from, 32) : undefined
+  const to = typeof raw.to === 'string' && raw.to.trim().length > 0 ? oneLine(raw.to, 32) : undefined
+  const reason = typeof raw.reason === 'string' && raw.reason.trim().length > 0 ? oneLine(raw.reason, 120) : undefined
+  const diffBytes = typeof raw.diffBytes === 'number' && Number.isFinite(raw.diffBytes) && raw.diffBytes >= 0
+    ? Math.trunc(raw.diffBytes)
+    : undefined
+  const diffBudget = typeof raw.diffBudget === 'number' && Number.isFinite(raw.diffBudget) && raw.diffBudget >= 0
+    ? Math.trunc(raw.diffBudget)
+    : undefined
+  const out = {
+    ...from === undefined ? {} : { from },
+    ...to === undefined ? {} : { to },
+    ...reason === undefined ? {} : { reason },
+    ...diffBytes === undefined ? {} : { diffBytes },
+    ...diffBudget === undefined ? {} : { diffBudget },
   }
+  return Object.keys(out).length > 0 ? out : undefined
 }
 
 /** Normalize structured plan steps for the record. */
@@ -889,19 +903,6 @@ export function createOrchestrationStore(options = {}) {
           if (withdrawnFindings.length >= MAX_FINDINGS) break
         }
       }
-      let secondOpinion
-      if (review.secondOpinion !== null && typeof review.secondOpinion === 'object' && !Array.isArray(review.secondOpinion)) {
-        const raw = review.secondOpinion
-        secondOpinion = {
-          ...typeof raw.model === 'string' && raw.model.length > 0 ? { model: oneLine(raw.model, 120) } : {},
-          ...typeof raw.effort === 'string' && raw.effort.length > 0 ? { effort: oneLine(raw.effort, 40) } : {},
-          ...typeof raw.status === 'string' && raw.status.length > 0 ? { status: oneLine(raw.status, 40) } : {},
-          ...typeof raw.checked === 'number' && Number.isFinite(raw.checked) ? { checked: Math.max(0, Math.trunc(raw.checked)) } : {},
-          ...typeof raw.confirmed === 'number' && Number.isFinite(raw.confirmed) ? { confirmed: Math.max(0, Math.trunc(raw.confirmed)) } : {},
-          ...typeof raw.dissent === 'number' && Number.isFinite(raw.dissent) ? { dissent: Math.max(0, Math.trunc(raw.dissent)) } : {},
-          ...typeof raw.reason === 'string' && raw.reason.trim().length > 0 ? { reason: oneLine(raw.reason, 400) } : {},
-        }
-      }
       const disputes = []
       if (Array.isArray(review.disputes)) {
         for (const raw of review.disputes) {
@@ -920,6 +921,7 @@ export function createOrchestrationStore(options = {}) {
       const disputedFindingIds = Array.isArray(review.disputedFindingIds)
         ? [...new Set(review.disputedFindingIds.filter(id => typeof id === 'string' && id.length > 0).map(id => oneLine(id, 64)))].slice(0, 40)
         : []
+      const autoSwitch = normalizeAutoSwitch(review.autoSwitch)
       const entry = {
         // `stale` is a pass whose directory changed while agy was still running
         // (V1.1.1-FIX-06): history and gate both name it instead of counting it
@@ -937,7 +939,6 @@ export function createOrchestrationStore(options = {}) {
         ...typeof review.profile === 'string' && review.profile.length > 0 ? { profile: oneLine(review.profile, 40) } : {},
         ...Array.isArray(review.acceptance) ? { acceptance: normalizeReviewAcceptance(review.acceptance) } : {},
         ...withdrawnFindings.length === 0 ? {} : { withdrawnFindings },
-        ...secondOpinion === undefined ? {} : { secondOpinion },
         ...disputes.length === 0 ? {} : { disputes },
         ...disputedFindingIds.length === 0 ? {} : { disputedFindingIds },
         ...review.partial === true ? { partial: true } : {},
@@ -953,20 +954,7 @@ export function createOrchestrationStore(options = {}) {
         ...review.tokens !== undefined ? { tokens: review.tokens } : {},
         ...typeof review.cost === 'string' && review.cost.trim().length > 0 ? { cost: oneLine(review.cost, 400) } : {},
         ...typeof review.redactedCount === 'number' && review.redactedCount > 0 ? { redactedCount: review.redactedCount } : {},
-        ...Array.isArray(review.chunks) && review.chunks.length > 0
-          ? {
-              chunks: review.chunks.slice(0, 24).map((chunk) => ({
-                ...typeof chunk?.id === 'string' ? { id: chunk.id.slice(0, 40) } : {},
-                ...typeof chunk?.label === 'string' ? { label: oneLine(chunk.label, 160) } : {},
-                ...Array.isArray(chunk?.files) ? { files: chunk.files.filter(file => typeof file === 'string').slice(0, 20).map(file => oneLine(file, 240)) } : {},
-                ...chunk?.verdict === 'pass' || chunk?.verdict === 'fail' ? { verdict: chunk.verdict } : {},
-                ...typeof chunk?.ms === 'number' ? { ms: chunk.ms } : {},
-                ...typeof chunk?.findingsCount === 'number' ? { findingsCount: chunk.findingsCount } : {},
-                ...typeof chunk?.error === 'string' && chunk.error.length > 0 ? { error: oneLine(chunk.error, 200) } : {},
-                ...chunk?.invalid === true ? { invalid: true } : {},
-              })),
-            }
-          : {},
+        ...autoSwitch === undefined ? {} : { autoSwitch },
         ...review.adaptive !== undefined && review.adaptive !== null && typeof review.adaptive === 'object'
           ? {
               adaptive: {

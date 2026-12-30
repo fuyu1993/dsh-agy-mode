@@ -295,25 +295,7 @@ const conclusionPanel = `
             </div>
             <div class="agy-orch-sub agy-orch-preflight">✓ pnpm test · 349 passed · 0 failed · 3.2s</div>
             <div class="agy-orch-sub agy-orch-redaction">已脱敏 2 处密钥</div>
-            <div class="agy-orch-chunks">
-              <div class="agy-orch-sub agy-orch-chunks-title">分片评审（2 片）</div>
-              <div class="agy-orch-chunk" data-verdict="pass">
-                <span class="agy-orch-chunk-label">chunk-1 src/client</span>
-                <span class="agy-orch-chunk-meta">通过 · 2.1s · 0 项问题</span>
-              </div>
-              <div class="agy-orch-chunk" data-verdict="fail">
-                <span class="agy-orch-chunk-label">chunk-2 src/planner</span>
-                <span class="agy-orch-chunk-meta">未通过 · 3.4s · 2 项问题</span>
-              </div>
-            </div>
             <div class="agy-orch-review-summary">两个阻塞项位于会话恢复路径；补齐参数校验后重新送审即可。</div>
-            <div class="agy-orch-second-opinion" data-status="dissent">
-              <span class="agy-orch-second-opinion-title">第二意见</span>
-              <span class="agy-orch-second-opinion-model">m-second</span>
-              <span class="agy-orch-second-opinion-reason">一条阻塞项存在分歧</span>
-              <span class="agy-orch-second-opinion-checked">检查 2</span>
-              <span class="agy-orch-second-opinion-dissent">分歧 1</span>
-            </div>
             <div class="agy-orch-acceptance">
               <div class="agy-orch-acceptance-head">验收标准 · 1/3 已满足</div>
               <div class="agy-orch-acceptance-item" data-status="met"><span class="agy-orch-acceptance-status">已满足</span><span class="agy-orch-acceptance-id">AC-1</span><span class="agy-orch-acceptance-text">会话恢复拒绝越界路径</span></div>
@@ -344,7 +326,7 @@ const conclusionPanel = `
               </div>
             </div>
             <div class="agy-orch-findings">
-              ${orchFinding('阻塞', 'blocker', 'src/session.js:142', '恢复会话时未校验工作区参数，可能读取越界路径。', 'new', '在 resolve 前校验路径必须位于 allowedRoots 内。', `<div class="agy-orch-finding-extra" style="display:flex;flex-wrap:wrap;gap:6px;align-items:center"><span class="agy-orch-dispute" data-status="upheld">维持</span><span class="agy-orch-second-badge" data-status="dissent">分歧 · 第二意见</span><span class="agy-orch-downgraded">原为 阻塞</span><span class="agy-orch-copy agy-orch-insert-draft">插入草稿</span><span class="agy-orch-copy agy-orch-false-positive">误报</span></div><div class="agy-orch-finding-second">m-second · 第二意见：该路径可从请求参数到达，维持阻塞裁定。</div>`)}
+              ${orchFinding('阻塞', 'blocker', 'src/session.js:142', '恢复会话时未校验工作区参数，可能读取越界路径。', 'new', '在 resolve 前校验路径必须位于 allowedRoots 内。', `<div class="agy-orch-finding-extra" style="display:flex;flex-wrap:wrap;gap:6px;align-items:center"><span class="agy-orch-dispute" data-status="upheld">维持</span><span class="agy-orch-downgraded">原为 阻塞</span><span class="agy-orch-copy agy-orch-insert-draft">插入草稿</span><span class="agy-orch-copy agy-orch-false-positive">误报</span></div>`)}
               ${orchFinding('严重', 'major', 'src/panel.js:88', '轮询在窗口隐藏后仍会继续发送请求。', 'persisted', '监听 visibilitychange 并在隐藏时中止计时器。')}
             </div>
             <div class="agy-orch-withdrawn">
@@ -474,9 +456,6 @@ const processPanel = `
             <div class="agy-orch-call" data-state="error" data-open="true">
               <div class="agy-orch-call-head" role="button" tabindex="0" aria-expanded="true" title="点击查看详细"><span class="agy-orch-call-index">3</span><span class="agy-orch-call-tier" data-tier="consult">快问</span><span class="agy-orch-call-model" title="gemini-3.8-flash · low">gemini-3.8-flash · low</span><span class="agy-orch-call-ms">1.1s</span><span class="agy-orch-call-state" data-state="error" title="错误">✗</span></div>
               <div class="agy-orch-call-detail"><pre class="agy-orch-call-error">agy: rate limit reached for this account; retry after 60s</pre></div>
-            </div>
-            <div class="agy-orch-call" data-state="done" data-open="false" data-mode="second-opinion">
-              <div class="agy-orch-call-head"><span class="agy-orch-call-index">4</span><span class="agy-orch-call-tier" data-tier="second-opinion">第二意见</span><span class="agy-orch-call-model" title="m-second · high">m-second · high</span><span class="agy-orch-call-metrics" title="输入 240 · 命中缓存 0% (0) · 输出 32"><span class="agy-orch-call-metric">输入 240</span><span class="agy-orch-call-metric" data-hit="false"> · 命中缓存 0% (0)</span><span class="agy-orch-call-metric"> · 输出 32</span></span><span class="agy-orch-call-ms">1.4s</span><span class="agy-orch-call-state" data-state="done" title="完成">✓</span></div>
             </div>
           </div>
         </div>

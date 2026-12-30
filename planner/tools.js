@@ -96,7 +96,7 @@ export function createToolDefinitions(handlers) {
       scope: {
         type: 'string',
         enum: ['diff', 'repo'],
-        description: 'diff (default) sends the collected working-tree diff; repo makes agy explore the checkout itself and costs a full cold start.',
+        description: 'diff (default) sends the collected working-tree diff and automatically becomes one repository-wide review when it exceeds the direct budget; repo makes agy explore the checkout itself immediately.',
       },
       focus: {
         type: 'array',
@@ -165,20 +165,22 @@ export function createToolDefinitions(handlers) {
               findingId: { type: 'string' },
               originalSeverity: { type: 'string', enum: ['blocker', 'major', 'minor', 'nit'] },
               disputeStatus: { type: 'string', enum: ['upheld', 'withdrawn'] },
-              secondOpinion: {
-                type: 'object',
-                additionalProperties: false,
-                properties: {
-                  ruling: { type: 'string' },
-                  reason: { type: 'string' },
-                  model: { type: 'string' },
-                },
-              },
             },
             required: ['severity', 'problem'],
           },
         },
         scope: { type: 'string' },
+        autoSwitch: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            from: { type: 'string' },
+            to: { type: 'string' },
+            reason: { type: 'string' },
+            diffBytes: { type: 'number' },
+            diffBudget: { type: 'number' },
+          },
+        },
         round: { type: 'number' },
         profile: { type: 'string' },
         acceptance: {
@@ -208,19 +210,6 @@ export function createToolDefinitions(handlers) {
             required: ['findingId'],
           },
         },
-        secondOpinion: {
-          type: 'object',
-          additionalProperties: false,
-          properties: {
-            model: { type: 'string' },
-            effort: { type: 'string' },
-            status: { type: 'string' },
-            checked: { type: 'number' },
-            confirmed: { type: 'number' },
-            dissent: { type: 'number' },
-            reason: { type: 'string' },
-          },
-        },
         disputes: {
           type: 'array',
           items: {
@@ -243,34 +232,6 @@ export function createToolDefinitions(handlers) {
         omittedFiles: { type: 'array', items: { type: 'string' } },
         redactedCount: { type: 'number' },
         omittedSecretFiles: { type: 'array', items: { type: 'string' } },
-        chunks: {
-          type: 'array',
-          items: {
-            type: 'object',
-            additionalProperties: false,
-            properties: {
-              id: { type: 'string' },
-              label: { type: 'string' },
-              files: { type: 'array', items: { type: 'string' } },
-              verdict: { type: 'string', enum: ['pass', 'fail'] },
-              ms: { type: 'number' },
-              findingsCount: { type: 'number' },
-              error: { type: 'string' },
-              invalid: { type: 'boolean' },
-            },
-          },
-        },
-        costEstimate: {
-          type: 'object',
-          additionalProperties: false,
-          properties: {
-            chunkCount: { type: 'number' },
-            estimatedCalls: { type: 'number' },
-            estimatedInputTokens: { type: 'number' },
-            wouldExceedSoftLimit: { type: 'boolean' },
-            warning: { type: 'string' },
-          },
-        },
       }, ['verdict', 'summary', 'findings', 'scope', 'round', 'review']),
       render: (_args, value) => text(value.preflight === undefined ? value.review : `${value.preflight}\n\n${value.review}`),
     },
