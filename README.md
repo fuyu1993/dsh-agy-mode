@@ -26,6 +26,7 @@
   - [任务状态持久化](#任务状态持久化)
   - [Headless CLI 与合规 CI 双轨（ECO-01）](#headless-cli-与合规-ci-双轨eco-01)
   - [Monorepo 分包策略继承（ECO-02）](#monorepo-分包策略继承eco-02)
+  - [计划驱动的 DAG 编排与兼容层清理（ORC-01 / ENG-04）](#计划驱动的-dag-编排与兼容层清理orc-01--eng-04)
 - [交互入口与编排面板](#交互入口与编排面板)
   - [三处统一配置入口](#三处统一配置入口)
   - [右侧栏编排面板](#右侧栏编排面板)
@@ -101,9 +102,8 @@ dsh plugin --profile <你的 profile> add /绝对路径/dsh-agy-mode
 激活状态与 Agent 预设完全正交，由单一真相源 `resolveSessionActive` 按以下优先级解析（从高到低）：
 
 1. **会话显式开关**：通过胶囊、快捷弹窗或 `/agy` 为本会话手动设置的开/关状态（跨重启持久化，子会话自动继承任务根）。
-2. **历史 `agy` 预设兼容**：旧版 `v1.0.x` 创建的 `agentPreset: 'agy'` 历史会话通过运行时桥接继续恢复，默认视为开启（也可手动关闭）。
-3. **按预设默认（`defaultPresets`）**：在插件页指定默认开启的宿主预设 ID 列表（如仅对 `standard`、`ptc` 开启）。
-4. **全局默认（`enabledByDefault`）**：默认为 `false`，确保普通会话默认不受打扰。
+2. **按预设默认（`defaultPresets`）**：在插件页指定默认开启的宿主预设 ID 列表（如仅对 `standard`、`ptc` 开启）。
+3. **全局默认（`enabledByDefault`）**：默认为 `false`，确保普通会话默认不受打扰。
 
 同一会话中途切换宿主预设（如 Standard → PTC）时，已开启的协同状态、模型覆盖、子任务预算与质量闸门均会完整保留。
 
@@ -149,7 +149,7 @@ dsh plugin --profile <你的 profile> add /绝对路径/dsh-agy-mode
 - **送审前密钥脱敏（`redactSecrets`，默认开启）**：收集 diff、非 Git 快照、`artifacts` 与送审附加文本时，自动识别私钥块、AWS / GCP / GitHub / OpenAI token、JWT 与高熵 `KEY=` / `SECRET=` 赋值并替换为 `[REDACTED:<类型>]`；`.env*`、`*.pem`、`id_rsa*` 等敏感文件默认不进 diff，只报路径。提示词会说明已脱敏 N 处并要求把暴露密钥当作 blocker，面板与评审记录显示脱敏计数。仓库 `.dsh-agy.json` 的 `redactionPatterns` 只能追加规则，不能关闭内置规则。
 - **预检加固（`preflightCommand`）**：预检子进程只继承最小环境变量白名单（`PATH`、`HOME`、语言工具链等，令牌类变量一律过滤），输出捕获保留头尾并标注截断；仓库来源的预检命令首次执行或命令变化时需在面板确认一次（按仓库路径 + 命令哈希记住）。预检输出会解析 `node --test` TAP、Jest / Vitest、pytest 与 `go test` 的通过 / 失败 / 跳过 / 覆盖率摘要，写入提示词、工具结果与面板。
 - **官方权限引擎纵深防御**：`cliSandbox` 启用官方 `--sandbox` 与一次性 `--settings '{"enableTerminalSandbox":true}'`；`cliPermissionDeny` 在同一个一次性 `--settings` 中注入会话级 `permissions.deny` 只读规则；`cliTurbo` 控制是否传 `--dangerously-skip-permissions`（受管 Workspace 策略拒绝时给出关闭 Turbo 的诊断）。旧版 CLI 不支持 `--sandbox` / `--settings` 时各自动回退一次；`extraArgs` 会拒绝覆盖 `--mode` 为可写模式、内部未公开 flag 及与安全策略冲突的参数。
-- **大改动自动转仓库评审（默认）**：`largeDiffMode: 'repo'` 下，diff 未超过 `diffMaxBytes`（默认 160000 字节）时直传；超预算自动改用单次 `scope: "repo"` 评审，附变更清单、`git diff --stat`、提交列表、脱敏告警与全部上下文，由 `agy` 在仓库内按需阅读，仍是一次调用、同一套结构化裁定与质量闸门。可切为 `'strict'` 保留 `V1.1.1-FIX-05` 严格裁剪与缺文件时的 `PARTIAL REVIEW` 锁门。旧配置 `largeDiffMode: 'chunked'` 静默按 `'repo'` 处理。
+- **大改动自动转仓库评审（默认）**：`largeDiffMode: 'repo'` 下，diff 未超过 `diffMaxBytes`（默认 160000 字节）时直传；超预算自动改用单次 `scope: "repo"` 评审，附变更清单、`git diff --stat`、提交列表、脱敏告警与全部上下文，由 `agy` 在仓库内按需阅读，仍是一次调用、同一套结构化裁定与质量闸门。可切为 `'strict'` 保留 `V1.1.1-FIX-05` 严格裁剪与缺文件时的 `PARTIAL REVIEW` 锁门。
 - **评审报告导出**：面板评审区与 `agy_review` 工具卡均提供「复制为 Markdown」与「导出 JSON」；Markdown 可直接贴入 PR 描述，JSON 带 `schemaVersion: 1`，包含判定、摘要、findings（`file:line`）、预检证据、轮次、模型、成本与脱敏计数。
 - **Finding 申诉与误报闭环（REV-03）**：`agy_review` 接受 `disputes: [{ findingId, reason }]`，同一条 finding 最多申诉一次；agy 逐条裁决「维持 / 撤回」，撤回项进入已撤回列表且不再阻塞闸门，未裁决默认维持。面板每条 finding 提供仅用户可点的「误报」按钮，误报统计跨重启保留；同类误报累计 ≥ 2 次后建议沉淀为 rubric，需内联二次确认（`confirm: true`）后才写入 `.dsh-agy.json`。
 - **结构化计划与验收（REV-04）**：`agy_consult` 支持 `structured: true`，以 JSON Schema 输出 `steps[]` / `acceptance[]` / `risks[]`；面板可一键同步计划步骤为 DSH 待办。`agy_review` 自动带上最新计划的验收标准并逐条返回 `met / unmet / uncovered`，`unmet` 按 major 计并保持闸门关闭，面板显示验收完成度。
@@ -245,6 +245,13 @@ GEMINI_API_KEY=... dsh-agy review --base origin/main --auth-mode api --format gi
 - 子包的 `ignoreGlobs` / `downweightGlobs` 自动限定在自身目录内，拒绝绝对路径、`..` 穿越、`!` 否定、控制字符与 Windows 盘符 / UNC / 反斜杠逃逸；根层 glob 保持历史仓库相对写法；
 - `profile` 与 `preflightCommand` 取最深可信层显式设置的值，未设置则继承上层；
 - 信任仍按基线 blob 逐层比对：改动子包配置只让该层降级并告警，不连坐根层或其他层；解析失败 / 超限 / 符号链接 / 被 `.gitignore` 隐藏的新配置同样只影响自身。最多读取 32 层，超出时保留根与最深若干层并告警。DSH 运行时与 `dsh-agy review` 共用 `review-core.js` 的同一套合并与信任实现。
+
+#### 计划驱动的 DAG 编排与兼容层清理（ORC-01 / ENG-04）
+
+- **结构化计划 DAG（ORC-01）**：`agy_consult` 的 `structured: true` 计划步骤新增可选 `dependsOn`（省略时默认依赖上一步；显式 `[]` 表示可并行根节点）与 `files`（该步骤的文件/目录范围）。插件按依赖构建并校验 DAG（最多 40 步，拒绝重复 ID、未知依赖、自依赖与环），在编排面板「计划与进度」中显示层级、步骤、子代理与分段评审状态；用户点击「启动 DAG 编排」后，运行时按任务委派预算（`maxChildren` / `maxDepth`）通过 DSH `subagents.startActivation` 并行派发子代理，并以 `delivery: 'caller'` 避免额外根会话通知。
+- **分段评审与集成评审**：每个子代理完成后，插件按该步骤的 `files` 范围裁剪 diff 并执行一次不直接结算闸门的分段评审，结果记录到 DAG 节点；全部步骤通过后再执行一次聚焦跨步骤接口、冲突与整体验收标准的集成评审，并由正常质量闸门结算。任一步骤失败或分段评审未通过会阻塞其下游节点并跳过集成评审；运行结束后通知根代理汇总结果。
+- **成本守卫**：记录节点、分段评审与集成评审的 token 用量，以「节点 + 集成评审」为串行基线计算 `ratio`；`≤ 1.2x` 标为达标，超过时在 DAG 视图给出警告（不静默失败）。面板可回看每步子代理与评审状态、集成评审与成本比。
+- **兼容层清理（ENG-04）**：v1.8.0 移除 `diffMaxChars` / `maxPromptChars` 旧字段别名、`index.js` 与 `orchestration-http.js` 的历史转发导出、`secondOpinion` / `secondOpinionModel` 与 `largeDiffMode: 'chunked'` 兼容读取，以及 `agentPreset: 'agy'` 的 `legacy-preset` 自动激活与运行时桥接；`index.js` 只导出 Cordis 插件契约 `name` / `inject` / `apply`。旧配置首次挂载会给出一次性迁移说明（`onMigration` / 日志、`GET /api/agy-mode/config` 的 `migration` 摘要与 doctor 报告的 `migration` 字段），提示把 `diffMaxChars` 改为 `diffMaxBytes`、`maxPromptChars` 改为 `maxPromptBytes`、`largeDiffMode` 使用 `repo` 或 `strict` 并移除已废弃字段；旧的 `agy` 预设会话不再自动激活，需通过胶囊 / `/agy` 显式开启或配置宿主预设默认启用。
 
 ---
 
@@ -401,6 +408,7 @@ Standalone English version: [README.en.md](https://github.com/fuyu1993/dsh-agy-m
   - [Durable Task State](#durable-task-state)
   - [Headless CLI & Compliant CI Dual Track (ECO-01)](#headless-cli--compliant-ci-dual-track-eco-01)
   - [Monorepo Layered Policy Inheritance (ECO-02)](#monorepo-layered-policy-inheritance-eco-02)
+  - [Plan-Driven DAG Orchestration & Compatibility Cleanup (ORC-01 / ENG-04)](#plan-driven-dag-orchestration--compatibility-cleanup-orc-01--eng-04)
 - [Entry Points & Orchestration Panel](#entry-points--orchestration-panel)
   - [Three Unified Configuration Entry Points](#three-unified-configuration-entry-points)
   - [Right-Sidebar Orchestration Panel](#right-sidebar-orchestration-panel)
@@ -476,9 +484,8 @@ Restart DSH once after installation. The plugin no longer adds a separate Agent 
 Activation is orthogonal to the Agent preset and resolved by one source of truth (`resolveSessionActive`) in descending priority:
 
 1. **Explicit per-session toggle**: Switched on/off via the capsule, quick dialog, or `/agy` (persisted across restarts; subagents inherit the task root).
-2. **Legacy `agy` preset compatibility**: Historical `v1.0.x` sessions recorded with `agentPreset: 'agy'` recover seamlessly via a runtime bridge and default to active unless explicitly turned off.
-3. **Per-preset defaults (`defaultPresets`)**: Optional allow-list of host preset IDs (e.g. `standard`, `ptc`) that start active automatically.
-4. **Global default (`enabledByDefault`)**: Defaults to `false`, leaving regular sessions untouched.
+2. **Per-preset defaults (`defaultPresets`)**: Optional allow-list of host preset IDs (e.g. `standard`, `ptc`) that start active automatically.
+3. **Global default (`enabledByDefault`)**: Defaults to `false`, leaving regular sessions untouched.
 
 Switching host presets mid-session (e.g. Standard → PTC) preserves activation state, route overrides, delegation budgets, and quality-gate history.
 
@@ -524,7 +531,7 @@ Two guardrails are enforced only when collaboration is active:
 - **Pre-Review Secret Redaction (`redactSecrets`, on by default)**: Diff, non-Git snapshot, `artifacts`, and review context text are scanned for private-key blocks, AWS / GCP / GitHub / OpenAI tokens, JWTs, and high-entropy `KEY=` / `SECRET=` assignments, replaced with `[REDACTED:<TYPE>]`. Sensitive filenames (`.env*`, `*.pem`, `id_rsa*`, etc.) stay out of the diff with only their paths reported; the prompt says how many occurrences were redacted and instructs `agy` to treat exposed secrets as blockers, while the panel and review record show the redaction count. `.dsh-agy.json` `redactionPatterns` can only append rules and cannot disable built-ins.
 - **Hardened Preflight (`preflightCommand`)**: Preflight subprocesses get only a minimal environment allowlist (`PATH`, `HOME`, toolchain variables; token-like variables are dropped) and head+tail bounded output with a truncation marker. Repository-sourced preflight commands must be confirmed once in the panel by command hash (repo path + command) and require re-confirmation when the command changes. Output is parsed for `node --test` TAP, Jest / Vitest, pytest, and `go test` pass / fail / skip / coverage summaries, shown in the prompt, tool result, and panel.
 - **Official Permission-Engine Hardening**: `cliSandbox` adds official `--sandbox` plus a one-shot `--settings '{"enableTerminalSandbox":true}'`; `cliPermissionDeny` injects session-scoped `permissions.deny` read-only rules in the same one-shot `--settings`; `cliTurbo` controls `--dangerously-skip-permissions` with a diagnostic when managed Workspace policy refuses Turbo. Older CLIs that reject `--sandbox` / `--settings` fall back once per capability; `extraArgs` rejects writable `--mode` overrides, undocumented internal flags, and safety-policy conflicts.
-- **Auto Repo Review for Large Diffs (default)**: Under `largeDiffMode: 'repo'`, diffs within `diffMaxBytes` (default 160000 bytes) are sent directly; over-budget diffs automatically switch to a single `scope: "repo"` review with the change manifest, `git diff --stat`, commit list, redaction warnings, and all available context, letting `agy` read the checkout on demand. It is still one call with the same structured verdict and quality gate. `'strict'` preserves `V1.1.1-FIX-05` clipping and the `PARTIAL REVIEW` gate lock when files are omitted. Legacy `largeDiffMode: 'chunked'` is silently treated as `'repo'`.
+- **Auto Repo Review for Large Diffs (default)**: Under `largeDiffMode: 'repo'`, diffs within `diffMaxBytes` (default 160000 bytes) are sent directly; over-budget diffs automatically switch to a single `scope: "repo"` review with the change manifest, `git diff --stat`, commit list, redaction warnings, and all available context, letting `agy` read the checkout on demand. It is still one call with the same structured verdict and quality gate. `'strict'` preserves `V1.1.1-FIX-05` clipping and the `PARTIAL REVIEW` gate lock when files are omitted.
 - **Review Report Export**: The panel review section and `agy_review` tool card offer **Copy as Markdown** and **Export JSON**. Markdown is PR-ready; JSON carries `schemaVersion: 1` with verdict, summary, findings (`file:line`), preflight evidence, round, model, effort, cost, and redaction count.
 - **Finding Disputes & False-Positive Loop (REV-03)**: `agy_review` accepts `disputes: [{ findingId, reason }]`; each finding may be disputed once. `agy` rules withdraw or uphold per item — withdrawn findings move to a separate list and stop blocking, unruled disputes stay upheld (fail-closed). Each finding row has a user-only false-positive button whose statistics survive restarts; repeated reports (≥ 2) suggest a rubric rule that is written to `.dsh-agy.json` only after an inline confirmation (`confirm: true`).
 - **Structured Plans & Acceptance (REV-04)**: `agy_consult` with `structured: true` returns schema-validated `steps[]` / `acceptance[]` / `risks[]`; the panel can sync plan steps to DSH todos. `agy_review` includes the latest plan's acceptance criteria and returns `met / unmet / uncovered` per criterion; `unmet` counts as a major finding and keeps the gate closed, and the panel shows acceptance progress.
@@ -620,6 +627,13 @@ Both the repository root and package directories (e.g. `packages/web/.dsh-agy.js
 - nested `ignoreGlobs` / `downweightGlobs` are scoped to the package directory and reject absolute paths, `..` traversal, `!` negation, control characters and Windows drive / UNC / backslash escapes; root globs keep their historical repository-relative syntax;
 - `profile` and `preflightCommand` take the deepest trusted explicit value, otherwise inherit upward;
 - trust remains a per-layer baseline blob comparison: changing a package config degrades and warns for that layer only without discarding trusted ancestors or siblings; invalid, oversized, symlinked or gitignored-new configs also affect only themselves. At most 32 layers are read; beyond that the root and deepest layers are kept with a warning. The DSH runtime and `dsh-agy review` share the same merge/trust implementation in `review-core.js`.
+
+#### Plan-Driven DAG Orchestration & Compatibility Cleanup (ORC-01 / ENG-04)
+
+- **Structured plan DAG (ORC-01)**: `agy_consult` with `structured: true` may return optional `dependsOn` on plan steps (omitted = depend on the previous step; explicit `[]` = an independent parallel root) and `files` (the step's file/directory scope). The plugin builds and validates a DAG (at most 40 steps; duplicate ids, unknown dependencies, self-dependencies and cycles are rejected) and renders layers, steps, subagents and segmented-review status in the panel's Plan & Progress section. After the user clicks **Start DAG orchestration**, the runtime dispatches subagents in parallel through DSH `subagents.startActivation`, bounded by the task's delegation budget (`maxChildren` / `maxDepth`), using `delivery: 'caller'` so no extra root notices are injected.
+- **Segmented and integration reviews**: after each subagent completes, the plugin filters the collected diff to that step's `files` scope and runs a segmented review that does not settle the gate directly; the result is stored on the DAG node. Once every step passes, one integration review focuses on cross-step interfaces, conflicts and overall acceptance criteria, then settles through the normal quality gate. A failed step or failed segmented review blocks its downstream nodes and skips the integration review. The root agent receives a completion notice with the summary.
+- **Cost guard**: node, segmented-review and integration-review token usage are recorded and compared with the serial baseline of nodes + integration review. A ratio `≤ 1.2x` is marked within target; higher ratios show a warning in the DAG view rather than failing silently. The panel keeps each step's subagent/review state, integration review and cost ratio available for review.
+- **Compatibility cleanup (ENG-04)**: v1.8.0 removes the `diffMaxChars` / `maxPromptChars` legacy aliases, historical forwarding exports from `index.js` and `orchestration-http.js`, compatibility reads for `secondOpinion` / `secondOpinionModel` and `largeDiffMode: 'chunked'`, and the `agentPreset: 'agy'` `legacy-preset` auto-activation/runtime bridge. `index.js` exports only the Cordis plugin contract (`name` / `inject` / `apply`). Legacy configuration emits a one-time migration notice on first mount (`onMigration` / log, the `migration` summary in `GET /api/agy-mode/config`, and `migration` in the doctor report): rename `diffMaxChars` to `diffMaxBytes` and `maxPromptChars` to `maxPromptBytes`, use `largeDiffMode` `repo` or `strict`, and remove deprecated fields. Historical `agy` preset sessions no longer auto-activate; enable them explicitly with the capsule / `/agy` or configure host-preset defaults.
 
 ---
 

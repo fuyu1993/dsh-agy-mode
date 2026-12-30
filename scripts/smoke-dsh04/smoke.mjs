@@ -26,7 +26,7 @@
  *   B5  the bundle is registered and its config row reads back
  *   C6  per-preset activation (Standard / PTC / Creator / Minimal) via the API
  *   C7  a child session inherits its task root's activation
- *   C8  a legacy `agentPreset: 'agy'` session still resolves as activated
+ *   C8  a legacy `agentPreset: 'agy'` session is no longer auto-activated (retired)
  *   D9  activation survives a process restart
  *   D10 removing and reinstalling the bundle leaves one working route set
  *   E11 the orchestration snapshot route answers with the panel's blocks
@@ -686,12 +686,14 @@ async function main() {
     // the review found, so the probe's own verdict is a check of its own.
     const probeErrors = Array.isArray(probe?.errors) ? probe.errors : ['no probe result']
     const resolveAgyId = probe?.roster?.resolveAgy?.id
-    const f1 = probe?.ok === true && probeErrors.length === 0 && resolveAgyId === 'standard'
+    const agyPresetAbsent = Array.isArray(probe?.roster?.list) && !probe.roster.list.includes('agy')
+    const bridgeRetired = resolveAgyId !== 'standard'
+    const f1 = probe?.ok === true && probeErrors.length === 0 && agyPresetAbsent && bridgeRetired
     record(report, 'F1', 'probe created every session and reported no error', f1 ? 'pass' : 'fail',
       probe === undefined
         ? 'no probe result: the qa06-probe row did not activate'
-        : `ok=${probe.ok} resolve("agy")->${String(resolveAgyId)} errors [${probeErrors.join(' | ').slice(0, 600)}]`,
-      { probeErrors, resolveAgyId, sessions: Object.keys(probe?.sessions ?? {}) })
+        : `ok=${probe.ok} agyPresetAbsent=${agyPresetAbsent} resolve("agy")->${String(resolveAgyId)}${probe?.roster?.resolveAgyError === undefined ? '' : ` (${probe.roster.resolveAgyError})`} errors [${probeErrors.join(' | ').slice(0, 600)}]`,
+      { probeErrors, resolveAgyId, agyPresetAbsent, resolveAgyError: probe?.roster?.resolveAgyError, sessions: Object.keys(probe?.sessions ?? {}) })
 
     // ---- F2: `agy-planner` itself activated --------------------------------
     // The HTTP routes are registered by `agy-planner-config` alone, so without
@@ -812,18 +814,21 @@ async function main() {
         ? 'probe produced no child session'
         : `child rootId=${child.body?.rootId} active=${child.body?.active}/${child.body?.activeSource} (root ${standardId})`)
 
-    // ---- C8: legacy `agy` preset -------------------------------------------
-    const legacyOk = on.legacy?.active === true && on.legacy?.activeSource === 'legacy-preset'
-    record(report, 'C8', 'legacy agentPreset "agy" still activates', legacyOk ? 'pass' : 'fail',
+    // ---- C8: retired legacy `agy` preset -----------------------------------
+    // The v1.8.0 contract removed the legacy-preset activation branch and the
+    // preset bridge: an old session follows the same defaults as every preset
+    // and therefore stays off while the allow-list only names ptc/cordis/minimal.
+    const legacyOk = on.legacy?.active === false && on.legacy?.activeSource === 'global-default'
+    record(report, 'C8', 'retired legacy agentPreset "agy" no longer auto-activates', legacyOk ? 'pass' : 'fail',
       on.legacy === undefined
         ? 'probe produced no legacy session'
-        : `preset=${on.legacy.preset} active=${on.legacy.active}/${on.legacy.activeSource} (resolve("agy") -> ${probe?.roster?.resolveAgy?.id})`)
+        : `preset=${on.legacy.preset} active=${on.legacy.active}/${on.legacy.activeSource} (resolve("agy") -> ${String(probe?.roster?.resolveAgy?.id)}; bridge retired)`)
 
     const sessionOff = legacyId === undefined
       ? undefined
       : await postJson(first.base, '/api/agy-mode/config', first.cookie, { sessionId: legacyId, active: false })
     const legacyOffOk = sessionOff?.body?.active === false && sessionOff?.body?.activeSource === 'session'
-    record(report, 'C8', 'explicit off beats the legacy preset rule', legacyOffOk ? 'pass' : 'fail',
+    record(report, 'C8', 'explicit session switch still applies to a legacy agy session', legacyOffOk ? 'pass' : 'fail',
       sessionOff === undefined ? 'no legacy session' : `legacy -> ${sessionOff.body?.active}/${sessionOff.body?.activeSource}`)
 
     // ---- E11: orchestration snapshot --------------------------------------

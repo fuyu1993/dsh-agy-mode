@@ -1,8 +1,8 @@
 /*
  * Antigravity planner — cross-mode activation, guidance, prompt contexts and tool visibility.
  *
- * Pure guidance text and the legacy preset bridge are exported; the runtime
- * factory reads Host services through ctx.get() and tolerates missing optional services.
+ * Pure guidance text is exported; the runtime factory reads Host services
+ * through ctx.get() and tolerates missing optional services.
  */
 import { readActivationDefaults, resolveSessionActivation } from '../config-model.js'
 import { AGY_TOOLS, DELEGATION_TOOLS } from './tools.js'
@@ -114,84 +114,6 @@ export function isSubagent(agentOrSession) {
   return header.parentSession !== undefined || (header.delegationDepth ?? 0) > 0
 }
 
-/**
- * Bridge a v1.0.x session that records the retired `agy` preset on the
- * runtime path.
- *
- * Those sessions still carry `agentPreset: 'agy'` in their header/events. The
- * preset roster intentionally no longer contains an `agy` entry, so DSH's
- * `resolve('agy')` / `retain('agy')` would reject before the session could be
- * resumed. This wrapper maps only the exact legacy id to the host's current
- * default preset; every other id passes through untouched. It never registers
- * a preset, so the host mode picker stays free of `agy`, and it never edits
- * session files: the recorded preset remains `'agy'` for the activation model.
- *
- * @param ctx - Host context, used to look up `agentPresets` when not supplied.
- * @param options - optional `{ presets }` service override for tests.
- * @returns a disposer restoring the exact own/prototype method shape.
- */
-export function installLegacyPresetBridge(ctx, options = {}) {
-  const presets = options?.presets
-    ?? (typeof ctx?.get === 'function' ? ctx.get('agentPresets') : undefined)
-    ?? ctx?.agentPresets
-  if (presets === undefined || presets === null) return () => {}
-
-  const originalResolve = presets.resolve
-  const originalRetain = presets.retain
-  const canResolve = typeof originalResolve === 'function'
-  const canRetain = typeof originalRetain === 'function'
-  if (!canResolve && !canRetain) return () => {}
-
-  const keys = ['resolve', 'retain']
-  const hadOwn = {}
-  const ownDescriptors = {}
-  for (const key of keys) {
-    hadOwn[key] = Object.prototype.hasOwnProperty.call(presets, key)
-    ownDescriptors[key] = hadOwn[key] ? Object.getOwnPropertyDescriptor(presets, key) : undefined
-  }
-
-  const fallbackPreset = () => {
-    let raw
-    try { raw = presets.defaultId } catch { raw = undefined }
-    const id = typeof raw === 'string' ? raw.trim() : ''
-    // A stale `agy` default (or no default at all) cannot resolve either:
-    // fall back to the built-in standard preset.
-    return id.length === 0 || id === 'agy' ? 'standard' : id
-  }
-
-  const wrap = (original) => function bridgedLegacyPreset(id, ...rest) {
-    return original.call(this, id === 'agy' ? fallbackPreset() : id, ...rest)
-  }
-  const wrappedResolve = canResolve ? wrap(originalResolve) : undefined
-  const wrappedRetain = canRetain ? wrap(originalRetain) : undefined
-  const restore = (key, wrapper) => {
-    if (wrapper === undefined || presets[key] !== wrapper) return
-    if (hadOwn[key] && ownDescriptors[key] !== undefined) {
-      Object.defineProperty(presets, key, ownDescriptors[key])
-    } else {
-      delete presets[key]
-    }
-  }
-  try {
-    if (wrappedResolve !== undefined) presets.resolve = wrappedResolve
-    if (wrappedRetain !== undefined) presets.retain = wrappedRetain
-  } catch {
-    // A frozen or read-only service is not something this bridge can patch;
-    // leave it untouched and let the caller keep its original methods.
-    try { restore('resolve', wrappedResolve) } catch {}
-    try { restore('retain', wrappedRetain) } catch {}
-    return () => {}
-  }
-
-  let disposed = false
-  return () => {
-    if (disposed) return
-    disposed = true
-    restore('resolve', wrappedResolve)
-    restore('retain', wrappedRetain)
-  }
-}
-
 export function createActivationRuntime({ ctx, config, settings, sharedRuntimeState, effectiveDelegationBudget }) {
   const { resolveTierRoute, shouldSkipStartupQuestions, shouldInterruptOnUserMessage } = settings
 
@@ -252,14 +174,7 @@ export function createActivationRuntime({ ctx, config, settings, sharedRuntimeSt
     return typeof preset === 'string' && preset.length > 0 ? preset : undefined
   }
 
-  /**
-   * The preset a live Agent is composed under, with the Session log as fallback.
-   *
-   * A v1.0.x session records `agy` while the legacy-preset bridge composes it
-   * under the host default (for example `standard`). The recorded identity is
-   * what keeps that session on the `legacy-preset` activation branch, so it
-   * wins over the fallback composition id.
-   */
+  /** The preset a live Agent is composed under, with the Session log as fallback. */
   function presetOfAgent(agent) {
     if (agent === undefined || agent === null) return undefined
     let composed
@@ -267,7 +182,6 @@ export function createActivationRuntime({ ctx, config, settings, sharedRuntimeSt
       composed = ctx.get('agentPresets')?.composedPreset?.(agent.ctx)
     } catch {}
     const recorded = presetOfSession(agent.session)
-    if (recorded === 'agy') return recorded
     if (typeof composed === 'string' && composed.length > 0) return composed
     return recorded
   }
@@ -390,26 +304,6 @@ export function createActivationRuntime({ ctx, config, settings, sharedRuntimeSt
     if (isSubagent(agent)) throw new Error(SUBAGENT_AGY_DENIED_MESSAGE)
     const rootId = rootIdOf(agent)
     if (!sessionIsActive(rootId, agent)) throw new Error(INACTIVE_SESSION_MESSAGE)
-  }
-
-  function mountLegacyBridge() {
-  const mountLegacyPresetBridge = (scopeCtx) => {
-    const presets = scopeCtx?.get?.('agentPresets') ?? scopeCtx?.agentPresets
-    if (presets === undefined || presets === null) return
-    const dispose = installLegacyPresetBridge(scopeCtx, { presets })
-    if (typeof dispose !== 'function') return
-    const effectHost = typeof scopeCtx?.effect === 'function' ? scopeCtx : ctx
-    if (typeof effectHost?.effect === 'function') {
-      effectHost.effect(() => dispose, 'agy-mode.legacy-preset-bridge')
-    }
-  }
-  if (typeof ctx.inject === 'function') {
-    ctx.inject(['agentPresets'], (presetCtx) => {
-      mountLegacyPresetBridge(presetCtx)
-    })
-  } else {
-    mountLegacyPresetBridge(ctx)
-  }
   }
 
   function registerLifecycle() {
@@ -702,7 +596,6 @@ export function createActivationRuntime({ ctx, config, settings, sharedRuntimeSt
     activationFor,
     sessionIsActive,
     assertSessionActive,
-    mountLegacyBridge,
     registerLifecycle,
     registerPromptContext,
     registerUserInterrupt,

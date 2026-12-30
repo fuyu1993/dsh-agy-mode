@@ -42,7 +42,7 @@ export function createSettings(ctx, config = {}, sharedRuntimeState) {
    * win32). `argvPromptLimit` bounds the legacy `--print` argv path; when
    * delivering prompts over stdin, `stdinPromptLimit` removes the OS argv cap.
    */
-  const configuredPromptCap = config.maxPromptBytes ?? config.maxPromptChars
+  const configuredPromptCap = config.maxPromptBytes
   const argvPromptLimit = Math.min(
     configuredPromptCap ?? PROMPT_LIMIT_BYTES,
     PROMPT_LIMIT_BYTES,
@@ -57,7 +57,7 @@ export function createSettings(ctx, config = {}, sharedRuntimeState) {
    * called without an explicit budget.
    */
   const diffBudgetUnits = Math.min(
-    config.diffMaxBytes ?? config.diffMaxChars ?? 160_000,
+    config.diffMaxBytes ?? 160_000,
     stdinPromptLimit,
   )
   /** Extra attempts for a transient gateway or throttle failure. */
@@ -223,7 +223,11 @@ export function createSettings(ctx, config = {}, sharedRuntimeState) {
   /** REV-01: automatic repo fallback (default) or strict clipping for over-budget diffs. */
   function resolveLargeDiffMode() {
     const hosted = hostedMethod('largeDiffMode')
-    if (hosted.present) return hosted.value === 'strict' ? 'strict' : 'repo'
+    if (hosted.present) {
+      if (hosted.value === 'strict') return 'strict'
+      if (hosted.value === 'repo' || hosted.value === undefined) return 'repo'
+      return undefined
+    }
     return readLargeDiffMode(config)
   }
 

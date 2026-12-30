@@ -162,6 +162,13 @@ function normalizePlanSteps(steps) {
       id: typeof item.id === 'string' && item.id.trim().length > 0 ? oneLine(item.id, 80) : `s${out.length + 1}`,
       title,
       ...typeof item.detail === 'string' && item.detail.trim().length > 0 ? { detail: oneLine(item.detail, 400) } : {},
+      ...Array.isArray(item.dependsOn) ? { dependsOn: item.dependsOn
+        .filter(value => typeof value === 'string' && value.trim().length > 0)
+        .map(value => oneLine(value, 80)).slice(0, 16) } : {},
+      ...Array.isArray(item.files) ? { files: item.files
+        .filter(value => typeof value === 'string' && value.trim().length > 0)
+        .map(value => oneLine(value.replace(/\\/g, '/').replace(/^\.\//, '').replace(/\/+$/, ''), 240))
+        .filter(value => value.length > 0).slice(0, 32) } : {},
     })
     if (out.length >= 40) break
   }
@@ -750,6 +757,20 @@ export function createOrchestrationStore(options = {}) {
   return {
     getRecord,
     patchRecord,
+
+    /**
+     * Store the current plan-driven DAG state (ORC-01). The runtime owns the
+     * node state machine; the store only persists a bounded snapshot on the
+     * shared record so GET/SSE snapshots can render it.
+     */
+    recordDag(rootId, dag) {
+      if (typeof rootId !== 'string' || rootId.length === 0) return undefined
+      if (dag === undefined || dag === null) {
+        return patchRecord(rootId, { dag: undefined })
+      }
+      if (typeof dag !== 'object' || Array.isArray(dag)) return undefined
+      return patchRecord(rootId, { dag })
+    },
 
     /**
      * Record the start of one agy call and mark the task as running.

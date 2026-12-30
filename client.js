@@ -184,7 +184,6 @@ window.__ModuleLoader__.load({
       activationPresets: '按宿主预设默认开启（每行一个，如 standard、ptc）',
       activationScopeHint: '全局默认当前只读；把「保存作用域」切到「全局默认」后再编辑。',
       activeSourceSession: '本会话单独设置',
-      activeSourceLegacy: '旧版反重力预设会话（兼容开启）',
       activeSourcePreset: '按宿主预设默认开启',
       activeSourceGlobal: '全局默认',
       quickSubagentsOn: '子代理',
@@ -787,6 +786,38 @@ window.__ModuleLoader__.load({
       orchPlanSteps: '计划步骤',
       orchPlanAcceptance: '验收标准',
       orchPlanRisks: '风险',
+      orchDagTitle: '计划 DAG 编排',
+      orchDagHint: '按结构化计划的依赖并行派发子代理；每步完成后做范围分段评审，全部通过后再做一次集成评审。',
+      orchDagStart: '启动 DAG 编排',
+      orchDagStarting: '启动中…',
+      orchDagRerun: '重新运行 DAG',
+      orchDagReady: '就绪',
+      orchDagRunning: '运行中',
+      orchDagReviewing: '集成评审中',
+      orchDagCompleted: '已完成',
+      orchDagFailed: '未通过',
+      orchDagCancelled: '已取消',
+      orchDagParallel: '并行',
+      orchDagLayer: '层级',
+      orchDagNodePending: '待运行',
+      orchDagNodeRunning: '子代理运行中',
+      orchDagNodeReviewing: '分段评审中',
+      orchDagNodeCompleted: '已完成',
+      orchDagNodeReviewFailed: '分段评审未通过',
+      orchDagNodeFailed: '子代理失败',
+      orchDagNodeBlocked: '被阻塞',
+      orchDagNodeCancelled: '已取消',
+      orchDagDepends: '依赖',
+      orchDagFiles: '范围',
+      orchDagAgent: '子代理',
+      orchDagNoAgent: '尚未派发',
+      orchDagSegmentReview: '分段评审',
+      orchDagIntegrationReview: '集成评审',
+      orchDagPass: 'PASS',
+      orchDagFail: 'FAIL',
+      orchDagCost: '成本比',
+      orchDagCostOk: '≤ 1.2x 目标',
+      orchDagCostWarn: '超过 1.2x 目标',
     }
 
     const en = {
@@ -857,7 +888,6 @@ window.__ModuleLoader__.load({
       activationPresets: 'Default on for host presets (one per line, e.g. standard, ptc)',
       activationScopeHint: 'Global defaults are read-only right now; switch the save scope to “Global defaults” to edit them.',
       activeSourceSession: 'Session switch',
-      activeSourceLegacy: 'Legacy agy preset session',
       activeSourcePreset: 'Preset default',
       activeSourceGlobal: 'Global default',
       quickSubagentsOn: 'subagents',
@@ -1460,6 +1490,38 @@ window.__ModuleLoader__.load({
       orchPlanSteps: 'Plan steps',
       orchPlanAcceptance: 'Acceptance criteria',
       orchPlanRisks: 'Risks',
+      orchDagTitle: 'Plan DAG orchestration',
+      orchDagHint: 'Dispatches subagents in parallel along the structured plan; each step gets a scoped segmented review, then one integration review closes the gate.',
+      orchDagStart: 'Start DAG orchestration',
+      orchDagStarting: 'Starting…',
+      orchDagRerun: 'Run DAG again',
+      orchDagReady: 'Ready',
+      orchDagRunning: 'Running',
+      orchDagReviewing: 'Integration review',
+      orchDagCompleted: 'Completed',
+      orchDagFailed: 'Failed',
+      orchDagCancelled: 'Cancelled',
+      orchDagParallel: 'parallel',
+      orchDagLayer: 'Layer',
+      orchDagNodePending: 'Pending',
+      orchDagNodeRunning: 'Subagent running',
+      orchDagNodeReviewing: 'Segmented review',
+      orchDagNodeCompleted: 'Completed',
+      orchDagNodeReviewFailed: 'Segment review failed',
+      orchDagNodeFailed: 'Subagent failed',
+      orchDagNodeBlocked: 'Blocked',
+      orchDagNodeCancelled: 'Cancelled',
+      orchDagDepends: 'Depends on',
+      orchDagFiles: 'Scope',
+      orchDagAgent: 'Subagent',
+      orchDagNoAgent: 'Not dispatched',
+      orchDagSegmentReview: 'Segment review',
+      orchDagIntegrationReview: 'Integration review',
+      orchDagPass: 'PASS',
+      orchDagFail: 'FAIL',
+      orchDagCost: 'Cost ratio',
+      orchDagCostOk: 'within 1.2x target',
+      orchDagCostWarn: 'over 1.2x target',
     }
     /** Globally injected stylesheet: the settings card, the quick dialog and the inline tool cards. */
     const GLOBAL_STYLE = `/* ===== agy design tokens — Deep Blue Whale (深蓝鲸) · the only place with raw colour values ===== */
@@ -2149,6 +2211,37 @@ window.__ModuleLoader__.load({
 .agy-orch-usage-title{font-weight:700;color:var(--agy-text-1)}
 .agy-orch-usage-bit{color:var(--agy-text-2);font-variant-numeric:tabular-nums}
 .agy-orch-plan-progress{display:flex;flex-direction:column;gap:var(--agy-space-3)}
+.agy-orch-dag{display:flex;flex-direction:column;gap:var(--agy-space-2);padding:var(--agy-space-3);border:1px solid var(--agy-border-2);border-radius:var(--agy-radius-md);background:var(--agy-bg-1);min-width:0}
+.agy-orch-dag-head{display:flex;align-items:flex-start;justify-content:space-between;gap:var(--agy-space-2);flex-wrap:wrap}
+.agy-orch-dag-title-row{display:flex;align-items:center;flex-wrap:wrap;gap:var(--agy-space-2);min-width:0}
+.agy-orch-dag-title{font-size:var(--agy-fs-sm);font-weight:700;color:var(--agy-text-1)}
+.agy-orch-dag-status,.agy-orch-dag-node-status,.agy-orch-dag-review-verdict{display:inline-flex;align-items:center;padding:1px 6px;border-radius:var(--agy-radius-pill);border:1px solid var(--agy-border-2);background:var(--agy-bg-2);font-size:var(--agy-fs-2xs);font-weight:700;line-height:16px;white-space:nowrap}
+.agy-orch-dag-status[data-status="completed"],.agy-orch-dag-node[data-status="completed"] .agy-orch-dag-node-status,.agy-orch-dag-review[data-verdict="pass"] .agy-orch-dag-review-verdict{color:var(--agy-success-fg);border-color:var(--agy-success-fg)}
+.agy-orch-dag-status[data-status="failed"],.agy-orch-dag-status[data-status="cancelled"],.agy-orch-dag-node[data-status="failed"] .agy-orch-dag-node-status,.agy-orch-dag-node[data-status="review_failed"] .agy-orch-dag-node-status,.agy-orch-dag-node[data-status="blocked"] .agy-orch-dag-node-status,.agy-orch-dag-review[data-verdict="fail"] .agy-orch-dag-review-verdict{color:var(--agy-danger-fg);border-color:var(--agy-danger-fg)}
+.agy-orch-dag-meta,.agy-orch-dag-hint,.agy-orch-dag-node-meta,.agy-orch-dag-node-agent,.agy-orch-dag-node-summary,.agy-orch-dag-review-summary{font-size:var(--agy-fs-xs);color:var(--agy-text-3);min-width:0;overflow-wrap:anywhere}
+.agy-orch-dag-hint{line-height:16px}
+.agy-orch-dag-cost{display:flex;flex-wrap:wrap;gap:var(--agy-space-2);font-size:var(--agy-fs-xs);color:var(--agy-text-2)}
+.agy-orch-dag-cost[data-budget="warn"]{color:var(--agy-warning-fg)}
+.agy-orch-dag-error{font-size:var(--agy-fs-xs);color:var(--agy-danger-fg);overflow-wrap:anywhere}
+.agy-orch-dag-warnings{display:flex;flex-direction:column;gap:2px;font-size:var(--agy-fs-xs);color:var(--agy-warning-fg)}
+.agy-orch-dag-layers{display:flex;flex-direction:column;gap:var(--agy-space-2);min-width:0}
+.agy-orch-dag-layer{display:flex;flex-direction:column;gap:var(--agy-space-1);min-width:0}
+.agy-orch-dag-layer-label{font-size:var(--agy-fs-2xs);font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--agy-text-3)}
+.agy-orch-dag-nodes{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:var(--agy-space-2);min-width:0}
+.agy-orch-dag-node{display:flex;flex-direction:column;gap:4px;min-width:0;padding:var(--agy-space-2);border:1px solid var(--agy-border-2);border-radius:var(--agy-radius-sm);background:var(--agy-bg-2)}
+.agy-orch-dag-node-head{display:flex;align-items:center;flex-wrap:wrap;gap:var(--agy-space-1);min-width:0}
+.agy-orch-dag-node-glyph{flex:none;width:12px;text-align:center;color:var(--agy-text-3)}
+.agy-orch-dag-node[data-status="completed"] .agy-orch-dag-node-glyph{color:var(--agy-success-fg)}
+.agy-orch-dag-node[data-status="running"] .agy-orch-dag-node-glyph,.agy-orch-dag-node[data-status="reviewing"] .agy-orch-dag-node-glyph{color:var(--agy-brand)}
+.agy-orch-dag-node[data-status="failed"] .agy-orch-dag-node-glyph,.agy-orch-dag-node[data-status="review_failed"] .agy-orch-dag-node-glyph,.agy-orch-dag-node[data-status="blocked"] .agy-orch-dag-node-glyph{color:var(--agy-danger-fg)}
+.agy-orch-dag-node-id{font-family:var(--agy-mono);font-size:var(--agy-fs-2xs);color:var(--agy-text-3)}
+.agy-orch-dag-node-title{font-size:var(--agy-fs-sm);font-weight:600;color:var(--agy-text-1);min-width:0;overflow-wrap:anywhere}
+.agy-orch-dag-review{display:flex;flex-wrap:wrap;align-items:center;gap:var(--agy-space-1);min-width:0}
+.agy-orch-dag-review-label{font-size:var(--agy-fs-2xs);font-weight:700;color:var(--agy-text-3)}
+.agy-orch-dag-node-summary{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.agy-orch-dag-node-error{font-size:var(--agy-fs-xs);color:var(--agy-danger-fg);overflow-wrap:anywhere}
+.agy-orch-dag-integration{display:flex;flex-direction:column;gap:4px;padding:var(--agy-space-2);border:1px solid var(--agy-border-2);border-radius:var(--agy-radius-sm);background:var(--agy-bg-2)}
+.agy-orch-dag-block-title{font-size:var(--agy-fs-2xs);font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--agy-text-3)}
 .agy-orch-todo-progress{display:flex;flex-direction:column;gap:var(--agy-space-1)}
 .agy-orch-todo-progress-head{display:flex;align-items:baseline;justify-content:space-between;gap:var(--agy-space-2)}
 .agy-orch-progressbar{height:8px;border-radius:var(--agy-radius-pill);background:var(--agy-bg-3);overflow:hidden}
@@ -2806,7 +2899,6 @@ window.__ModuleLoader__.load({
     /** Panel header mode label, e.g. `Standard + agy` or `PTC + agy`. */
     function hostModeLabel(preset) {
       if (typeof preset !== 'string' || preset.length === 0) return 'agy'
-      if (preset === 'agy') return 'Legacy + agy'
       return `${hostPresetLabel(preset)} + agy`
     }
 
@@ -2830,7 +2922,6 @@ window.__ModuleLoader__.load({
     function activeSourceLabel(source, dict) {
       const lookup = key => (typeof dict === 'function' ? dict(key) : key)
       if (source === 'session') return lookup('activeSourceSession')
-      if (source === 'legacy-preset') return lookup('activeSourceLegacy')
       if (source === 'preset-default') return lookup('activeSourcePreset')
       if (source === 'global-default') return lookup('activeSourceGlobal')
       return ''
@@ -12121,7 +12212,146 @@ window.__ModuleLoader__.load({
          * conclusion tab stays about the current outcome; the evidence remains
          * one click away and is still in the DOM for the existing tests.
          */
-        function PlanProgress({ plan, history, todos, sessionId, planVisible, onAction }) {
+        const DAG_NODE_GLYPHS = {
+          pending: '○',
+          running: '◌',
+          reviewing: '◐',
+          completed: '✓',
+          review_failed: '✗',
+          failed: '✗',
+          blocked: '⊘',
+          cancelled: '–',
+        }
+
+        /** Wrapper without hooks so existing panels keep their hook order when no DAG exists. */
+        function DagView({ dag, onAction }) {
+          if (dag === undefined || dag === null || !Array.isArray(dag.nodes) || dag.nodes.length === 0) return null
+          return h(DagViewBody, { dag, onAction })
+        }
+
+        /** Plan-driven DAG view: step → subagent → segmented review, plus integration review. */
+        function DagViewBody({ dag, onAction }) {
+          const [rawState, setState] = useState({ busy: false, error: undefined })
+          const state = rawState ?? { busy: false, error: undefined }
+          const status = typeof dag.status === 'string' ? dag.status : 'ready'
+          const running = status === 'running' || status === 'reviewing'
+          const summary = dag.summary !== null && typeof dag.summary === 'object' ? dag.summary : {}
+          const nodesById = new Map(dag.nodes.map(node => [node.id, node]))
+          const layers = Array.isArray(dag.layers) && dag.layers.length > 0
+            ? dag.layers.map(layer => (Array.isArray(layer) ? layer : []).map(id => nodesById.get(id)).filter(Boolean))
+            : dag.nodes.reduce((rows, node) => {
+                const layer = Number.isInteger(node.layer) && node.layer >= 0 ? node.layer : 0
+                while (rows.length <= layer) rows.push([])
+                rows[layer].push(node)
+                return rows
+              }, [])
+          const statusKey = status === 'running' ? 'orchDagRunning' : status === 'reviewing' ? 'orchDagReviewing' : status === 'completed' ? 'orchDagCompleted' : status === 'failed' ? 'orchDagFailed' : status === 'cancelled' ? 'orchDagCancelled' : 'orchDagReady'
+          const nodeStatusKey = (value) => ({
+            pending: 'orchDagNodePending', running: 'orchDagNodeRunning', reviewing: 'orchDagNodeReviewing',
+            completed: 'orchDagNodeCompleted', review_failed: 'orchDagNodeReviewFailed', failed: 'orchDagNodeFailed',
+            blocked: 'orchDagNodeBlocked', cancelled: 'orchDagNodeCancelled',
+          }[value] ?? 'orchDagNodePending')
+          const start = async () => {
+            if (state.busy || running || typeof onAction !== 'function') return
+            setState({ busy: true, error: undefined })
+            try {
+              await onAction('start-dag')
+            } catch (error) {
+              setState({ busy: false, error: String(error?.message ?? error) })
+              return
+            }
+            setState({ busy: false, error: undefined })
+          }
+          const cost = dag.cost !== null && typeof dag.cost === 'object' ? dag.cost : undefined
+          const reviewLine = (review, labelKey) => {
+            if (review === undefined || review === null || typeof review !== 'object') return null
+            const verdict = review.verdict === 'pass' ? t('orchDagPass') : t('orchDagFail')
+            return h('div', { className: 'agy-orch-dag-review', 'data-verdict': review.verdict === 'pass' ? 'pass' : 'fail' }, [
+              h('span', { className: 'agy-orch-dag-review-label', key: 'label' }, t(labelKey)),
+              h('span', { className: 'agy-orch-dag-review-verdict', key: 'verdict' }, verdict),
+              typeof review.summary === 'string' && review.summary.length > 0
+                ? h('span', { className: 'agy-orch-dag-review-summary', key: 'summary' }, review.summary)
+                : null,
+            ])
+          }
+          return h('div', { className: 'agy-orch-dag', 'data-status': status }, [
+            h('div', { className: 'agy-orch-dag-head', key: 'head' }, [
+              h('div', { className: 'agy-orch-dag-title-row', key: 'title-row' }, [
+                h('span', { className: 'agy-orch-dag-title', key: 'title' }, t('orchDagTitle')),
+                h('span', { className: 'agy-orch-dag-status', key: 'status', 'data-status': status }, t(statusKey)),
+                h('span', { className: 'agy-orch-dag-meta', key: 'meta' }, [
+                  `${Number.isFinite(summary.completed) ? summary.completed : 0}/${Number.isFinite(summary.total) ? summary.total : dag.nodes.length}`,
+                  Number.isFinite(dag.maxParallel) && dag.maxParallel > 1 ? ` · ${t('orchDagParallel')} ${dag.maxParallel}` : '',
+                ].join('')),
+              ]),
+              h('div', { className: 'agy-orch-dag-actions', key: 'actions' }, [
+                h('button', {
+                  type: 'button',
+                  className: 'agy-btn agy-btn-sm agy-orch-dag-start',
+                  key: 'start',
+                  disabled: running || state.busy || typeof onAction !== 'function',
+                  onClick: () => { void start() },
+                }, state.busy ? t('orchDagStarting') : (status === 'ready' ? t('orchDagStart') : t('orchDagRerun'))),
+              ]),
+            ]),
+            h('div', { className: 'agy-orch-dag-hint', key: 'hint' }, t('orchDagHint')),
+            cost === undefined
+              ? null
+              : h('div', { className: 'agy-orch-dag-cost', key: 'cost', 'data-budget': cost.withinBudget === true ? 'ok' : 'warn' }, [
+                  h('span', { key: 'label' }, `${t('orchDagCost')}: ${Number.isFinite(cost.totalTokens) ? cost.totalTokens : 0} tok · ${Number.isFinite(cost.ratio) ? cost.ratio : 0}x`),
+                  h('span', { key: 'limit' }, cost.withinBudget === true ? t('orchDagCostOk') : t('orchDagCostWarn')),
+                ]),
+            dag.error !== undefined && dag.error !== null
+              ? h('div', { className: 'agy-orch-dag-error', key: 'error', role: 'alert' }, String(dag.error))
+              : null,
+            Array.isArray(dag.warnings) && dag.warnings.length > 0
+              ? h('div', { className: 'agy-orch-dag-warnings', key: 'warnings' }, dag.warnings.map((warning, index) => h('div', { key: `w${index}` }, String(warning))))
+              : null,
+            h('div', { className: 'agy-orch-dag-layers', key: 'layers' }, layers.map((layer, layerIndex) => h('div', {
+              className: 'agy-orch-dag-layer',
+              key: `layer-${layerIndex}`,
+            }, [
+              h('div', { className: 'agy-orch-dag-layer-label', key: 'label' }, `${t('orchDagLayer')} ${layerIndex + 1}`),
+              h('div', { className: 'agy-orch-dag-nodes', key: 'nodes' }, layer.map(node => h('div', {
+                className: 'agy-orch-dag-node',
+                key: node.id,
+                'data-status': node.status,
+              }, [
+                h('div', { className: 'agy-orch-dag-node-head', key: 'head' }, [
+                  h('span', { className: 'agy-orch-dag-node-glyph', key: 'glyph', 'aria-hidden': 'true' }, DAG_NODE_GLYPHS[node.status] ?? '○'),
+                  h('span', { className: 'agy-orch-dag-node-id', key: 'id' }, String(node.id)),
+                  h('span', { className: 'agy-orch-dag-node-title', key: 'title' }, String(node.title ?? '')),
+                  h('span', { className: 'agy-orch-dag-node-status', key: 'status' }, t(nodeStatusKey(node.status))),
+                ]),
+                Array.isArray(node.dependsOn) && node.dependsOn.length > 0
+                  ? h('div', { className: 'agy-orch-dag-node-meta', key: 'deps' }, `${t('orchDagDepends')}: ${node.dependsOn.join(', ')}`)
+                  : null,
+                Array.isArray(node.files) && node.files.length > 0
+                  ? h('div', { className: 'agy-orch-dag-node-meta', key: 'files', title: node.files.join('\n') }, `${t('orchDagFiles')}: ${node.files.join(', ')}`)
+                  : null,
+                h('div', { className: 'agy-orch-dag-node-agent', key: 'agent' }, `${t('orchDagAgent')}: ${node.childName ?? node.childId ?? t('orchDagNoAgent')}`),
+                reviewLine(node.review, 'orchDagSegmentReview'),
+                typeof node.resultSummary === 'string' && node.resultSummary.length > 0
+                  ? h('div', { className: 'agy-orch-dag-node-summary', key: 'summary' }, node.resultSummary)
+                  : null,
+                typeof node.error === 'string' && node.error.length > 0
+                  ? h('div', { className: 'agy-orch-dag-node-error', key: 'error', role: 'alert' }, node.error)
+                  : null,
+              ]))),
+            ]))),
+            dag.integrationReview !== undefined && dag.integrationReview !== null
+              ? h('div', { className: 'agy-orch-dag-integration', key: 'integration' }, [
+                  h('div', { className: 'agy-orch-dag-block-title', key: 'title' }, t('orchDagIntegrationReview')),
+                  reviewLine(dag.integrationReview, 'orchDagIntegrationReview'),
+                ])
+              : null,
+            state.error === undefined
+              ? null
+              : h('div', { className: 'agy-orch-dag-error', key: 'action-error', role: 'alert' }, state.error),
+          ])
+        }
+
+        function PlanProgress({ plan, history, todos, sessionId, planVisible, onAction, dag }) {
           const list = Array.isArray(todos) ? todos : []
           const done = list.filter(todo => todo?.status === 'completed').length
           const pct = list.length === 0 ? 0 : Math.round((done / list.length) * 100)
@@ -12129,6 +12359,7 @@ window.__ModuleLoader__.load({
           const current = versions[versions.length - 1] ?? plan
           const versionText = typeof current?.version === 'number' ? ` v${current.version}` : ''
           return h('div', { className: 'agy-orch-plan-progress' }, [
+            h(DagView, { key: 'dag', dag, onAction }),
             list.length === 0
               ? null
               : h('div', { className: 'agy-orch-todo-progress', key: 'progress' }, [
@@ -12493,6 +12724,8 @@ window.__ModuleLoader__.load({
             : undefined
           const planVisible = snapshot?.plan !== undefined && snapshot?.plan !== null
             && typeof snapshot?.plan?.text === 'string' && snapshot.plan.text.length > 0
+          const dag = snapshot?.dag
+          const dagVisible = dag !== undefined && dag !== null
           const todos = Array.isArray(snapshot?.todos) ? snapshot.todos : []
           const completedTodos = todos.filter(todo => todo?.status === 'completed').length
           const copySummary = () => {
@@ -12612,7 +12845,7 @@ window.__ModuleLoader__.load({
                 ],
               })
 
-          const planSection = !planVisible && todos.length === 0
+          const planSection = !planVisible && todos.length === 0 && !dagVisible
             ? null
             : h(PanelSection, {
                 key: 'plan',
@@ -12629,6 +12862,7 @@ window.__ModuleLoader__.load({
                     todos,
                     sessionId: snapshot.sessionId,
                     planVisible,
+                    dag,
                     onAction,
                   }),
                 ],

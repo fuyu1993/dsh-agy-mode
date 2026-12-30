@@ -50,7 +50,6 @@ import { resolveSessionActivation } from './config-model.js'
 import { buildOrchestrationSnapshot, readSessionEvents } from './orchestration-snapshot.js'
 // CHORE-02: one implementation, shared with the planner runtime's delegation guard.
 import { liveDescendants } from './shared.js'
-export { liveDescendants }
 
 /** Exact path of the panel's snapshot route. */
 export const ORCHESTRATION_PATH = '/api/agy-mode/orchestration'
@@ -73,6 +72,7 @@ export const ORCHESTRATION_ACTIONS = [
   'mark-false-positive',
   'adopt-rubric',
   'sync-plan-todos',
+  'start-dag',
 ]
 
 /** Read a query parameter, ignoring empty values. */
@@ -564,6 +564,8 @@ export function createOrchestrationHandler(options) {
             })
           } else if (type === 'sync-plan-todos') {
             result = await controls.syncPlanTodos?.(rootId)
+          } else if (type === 'start-dag') {
+            result = await controls.startDag?.(rootId)
           }
           if (result === undefined) throw new Error(`${type} is not available`)
         } catch (error) {

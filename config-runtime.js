@@ -19,6 +19,8 @@ import { fileURLToPath } from 'node:url'
 
 import {
   createReader,
+  formatLegacyMigrationNotice,
+  migrationSummary,
   parseCliCapabilities,
   parseModelCatalog,
   readActivationDefaults,
@@ -30,7 +32,7 @@ import {
   unwrap,
 } from './config-model.js'
 import { compareHelpCapabilities } from './agy-contracts.js'
-import { createConfigHandler, ROUTE_PREFIX } from './config-http.js'
+import { createConfigHandler, inspectSession, ROUTE_PREFIX } from './config-http.js'
 import { createOrchestrationStore } from './orchestration-store.js'
 import { createOrchestrationHandler } from './orchestration-http.js'
 import { createOrchestrationHistory } from './orchestration-history.js'
@@ -42,6 +44,10 @@ import { MAX_TRACKED_ROOTS, boundedSet, falsePositiveCategory, falsePositiveKey,
 // Re-exported so callers holding the runtime module can reach the single
 // activation truth without a second import path.
 export {
+  detectLegacyConfig,
+  detectLegacyPreset,
+  formatLegacyMigrationNotice,
+  migrationSummary,
   normalizeDefaultPresets,
   readActivationDefaults,
   resolveSessionActivation,
@@ -112,6 +118,8 @@ export function createRuntimeState(options = {}) {
   // ARCH-03: per-session activation overrides live in the state store, which
   // merges disk updates from other windows on every write. Reading through it
   // (instead of a one-time local copy) keeps this window in step after a merge.
+  /** Last migration summary observed for this mount (ENG-04). */
+  let migrationReport
   /** Listeners told when activation or the global activation defaults change. */
   const activationListeners = new Set()
   /** In-memory fallback when a bare store double lacks false-positive methods. */
@@ -367,6 +375,8 @@ export function createRuntimeState(options = {}) {
       return current
     },
     stateInfo: () => store.info(),
+    getMigration: () => migrationReport,
+    setMigration: (report) => { migrationReport = report },
     flushState: () => {
       try { history.flushSync?.() } catch {}
       return store.flush()
@@ -437,6 +447,26 @@ export function mountConfig(ctx, config = {}, options = {}) {
       : (options.persist === true ? resolveStateFile() : null),
     readActivationDefaults: () => readActivationDefaults(config),
   })
+
+  // ENG-04: one migration notice per mount. Reads of the config payload / doctor
+  // can call migrationFor repeatedly without logging a new line each time; a
+  // remount is a new first load and may notice again.
+  let migrationNotified = false
+  const migrationFor = (preset) => migrationSummary({ config, preset })
+  const announceMigration = (preset) => {
+    const report = migrationFor(preset)
+    runtimeState.setMigration?.(report)
+    if (!report.detected || migrationNotified) return report
+    migrationNotified = true
+    const notice = formatLegacyMigrationNotice(report)
+    if (notice.length === 0) return report
+    if (typeof options.onMigration === 'function') options.onMigration(notice, report)
+    else if (typeof options.logger?.warn === 'function') options.logger.warn(notice)
+    else console.warn(notice)
+    return report
+  }
+  // First load/mount: tell the user once which retired config is ignored.
+  announceMigration()
 
   // One lifecycle effect owns `disposed` and the probes. It used to be folded
   // into `track()`, which every effect shares: when the web-server route effect
@@ -924,6 +954,8 @@ export function mountConfig(ctx, config = {}, options = {}) {
     const command = typeof configured === 'string' && configured.trim().length > 0
       ? configured.trim()
       : (typeof options.command === 'string' && options.command.trim().length > 0 ? options.command.trim() : 'agy')
+    const rootPreset = options.rootId === undefined ? undefined : inspectSession(ctx, options.rootId).preset
+    const migration = announceMigration(rootPreset)
     const report = {
       ok: true,
       checkedAt: now(),
@@ -933,6 +965,7 @@ export function mountConfig(ctx, config = {}, options = {}) {
       auth: { status: 'unavailable' },
       exposedTools: runtimeState.getLastCliInit?.() ?? null,
       stateFile: runtimeState.stateInfo?.() ?? { path: undefined, persisted: false },
+      migration,
     }
     if (subprocess === undefined || typeof subprocess.spawn !== 'function') {
       report.error = 'subprocess service is unavailable'
@@ -1108,6 +1141,8 @@ export function mountConfig(ctx, config = {}, options = {}) {
 
   const configBridge = {
     read: () => readAllConfig(config),
+    migration: preset => migrationFor(preset),
+    notifyMigration: preset => announceMigration(preset),
     writable: () => {
       const settings = settingsService ?? ctx.get('settings')
       return settings !== undefined && settings.writable === true
@@ -1127,9 +1162,8 @@ export function mountConfig(ctx, config = {}, options = {}) {
 
   /**
    * Keep an active session active when the user switches the host preset of
-   * a session that already has work, or of a legacy `agy` session (ARCH-03
-   * acceptance: Standard → PTC must not lose activation, routes, budget or
-   * gate).
+   * a session that already has work (ARCH-03 acceptance: Standard → PTC must
+   * not lose activation, routes, budget or gate).
    *
    * A session activated only by the preset-default allow-list would otherwise
    * flip off when its preset moves to one not on the list. When that exact
@@ -1217,10 +1251,9 @@ export function mountConfig(ctx, config = {}, options = {}) {
         defaults,
       })
       const after = resolveSessionActivation({ preset: newPreset, defaults })
-      // Legacy `agy` sessions stay active across a preset change even when
-      // blank; other sessions only pin after real work exists.
-      if (before.active && !after.active
-        && (before.source === 'legacy-preset' || sessionHasWork(rootSession, rootId))) {
+      // Only a session with real work is pinned; a blank session follows the
+      // newly selected preset. The retired legacy-preset branch is gone.
+      if (before.active && !after.active && sessionHasWork(rootSession, rootId)) {
         runtimeState.setActivation(rootId, true)
       }
     })

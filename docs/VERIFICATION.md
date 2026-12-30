@@ -4,7 +4,7 @@
 
 ## 自动化测试
 
-运行 `npm test`（或 `node --test`）会执行 `test/` 下的六十一个文件，覆盖：
+运行 `npm test`（或 `node --test`）会执行 `test/` 下的六十三个文件，覆盖：
 
 - 纯函数：`reconcileEffort`、`resolveVerdict`（含 `fail` 但无问题也锁闸门）、`parsePorcelainStatus`、`prioritizeAndClipDiff`（源码优先于锁文件）、`renderReview`、`authHint`、`transientHint`、`summarise`、`boundedSet`、`promptUnits`、`clipToUnits`（按字节预算且不切断字符）、`isUntrackedNoise`。
 - 子任务守卫的全部分支与 `agy_routes` 在主代理多轮及档位间的持久化；子代理在任意激活开关下始终隐藏并被拒绝调用全部 `agy_*` 工具、不注入协作提示词与启动策略，同时其改动仍标脏主闸门、并发改动仍判 `stale`、委派预算仍生效。
@@ -633,6 +633,15 @@ error: invalid model selection (--model "gemini-3.8-flash-low" --effort "high")
 - **文档同步**：新增独立 [README.en.md](../README.en.md) 与 [DETAIL.en.md](./DETAIL.en.md) 并双向链接；`README.md` 顶部提供 npm 页面可点击的绝对 GitHub 英文入口；`docs/development.md` 对应 v1.7.0 条目全部勾选并记录实现证据。
 - **边界（未实测项）**：自动化全部使用临时 Git 仓库、假 `agy` 可执行文件与 fake EventSource / Notification / document，未触发真实出网或计费调用；未在真实 GitHub Actions 中上传 SARIF（仅验证 SARIF 2.1.0 结构、driver/rules/results/level/位置/指纹与 GitHub workflow command 转义）；未真实消耗 API 额度（仅验证凭据存在性检测、`--settings '{"modelProvider":"gemini"}'` 与缺少凭据/显式 local 的拒绝护栏）；SSE 由本地 handler / HTTP 与 fake EventSource 单测验证，未在真实 DSH 桌面宿主中长时间断网/代理观测；桌面通知未在真实系统权限弹窗中点击，且依赖至少一个可见快照订阅者（如编排面板或运行中工具卡）；headless CLI 尚未专门处理 Windows `.cmd` / `.bat` shim。
 - **发布**：版本号更新为 `1.7.0`，提交由 `scripts/release.sh` 推送 `main`、打 `v1.7.0` tag、经 GitHub Actions OIDC 发布 npm 并创建 GitHub Release。
+
+### v1.8.0 — 计划驱动 DAG 编排与兼容层清理（✅ 2026-12-30 已发布）
+
+- **范围**：`ORC-01` 计划驱动子任务 DAG 编排（结构化计划依赖/范围、并行子代理派发、分段评审、集成评审与面板 DAG 视图）、`ENG-04` 兼容层清理（旧字段/旧导出/legacy preset 移除与一次性迁移提示）。实现细节见 [DETAIL.md](./DETAIL.md) 与 [DETAIL.en.md](./DETAIL.en.md)。
+- **自动化**：`npm test` **788 项通过 / 0 失败**；新增 `test/v180-orc01.test.js` 11 项（DAG 拓扑/错误、计划字段、快照派生、成本比、分段过滤、并行调度/阻塞/预算、HTTP `start-dag`）与 `test/v180-eng04.test.js` 7 项（旧导出/旧字段/legacy preset 移除、迁移检测与一次性提示、正常激活不回归），`test/client-bundle.test.js` 新增 DAG 面板渲染回归 1 项，并更新既有契约/兼容测试；`npm run test:coverage` 788 项通过，**95.89% 行 / 83.41% 分支 / 91.92% 函数**（门槛 90 / 80 / 85）。
+- **静态与打包检查**：`npm run check:client`（15 modules）、`npm run check:patch`、`npm run check:schema` 通过；`npm pack --dry-run` 为 51 files、压缩包 490,453 bytes / 解包 1,888,583 bytes，包含 `planner/dag.js` 与 `planner/dag-runtime.js`；版本号更新为 `1.8.0`。
+- **文档同步**：`README.md` / `README.en.md`、`docs/DETAIL.md` / `docs/DETAIL.en.md` 移除 legacy preset 兼容说明并补充 ORC-01 / ENG-04；`docs/development.md` 的 v1.8.0 条目全部勾选并记录实现证据。
+- **边界（未实测项）**：DAG 运行时通过模拟 `subagents` / `review` / 会话上下文单测验证，未在真实 DSH 桌面会话中派发真实模型子代理；DAG 状态保存在内存编排记录，重启后只能由结构化计划重新派生 ready 视图；成本比按「节点 + 集成评审」串行基线计算，超过 1.2x 仅告警不阻断；未真实运行 `scripts/smoke-dsh04`（仅语法与契约更新）；旧 `largeDiffMode='chunked'` 会被 Config schema 拒绝，原始旧配置在 `mountConfig` / doctor / config payload 中仍可看到 `migration` 摘要。
+- **发布**：版本号更新为 `1.8.0`，提交由 `scripts/release.sh` 推送 `main`、打 `v1.8.0` tag、经 GitHub Actions OIDC 发布 npm 并创建 GitHub Release。
 
 ## 未验证
 

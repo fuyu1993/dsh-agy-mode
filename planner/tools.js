@@ -51,7 +51,7 @@ export function createToolDefinitions(handlers) {
       },
       structured: {
         type: 'boolean',
-        description: 'Plan mode only: return a structured plan with steps, acceptance criteria and risks instead of prose.',
+        description: 'Plan mode only: return a structured plan with steps (optionally dependsOn and files scope for DAG orchestration), acceptance criteria and risks instead of prose.',
       },
     }, ['prompt']),
     output: {

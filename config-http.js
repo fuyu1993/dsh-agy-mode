@@ -48,6 +48,7 @@
 import {
   AGY_EFFORTS,
   TIERS,
+  detectLegacyPreset,
   effectiveTier,
   normalizeDefaultPresets,
   readNotificationSettings,
@@ -325,19 +326,34 @@ function buildConfigPayload(ctx, configBridge, sessionId) {
         preset: activationPreset,
         defaults: defaults.activation,
       })
+  const migration = typeof configBridge.migration === 'function'
+    ? configBridge.migration(activationPreset)
+    : (() => {
+        const base = defaults.migration ?? {}
+        const presetReport = detectLegacyPreset(activationPreset)
+        return {
+          detected: base.detected === true || presetReport.detected,
+          fields: Array.isArray(base.fields) ? base.fields : [],
+          values: Array.isArray(base.values) ? base.values : [],
+          ...presetReport.detected ? { preset: 'agy' } : {},
+          summary: [base.summary, presetReport.summary].filter(Boolean).join(' '),
+        }
+      })()
+  if (migration.detected === true) configBridge.notifyMigration?.(activationPreset)
   const effectiveTiers = {}
   for (const tier of TIERS) {
     effectiveTiers[tier] = effectiveTier(defaults, sessionRoutes, tier)
   }
   return {
     ok: true,
-    // Single source of truth (ARCH-03): explicit session switch > legacy
-    // `preset === 'agy'` sessions > preset-default > global-default.
+    // Single source of truth (ARCH-03): explicit session switch > preset-default
+    // > global-default. The legacy `preset === 'agy'` rule was removed in v1.8.0.
     active: activation.active,
     activeSource: activation.source,
     preset: info.preset,
     isBlank: info.isBlank,
     rootId,
+    migration,
     writable: configBridge.writable?.() === true,
     defaults: {
       tiers: defaults.tiers,
@@ -357,7 +373,7 @@ function buildConfigPayload(ctx, configBridge, sessionId) {
       hasBudget: sessionBudget !== undefined,
       budget: sessionBudget ?? null,
       // `null` means "no explicit session override": activation follows the
-      // preset/global defaults (or the legacy preset rule).
+      // preset/global defaults.
       activeOverride: sessionOverride === undefined ? null : sessionOverride,
       activeSource: activation.source,
       // What the task's `.dsh-agy.json` did, when a review already ran

@@ -160,14 +160,121 @@ export function readActivationDefaults(config) {
 }
 
 /**
+ * Configuration fields retired by the v1.8.0 compatibility cleanup (ENG-04).
+ *
+ * They are kept only as a detection list so an old profile can be told what to
+ * change; none of them is read by the runtime or accepted by the Config schema.
+ */
+export const LEGACY_CONFIG_FIELDS = Object.freeze([
+  'diffMaxChars',
+  'maxPromptChars',
+  'secondOpinion',
+  'secondOpinionModel',
+])
+
+/** Read a raw config field, tolerating volatile references and throwing getters. */
+function rawConfigValue(config, key) {
+  try {
+    if (config === undefined || config === null || typeof config !== 'object') return undefined
+    return unwrap(config[key])
+  } catch {
+    return undefined
+  }
+}
+
+/** Whether a config object still carries a key at all (even with a falsy value). */
+function hasConfigKey(config, key) {
+  try {
+    return config !== undefined && config !== null && typeof config === 'object' && key in config
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Detect retired configuration fields and values for a one-time migration notice.
+ *
+ * Pure data in, data out: the caller decides whether to log once or include the
+ * summary in an HTTP/doctor payload. Retired fields are reported by presence,
+ * because even a falsy `secondOpinion: false` shows the profile was written for
+ * an older version. `largeDiffMode: 'chunked'` is reported separately from the
+ * current `repo` / `strict` values.
+ * @param config - this row's raw config (volatile or plain values).
+ */
+export function detectLegacyConfig(config = {}) {
+  const fields = LEGACY_CONFIG_FIELDS.filter(field => hasConfigKey(config, field))
+  const values = []
+  if (rawConfigValue(config, 'largeDiffMode') === 'chunked') {
+    values.push("largeDiffMode='chunked'")
+  }
+  const detected = fields.length > 0 || values.length > 0
+  const parts = []
+  if (fields.length > 0) parts.push(`retired config field(s): ${fields.join(', ')}`)
+  if (values.length > 0) parts.push(`retired config value(s): ${values.join(', ')}`)
+  const summary = detected
+    ? `dsh-agy-mode v1.8.0 removed the legacy compatibility layer; ${parts.join('; ')} no longer take effect. Rename diffMaxChars -> diffMaxBytes and maxPromptChars -> maxPromptBytes, use largeDiffMode 'repo' or 'strict', and remove secondOpinion/secondOpinionModel from the profile configuration.`
+    : ''
+  return { detected, fields, values, summary }
+}
+
+/**
+ * Detect a session still carrying the retired `agy` agent preset.
+ *
+ * Such sessions are no longer auto-activated. The notice points the user at the
+ * current per-session switch and the preset/global activation defaults.
+ * @param preset - the session's host preset id, when known.
+ */
+export function detectLegacyPreset(preset) {
+  const detected = preset === 'agy'
+  return {
+    detected,
+    ...detected ? { preset: 'agy' } : {},
+    summary: detected
+      ? "Legacy agentPreset 'agy' sessions are no longer auto-activated in v1.8.0. Turn the session on explicitly with the agy capsule or /agy, or use enabledByDefault / defaultPresets for the host preset."
+      : '',
+  }
+}
+
+/**
+ * Combine the config and session-preset migration detections into one summary.
+ *
+ * `signature` is stable for the same set of retired inputs, which is what lets
+ * the runtime emit one notice per mount instead of once per settings read.
+ * @param input.config - raw config row, when available.
+ * @param input.preset - session preset id, when available.
+ */
+export function migrationSummary(input = {}) {
+  const configReport = detectLegacyConfig(input.config)
+  const presetReport = detectLegacyPreset(input.preset)
+  const detected = configReport.detected || presetReport.detected
+  const summary = [configReport.summary, presetReport.summary].filter(Boolean).join(' ')
+  return {
+    detected,
+    fields: configReport.fields,
+    values: configReport.values,
+    ...presetReport.detected ? { preset: 'agy' } : {},
+    summary,
+    signature: `${configReport.fields.join(',')}|${configReport.values.join(',')}|${presetReport.detected ? 'agy' : ''}`,
+  }
+}
+
+/** Human-readable one-line migration notice for logs. */
+export function formatLegacyMigrationNotice(report) {
+  const summary = typeof report?.summary === 'string' ? report.summary : ''
+  return summary.length > 0 ? `[dsh-agy-mode] Migration notice (v1.8.0): ${summary}` : ''
+}
+
+/**
  * Single source of truth for whether one session has agy active.
  *
  * Precedence, strongest first:
  *   1. a session's explicit on/off override (`source: 'session'`);
- *   2. a historical session whose recorded preset is the retired `agy` preset
- *      (always active unless explicitly turned off — `source: 'legacy-preset'`);
- *   3. the preset-default allow-list (`source: 'preset-default'`);
- *   4. the global default (`source: 'global-default'`).
+ *   2. the preset-default allow-list (`source: 'preset-default'`);
+ *   3. the global default (`source: 'global-default'`).
+ *
+ * The historical `preset === 'agy'` compatibility branch was removed in
+ * v1.8.0: an old session follows the same defaults as every other preset and
+ * never activates by its recorded preset id alone.
  *
  * @param input.override - the session override (`true`, `false`, or undefined).
  * @param input.preset - the session's current host preset id.
@@ -184,7 +291,6 @@ export function resolveSessionActivation(input = {}) {
 
   if (override === true) return { active: true, source: 'session' }
   if (override === false) return { active: false, source: 'session' }
-  if (preset === 'agy') return { active: true, source: 'legacy-preset' }
   if (preset !== undefined && defaultPresets.includes(preset)) return { active: true, source: 'preset-default' }
   return { active: enabledByDefault, source: 'global-default' }
 }
@@ -594,12 +700,16 @@ export function readServerMode(config) {
  * REV-01: how a diff larger than the budget is reviewed.
  * `repo` is the default: over-budget diffs switch to one repository-wide
  * review. `strict` preserves the V1.1.1-FIX-05 clipping behaviour where an
- * omitted file yields a PARTIAL REVIEW. Legacy `chunked` silently falls back
- * to `repo`.
+ * omitted file yields a PARTIAL REVIEW. The retired `chunked` value is not
+ * mapped to `repo`; it reads as `undefined` (and the Config schema rejects it)
+ * so an old value cannot silently take effect.
  * @param config - the config row, whose fields may be volatile references.
  */
 export function readLargeDiffMode(config) {
-  return unwrap(config?.largeDiffMode) === 'strict' ? 'strict' : 'repo'
+  const raw = unwrap(config?.largeDiffMode)
+  if (raw === 'strict') return 'strict'
+  if (raw === 'repo' || raw === undefined || raw === '') return 'repo'
+  return undefined
 }
 
 /**
@@ -674,6 +784,7 @@ export function readAllConfig(config) {
       ? catalogRaw.split('\n').filter(id => id.length > 0)
       : [],
     catalogAt: typeof catalogAtRaw === 'string' ? catalogAtRaw : '',
+    migration: detectLegacyConfig(config),
   }
 }
 

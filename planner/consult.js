@@ -35,6 +35,16 @@ export const PLAN_SCHEMA = {
           id: { type: 'string' },
           title: { type: 'string' },
           detail: { type: 'string' },
+          dependsOn: {
+            type: 'array',
+            items: { type: 'string' },
+            description: 'Optional ids of prerequisite steps. Omit to depend on the previous step (sequential default); use [] for an independent step that can run in parallel.',
+          },
+          files: {
+            type: 'array',
+            items: { type: 'string' },
+            description: 'Optional repository-relative file or directory paths owned by this step; used to scope its segmented review.',
+          },
         },
         required: ['title'],
       },
@@ -82,10 +92,23 @@ function normalizePlanStep(item, index) {
   const id = typeof item.id === 'string' && item.id.trim().length > 0 ? item.id.trim() : `s${index + 1}`
   const detailSource = item.detail ?? (item.description !== rawTitle ? item.description : undefined)
   const detail = typeof detailSource === 'string' && detailSource.trim().length > 0 ? detailSource.trim() : undefined
+  const dependsOn = Array.isArray(item.dependsOn)
+    ? [...new Set(item.dependsOn
+        .filter(value => typeof value === 'string' && value.trim().length > 0)
+        .map(value => value.trim()))].slice(0, 16)
+    : undefined
+  const files = Array.isArray(item.files)
+    ? [...new Set(item.files
+        .filter(value => typeof value === 'string' && value.trim().length > 0)
+        .map(value => value.trim().replace(/\\/g, '/').replace(/^\.\//, '').replace(/\/+$/, ''))
+        .filter(value => value.length > 0))].slice(0, 32)
+    : undefined
   return {
     id,
     title,
     ...detail === undefined ? {} : { detail },
+    ...dependsOn === undefined ? {} : { dependsOn },
+    ...files === undefined ? {} : { files },
   }
 }
 
@@ -164,7 +187,11 @@ export function renderStructuredPlan(plan) {
   if (normalized.steps.length === 0) lines.push('  (none)')
   for (let index = 0; index < normalized.steps.length; index += 1) {
     const step = normalized.steps[index]
-    lines.push(`  ${index + 1}. [${step.id}] ${step.title}${step.detail === undefined ? '' : ` — ${step.detail}`}`)
+    const meta = [
+      Array.isArray(step.dependsOn) ? `dependsOn: ${step.dependsOn.length === 0 ? '(none)' : step.dependsOn.join(', ')}` : undefined,
+      Array.isArray(step.files) && step.files.length > 0 ? `files: ${step.files.join(', ')}` : undefined,
+    ].filter(Boolean)
+    lines.push(`  ${index + 1}. [${step.id}] ${step.title}${step.detail === undefined ? '' : ` — ${step.detail}`}${meta.length === 0 ? '' : ` (${meta.join('; ')})`}`)
   }
   lines.push('', 'Acceptance criteria:')
   if (normalized.acceptance.length === 0) lines.push('  (none)')

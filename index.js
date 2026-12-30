@@ -1,9 +1,11 @@
 /*
  * Antigravity collaboration — Host-level planner runtime (cross-mode, v1.1.0).
  *
- * This entry composes the planner modules and preserves the historical public
- * export surface. Judgement belongs to the local Antigravity CLI (`agy`); DSH
- * owns execution. The five Tools are registered as plain definitions.
+ * This entry composes the planner modules and exposes only the Cordis plugin
+ * contract (`name`, `inject`, `apply`). Judgement belongs to the local
+ * Antigravity CLI (`agy`); DSH owns execution. The five Tools are registered as
+ * plain definitions. Helpers live in their owning modules, not behind this
+ * historical re-export surface.
  *
  * @module dsh-agy-mode/planner
  */
@@ -14,6 +16,7 @@ import { createCommandRunner, createWorkspaceRuntime } from './planner/workspace
 import { createConsultRuntime } from './planner/consult.js'
 import { createReviewRuntime } from './planner/review.js'
 import { createGateRuntime } from './planner/gate.js'
+import { createDagRuntime } from './planner/dag-runtime.js'
 import { createDelegationRuntime, evaluateDelegationGuard } from './planner/delegation.js'
 import {
   createActivationRuntime,
@@ -21,74 +24,6 @@ import {
   SUBAGENT_AGY_DENIED_MESSAGE,
 } from './planner/activation.js'
 import { AGY_TOOL_NAMES, DELEGATION_TOOLS, registerTools } from './planner/tools.js'
-
-// Re-exported so the public helpers keep one import path for callers and tests.
-export {
-  NON_GIT_MAX_FILES,
-  PROMPT_LIMIT_BYTES,
-  STDIN_PROMPT_LIMIT_BYTES,
-  clipToUnits,
-  isUntrackedNoise,
-  parsePorcelainStatus,
-  classifyAdaptiveReview,
-  compareDiffSince,
-  diffFileDigests,
-  prioritizeAndClipDiff,
-  promptUnits,
-  splitDiffChunks,
-  workspaceSnapshot,
-} from './agy-git.js'
-export { compileGlobs, matchesAny, readRepoConfig } from './repo-config.js'
-export { boundedSet, falsePositiveCategory, falsePositiveRubric } from './shared.js'
-export {
-  REVIEW_PROFILES,
-  REVIEW_PROFILE_IDS,
-  getReviewProfile,
-  isReviewProfileId,
-  mergeReviewProfile,
-} from './review-profiles.js'
-export {
-  AGY_EFFORTS,
-  normalizeDefaultPresets,
-  readActivationDefaults,
-  resolveSessionActivation,
-  resolveSessionActive,
-} from './config-model.js'
-export {
-  reconcileEffort,
-  summarise,
-  tokenSummary,
-  authHint,
-  transientHint,
-  entitlementHint,
-  workspaceHint,
-  accountRestrictionHint,
-  failureHint,
-  rateLimitHint,
-  conversationLost,
-  PLAN_SCHEMA,
-  validateStructuredPlan,
-  renderStructuredPlan,
-} from './planner/consult.js'
-export { patchFilePaths } from './planner/workspace.js'
-export {
-  validateStructuredReview,
-  resolveVerdict,
-  renderReview,
-  preflightSummary,
-  tailClipped,
-  findingIdOf,
-  normalizeDisputeRequests,
-} from './planner/review.js'
-export {
-  COLLABORATION_GUIDANCE,
-  INACTIVE_SESSION_MESSAGE,
-  SUBAGENT_AGY_DENIED_MESSAGE,
-  buildCollaborationGuidance,
-  installLegacyPresetBridge,
-  isSubagent,
-} from './planner/activation.js'
-export { AGY_TOOLS } from './planner/tools.js'
 
 export const name = 'agy-planner'
 // Required services only; everything else is read through ctx.get() so the
@@ -111,6 +46,7 @@ export function apply(ctx, config = {}) {
 
   let delegation
   let gate
+  let dagRuntime
   let syncOrchestration = () => {}
   const activation = createActivationRuntime({
     ctx,
@@ -119,8 +55,6 @@ export function apply(ctx, config = {}) {
     sharedRuntimeState,
     effectiveDelegationBudget: rootId => delegation?.effectiveDelegationBudget(rootId),
   })
-  activation.mountLegacyBridge()
-
   const { runCommand } = createCommandRunner(ctx)
   const persistedState = sharedRuntimeState?.persistedState?.()
   const workspace = createWorkspaceRuntime({
@@ -171,6 +105,10 @@ export function apply(ctx, config = {}) {
     review,
     delegation,
     activation,
+    dag: {
+      startDag: (...args) => dagRuntime.startDag(...args),
+      cancelDag: (...args) => dagRuntime.cancelDag(...args),
+    },
     syncOrchestration: rootId => syncOrchestration(rootId),
   })
 
@@ -193,6 +131,21 @@ export function apply(ctx, config = {}) {
       redaction: review.getLastRedaction(rootId) ?? null,
     })
   }
+
+  dagRuntime = createDagRuntime({
+    ctx,
+    config: normalizedConfig,
+    settings,
+    sharedRuntimeState,
+    workspace,
+    consult,
+    review,
+    gate,
+    delegation,
+    activation,
+    syncOrchestration,
+  })
+  ctx.effect(() => () => { dagRuntime?.dispose?.() }, 'agy-mode.dag-runtime')
 
   activation.registerLifecycle()
   gate.syncHydratedGates()

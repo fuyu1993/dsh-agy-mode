@@ -547,18 +547,26 @@ export function apply(ctx) {
       errors: [],
     }
     try {
-      // The roster proves no `agy` preset is registered any more while the
-      // legacy bridge still resolves the old id (ARCH-07 / DSH 0.4).
+      // The roster proves no `agy` preset is registered. v1.8.0 retired the
+      // legacy preset bridge as well, so resolve('agy') is no longer remapped
+      // to the host default; a rejection/undefined is the expected outcome.
       const presetsService = scope.get('agentPresets')
       try {
         // `agentPresets.list()` is async on every supported release (`0.3.0-rc.4`
         // already was, it never returned a bare array), so the roster read is
         // awaited and shape-checked rather than assumed.
         const rows = await presetsService.list?.()
+        let resolveAgy
+        let resolveAgyError
+        try { resolveAgy = await presetsService.resolve?.('agy') } catch (error) { resolveAgyError = messageOf(error) }
         result.roster = {
           listType: rows === undefined ? 'undefined' : Array.isArray(rows) ? 'array' : typeof rows,
           list: Array.isArray(rows) ? rows.map(entry => entry.id) : undefined,
-          resolveAgy: await presetsService.resolve?.('agy'),
+          resolveAgy,
+          ...resolveAgyError === undefined ? {} : { resolveAgyError },
+        }
+        if (Array.isArray(rows) && rows.some(entry => entry.id === 'agy')) {
+          result.errors.push('roster: the retired agy preset is still registered')
         }
       } catch (error) {
         result.errors.push(`roster: ${String(error?.message ?? error)}`)
@@ -575,21 +583,14 @@ export function apply(ctx) {
       }
 
       // A legacy session: its immutable header still says `agy`, while the
-      // preset actually mounted is whatever the legacy bridge resolves `agy` to
-      // — the shape DSH 0.3 left behind. A failed resolution is recorded as a
-      // failure: mounting Standard anyway would hide a broken bridge behind a
-      // session that happens to activate.
-      const resolvedAgy = result.roster?.resolveAgy?.id
-      const legacyMount = typeof resolvedAgy === 'string' && resolvedAgy.length > 0 ? resolvedAgy : undefined
-      if (legacyMount === undefined) {
-        result.errors.push(`roster: resolve("agy") returned no preset id (got ${JSON.stringify(result.roster?.resolveAgy)})`)
-      }
+      // preset mounted is Standard. Under the v1.8.0 contract the recorded id
+      // alone must no longer activate it; the smoke's C8 step asserts that.
       const legacy = await createSession(scope, {
         sessionId: 'qa06-legacy-agy',
         meta: { ...cwd === undefined ? {} : { cwd }, agentPreset: 'agy' },
-        mountPreset: legacyMount,
+        mountPreset: 'standard',
       })
-      result.sessions['legacy-agy'] = { ...legacy, mounted: legacyMount }
+      result.sessions['legacy-agy'] = { ...legacy, mounted: 'standard' }
       if (!legacy.ok) result.errors.push(`legacy-agy: ${legacy.error}`)
 
       // A child session: `parentSession` is what `rootSessionIdOf` walks, so

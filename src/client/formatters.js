@@ -58,7 +58,6 @@
     /** Panel header mode label, e.g. `Standard + agy` or `PTC + agy`. */
     function hostModeLabel(preset) {
       if (typeof preset !== 'string' || preset.length === 0) return 'agy'
-      if (preset === 'agy') return 'Legacy + agy'
       return `${hostPresetLabel(preset)} + agy`
     }
 
@@ -82,7 +81,6 @@
     function activeSourceLabel(source, dict) {
       const lookup = key => (typeof dict === 'function' ? dict(key) : key)
       if (source === 'session') return lookup('activeSourceSession')
-      if (source === 'legacy-preset') return lookup('activeSourceLegacy')
       if (source === 'preset-default') return lookup('activeSourcePreset')
       if (source === 'global-default') return lookup('activeSourceGlobal')
       return ''

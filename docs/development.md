@@ -1,6 +1,8 @@
-# 开发与演进规划 / Development Roadmap（v1.1.0 → v2.0.0）
+# 开发与演进规划 / Development Roadmap（v1.1.0 → v1.8.0）
 
-> 当前已发布版本：`v1.7.0`（团队化与合规 CI 闸门，2026-12-30 发布到 npm 与 GitHub），`npm test` **771 项通过 / 0 失败**，`check:client` / `check:patch` / `check:schema` 通过
+> 当前已发布版本：`v1.8.0`（计划驱动 DAG 编排与兼容层清理，2026-12-30 发布到 npm 与 GitHub），`npm test` **788 项通过 / 0 失败**，`check:client` / `check:patch` / `check:schema` 通过
+>
+> 上一版本：`v1.7.0`（团队化与合规 CI 闸门，2026-12-30 发布到 npm 与 GitHub），`npm test` **771 项通过 / 0 失败**，`check:client` / `check:patch` / `check:schema` 通过
 >
 > 上一版本：`v1.6.0`（2026-12-30 发布到 npm 与 GitHub），`npm test` **717 项通过 / 0 失败**，`check:client` / `check:patch` / `check:schema` 通过
 >
@@ -18,7 +20,11 @@
 > 上一版本：`v1.2.1`（编排面板与工具卡，2026-12-25 已发布），`npm test` **458 项通过**  
 > 上一版本：`v1.2.0`（UI 优化①：样式基座与插件页信息架构，2026-12-25 已发布），`npm test` **436 项通过**  
 > 上一版本：`v1.1.2`（发布守卫、CI、真机基线与 `agy` 1.6 对齐，2026-12-25 已发布），`npm test` **423 项通过**  
-> 当前版本：`v1.7.0`（团队化与合规 CI 闸门；✅ 2026-12-30 已发布）
+> 当前版本：`v1.8.0`（计划驱动 DAG 编排与兼容层清理；✅ 2026-12-30 已发布）
+>
+> v1.8.0 更新：完成 `ORC-01`、`ENG-04`：计划驱动 DAG 子任务编排（依赖/文件范围、子代理并行派发、分段评审、集成评审与面板 DAG 视图）、兼容层清理（旧字段/旧导出/legacy preset 移除与一次性迁移提示）；`npm test` **788 项通过 / 0 失败**，`check:client` / `check:patch` / `check:schema` 通过
+>
+> 上一版本：`v1.7.0`（团队化与合规 CI 闸门；✅ 2026-12-30 已发布）
 >
 > v1.7.0 更新：完成 `ECO-01` ~ `ECO-04`、`UX-03`、`UX-04`：Headless CLI 与合规 CI 双轨、Monorepo 分包策略继承、`--project` / `--remote-agent`、英文文档、编排快照 SSE 推送与桌面通知；`npm test` **771 项通过 / 0 失败**，`check:client` / `check:patch` / `check:schema` 通过
 >
@@ -26,7 +32,8 @@
 >
 > v1.6.0 更新：完成 `PERF-01` ~ `PERF-05`、`OBS-02`、`OBS-03`：`serverMode` 共享本地 server 附着与安全回退（第一阶段；常驻 NDJSON 第二阶段暂缓）、`planAgent`/`reviewAgent` 只读 Custom Agent 与模板导出、`agy usage --json` 个人/Workspace 额度、`agy conversations list/clean/compact` 会话卫生、编排快照轮询缓存、30 天质量趋势与独立持久化编排历史；`npm test` **717 项通过 / 0 失败**，`check:client` / `check:patch` / `check:schema` 通过  
 > 上一版本：`v1.5.1`（agy_review 瘦身、默认自动转仓库评审与移除分片/第二意见；✅ 2026-12-30 已发布）  
-> v1.5.1 更新：删除 `planner/chunked-review.js` 与全部分片 map-reduce 逻辑，移除 `secondOpinion` / `secondOpinionModel`；`largeDiffMode` 默认 `'repo'`（仅 `repo` / `strict`，旧 `chunked` 静默回落）、`diffMaxBytes` 默认 `160000`；超预算或裁剪自动改为单次 `scope: "repo"` 并附完整变更清单 / stat / commits / SEC-01 告警与全部上下文，`autoSwitch` 元数据留痕，pass 正常开闸推进基线；`strict` 保留 `PARTIAL REVIEW` 锁门；`npm test` **686 项通过 / 0 失败**，`check:client` / `check:patch` / `check:schema` 通过  
+> v1.5.1 更新：删除 `planner/chunked-review.js` 与全部分片 map-reduce 逻辑，移除 `secondOpinion` / `secondOpinionModel`；`largeDiffMode` 默认 `'repo'`（仅 `repo` / `strict`；旧 `chunked` 兼容读取已在 v1.8.0 移除）、`diffMaxBytes` 默认 `160000`；超预算或裁剪自动改为单次 `scope: "repo"` 并附完整变更清单 / stat / commits / SEC-01 告警与全部上下文，`autoSwitch` 元数据留痕，pass 正常开闸推进基线；`strict` 保留 `PARTIAL REVIEW` 锁门；`npm test` **686 项通过 / 0 失败**，`check:client` / `check:patch` / `check:schema` 通过
+>
 > 上一版本：`v1.5.0`（评审闭环、计划驱动与交互体验；✅ 2026-12-30 已发布）  
 > v1.5.0 更新：完成 `REV-03` ~ `REV-06`、`REV-08`、`UX-02`、`UX-05`、`UX-06`：finding 申诉 / 误报统计与 rubric 采用确认、结构化计划与验收逐条对照、可选第二意见复核、专项评审 profile 与 `docs/rubrics/` 模板、`renderReview → parseReviewText` 往返保真、finding 草稿插入、快捷弹窗与策略表单可访问性、`refreshModels` 结构化反馈与未知 session 404、Host→仓库预检来源优先级；`npm test` **683 项通过 / 0 失败**，`check:client` / `check:patch` / `check:schema` 通过  
 > 最近更新：2026-12-29（发布 `v1.4.0`：送审前密钥脱敏、预检最小环境与仓库预检一次性确认、官方 `--sandbox` / `--settings permissions.deny` / 可配 Turbo / `extraArgs` 护栏、大改动分片 map-reduce 评审、测试预检证据结构化、Prompt 尾部预算与特殊路径 diff 保真、状态存储跨进程锁与多窗口同步、Markdown/JSON 评审报告导出；`npm test` **645 项通过 / 0 失败**，`check:client` / `check:patch` / `check:schema` 通过）  
@@ -58,7 +65,7 @@
 4. **结构拆分与契约测试（v1.3.0）**：以 `v1.2.*` 刷新后的 UI 基线为准，完成不改行为的 `client.js` / `index.js` 结构拆分与多版本契约测试；
 5. **送审安全、官方权限引擎加固与多进程同步（v1.4.0）**：送审前密钥脱敏、预检执行隔离、接入官方 `--sandbox` + `--settings permissions.deny` 纵深只读防御、大改动分片评审与状态文件跨进程互斥同步；
 6. **评审闭环、计划驱动与交互体验（v1.5.0）**：finding 申诉、结构化计划逐条对照验收、第二意见复核、专项 profile、文本往返完整度、可访问性与配置 API 收口；
-7. **降冷启动、合规成本观测与走出单机（v1.6.0 ~ v2.0.0）**：以官方 `agy server`（次选 `--input-format stream-json`）替代高风险 ACP 重写，以官方 `--agent` 白名单裁剪工具集，区分个人/Workspace 接入 `agy usage`，为 CI Headless 闸门建立合规计费双轨，最终演进至计划驱动 DAG 编排。
+7. **降冷启动、合规成本观测与走出单机（v1.6.0 ~ v1.8.0）**：以官方 `agy server`（次选 `--input-format stream-json`）替代高风险 ACP 重写，以官方 `--agent` 白名单裁剪工具集，区分个人/Workspace 接入 `agy usage`，为 CI Headless 闸门建立合规计费双轨，最终演进至计划驱动 DAG 编排。
 
 ### 1.2 不变的设计原则
 
@@ -115,7 +122,7 @@
 | **v1.5.1** | agy_review 瘦身：移除分片评审与第二意见，默认自动转仓库评审（✅ 2026-12-30 已发布） | — |
 | **v1.6.0** | 官方共享服务降冷启动、工具裁剪、成本与质量趋势（✅ 2026-12-30 已发布；PERF-01 第二阶段常驻 NDJSON 暂缓） | `PERF-01` ~ `PERF-05`、`OBS-02`、`OBS-03` |
 | **v1.7.0** | 团队化与合规 CI 闸门（✅ 2026-12-30 已发布） | `ECO-01` ~ `ECO-04`、`UX-03`、`UX-04` |
-| **v2.0.0** | 编排深化与兼容层清理 | `ORC-01`、`ENG-04` |
+| **v1.8.0** | 编排深化与兼容层清理（✅ 2026-12-30 已发布） | `ORC-01`、`ENG-04` |
 
 ```mermaid
 flowchart LR
@@ -135,7 +142,7 @@ flowchart LR
   D --> E["v1.5.0<br/>评审闭环与体验"]
   E --> F["v1.6.0<br/>共享服务与趋势"]
   F --> G["v1.7.0<br/>团队与合规 CI"]
-  G --> H["v2.0.0<br/>编排深化与清理"]
+  G --> H["v1.8.0<br/>DAG编排·兼容清理<br/>已发布"]
   P1["PERF-01 agy server 预研<br/>v1.5 收尾"] -.-> F
   P2["PERF-02 --agent 模板预研<br/>v1.5 收尾"] -.-> F
 ```
@@ -237,12 +244,12 @@ flowchart LR
 | ECO-04 | 英文文档 | P2 | v1.7.0 |
 | UX-03 | 推送替代轮询（SSE，视 Host 能力） | P2 | v1.7.0 |
 | UX-04 | 长调用完成 / 闸门停下时的桌面通知 | P2 | v1.7.0 |
-| ORC-01 | 计划驱动的子任务编排（plan → DAG → 子代理 → 分段评审） | P1 | v2.0.0 |
-| ENG-04 | 清理兼容层（旧字段名、旧导出路径与历史 `preset-agy` 兼容分支） | P2 | v2.0.0 |
+| ORC-01 | 计划驱动的子任务编排（plan → DAG → 子代理 → 分段评审） | P1 | v1.8.0 |
+| ENG-04 | 清理兼容层（旧字段名、旧导出路径与历史 `preset-agy` 兼容分支） | P2 | v1.8.0 |
 
 ---
 
-## 三、未完成版本详细规划（v1.1.1 → v2.0.0）
+## 三、未完成版本详细规划（v1.1.1 → v1.8.0）
 
 ### v1.1.1 — 质量闸门加固与高危缺陷修复（✅ 已发布）
 
@@ -948,16 +955,18 @@ flowchart LR
 
 ---
 
-### v2.0.0 — 编排深化与兼容层清理
+### v1.8.0 — 编排深化与兼容层清理（✅ 2026-12-30 已发布）
 
-- [ ] **ORC-01：计划驱动的子任务编排**
+- [x] **ORC-01：计划驱动的子任务编排**
   - 方案：在 `REV-04` 结构化计划基础上，将可并行步骤生成子任务 DAG，按子任务预算派给 DSH 子代理；每个子任务完成后按其范围做分段评审，最后总评审只看集成部分。面板新增 DAG 视图（步骤 → 子代理 → 评审状态）。
   - 依赖：`REV-01`、`REV-04`。
   - 验收：可拆分的中型任务能按 DAG 并行完成，每段评审可回看，总成本不高于串行做法的 1.2 倍。
+  - ✅ v1.8.0：新增 `planner/dag.js`（依赖/文件范围计划步骤、Kahn 拓扑校验、并行层、快照归一化与成本比）与 `planner/dag-runtime.js`（按 `maxChildren` 并行 `subagents.startActivation`、按 `files` 范围分段评审、全部通过后集成评审并经 `gate.settleReview` 结算闸门、失败阻塞下游、完成通知根代理）；`PLAN_SCHEMA` 增加可选 `dependsOn` / `files`，快照与 `start-dag` 动作接入，面板「计划与进度」新增 DAG 视图（层级、子代理、分段/集成评审、成本比与启动按钮）；`test/v180-orc01.test.js` 11 项、客户端 DAG UI 回归 1 项。
 
-- [ ] **ENG-04：清理兼容层**
+- [x] **ENG-04：清理兼容层**
   - 方案：大版本号允许破坏性变更：移除 `diffMaxChars` / `maxPromptChars` 旧字段名、`index.js` / `orchestration-http.js` 历史转发导出、已废弃配置字段，以及 `v1.1.0` 保留的历史 `preset === 'agy'` 会话兼容回退分支；提供一次性迁移提示。
   - 验收：旧配置首次加载时给出迁移说明；文档同步删除兼容说明。
+  - ✅ v1.8.0：`index.js` 仅导出 `name` / `inject` / `apply`，移除历史转发导出与 legacy bridge 调用；`orchestration-http.js` 移除 `liveDescendants` 转发；`planner/settings.js` 仅读 `diffMaxBytes` / `maxPromptBytes`；`Config` 仅接受 `largeDiffMode: repo|strict`；`resolveSessionActivation` / `activation.js` / `config-runtime` / `orchestration-snapshot` / 客户端展示移除 `legacy-preset`；新增 `detectLegacyConfig` / `detectLegacyPreset` / `migrationSummary` / `formatLegacyMigrationNotice`，`mountConfig` 首次挂载提示一次，config payload 与 doctor 报告带 `migration` 摘要；`scripts/smoke-dsh04` C8/F1 同步新契约；`test/v180-eng04.test.js` 7 项。
 
 ---
 

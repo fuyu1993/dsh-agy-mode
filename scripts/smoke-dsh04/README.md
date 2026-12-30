@@ -62,11 +62,11 @@ node scripts/smoke-dsh04/smoke.mjs --home /tmp/qa06-04-home --keep
 | B5 | 配置行 + bundle 注册 | `agy-planner-config` 行的 **5 个** volatile 字段全在；包出现在 `dsh.profile.bundles`。两项都进判定（以前只打印 `bundle listed=` 不算数） |
 | C6 | 跨模式激活 | 四个预设（Standard / PTC / Creator / Minimal）各建真实会话，先用默认值读，再把 `defaultPresets` 设成 `ptc,cordis,minimal` 读一次；另测会话级显式开关 |
 | C7 | 子会话继承 | 子会话（`parentSession` 指向根）经配置接口解析出的 `rootId` 是根，且继承根的激活态 |
-| C8 | 旧 `agy` 预设 | `header.agentPreset === 'agy'` 的会话仍报 `activeSource: legacy-preset`；显式关掉后报 `session` |
+| C8 | 旧 `agy` 预设（已退役） | v1.8.0 移除了 `legacy-preset` 分支与桥接：`header.agentPreset === 'agy'` 的会话不再自动激活，按普通预设默认解析为 `global-default`/`false`；显式会话开关仍报 `session` |
 | D9 | 重启保持 | 停进程再起：配置接口 `status === 200` **且 `ok === true`**，全局默认与会话级覆盖都还在；两条路由都重新注册（配置侧必须 200+`ok`，编排侧 200 时校验 `sessionId`/`active`，404 时必须是它自己的 `session not found`） |
 | D10 | 禁用再启用 | `dsh plugin remove` 后再 `add`，重启后接口 200 **且 `ok === true`**、`active` 是布尔值，日志里无重复路由 |
 | E11 | 编排快照 | `GET /api/agy-mode/orchestration?sessionId=…` 200，`sessionId` 与请求**一致**、`active === true`，`seats`/`steps`/`budget`/`derived` 齐全；数据型区块按实际情况记录 |
-| **F1** | 探针自身可信 | 探针结果 `ok === true`、`errors` 为空、`resolve('agy')` 解析成 `standard`。C/E 系列全靠这份结果，探针半途失败时它们会评估一张空矩阵，所以探针自己的结论单列一项 |
+| **F1** | 探针自身可信 | 探针结果 `ok === true`、`errors` 为空、名册不含 `agy`，且 `resolve('agy')` 不再被桥接成 `standard`（抛错或返回空均符合新契约）。C/E 系列全靠这份结果，探针半途失败时它们会评估一张空矩阵，所以探针自己的结论单列一项 |
 | **F2** | `agy-planner` 真的激活了 | 正面证据（只有 `index.js` 那一行能产生）：①五个 `agy_*` 工具已注册；②一个**当时确实处于关闭态**的会话，其工具目录里**没有**它们，经运行时开关打开后**有**（`tools.restrict` 的隐藏/放开，前后同一个 Agent，只有激活态变了）；③`agyRuntimeState.controls` 由 planner 发布（四个控制函数存在，且 `interrupt`/`resetConversation` 无副作用实调返回 `{interrupted:0}` / `{hadConversation:false}`）；④两个提示词上下文与 `agy_startup_policy` 变量已注册，且只对激活会话渲染出非空文本。探针会把自己改的会话开关**还原成原值**，不动冒烟自己写入的状态 |
 | Z1 | 不残留端口 | 每次 boot 记录 `--port 0` 分配到的端口，收尾逐个 `lsof` 复核；有残留判 **fail**；`lsof` 不存在/报错/超时（无法证明）判 **skip** 并写明原因，**不会**把「没查」当「查过没问题」 |
 
@@ -93,7 +93,7 @@ node scripts/smoke-dsh04/smoke.mjs --home /tmp/qa06-04-home --keep
 它为什么必须存在：插件从**真实 DSH 会话**的 `header.agentPreset` 与任务根解析激活态，配置接口无法凭空造出这种会话。探针只调用 DSH 自己的 `ctx.agents.create` + `ctx.agentPresets.mount`（与 `@deepseek-ai/dsh-cua-mcp` 同一条路径），然后：
 
 1. 按 Standard / PTC / Creator(`cordis`) / Minimal 各建一个会话；
-2. 建一个 `header.agentPreset: 'agy'`、实际挂 `resolve('agy')` 解析出来的预设的**旧会话**（解析不出 id 时**记错并判失败**，不再静默挂 Standard）；
+2. 建一个 `header.agentPreset: 'agy'`、实际挂 Standard 的**旧会话**（用于验证 C8：旧预设不再自动激活，桥接已退役）；
 3. 建一个 `parentSession` 指向 Standard 根的**子会话**；
 4. **采集 `agy-planner` 的激活证据**（F2 的输入）：
    - 用 `tools.names()`（0.3/0.4 都有）确认五个 `agy_*` 已由 Host 层注册；

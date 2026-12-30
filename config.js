@@ -31,6 +31,10 @@ export {
   AGY_EFFORTS,
   TIERS,
   createReader,
+  detectLegacyConfig,
+  detectLegacyPreset,
+  formatLegacyMigrationNotice,
+  migrationSummary,
   normalizeDefaultPresets,
   parseModelCatalog,
   readActivationDefaults,
@@ -183,13 +187,11 @@ export const Config = z.object({
    * How an over-budget diff is reviewed. `repo` is the default: the review
    * stays a single agy call and switches to a repository-wide read when the
    * diff exceeds the direct budget. `strict` keeps the V1.1.1-FIX-05 clipping
-   * behavior. Legacy `chunked` values are normalized to `repo` on load.
+   * behavior. The retired `chunked` value was removed in v1.8.0 and is no
+   * longer accepted by the schema.
    */
-  largeDiffMode: z.transform(
-    z.union([z.const('repo'), z.const('strict'), z.const('chunked')]),
-    value => value === 'strict' ? 'strict' : 'repo',
-  ).default('repo').volatile()
-    .description('大改动超过 diff 预算时的评审方式：repo 自动转单次仓库按需评审（默认）；strict 保留裁剪止血行为，缺文件时判为 PARTIAL REVIEW。旧配置 chunked 会静默按 repo 处理。'),
+  largeDiffMode: z.union([z.const('repo'), z.const('strict')]).default('repo').volatile()
+    .description('大改动超过 diff 预算时的评审方式：repo 自动转单次仓库按需评审（默认）；strict 保留裁剪止血行为，缺文件时判为 PARTIAL REVIEW。旧值 chunked 已移除，请改用 repo 或 strict。'),
   /** Adaptive review routing for tiny/doc-only changes. */
   adaptiveReview: z.boolean().default(false).volatile()
     .description('允许仅文档改动在阈值内自动走快问档（Flash）评审，仍使用同一套 JSON Schema 与质量闸门。'),

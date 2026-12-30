@@ -21,6 +21,7 @@
  */
 
 import { effectiveTier, evaluateCostGuard } from './config-model.js'
+import { buildPlanDag, normalizeDagRecord } from './planner/dag.js'
 import { mergeHistoryIntoRecord } from './orchestration-history.js'
 import { parseReviewTextCore } from './review-parser.js'
 import {
@@ -910,10 +911,11 @@ function normalizeFalsePositivesSnapshot(input) {
  * @param input.liveChildren - live subagent sessions under the root.
  * @param input.maxRounds - the configured review round cap.
  * @param input.requireReview - whether the closing turn is policed.
- * @param input.active - whether agy is active for this session (ARCH-03/06). When
- *   omitted, the retired `preset === 'agy'` rule keeps old callers compatible.
+ * @param input.active - whether agy is active for this session (ARCH-03/06).
+ *   When omitted the snapshot reports inactive; it no longer infers activation
+ *   from the retired `preset === 'agy'` rule.
  * @param input.activeSource - which rule decided activation (`session`,
- *   `preset-default`, `global-default`, `legacy-preset`).
+ *   `preset-default`, `global-default`).
  * @param input.conversation - the task's reusable agy conversation, if any.
  * @param input.persistedGate - the gate the durable state kept, used only when
  *   the live record carries none (a panel opened before the preset remounted).
@@ -962,6 +964,21 @@ export function buildOrchestrationSnapshot(input = {}) {
     derived.plan = planHistory.length > 0
   }
   const plan = planHistory[planHistory.length - 1]
+  let dag
+  if (record?.dag !== undefined && record?.dag !== null) {
+    dag = normalizeDagRecord(record.dag)
+  }
+  if (dag === undefined && plan !== undefined && Array.isArray(plan.steps) && plan.steps.length > 0) {
+    try {
+      const built = normalizeDagRecord(buildPlanDag(plan, {
+        planVersion: plan.version,
+        ...typeof input.now === 'number' ? { now: input.now } : {},
+      }))
+      if (built !== undefined) dag = { ...built, derived: true }
+    } catch {
+      // An invalid legacy plan (cycle/unknown dependency) simply has no DAG view.
+    }
+  }
 
   // Review switched off must read as "closing gate off" even before the
   // runtime's next sync publishes it. An omitted input.requireReview (the
@@ -1012,11 +1029,12 @@ export function buildOrchestrationSnapshot(input = {}) {
   const reviewHistory = reviews.slice(-MAX_REVIEW_HISTORY)
   const review = reviewHistory[reviewHistory.length - 1]
   const falsePositives = normalizeFalsePositivesSnapshot(input.falsePositives)
-  const active = typeof input.active === 'boolean' ? input.active : input.preset === 'agy'
+  const active = typeof input.active === 'boolean' ? input.active : false
   const hasHistory = calls.length > 0
     || reviews.length > 0
     || plan !== undefined
     || planHistory.length > 0
+    || dag !== undefined
     || falsePositives !== undefined
     || record?.gate !== undefined
     || input.persistedGate !== undefined
@@ -1044,6 +1062,7 @@ export function buildOrchestrationSnapshot(input = {}) {
     ...todos === undefined ? {} : { todos },
     ...plan === undefined ? {} : { plan },
     ...planHistory.length === 0 ? {} : { planHistory },
+    ...dag === undefined ? {} : { dag },
     ...review === undefined ? {} : { review },
     ...reviewHistory.length === 0 ? {} : { reviewHistory },
     ...gate === undefined ? {} : { gate },
