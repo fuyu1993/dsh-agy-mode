@@ -16,12 +16,11 @@ Standalone English version: [README.en.md](https://github.com/fuyu1993/dsh-agy-m
 - [Core Features](#core-features)
   - [Five Built-In Tools & Two Enforced Guardrails](#five-built-in-tools--two-enforced-guardrails)
   - [Objective, Enforced Quality Gate](#objective-enforced-quality-gate)
-  - [Three-Tier Routing, Scenes & Cost Guardrails](#three-tier-routing-scenes--cost-guardrails)
+  - [Three-Tier Routing & Cost Guardrails](#three-tier-routing--cost-guardrails)
   - [Repository-Level Review Policy (`.dsh-agy.json`)](#repository-level-review-policy-dsh-agyjson)
   - [Durable Task State](#durable-task-state)
-  - [Headless CLI & Compliant CI Dual Track (ECO-01)](#headless-cli--compliant-ci-dual-track-eco-01)
   - [Monorepo Layered Policy Inheritance (ECO-02)](#monorepo-layered-policy-inheritance-eco-02)
-  - [Plan-Driven DAG Orchestration & Compatibility Cleanup (ORC-01 / ENG-04)](#plan-driven-dag-orchestration--compatibility-cleanup-orc-01--eng-04)
+  - [Compatibility Cleanup (ENG-04)](#compatibility-cleanup-eng-04)
 - [Entry Points & Orchestration Panel](#entry-points--orchestration-panel)
   - [Three Unified Configuration Entry Points](#three-unified-configuration-entry-points)
   - [Right-Sidebar Orchestration Panel](#right-sidebar-orchestration-panel)
@@ -97,8 +96,7 @@ Restart DSH once after installation. The plugin no longer adds a separate Agent 
 Activation is orthogonal to the Agent preset and resolved by one source of truth (`resolveSessionActive`) in descending priority:
 
 1. **Explicit per-session toggle**: Switched on/off via the capsule, quick dialog, or `/agy` (persisted across restarts; subagents inherit the task root).
-2. **Per-preset defaults (`defaultPresets`)**: Optional allow-list of host preset IDs (e.g. `standard`, `ptc`) that start active automatically.
-3. **Global default (`enabledByDefault`)**: Defaults to `false`, leaving regular sessions untouched.
+2. **Global default (`enabledByDefault`)**: Only decides whether new sessions start enabled, for every host preset alike; defaults to `false`, leaving regular sessions untouched.
 
 Switching host presets mid-session (e.g. Standard → PTC) preserves activation state, route overrides, delegation budgets, and quality-gate history.
 
@@ -152,10 +150,10 @@ Two guardrails are enforced only when collaboration is active:
 - **Review Text Roundtrip, Draft Insertion & Accessibility (REV-08 / UX-02 / UX-05)**: `renderReview → parseReviewText` preserves multi-line problem/fix text, spaced paths and `:line`; finding rows can insert a draft through the host input API without submitting; the quick dialog and policy forms now wire labels, `aria-describedby`, `role="alert"` / `role="status"` and the full keyboard path.
 - **Configuration Feedback & Source Precedence (UX-06)**: `refreshModels` returns `{ refreshed, count | reason }` without touching the catalog/timestamp on failure and shows the reason in the UI; `POST /config` returns 404 `session-not-found` for an unknown `sessionId` when the host exposes `sessions.get`; Host-row method values win verbatim and only missing methods fall back per method, with preflight layered Host command/timeout > trusted repo preflight > legacy config.
 - **Shared Local Server & Read-Only Custom Agents (v1.6.0 PERF-01/02)**: `serverMode` supports `standalone` (default), `attach` (passes `--server` to attach to a running shared local CLI server, falling back safely to standalone for that call when the server is absent or an older CLI rejects the flag), and `no-server` (explicit `--no-server`, with a one-time fallback for older CLIs); sharing remains local single-user only. `planAgent` / `reviewAgent` pass `--agent <name>` for plan and review tiers respectively, falling back once and remembering unavailable names; `extraArgs` rejects `--agent` / `--server` / `--no-server`. Two read-only templates ship under `.agents/agents/dsh-readonly-planner` and `.agents/agents/dsh-diff-reviewer`; the settings page can probe `agy agents` and explicitly export them into the current repository's `.agents/agents/`, never writing to the user's home directory. The stage-2 persistent `--input-format stream-json` session is deferred.
-- **Account Quota, Conversation Hygiene & Observability (v1.6.0 PERF-03/04/05, OBS-02/03)**: The diagnostics section adds **Account quota** (calls `agy usage --json` only on click; personal accounts show 5-hour / weekly windows, while Workspace / Team accounts show only informational Team Quota / Workspace AI Credits summaries without a consumer 5-hour countdown and never surface `one.google.com/ai/credits` or `/credits` purchase links; low quota merely suggests switching to the Frugal scene manually), **Conversation hygiene** (calls `agy conversations list` only on click, shows plugin-created conversation count and disk usage, and cleans/compacts only conversation IDs recorded in the plugin state file — user conversations are untouched and later calls cold-start), and a **30-day quality trend** (first-round pass rate, average review rounds, stalls, manual accepts, finding severity mix, average cost per task; pure CSS bars; additive state-store counters survive restarts). Exact call/review metadata persists in a separate `${stateFile}.history/` directory (≤ 40 calls, ≤ 24 reviews per task, 30-day retention, ≤ 200 task roots), so restarts keep precise `model` / `effort` / `ms` / `tokens` / `adaptive` / `preflight` metadata. Orchestration snapshot GET now caches by input signature and reuses serialized bytes, ETag and 304 responses (1200+ event benchmark: ~20ms first, ~2.5ms cached polls). New manual routes: `POST /api/agy-mode/usage`, `POST /api/agy-mode/conversations`, `POST /api/agy-mode/agents`.
+- **Conversation Hygiene & Observability (v1.6.0 PERF-04/05, OBS-03)**: The diagnostics section adds **Conversation hygiene** (calls `agy conversations list` only on click, shows plugin-created conversation count and disk usage, and cleans/compacts only conversation IDs recorded in the plugin state file — user conversations are untouched and later calls cold-start). Exact call/review metadata persists in a separate `${stateFile}.history/` directory (≤ 40 calls, ≤ 24 reviews per task, 30-day retention, ≤ 200 task roots), so restarts keep precise `model` / `effort` / `ms` / `tokens` / `adaptive` / `preflight` metadata. Orchestration snapshot GET now caches by input signature and reuses serialized bytes, ETag and 304 responses (1200+ event benchmark: ~20ms first, ~2.5ms cached polls). New manual routes: `POST /api/agy-mode/conversations`, `POST /api/agy-mode/agents`.
 - **Incremental Re-Review & Round Cap**: Follow-up reviews include previous findings so `agy` focuses on verification; concurrent workspace edits during a review invalidate a `pass`; hitting `maxReviewRounds` (default 3) stops automatic loops and hands the decision to you.
 
-### Three-Tier Routing, Scenes & Cost Guardrails
+### Three-Tier Routing & Cost Guardrails
 
 Three independent tiers separate deep reasoning from quick lookups and update live without restarts:
 
@@ -166,14 +164,6 @@ Three independent tiers separate deep reasoning from quick lookups and update li
 | `review` | `agy_review`, `agy_consult` (`mode: review`) | `gemini-4-hydrogen` / `high` |
 
 - **Reasoning Efforts**: Supports `none`, `low`, `medium`, `high`, `xhigh`, and `max`. When a model ID already carries an effort suffix (e.g. `gemini-4-hydrogen-high`), the plugin omits `--effort` automatically to prevent CLI conflicts.
-- **Account-Aware One-Click Scenes**: Dynamically resolved against your `agy models` catalog so Starter/Free accounts never select unentitled flagship models (updates models and efforts only; never re-enables manually disabled tiers):
-
-| Scene | Plan | Consult | Review |
-|---|---|---|---|
-| **Frugal** | `gemini-3.8-flash` / `medium` | `gemini-3.8-flash` / `none` | `gemini-3.8-flash` / `medium` |
-| **Balanced** | `gemini-4-carbon` (fallback `gemini-4-hydrogen`) / `high` | `gemini-3.8-flash` / `low` | `gemini-4-carbon` (fallback `gemini-4-hydrogen`) / `high` |
-| **Strict** | `gemini-4-neon` (fallback `carbon` → `hydrogen`) / `xhigh` | `gemini-4-carbon` (fallback `hydrogen`) / `medium` | `gemini-4-neon` (fallback `carbon` → `hydrogen`) / `xhigh` |
-
 - **Conversation Reuse & Net Usage**: `plan`, `consult`, and `review` share one `agy` conversation per task (up to `maxConversationTurns: 12`), tracking per-call net token increments via high-water marks and reporting cache hit rate as `cache_read / (input + cache_read)`.
 - **Adaptive Fast Review (Opt-In)**: Enabling `adaptiveReview` routes first-round, unclipped, attachment-free **docs-only** changes (default ≤ 400 lines, ≤ 20 files) to the `consult` tier using the exact same JSON Schema and gate. Tiny source-code downgrades require explicitly enabling `adaptiveTinyCode` (default ≤ 30 lines, ≤ 3 files).
 - **Soft Cost Guardrails**: `softCallLimit` and `softTokenLimit` (counting `input + output + thinking`) highlight warnings in tool results and the orchestration panel without blocking work; the plugin page tracks today's and 7-day cumulative usage.
@@ -208,29 +198,8 @@ Security is **fail-closed**:
 
 Task state persists to `$DSH_HOME/agy-mode-state.json` using atomic read-merge-write (safe across multiple DSH windows, bounded to 200 task roots, 400 baselines, and 30 days of usage stats):
 
-- **Survives restarts**: `agy` conversation ID & turn counts, task baseline `HEAD`, cumulative spend & daily stats, 30-day quality-trend counters (first-round pass rate / average rounds / stalls / manual accepts / severity mix / average cost per task), per-session route/budget/activation overrides, and durable quality-gate state (dirty dirs, unresolved findings, rounds, stalled state, and manual bypass reason); precise call/review metadata is kept separately under `${stateFile}.history/`.
+- **Survives restarts**: `agy` conversation ID & turn counts, task baseline `HEAD`, cumulative spend & daily stats, per-session route/budget/activation overrides, and durable quality-gate state (dirty dirs, unresolved findings, rounds, stalled state, and manual bypass reason); precise call/review metadata is kept separately under `${stateFile}.history/`.
 - **Transient**: In-flight calls and non-Git file snapshots. Deleting the file performs a clean reset.
-
-### Headless CLI & Compliant CI Dual Track (ECO-01)
-
-The package ships an executable `bin/dsh-agy` (npm `bin`: `dsh-agy`) that runs without the DSH runtime and reuses the same diff collection, repository policy/redaction, preflight, review schema, verdict and rendering modules:
-
-```bash
-# Local personal mode (uses the signed-in agy on this machine; one person, one machine)
-dsh-agy review --base origin/main --format text
-
-# Four output formats: text / json / sarif / github
-dsh-agy review --base origin/main --format sarif > review.sarif
-
-# CI/team automation mode (official API/GCP billing)
-GEMINI_API_KEY=... dsh-agy review --base origin/main --auth-mode api --format github
-```
-
-- **Dual auth tracks and compliance guard**: `CI=1|true|yes` or `--auth-mode api` selects API billing; every call passes a one-shot `--settings '{"modelProvider":"gemini"}'`. Only the presence of official credential environment variables is checked (`GEMINI_API_KEY` / `GOOGLE_API_KEY` / `VERTEX_API_KEY`, `GOOGLE_CLOUD_PROJECT` / `GCLOUD_PROJECT` / `CLOUDSDK_CORE_PROJECT`, `GOOGLE_APPLICATION_CREDENTIALS`); values and local OAuth files are never read or printed. Under `CI=true`, missing compliant credentials or an explicit `--auth-mode local` produces a clear warning and exits `3`—it never falls back to personal OAuth. The official Google Antigravity Python SDK / Gemini API can serve as a separate OAuth-free runner path; the plugin itself never ships a raw model proxy.
-- **Consistent verdicts and large diffs**: defaults to `largeDiffMode: repo` with an 8 MB collection ceiling; when the diff exceeds 160000 units, collection was clipped, or untracked files were omitted, it automatically switches to one `scope: "repo"` review (manifest, `git diff --stat`, commits and context; not partial; can pass and exit 0). `--large-diff-mode strict` or `DSH_AGY_LARGE_DIFF_MODE=strict` keeps strict clipping and the `PARTIAL REVIEW` lock.
-- **Preflight and redaction**: built-in SEC-01 redaction and sensitive-file omission are always enabled (repository `redactionPatterns` only append). By default the trusted, merged repository `preflightCommand` runs with a minimal environment and bounded head/tail output, failing before `agy` starts; `--no-preflight` disables it. The DSH runtime keeps its `allowRepoPreflight` switch and one-time command confirmation.
-- **Outputs and exit codes**: `text`; `json` (`schemaVersion: 1`, stable fields); `sarif` (SARIF 2.1.0 with driver / rules / results / level / file URI / line / fingerprint, consumable by GitHub Code Scanning); `github` (properly escaped Actions workflow commands). stdout carries only the selected format; warnings go to stderr. Exit codes: `0` pass or no changes, `1` failed review / preflight / execution or parse error, `2` usage error, `3` auth/compliance refusal.
-- **Pre-push example**: in `.git/hooks/pre-push` or a team hook run `npx --no-install dsh-agy review --base origin/main --format text` to reach the same decision as DSH `agy_review`.
 
 ### Monorepo Layered Policy Inheritance (ECO-02)
 
@@ -239,14 +208,11 @@ Both the repository root and package directories (e.g. `packages/web/.dsh-agy.js
 - `rubric` / `focus` / `redactionPatterns` append root → leaf, deduplicate, and obey the original count/length caps;
 - nested `ignoreGlobs` / `downweightGlobs` are scoped to the package directory and reject absolute paths, `..` traversal, `!` negation, control characters and Windows drive / UNC / backslash escapes; root globs keep their historical repository-relative syntax;
 - `profile` and `preflightCommand` take the deepest trusted explicit value, otherwise inherit upward;
-- trust remains a per-layer baseline blob comparison: changing a package config degrades and warns for that layer only without discarding trusted ancestors or siblings; invalid, oversized, symlinked or gitignored-new configs also affect only themselves. At most 32 layers are read; beyond that the root and deepest layers are kept with a warning. The DSH runtime and `dsh-agy review` share the same merge/trust implementation in `review-core.js`.
+- trust remains a per-layer baseline blob comparison: changing a package config degrades and warns for that layer only without discarding trusted ancestors or siblings; invalid, oversized, symlinked or gitignored-new configs also affect only themselves. At most 32 layers are read; beyond that the root and deepest layers are kept with a warning. The DSH runtime uses the merge/trust implementation in `review-core.js`.
 
-### Plan-Driven DAG Orchestration & Compatibility Cleanup (ORC-01 / ENG-04)
+### Compatibility Cleanup (ENG-04)
 
-- **Structured plan DAG (ORC-01)**: `agy_consult` with `structured: true` may return optional `dependsOn` on plan steps (omitted = depend on the previous step; explicit `[]` = an independent parallel root) and `files` (the step's file/directory scope). The plugin builds and validates a DAG (at most 40 steps; duplicate ids, unknown dependencies, self-dependencies and cycles are rejected) and renders layers, steps, subagents and segmented-review status in the panel's Plan & Progress section. After the user clicks **Start DAG orchestration**, the runtime dispatches subagents in parallel through DSH `subagents.startActivation`, bounded by the task's delegation budget (`maxChildren` / `maxDepth`), using `delivery: 'caller'` so no extra root notices are injected.
-- **Segmented and integration reviews**: after each subagent completes, the plugin filters the collected diff to that step's `files` scope and runs a segmented review that does not settle the gate directly; the result is stored on the DAG node. Once every step passes, one integration review focuses on cross-step interfaces, conflicts and overall acceptance criteria, then settles through the normal quality gate. A failed step or failed segmented review blocks its downstream nodes and skips the integration review. The root agent receives a completion notice with the summary.
-- **Cost guard**: node, segmented-review and integration-review token usage are recorded and compared with the serial baseline of nodes + integration review. A ratio `≤ 1.2x` is marked within target; higher ratios show a warning in the DAG view rather than failing silently. The panel keeps each step's subagent/review state, integration review and cost ratio available for review.
-- **Compatibility cleanup (ENG-04)**: v1.8.0 removes the `diffMaxChars` / `maxPromptChars` legacy aliases, historical forwarding exports from `index.js` and `orchestration-http.js`, compatibility reads for `secondOpinion` / `secondOpinionModel` and `largeDiffMode: 'chunked'`, and the `agentPreset: 'agy'` `legacy-preset` auto-activation/runtime bridge. `index.js` exports only the Cordis plugin contract (`name` / `inject` / `apply`). Legacy configuration emits a one-time migration notice on first mount (`onMigration` / log, the `migration` summary in `GET /api/agy-mode/config`, and `migration` in the doctor report): rename `diffMaxChars` to `diffMaxBytes` and `maxPromptChars` to `maxPromptBytes`, use `largeDiffMode` `repo` or `strict`, and remove deprecated fields. Historical `agy` preset sessions no longer auto-activate; enable them explicitly with the capsule / `/agy` or configure host-preset defaults.
+- **Compatibility cleanup (ENG-04)**: v1.8.0 removes the `diffMaxChars` / `maxPromptChars` legacy aliases, historical forwarding exports from `index.js` and `orchestration-http.js`, compatibility reads for `secondOpinion` / `secondOpinionModel` and `largeDiffMode: 'chunked'`, and the `agentPreset: 'agy'` `legacy-preset` auto-activation/runtime bridge. `index.js` exports only the Cordis plugin contract (`name` / `inject` / `apply`). Legacy configuration emits a one-time migration notice on first mount (`onMigration` / log, the `migration` summary in `GET /api/agy-mode/config`, and `migration` in the doctor report): rename `diffMaxChars` to `diffMaxBytes` and `maxPromptChars` to `maxPromptBytes`, use `largeDiffMode` `repo` or `strict`, and remove deprecated fields. Historical `agy` preset sessions no longer auto-activate; enable them explicitly with the capsule / `/agy` or turn on the new-session default.
 
 ---
 
@@ -258,7 +224,7 @@ All entry points read and write the same Host route (`GET/POST /api/agy-mode/con
 
 1. **`agy` Capsule (Home & Session Header)**:
    - Subtle muted `agy · off` pill when inactive—one click enables collaboration for the session;
-   - When active, opens a lightweight popover (status legend, session switch, 3 scenes, quick shortcuts to full config & orchestration panel);
+   - When active, opens a lightweight popover (status legend, session switch, quick shortcuts to full config & orchestration panel);
    - Up to three independent status dots appear on the left in fixed order (**Blue → Green → Orange**):
 
    | Dot | Meaning | When Shown |
@@ -267,7 +233,7 @@ All entry points read and write the same Host route (`GET/POST /api/agy-mode/con
    | **Green (pulsing)** | Running | An `agy_consult` or `agy_review` call is in progress |
    | **Orange** | Gate needs attention | Gate is `dirty`, `fail`, `stalled`, `stale`, `reviewing`, or has unresolved findings |
 
-2. **`/agy` Slash Command**: Available in every mode, grouped into Toggle, Scenes, Tier Models, Subagents, and Diagnostics/Config.
+2. **`/agy` Slash Command**: Available in every mode, grouped into Toggle, Tier Models, Subagents, and Diagnostics/Config.
 3. **Quick Config Dialog & Plugin Settings Page (`Plugins → dsh-agy-mode`)**:
    - The quick dialog lets you explicitly pick save scope (**This session** vs **Global default**), preview exact field diffs, and confirms before discarding unsaved edits.
    - The settings page organizes controls into a 3-tile status overview, a unified 3-tier model/effort matrix (searchable local catalog + 6-step segmented effort bar), collaboration behavior, review/security policies, cumulative usage grid, and a **zero-quota CLI Doctor** (checks executable path, version, login, CLI capability matrix, safety posture, and local server status).
@@ -320,7 +286,7 @@ The reader methods on `agy-planner-config` (`preflight` / `repo` / `reviewPolicy
 
 | Group | Keys & Defaults | Description |
 |---|---|---|
-| **Activation** | `enabledByDefault` (`false`), `defaultPresets` (`""`) | Global auto-enable switch; newline-separated host preset IDs enabled by default |
+| **Activation** | `enabledByDefault` (`false`) | Whether new sessions start enabled, independent of the host mode; per-session switches always win |
 | **Three Tiers** | `{plan,consult,review}{Model,Effort,Enabled}` | Model ID, reasoning effort, and enable toggle per tier |
 | **Subagents** | `defaultAllowSubagents` (`true`), `defaultMaxChildren` (`2`), `defaultMaxDepth` (`1`) | Default delegation toggle, concurrency cap, and max recursion depth |
 | **Behavior** | `skipStartupQuestions` (`true`), `interruptOnUserMessage` (`true`) | Start immediately with saved defaults; abort in-flight `agy` on new user messages |
@@ -359,17 +325,17 @@ The reader methods on `agy-planner-config` (`preflight` / `repo` / `reviewPolicy
 - **Soft turn-closing guidance**: The review gate injects a steering instruction rather than crashing the session, so a user who explicitly opts out of review can still close the task.
 - **Noise filtering & non-Git limits**: `.idea/`, `.vscode/`, `node_modules/`, and `dist/` are excluded from diffs; non-Git workspace snapshots are capped at 200 files and depth 6.
 - **Host permissions stay intact**: This plugin never relaxes the DSH profile's own sandbox or approval policy.
-- **Headless CLI boundary**: `dsh-agy` does not read DSH Host config and uses static read-only flags (`--mode plan --dangerously-skip-permissions`). API mode checks only the presence of official credential signals; ADC, billing and authorization remain enforced by `agy`/Google. Trusted repository preflight runs by default and can be disabled with `--no-preflight`; Windows `.cmd` / `.bat` shims are not shell-resolved yet.
 
 ---
 
 ## Documentation, Testing & Contributing
 
+- **Documentation Index**: [docs/README.md](docs/README.md) (current docs and historical archive)
 - **Architecture & Implementation Details**: [docs/DETAIL.en.md](docs/DETAIL.en.md) · [中文](docs/DETAIL.md)
 - **English Documentation**: [README.en.md](https://github.com/fuyu1993/dsh-agy-mode/blob/main/README.en.md) · [docs/DETAIL.en.md](https://github.com/fuyu1993/dsh-agy-mode/blob/main/docs/DETAIL.en.md)
-- **Verification Baseline**: [docs/VERIFICATION.md](docs/VERIFICATION.md)
+- **Verification Baseline**: [docs/VERIFICATION.md](docs/VERIFICATION.md) (history in [docs/archive/verification-history.md](docs/archive/verification-history.md))
 - **UI & UX Specifications**: [docs/UI-DEEP-BLUE-WHALE.md](docs/UI-DEEP-BLUE-WHALE.md) · [docs/UI-UX-LEIBOX.md](docs/UI-UX-LEIBOX.md)
-- **Development Log**: [docs/development.md](docs/development.md)
+- **Development Guide**: [docs/development.md](docs/development.md) (completed versions archived under [docs/archive/](docs/archive/))
 - **Contributing & Release Workflow**: [CONTRIBUTING.md](CONTRIBUTING.md) (bilingual commits and release notes required; MIT licensed, see [LICENSE](LICENSE))
 
 Common verification and release commands:

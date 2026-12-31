@@ -64,18 +64,6 @@
       return response.json()
     }
 
-    /** PERF-03: run the Host-side manual `agy usage --json` probe. */
-    async function postUsage(sessionId) {
-      const response = await fetch(`${ROUTE}/usage`, {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: { 'content-type': 'application/json', accept: 'application/json' },
-        body: JSON.stringify(typeof sessionId === 'string' && sessionId.length > 0 ? { sessionId } : {}),
-      })
-      if (!response.ok) throw new Error(`HTTP ${response.status}`)
-      return response.json()
-    }
-
     /** PERF-04: manual conversation inventory or cleanup (`clean` / `compact`). */
     async function postConversations(sessionId, action, extra = {}) {
       const payload = {
@@ -108,4 +96,4 @@
       return response.json()
     }
 
-    export { ROUTE, fetchConfig, postAgents, postConfig, postConversations, postDoctor, postOrchestrationAction, postUsage }
+    export { ROUTE, fetchConfig, postAgents, postConfig, postConversations, postDoctor, postOrchestrationAction }

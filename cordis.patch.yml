@@ -32,7 +32,6 @@
         skipStartupQuestions: true
         interruptOnUserMessage: true
         enabledByDefault: false
-        defaultPresets: ''
     - id: agy-planner
       name: 'dsh-agy-mode/planner'
       config:

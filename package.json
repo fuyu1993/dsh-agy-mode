@@ -2,7 +2,7 @@
   "name": "dsh-agy-mode",
   "version": "1.8.0",
   "type": "module",
-  "description": "反重力协同：本机反重力 CLI（agy）负责规划、评审与质量签收，DSH 负责执行，作为独立的跨模式插件可叠加在 Standard / PTC / Creator / Minimal 及自定义预设之上。三档模型、子代理预算、跨模式激活与任务状态持久化，仓库级 .dsh-agy.json、一键场景、预检、自适应快审、成本护栏与右侧栏编排面板。",
+  "description": "反重力协同：本机反重力 CLI（agy）负责规划、评审与质量签收，DSH 负责执行，作为独立的跨模式插件可叠加在 Standard / PTC / Creator / Minimal 及自定义预设之上。三档模型、子代理预算、跨模式激活与任务状态持久化，仓库级 .dsh-agy.json、预检、自适应快审、成本护栏与右侧栏编排面板。",
   "license": "MIT",
   "author": "fuyu1993",
   "homepage": "https://github.com/fuyu1993/dsh-agy-mode#readme",
@@ -27,9 +27,6 @@
     "url": "https://github.com/fuyu1993/dsh-agy-mode/issues"
   },
   "main": "./config.js",
-  "bin": {
-    "dsh-agy": "bin/dsh-agy"
-  },
   "scripts": {
     "test": "node --test",
     "test:coverage": "node --test --experimental-test-coverage --test-coverage-include=config-model.js --test-coverage-include=config-runtime.js --test-coverage-include=state-store.js --test-coverage-include=orchestration-store.js --test-coverage-include=orchestration-snapshot.js --test-coverage-include=review-parser.js --test-coverage-include=stream-parser.js --test-coverage-include=shared.js --test-coverage-include=repo-config.js --test-coverage-include=agy-git.js --test-coverage-branches=80 --test-coverage-lines=90 --test-coverage-functions=85",
@@ -53,7 +50,6 @@
     "./config-http": "./config-http.js",
     "./config-model": "./config-model.js",
     "./config-runtime": "./config-runtime.js",
-    "./headless-review": "./headless-review.js",
     "./orchestration-store": "./orchestration-store.js",
     "./orchestration-history": "./orchestration-history.js",
     "./orchestration-snapshot": "./orchestration-snapshot.js",
@@ -76,11 +72,9 @@
     "README.en.md",
     "LICENSE",
     ".agents",
-    "bin",
     "index.js",
     "agy-contracts.js",
     "agy-git.js",
-    "headless-review.js",
     "review-core.js",
     "planner",
     "config.js",

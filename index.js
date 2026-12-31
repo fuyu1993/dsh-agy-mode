@@ -16,7 +16,6 @@ import { createCommandRunner, createWorkspaceRuntime } from './planner/workspace
 import { createConsultRuntime } from './planner/consult.js'
 import { createReviewRuntime } from './planner/review.js'
 import { createGateRuntime } from './planner/gate.js'
-import { createDagRuntime } from './planner/dag-runtime.js'
 import { createDelegationRuntime, evaluateDelegationGuard } from './planner/delegation.js'
 import {
   createActivationRuntime,
@@ -46,7 +45,6 @@ export function apply(ctx, config = {}) {
 
   let delegation
   let gate
-  let dagRuntime
   let syncOrchestration = () => {}
   const activation = createActivationRuntime({
     ctx,
@@ -105,10 +103,6 @@ export function apply(ctx, config = {}) {
     review,
     delegation,
     activation,
-    dag: {
-      startDag: (...args) => dagRuntime.startDag(...args),
-      cancelDag: (...args) => dagRuntime.cancelDag(...args),
-    },
     syncOrchestration: rootId => syncOrchestration(rootId),
   })
 
@@ -131,21 +125,6 @@ export function apply(ctx, config = {}) {
       redaction: review.getLastRedaction(rootId) ?? null,
     })
   }
-
-  dagRuntime = createDagRuntime({
-    ctx,
-    config: normalizedConfig,
-    settings,
-    sharedRuntimeState,
-    workspace,
-    consult,
-    review,
-    gate,
-    delegation,
-    activation,
-    syncOrchestration,
-  })
-  ctx.effect(() => () => { dagRuntime?.dispose?.() }, 'agy-mode.dag-runtime')
 
   activation.registerLifecycle()
   gate.syncHydratedGates()

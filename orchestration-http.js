@@ -72,7 +72,6 @@ export const ORCHESTRATION_ACTIONS = [
   'mark-false-positive',
   'adopt-rubric',
   'sync-plan-todos',
-  'start-dag',
 ]
 
 /** Read a query parameter, ignoring empty values. */
@@ -564,8 +563,6 @@ export function createOrchestrationHandler(options) {
             })
           } else if (type === 'sync-plan-todos') {
             result = await controls.syncPlanTodos?.(rootId)
-          } else if (type === 'start-dag') {
-            result = await controls.startDag?.(rootId)
           }
           if (result === undefined) throw new Error(`${type} is not available`)
         } catch (error) {

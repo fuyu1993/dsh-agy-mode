@@ -15,7 +15,6 @@ import {
   diffFileDigests,
   prioritizeAndClipDiff,
   promptUnits,
-  porcelainPath,
   splitDiffChunks,
 } from '../agy-git.js'
 import { compileGlobs } from '../repo-config.js'
@@ -403,9 +402,7 @@ export function preflightSummary(preflight) {
 }
 
 /**
- * The verdict/grading contract shared by the in-DSH review prompt and the
- * headless CLI. Kept in one place so both surfaces ask the model for exactly
- * the same pass/fail semantics.
+ * The verdict/grading contract used by the in-DSH review prompt.
  * @param focus - comma-separated focus areas.
  */
 export function gradingRulesFor(focus) {
@@ -418,48 +415,6 @@ export function gradingRulesFor(focus) {
     'Blockers and major findings must be things that make the delivered work wrong, unsafe, or incomplete for what was asked.',
     'The verdict is "pass" when nothing at blocker or major severity remains; minor notes and nits may accompany a pass.',
   ].join('\n')
-}
-
-function normalizeScopePath(value) {
-  let text = String(value ?? '').trim().replace(/\\/g, '/')
-  while (text.startsWith('./')) text = text.slice(2)
-  return text.replace(/\/+$/, '')
-}
-
-function pathMatchesScope(path, scopes) {
-  const normalized = normalizeScopePath(path)
-  if (normalized.length === 0) return false
-  return scopes.some(scope => normalized === scope || normalized.startsWith(`${scope}/`))
-}
-
-function collectedPath(item) {
-  if (typeof item !== 'string') return ''
-  const raw = /^[ MADRCU?!]{1,2}\s+/.test(item) ? porcelainPath(item) : item
-  return normalizeScopePath(String(raw).replace(/\s+\([^()]*\)$/, ''))
-}
-
-/** Restrict a collected diff to the declared files/directories of one plan step. */
-export function filterCollectedToFiles(collected, files) {
-  if (collected === undefined || collected === null || collected.empty === true) return collected
-  const scopes = (Array.isArray(files) ? files : []).map(normalizeScopePath).filter(scope => scope.length > 0)
-  if (scopes.length === 0) return collected
-  const kept = []
-  for (const chunk of splitDiffChunks(collected.diff ?? '')) {
-    if (!pathMatchesScope(chunk.file ?? '', scopes)) continue
-    kept.push(chunk.chunk)
-  }
-  const keepList = (list) => Array.isArray(list) ? list.filter(item => pathMatchesScope(collectedPath(item), scopes)) : list
-  const omittedUntracked = keepList(collected.omittedUntracked) ?? []
-  const omittedFiles = keepList(collected.omittedFiles) ?? []
-  return {
-    ...collected,
-    diff: kept.join(''),
-    files: keepList(collected.files),
-    untracked: keepList(collected.untracked),
-    omittedUntracked,
-    omittedFiles,
-    clipped: omittedUntracked.length > 0 || omittedFiles.length > 0,
-  }
 }
 
 export function createReviewRuntime({ ctx, config, settings, sharedRuntimeState, workspace, consult, getGate, rootIdOf, assertSessionActive, syncOrchestration, delegation }) {
@@ -757,12 +712,12 @@ export function createReviewRuntime({ ctx, config, settings, sharedRuntimeState,
     return fetchDiffStatCore({ cwd, hasHead, diffRef, signal: exec.signal, runCommand })
   }
 
-  /** Reusable non-Git collector shared with the headless CLI (ECO-01). */
+  /** Reusable non-Git collector. */
   async function collectNonGitDiff(cwd, baseSnapshot, budgetUnits, options = {}) {
     return collectNonGitDiffCore({ cwd, baseSnapshot, budgetUnits, options })
   }
 
-  /** Reusable diff collector shared with the headless CLI (ECO-01). */
+  /** Reusable diff collector. */
   async function collectDiff(cwd, exec, baseHead, budgetUnits = diffBudgetUnits, baseSnapshot = undefined, options = {}) {
     return collectDiffCore({
       cwd,
@@ -776,10 +731,7 @@ export function createReviewRuntime({ ctx, config, settings, sharedRuntimeState,
   }
 
 
-  async function executeReview(args, exec, options = {}) {
-      const segment = options?.segment === true
-      const skipPreflight = options?.skipPreflight === true
-      const skipPlanAcceptance = options?.skipPlanAcceptance === true
+  async function executeReview(args, exec) {
       assertSessionActive(exec)
       // Tier switched off in quick config: refuse before collecting a diff
       // or starting a subprocess, so no review is flashed in the panel.
@@ -820,11 +772,9 @@ export function createReviewRuntime({ ctx, config, settings, sharedRuntimeState,
       const baseSnapshot = rootId === undefined ? undefined : workspace.getBaseSnapshot(rootId, baseline, cwd)
 
       const disputesRequest = normalizeDisputeRequests(args.disputes)
-      const priorFindings = segment
-        ? []
-        : (Array.isArray(dirState?.findings)
-            ? dirState.findings
-            : (Array.isArray(gate?.findings) ? gate.findings : []))
+      const priorFindings = Array.isArray(dirState?.findings)
+        ? dirState.findings
+        : (Array.isArray(gate?.findings) ? gate.findings : [])
       if (disputesRequest.length > 0) {
         const historical = new Set(disputedFindings.get(rootId) ?? [])
         const recordedReviews = rootId === undefined ? undefined : sharedRuntimeState?.getRecord?.(rootId)?.reviews
@@ -930,7 +880,7 @@ export function createReviewRuntime({ ctx, config, settings, sharedRuntimeState,
       // diff is collected or an agy process is launched — so a broken build
       // costs seconds instead of a full review round, and a passing one becomes
       // evidence the model did not have to take on the caller's word.
-      const preflight = skipPreflight ? undefined : await runPreflight(cwd, exec, repoPolicy)
+      const preflight = await runPreflight(cwd, exec, repoPolicy)
 
       const repoFocus = mergedProfile.focus.length > 0
         ? mergedProfile.focus.join(', ')
@@ -981,9 +931,7 @@ export function createReviewRuntime({ ctx, config, settings, sharedRuntimeState,
       const evidence = args.evidence === undefined ? undefined : redactForPrompt(String(args.evidence))
       const preflightTail = preflight === undefined ? undefined : redactForPrompt(preflight.tail)
       const latestPlan = rootId === undefined ? undefined : sharedRuntimeState?.getRecord?.(rootId)?.plan
-      const planAcceptance = segment || skipPlanAcceptance
-        ? []
-        : Array.isArray(latestPlan?.acceptance)
+      const planAcceptance = Array.isArray(latestPlan?.acceptance)
         ? latestPlan.acceptance
             .filter(item => item !== null && typeof item === 'object'
               && typeof item.id === 'string' && item.id.trim().length > 0
@@ -1135,7 +1083,6 @@ export function createReviewRuntime({ ctx, config, settings, sharedRuntimeState,
       if (wanted === 'diff' && collected === undefined) {
         throw new Error('agy_review could not collect the working-tree diff (`git diff` exited non-zero). Retry, or call agy_review with scope: "repo" to let agy inspect the checkout itself.')
       }
-      if (segment && collected !== undefined) collected = filterCollectedToFiles(collected, options?.files)
       const collectedScope = collected !== undefined && !collected.empty ? 'diff' : 'repo'
       const diffUnits = collectedScope === 'diff' ? promptUnits(collected.diff) : 0
       // REV-01: an over-budget diff under the default `repo` mode becomes ONE
@@ -1197,7 +1144,7 @@ export function createReviewRuntime({ ctx, config, settings, sharedRuntimeState,
       // the schema and the gate all still apply. An auto-switched repo review
       // stays on the review tier because its scope is no longer `diff`.
       const reviewPolicy = resolveReviewPolicy()
-      const adaptiveAllowed = !segment && reviewPolicy.adaptiveReview === true
+      const adaptiveAllowed = reviewPolicy.adaptiveReview === true
         && args.model === undefined && args.effort === undefined
         && resolvedScreenshots.length === 0 && resolvedArtifacts.length === 0
         && (dirState?.rounds ?? 0) === 0
@@ -1528,7 +1475,7 @@ export function createReviewRuntime({ ctx, config, settings, sharedRuntimeState,
       // the new baseline (advanceBase already moved HEAD). An incomplete round
       // is marked so the next one suppresses incremental wording instead of
       // reporting false reverted/unchanged files.
-      if (!segment && scope === 'diff' && reviewKey !== undefined) {
+      if (scope === 'diff' && reviewKey !== undefined) {
         if (verdict === 'fail' || partialReview) {
           boundedSet(lastReviewedDiffs, reviewKey, {
             cycle,

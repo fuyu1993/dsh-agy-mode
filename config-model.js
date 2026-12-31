@@ -116,46 +116,16 @@ export function readBehaviorDefaults(config) {
 }
 
 /**
- * Normalize the preset ids listed in `defaultPresets`.
- *
- * The settings form stores a newline-separated string (like `allowedRoots`),
- * while a hand-written profile or test fixture may pass an array. Accept both,
- * trim, drop empties, de-duplicate and bound the list so a typo cannot grow the
- * configuration without limit.
- * @param value - raw volatile or plain value.
- * @returns preset ids in their configured order.
- */
-export function normalizeDefaultPresets(value) {
-  const raw = unwrap(value)
-  const parts = typeof raw === 'string'
-    ? raw.split(/[\r\n,]+/)
-    : Array.isArray(raw)
-      ? raw.map(String)
-      : []
-  const seen = new Set()
-  const out = []
-  for (const part of parts) {
-    const id = String(part).trim()
-    if (id.length === 0 || id.length > 64 || seen.has(id)) continue
-    seen.add(id)
-    out.push(id)
-    if (out.length >= 32) break
-  }
-  return out
-}
-
-/**
  * Publish the cross-mode activation defaults.
  *
  * `enabledByDefault` is the process-wide switch: false by default so a plain
- * session is never touched unless the user asks for agy. `defaultPresets` is
- * the optional per-preset allow-list ("only Standard and PTC start active").
+ * session is never touched unless the user asks for agy. It applies to new
+ * sessions regardless of the host preset; an explicit per-session switch wins.
  * @param config - this row's config, whose fields may be volatile references.
  */
 export function readActivationDefaults(config) {
   return {
     enabledByDefault: unwrap(config?.enabledByDefault) === true,
-    defaultPresets: normalizeDefaultPresets(config?.defaultPresets),
   }
 }
 
@@ -170,6 +140,7 @@ export const LEGACY_CONFIG_FIELDS = Object.freeze([
   'maxPromptChars',
   'secondOpinion',
   'secondOpinionModel',
+  'defaultPresets',
 ])
 
 /** Read a raw config field, tolerating volatile references and throwing getters. */
@@ -212,7 +183,7 @@ export function detectLegacyConfig(config = {}) {
   if (fields.length > 0) parts.push(`retired config field(s): ${fields.join(', ')}`)
   if (values.length > 0) parts.push(`retired config value(s): ${values.join(', ')}`)
   const summary = detected
-    ? `dsh-agy-mode v1.8.0 removed the legacy compatibility layer; ${parts.join('; ')} no longer take effect. Rename diffMaxChars -> diffMaxBytes and maxPromptChars -> maxPromptBytes, use largeDiffMode 'repo' or 'strict', and remove secondOpinion/secondOpinionModel from the profile configuration.`
+    ? `dsh-agy-mode v1.8.0 removed the legacy compatibility layer; ${parts.join('; ')} no longer take effect. Rename diffMaxChars -> diffMaxBytes and maxPromptChars -> maxPromptBytes, use largeDiffMode 'repo' or 'strict', and remove the other retired fields from the profile configuration.`
     : ''
   return { detected, fields, values, summary }
 }
@@ -221,7 +192,7 @@ export function detectLegacyConfig(config = {}) {
  * Detect a session still carrying the retired `agy` agent preset.
  *
  * Such sessions are no longer auto-activated. The notice points the user at the
- * current per-session switch and the preset/global activation defaults.
+ * current per-session switch and the new-session activation default.
  * @param preset - the session's host preset id, when known.
  */
 export function detectLegacyPreset(preset) {
@@ -230,7 +201,7 @@ export function detectLegacyPreset(preset) {
     detected,
     ...detected ? { preset: 'agy' } : {},
     summary: detected
-      ? "Legacy agentPreset 'agy' sessions are no longer auto-activated in v1.8.0. Turn the session on explicitly with the agy capsule or /agy, or use enabledByDefault / defaultPresets for the host preset."
+      ? "Legacy agentPreset 'agy' sessions are no longer auto-activated in v1.8.0. Turn the session on explicitly with the agy capsule or /agy, or enable enabledByDefault for new sessions."
       : '',
   }
 }
@@ -269,29 +240,24 @@ export function formatLegacyMigrationNotice(report) {
  *
  * Precedence, strongest first:
  *   1. a session's explicit on/off override (`source: 'session'`);
- *   2. the preset-default allow-list (`source: 'preset-default'`);
- *   3. the global default (`source: 'global-default'`).
+ *   2. the new-session default (`source: 'global-default'`).
  *
- * The historical `preset === 'agy'` compatibility branch was removed in
- * v1.8.0: an old session follows the same defaults as every other preset and
- * never activates by its recorded preset id alone.
+ * Activation is independent of the host preset. The preset value is never
+ * read: every session follows the same new-session default unless it has an
+ * explicit override.
  *
  * @param input.override - the session override (`true`, `false`, or undefined).
- * @param input.preset - the session's current host preset id.
- * @param input.defaults - activation defaults (`{ enabledByDefault, defaultPresets }`)
+ * @param input.defaults - activation defaults (`{ enabledByDefault }`)
  *   or a full `readAllConfig()` answer carrying `.activation`.
  * @returns `{ active, source }`.
  */
 export function resolveSessionActivation(input = {}) {
   const defaults = input.defaults?.activation ?? input.defaults ?? {}
   const enabledByDefault = unwrap(defaults.enabledByDefault) === true
-  const defaultPresets = normalizeDefaultPresets(defaults.defaultPresets)
-  const preset = typeof input.preset === 'string' && input.preset.length > 0 ? input.preset : undefined
   const override = input.override
 
   if (override === true) return { active: true, source: 'session' }
   if (override === false) return { active: false, source: 'session' }
-  if (preset !== undefined && defaultPresets.includes(preset)) return { active: true, source: 'preset-default' }
   return { active: enabledByDefault, source: 'global-default' }
 }
 
@@ -339,138 +305,6 @@ export function readPreflight(config) {
     ...command === undefined ? {} : { command },
     timeoutSeconds,
   }
-}
-
-/** One-click scene presets, shared by the quick dialog and `/agy`. */
-export const SCENE_PRESETS = [
-  {
-    id: 'frugal',
-    tiers: {
-      plan: { model: 'gemini-3.8-flash', effort: 'medium' },
-      // `none` is the reason a cost-saving scene exists: a quick lookup needs speed
-      // and a small bill, not deep thinking (UX-01).
-      consult: { model: 'gemini-3.8-flash', effort: 'none' },
-      review: { model: 'gemini-3.8-flash', effort: 'medium' },
-    },
-  },
-  {
-    id: 'balanced',
-    tiers: {
-      plan: { model: 'gemini-4-hydrogen', effort: 'high' },
-      consult: { model: 'gemini-3.8-flash', effort: 'low' },
-      review: { model: 'gemini-4-hydrogen', effort: 'high' },
-    },
-  },
-  {
-    id: 'strict',
-    tiers: {
-      plan: { model: 'gemini-4-hydrogen', effort: 'xhigh' },
-      consult: { model: 'gemini-4-hydrogen', effort: 'medium' },
-      review: { model: 'gemini-4-hydrogen', effort: 'xhigh' },
-    },
-  },
-]
-
-/**
- * Account-aware model preferences for each scene and tier, most preferred first.
- *
- * `agy models` lists the ids the signed-in account may actually use. Hard-coding
- * a flagship id would fail with an entitlement error on a Free / Starter
- * account, so the presets are resolved against that catalog before they are
- * offered (UX-01). Each list ends in hydrogen, and the resolver finally falls
- * back to the first catalog entry, so it can never name a model the account is
- * not entitled to.
- */
-const SCENE_MODEL_PREFERENCES = {
-  frugal: {
-    plan: ['gemini-3.8-flash', 'gemini-4-hydrogen'],
-    consult: ['gemini-3.8-flash', 'gemini-4-hydrogen'],
-    review: ['gemini-3.8-flash', 'gemini-4-hydrogen'],
-  },
-  balanced: {
-    plan: ['gemini-4-carbon', 'gemini-4-neon', 'gemini-pro-orchestrator', 'gemini-4-hydrogen'],
-    consult: ['gemini-3.8-flash', 'gemini-4-carbon', 'gemini-pro-orchestrator', 'gemini-4-neon', 'gemini-4-hydrogen'],
-    review: ['gemini-4-carbon', 'gemini-4-neon', 'gemini-pro-orchestrator', 'gemini-4-hydrogen'],
-  },
-  strict: {
-    plan: ['gemini-4-neon', 'gemini-4-carbon', 'gemini-pro-orchestrator', 'gemini-4-hydrogen'],
-    consult: ['gemini-4-carbon', 'gemini-pro-orchestrator', 'gemini-4-neon', 'gemini-4-hydrogen'],
-    review: ['gemini-4-neon', 'gemini-4-carbon', 'gemini-pro-orchestrator', 'gemini-4-hydrogen'],
-  },
-}
-
-/**
- * Find the catalog entry for one preferred model family.
- *
- * `agy models` may list a plain id (`gemini-4-neon`) or ids carrying their own
- * effort suffix (`gemini-4-neon-high`). Prefer the plain id, then the variant
- * whose suffix matches the tier's effort, then any suffixed variant of the
- * family. A suffixed id overrides `--effort`, so the matching variant is the
- * closest thing to the requested effort.
- * @param catalog - normalized, non-empty list of model ids.
- * @param base - preferred base model id.
- * @param effort - the tier's effort, used to pick a matching suffixed variant.
- */
-function pickCatalogModel(catalog, base, effort) {
-  if (catalog.includes(base)) return base
-  const prefix = `${base}-`
-  if (typeof effort === 'string' && catalog.includes(`${base}-${effort}`)) return `${base}-${effort}`
-  const variants = catalog.filter(id => id.startsWith(prefix) && AGY_EFFORTS.includes(id.slice(prefix.length)))
-  if (variants.length === 0) return undefined
-  const targetIdx = typeof effort === 'string' ? AGY_EFFORTS.indexOf(effort) : -1
-  if (targetIdx === -1) return variants[0]
-  // Pick the closest effort in AGY_EFFORTS order; ties prefer the lighter tier
-  // so a cost-saving preset requesting `none` lands on `-low`, never `-high`.
-  return variants.reduce((best, id) => {
-    const bestIdx = AGY_EFFORTS.indexOf(best.slice(prefix.length))
-    const curIdx = AGY_EFFORTS.indexOf(id.slice(prefix.length))
-    const bestDist = Math.abs(bestIdx - targetIdx)
-    const curDist = Math.abs(curIdx - targetIdx)
-    if (curDist < bestDist || (curDist === bestDist && curIdx < bestIdx)) return id
-    return best
-  })
-}
-
-/**
- * Resolve the one-click scene presets against the account's model catalog.
- *
- * Pure data in, data out: the config row stores only the raw catalog string, so
- * every caller (plugin page, quick dialog and `/agy`) receives the same
- * account-specific presets in its config response. An empty catalog means the
- * account's models are not known yet, and the static defaults are returned.
- *
- * @param catalog - model ids from `agy models` (usually `modelCatalog` in the row).
- * @returns presets with `{ id, tiers: { plan, consult, review } }`; the effort of
- *   every tier is preserved, only `model` is resolved against the catalog.
- */
-export function resolveScenePresets(catalog) {
-  const available = Array.isArray(catalog)
-    ? [...new Set(catalog.map(id => (typeof id === 'string' ? id.trim() : '')).filter(id => id.length > 0))]
-    : []
-  const cloneStatic = () => SCENE_PRESETS.map(preset => ({
-    id: preset.id,
-    tiers: Object.fromEntries(Object.entries(preset.tiers).map(([tier, route]) => [tier, { ...route }])),
-  }))
-  // An unknown catalog (never refreshed, or a failed probe) cannot say which
-  // models the account may use; the documented defaults remain the fallback.
-  if (available.length === 0) return cloneStatic()
-  return SCENE_PRESETS.map(preset => {
-    const preferences = SCENE_MODEL_PREFERENCES[preset.id] ?? {}
-    const tiers = {}
-    for (const [tier, route] of Object.entries(preset.tiers)) {
-      const preferred = preferences[tier] ?? [route.model, 'gemini-4-hydrogen']
-      let model = available[0]
-      for (const candidate of preferred) {
-        const found = pickCatalogModel(available, candidate, route.effort)
-        if (found !== undefined) {
-          model = found
-          break
-        }
-      }
-      tiers[tier] = { ...route, model }
-    }
-    return { id: preset.id, tiers }
-  })
 }
 
 /**
@@ -926,7 +760,6 @@ export function parseCliCapabilities(helpText) {
       // same line by an unrelated `--output-format stream-json` must not read
       // as streamed *input*. The negative lookahead stops at the next flag.
       streamJsonInput: /--input-format(?:(?!--)[^\n])*\bstream-json\b/i.test(text),
-      usage: /^\s*usage\s{2,}\S/m.test(text),
       conversations: /^\s*conversations\s{2,}\S/m.test(text),
     },
   }

@@ -1,8 +1,8 @@
     import { React, h } from './ui.js'
-    import { ENTRY_ID, NS, SCENE_PRESETS } from './constants.js'
+    import { ENTRY_ID, NS } from './constants.js'
     import { en, zh } from './dict.js'
     import { GLOBAL_STYLE } from './styles.js'
-    import { activeSourceLabel, classifyToolError, compactSceneSummary, doctorAdviceCommand, doctorLines, fillTemplate, findingClipboardText, fixPromptMarkdown, formatActivity, formatCount, formatReviewCycleLabel, formatTokenBits, hostModeLabel, hostPresetLabel, isSessionMissing404, middleEllipsis, modelEffortSuffix, modelListPosition, nextPopoverFocusIndex, orderTierCatalog, parseReviewText, popoverPosition, presetLabel, presetMatchesTiers, repoPolicyLine, sceneTierPayload, scopeLabel, severityLabel, snapshotHasHistory, toggleOnKey, toolResultMetrics, toolSeverityCounts, usageBarTone } from './formatters.js'
+    import { activeSourceLabel, classifyToolError, doctorAdviceCommand, doctorLines, fillTemplate, findingClipboardText, fixPromptMarkdown, formatActivity, formatCount, formatReviewCycleLabel, formatTokenBits, hostModeLabel, hostPresetLabel, isSessionMissing404, middleEllipsis, modelEffortSuffix, modelListPosition, nextPopoverFocusIndex, orderTierCatalog, parseReviewText, popoverPosition, repoPolicyLine, scopeLabel, severityLabel, snapshotHasHistory, toggleOnKey, toolResultMetrics, toolSeverityCounts, usageBarTone } from './formatters.js'
     import { COPY_FEEDBACK_MS, bindStores, clampReviewIndex, configStore, createConfigStore, findHostFileOpener, later, openHostFile, pickDialogHost, serviceOf, snapshotHub, useCopyFeedback } from './store.js'
     import { MarkdownDocument, renderMarkdownBlocks } from './markdown.js'
     import { createDesktopNotifier, createSnapshotHub, requestDesktopNotificationPermission } from './snapshot-hub.js'
@@ -24,9 +24,9 @@
         pickDialogHost, clampReviewIndex, toggleOnKey, isSessionMissing404, formatCount, fillTemplate, middleEllipsis,
         severityLabel, scopeLabel, formatTokenBits, formatReviewCycleLabel, formatActivity,
         classifyToolError, toolResultMetrics, toolSeverityCounts,
-        findingClipboardText, parseReviewText, repoPolicyLine, presetLabel, SCENE_PRESETS, sceneTierPayload, doctorLines,
+        findingClipboardText, parseReviewText, repoPolicyLine, doctorLines,
         doctorSections, usageOver, FOLD_STORAGE_KEY, SETTINGS_GROUP_OPEN, SAVE_DEBOUNCE_MS, SAVE_NOTE_FADE_MS,
-        modelEffortSuffix, fixPromptMarkdown, doctorAdviceCommand, compactSceneSummary, presetMatchesTiers,
+        modelEffortSuffix, fixPromptMarkdown, doctorAdviceCommand,
         orderTierCatalog, usageBarTone, useCopyFeedback, COPY_FEEDBACK_MS,
         MarkdownDocument, renderMarkdownBlocks,
         hostPresetLabel, hostModeLabel, snapshotHasHistory, activeSourceLabel,
@@ -106,10 +106,7 @@
           name: 'plugins.bundle.config',
           key: 'dsh-agy-mode',
           locale: NS,
-        }, (props) => h(React.Fragment, null,
-          h(SettingsCard, { ...props, t: { ...t, t, form }, hasHostNotify: typeof hostNotify === 'function' }),
-          h(orchestration.OrchestrationSettingsFooter),
-        )))
+        }, (props) => h(SettingsCard, { ...props, t: { ...t, t, form }, hasHostNotify: typeof hostNotify === 'function' })))
 
 
         ctx.effect(() => {
@@ -265,17 +262,6 @@
                 // Inactive groups state the reason once above the rows instead
                 // of repeating it on every option.
                 const inactiveGroupLabel = (label) => active ? label : `${label} · ${inactiveReason}`
-                const effectiveTiers = st?.effective?.tiers ?? {}
-                for (const preset of Array.isArray(st?.presets) ? st.presets : []) {
-                  const matched = presetMatchesTiers(preset, effectiveTiers)
-                  rows.push({
-                    id: `preset:${preset.id}`,
-                    label: presetLabel(preset.id, t),
-                    detail: compactSceneSummary(preset, t),
-                    group: { name: 'scenes', label: inactiveGroupLabel(t('cmdGroupScenes')) },
-                    ...matched ? { active: true } : {},
-                  })
-                }
                 for (const tier of ['plan', 'consult', 'review']) {
                   const labelKey = tier === 'plan' ? 'tierPlan' : (tier === 'consult' ? 'tierConsult' : 'tierReview')
                   const current = tierState(tier)
@@ -289,7 +275,7 @@
                   const groupLabel = active
                     ? fillTemplate(t('cmdGroupTier'), { tier: t(labelKey), ...values })
                     : `${t(labelKey)} · ${inactiveReason}`
-                  for (const id of orderTierCatalog(catalog, current.model, st?.presets)) {
+                  for (const id of orderTierCatalog(catalog, current.model)) {
                     rows.push({
                       id: `${tier}:${id}`,
                       label: id,
@@ -358,7 +344,6 @@
                 if (st?.active !== true) {
                   const gated = option.id === '__open_panel__'
                     || option.id === '__toggle_subagents__'
-                    || option.id.startsWith('preset:')
                     || option.id.startsWith('plan:')
                     || option.id.startsWith('consult:')
                     || option.id.startsWith('review:')
@@ -384,20 +369,6 @@
                       maxDepth: nextAllow ? Math.max(1, cur.maxDepth || 1) : 0,
                     },
                   })
-                  return
-                }
-                if (option.id.startsWith('preset:')) {
-                  const preset = (Array.isArray(st?.presets) ? st.presets : [])
-                    .find(candidate => `preset:${candidate.id}` === option.id)
-                  if (preset !== undefined) {
-                    // Same payload helper as the dialog and plugin page
-                    // (V1.1.1-FIX-09): no `enabled: true`, so a scene never
-                    // re-opens a tier the user switched off.
-                    const tiers = sceneTierPayload(preset)
-                    if (Object.keys(tiers).length > 0) {
-                      await configStore.save({ sessionId: sid, scope: scopeKind, tiers })
-                    }
-                  }
                   return
                 }
                 if (option.id.startsWith('plan:')) {

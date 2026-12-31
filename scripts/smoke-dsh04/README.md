@@ -60,7 +60,7 @@ node scripts/smoke-dsh04/smoke.mjs --home /tmp/qa06-04-home --keep
 | B4 | 配置接口读 | `GET /api/agy-mode/config` 200，含 `active`/`activeSource`/`defaults.activation` |
 | B4a | 路由鉴权策略 | 无 cookie 请求被拒（401/403 之一），带页面 cookie 请求 200。**两者都要**：只测一边证明不了策略 |
 | B5 | 配置行 + bundle 注册 | `agy-planner-config` 行的 **5 个** volatile 字段全在；包出现在 `dsh.profile.bundles`。两项都进判定（以前只打印 `bundle listed=` 不算数） |
-| C6 | 跨模式激活 | 四个预设（Standard / PTC / Creator / Minimal）各建真实会话，先用默认值读，再把 `defaultPresets` 设成 `ptc,cordis,minimal` 读一次；另测会话级显式开关 |
+| C6 | 跨模式激活 | 四个预设（Standard / PTC / Creator / Minimal）各建真实会话，先用默认值读，再打开 `enabledByDefault` 确认所有预设一致生效；另测会话级显式开关 |
 | C7 | 子会话继承 | 子会话（`parentSession` 指向根）经配置接口解析出的 `rootId` 是根，且继承根的激活态 |
 | C8 | 旧 `agy` 预设（已退役） | v1.8.0 移除了 `legacy-preset` 分支与桥接：`header.agentPreset === 'agy'` 的会话不再自动激活，按普通预设默认解析为 `global-default`/`false`；显式会话开关仍报 `session` |
 | D9 | 重启保持 | 停进程再起：配置接口 `status === 200` **且 `ok === true`**，全局默认与会话级覆盖都还在；两条路由都重新注册（配置侧必须 200+`ok`，编排侧 200 时校验 `sessionId`/`active`，404 时必须是它自己的 `session not found`） |

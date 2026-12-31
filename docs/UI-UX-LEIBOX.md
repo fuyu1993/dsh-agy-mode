@@ -1,6 +1,8 @@
 # LeiBox 驱动的插件 UI / UX 重构说明
 
 > 目标：在不引入构建链、不增加运行时 npm 依赖、不破坏现有 538 项回归的前提下，重构 `dsh-agy-mode` 的设置页、快捷配置弹窗与编排面板，显著减少“找设置、猜后果、逐条翻问题”的操作成本。
+>
+> 注：一键场景（scene presets）功能已在后续版本移除；本文中与场景卡、场景切换相关的条目仅作为历史设计记录保留。
 
 ## 1. LeiBox 检索与取舍
 
@@ -9,7 +11,7 @@
 | LeiBox 组件 | 结果 | 原因 |
 | --- | --- | --- |
 | [Sailing Scroll Contents（帆船滚动目录）](https://leibox.pantoria.cn/docs/animations/sailing-toc) | **采纳交互模式** | 长设置页的粘性目录、滚动高亮与点击直达正对痛点；完整引擎约 201 KB 且带帆船装饰，与深蓝鲸视觉不合，也不适合单文件插件。本轮只在新写的 `SettingsNav` 中复用「粘性目录 + 滚动高亮 + 点击定位」模式，不复制其源码。设计参考：Emir Ayaz，<https://x.com/emirayaz/status/2113414926911881647/video/1>。 |
-| [Tactile Push Button（立体按压按钮）](https://leibox.pantoria.cn/docs/animations/tactile-push-button) | **采纳按压反馈思路** | 主按钮与场景卡的「按下内缩 + 高光 / 阴影」反馈被吸收为 token 化的 CSS 变量（`--agy-emboss-highlight` / `--agy-emboss-shade`），保留现有胶囊 / 宿主主操作色 / 克制蓝强调语汇；原组件是灰色拟物按钮且无独立许可证，未复制源码。原作者：少荃（抖音：宝龙体育优品小铺）。 |
+| [Tactile Push Button（立体按压按钮）](https://leibox.pantoria.cn/docs/animations/tactile-push-button) | **采纳按压反馈思路** | 主按钮的「按下内缩 + 高光 / 阴影」反馈被吸收为 token 化的 CSS 变量（`--agy-emboss-highlight` / `--agy-emboss-shade`），保留现有胶囊 / 宿主主操作色 / 克制蓝强调语汇；原组件是灰色拟物按钮且无独立许可证，未复制源码。原作者：少荃（抖音：宝龙体育优品小铺）。 |
 | [Elastic Panel Resize（弹性面板缩放）](https://leibox.pantoria.cn/docs/animations/elastic-panel-resize) | 不接入 | 运行时生成自带固定空白面板与硬编码灰阶颜色，无法包裹宿主真实的右侧栏内容；侧栏宽度由 DSH 宿主管理，不是插件该接管的状态。 |
 | [Reasoning Effort Slider（模型思考强度滑块）](https://leibox.pantoria.cn/docs/animations/reasoning-effort-slider) | 不接入 | 仅三档演示，依赖 GSAP、Radix Slider、Tailwind 等；插件实际支持 6 档 effort 且模型 id 可自由输入、还可带 `-high` 后缀，用三档滑块会丢功能。 |
 | [Glass Toast / Glass Dialog 等 Liquid Glass 系列](https://leibox.pantoria.cn/docs/animations/liquid-glass-toast) | 不接入 | 需要 React 19、Tailwind v4、`@ui-sdk/*` 与 WebGL 渲染层，体积与视觉风格都不匹配；本插件已有更轻的 inline 保存反馈、确认条与焦点环。 |
@@ -20,11 +22,10 @@
 
 ### 2.1 插件设置页（`SettingsCard` / `SettingsNav`）
 
-- **吸顶设置导航**：状态概览 / 模型与场景 / 协同行为 / 评审与安全 / 诊断五个入口。点击会展开对应分组并滚动到位；`IntersectionObserver` 让当前分组随滚动高亮；`aria-current="step"` 暴露当前位置。
+- **吸顶设置导航**：状态概览 / 模型 / 协同行为 / 评审与安全 / 诊断五个入口。点击会展开对应分组并滚动到位；`IntersectionObserver` 让当前分组随滚动高亮；`aria-current="step"` 暴露当前位置。
 - **展开全部 / 收起全部**：一键切换五组折叠状态，并继续写入原有 `dsh-agy-mode:settings-fold:v1`。
 - **自动保存状态**：导航右侧实时显示「已自动保存 / 正在保存… / N 项保存失败」，不用翻到具体字段找反馈；失败态使用危险色点。
 - **概览可操作**：状态磁贴下增加「运行自检」「刷新用量」；从概览运行自检后自动展开诊断并滚动到结果，少一次寻找。
-- **场景卡片升级**：原三枚极小胶囊改为三张路线预览卡，直接展示规划 / 快问 / 审核的模型与强度；当前已保存路线匹配某个场景时自动显示选中光环与对勾。点击仍然一次写入三档 `model` / `effort`，绝不偷偷改 `enabled` 开关（保留 `V1.1.1-FIX-09` 语义）。
 - **Hero 色带**：加深标题层级与品牌色装饰，设置页不再是“白卡片里套一长列灰框”。
 
 ### 2.2 快捷配置弹窗（`QuickConfigDialogHost`）
@@ -49,22 +50,22 @@
 
 - 新增的五个 token（`--agy-hero-surface`、`--agy-nav-surface`、`--agy-fs-hero`、`--agy-emboss-highlight`、`--agy-emboss-shade`）只写入唯一的 `:root` token 块，自适应值以 `light-dark()` 同时给出浅色 / 深色两套结果。
 - 新组件规则全部只消费 `--agy-*` token；不写宿主选择器、不写裸色值 / 裸圆角 / 裸字体尺寸 / 裸渐变，`ui-deep-blue-whale.test.js`、`ui-appearance.test.js` 与 `ui-polish-v15.test.js` 的守卫持续通过。
-- 界面只保留深蓝鲸一套视觉，不提供主题选择、主题存储或主题根属性；导航、场景卡、筛选条随宿主 `color-scheme` 一起在浅色与「深蓝鲸 · 夜」之间切换。
+- 界面只保留深蓝鲸一套视觉，不提供主题选择、主题存储或主题根属性；导航、筛选条随宿主 `color-scheme` 一起在浅色与「深蓝鲸 · 夜」之间切换。
 
 ## 3. 代码与预览位置
 
 | 位置 | 说明 |
 | --- | --- |
 | `client.js` · `SettingsNav` / `SETTINGS_SECTIONS` | 粘性目录、状态与展开 / 收起全部 |
-| `client.js` · `SettingsCard` | 滚动监听、点击定位、场景卡片与概览快捷动作 |
+| `client.js` · `SettingsCard` | 滚动监听、点击定位与概览快捷动作 |
 | `client.js` · `QuickConfigDialogHost` | 草稿计数 / 还原、快捷键、焦点闭环、差异行跳转 |
 | `client.js` · `ReviewSection` / `OrchestrationPanelView` | 搜索、严重度、复制、异常过滤、配置 / 历史 CTA、摘要复制 |
 | `client.js` · `GLOBAL_STYLE` | 新 token 与追加在末尾的 UX 规则（不重写既有规则） |
-| `scripts/ui-preview.mjs` | 静态预览同步了新的导航、场景卡片、搜索条、过程筛选、配置引导与摘要按钮 |
-| `test/client-bundle.test.js` · `UX-17 settings` | 目录、状态、展开 / 收起、场景匹配测试 |
+| `scripts/ui-preview.mjs` | 静态预览同步了新的导航、搜索条、过程筛选、配置引导与摘要按钮 |
+| `test/client-bundle.test.js` · `UX-17 settings` | 目录、状态、展开 / 收起测试 |
 | `test/quick-dialog-v122.test.js` · `UX-17 quick dialog` | 草稿计数 / 还原、焦点闭环、`Ctrl+Enter` 保存测试 |
 | `test/panel-v121.test.js` · `UX-17 review tools` / `panel actions` | 搜索 / 分级 / 复制 / 过滤 / CTA / 摘要复制测试 |
-| `test/ui-density-v124.test.js` | 紧凑密度作用域与场景卡双层结构的样式守卫 |
+| `test/ui-density-v124.test.js` | 紧凑密度作用域的样式守卫 |
 
 ## 4. 验证与边界
 
@@ -91,7 +92,7 @@
 - **整卡可点**：标题按钮不再借用 `agy-btn` / `agy-btn-sm` 等定高按钮类，改用 `::before` 透明覆盖层铺满整张卡片；点击任意区域都触发按钮，焦点环落在卡片上（`:has(:focus-visible)`），路线通过 `aria-describedby` 与按钮关联。
 - **高度兜底**：标题按钮显式声明 `height:auto!important;min-height:0!important;max-height:none!important;overflow:visible!important` 与内边距 `!important`，保证卡头内容完整；外层卡片按内容自然撑高。
 - **窄容器路线排版**：`@container agy-settings (max-width: 640px)` 下卡片单列，路线预览改为三列（规划 / 快问 / 审核各一列），一屏内同时看到三档路线且不增加纵向高度；对不支持容器查询的旧内核，额外提供 `@supports not (container-type: inline-size)` + `@media (max-width: 640px)` 的单列 / 三列回退。
-- **紧凑密度作用域**：在样式末尾追加 `.agy-card,.agy-overlay,.agy-pill,.agy-orch-pill,.agy-orch,.agy-orch-status,.agy-tool,.agy-orch-settings,.agy-orch-tab-chip{…}`，把插件作用域内的间距缩到 3/6/9/12/15/18px、字号缩到 10/10/11/12/13/14/16px、hero 字号缩到 `clamp(19px,2vw,22px)`、卡片内边距缩到 `clamp(14px,2vw,18px)`；输入框 30px、普通按钮 28px、小按钮 25px、胶囊 26px、快捷弹窗宽度 620px，编排面板内边距与 gap 同步收紧。
+- **紧凑密度作用域**：在样式末尾追加 `.agy-card,.agy-overlay,.agy-pill,.agy-orch-pill,.agy-orch,.agy-orch-status,.agy-tool,.agy-orch-tab-chip{…}`，把插件作用域内的间距缩到 3/6/9/12/15/18px、字号缩到 10/10/11/12/13/14/16px、hero 字号缩到 `clamp(19px,2vw,22px)`、卡片内边距缩到 `clamp(14px,2vw,18px)`；输入框 30px、普通按钮 28px、小按钮 25px、胶囊 26px、快捷弹窗宽度 620px，编排面板内边距与 gap 同步收紧。
 - **移除主题覆盖**：多主题入口、主题 token 块及其高特异性尺寸覆盖已全部删除；紧凑密度规则直接落在插件自身的选择器上，配色、字体族、圆角、阴影 token 不变。
 - **可读性保留**：基础正文 12px、表单标签 12px、按钮 11px、元信息 10px；点击目标保持 25–30px 桌面密度，并保留原有 `focus-visible` 焦点环与键盘操作。
 
@@ -109,7 +110,7 @@
 
 | LeiBox 组件 | 结果 | 原因 / 署名 |
 | --- | --- | --- |
-| [Avatar Status Picker（状态选择轻浮层）](https://leibox.pantoria.cn/docs/animations/status-picker) | **采纳交互模式** | 胶囊点击后先展开轻浮层，状态图例、总开关、场景切换与底部快捷入口分层收纳，支持方向键、Home / End、Esc 与外部点击关闭；仅复刻轻浮层与键盘交互，不复制素材或源码。设计参考：Nitish Khagwal。 |
+| [Avatar Status Picker（状态选择轻浮层）](https://leibox.pantoria.cn/docs/animations/status-picker) | **采纳交互模式** | 胶囊点击后先展开轻浮层，状态图例、总开关与底部快捷入口分层收纳，支持方向键、Home / End、Esc 与外部点击关闭；仅复刻轻浮层与键盘交互，不复制素材或源码。设计参考：Nitish Khagwal。 |
 | [Stacked Metadata Tags（叠放元数据标签）](https://leibox.pantoria.cn/docs/animations/stacked-metadata) | **采纳交互模式** | 280–360px 窄编排侧栏下，席位 / 调用 / 评审标签默认向左叠放，把宽度让给标题、文件名与正文；悬停、键盘聚焦或轻触平滑展开，Esc 收起；宽栏保持平铺。仅复刻排版与展开交互，不复制源码。设计参考：Gabriel。 |
 | [Border Beam（边框流光）](https://leibox.pantoria.cn/docs/animations/border-beam) | **采纳视觉模式** | 编排活动条与执行中席位使用纯 CSS `conic-gradient` + `mask` 的克制宿主蓝微流光描边；token 化后放入唯一 `:root` token 块，不引入 `border-beam` / `@base-ui/react` / `lucide-react`。上游参考：Jakub Antalik / Libraries.dev（MIT）。 |
 | [Galaxy Effort Slider](https://leibox.pantoria.cn/docs/animations/galaxy-effort-slider) | 不接入 | 脑形粒子过重且依赖 3D / GSAP 运行时，与深蓝鲸克制风格及 6 档 effort 语义不合。 |
@@ -118,7 +119,7 @@
 
 ### 7.2 实现范围
 
-- **UI-28 胶囊轻浮层**：`QuickConfigPill` 开启态点击先打开 280px 轻浮层（`role="dialog"`）：三色状态图例（会话覆盖 / 运行中 / 闸门待处理）、本会话协同开关（`role="switch"`，关闭即收起浮层）、三场景切换（复用 `sceneTierPayload`，只写模型 / 强度，不重开已关闭档位）、「完整快捷配置…」与「打开编排面板」直达；支持方向键 / Home / End 遍历、Esc 关闭并归还焦点、外部点击关闭，并在浏览器提供几何信息时按视口左右边界 clamp，避免首页 hero 与会话 header 边缘溢出。关闭态胶囊仍是一键开启的灰态按钮，开启成功后显示 1.5s 内联「已开启」反馈；轻浮层只被动读取共享快照通道，不新增轮询。
+- **UI-28 胶囊轻浮层**：`QuickConfigPill` 开启态点击先打开 280px 轻浮层（`role="dialog"`）：三色状态图例（会话覆盖 / 运行中 / 闸门待处理）、本会话协同开关（`role="switch"`，关闭即收起浮层）、「完整快捷配置…」与「打开编排面板」直达；支持方向键 / Home / End 遍历、Esc 关闭并归还焦点、外部点击关闭，并在浏览器提供几何信息时按视口左右边界 clamp，避免首页 hero 与会话 header 边缘溢出。关闭态胶囊仍是一键开启的灰态按钮，开启成功后显示 1.5s 内联「已开启」反馈；轻浮层只被动读取共享快照通道，不新增轮询。
 - **UI-29 窄栏叠放与吸顶收缩**：新增 `MetaStack` 与席位元数据叠放组，窄容器 `@container agy-orch (max-width: 360px)` 下通过负向 margin 让标签叠放，hover / focus / 点击展开，Esc 收起；评审「演进 + 严重度」筛选合并进可横向滚动的 `.agy-orch-filterbar`，搜索框内嵌清除按钮并隐藏原生 search 取消控件；编排根节点监听自身 `scrollTop > 36`，吸顶头切换为「运行点 + 闸门胶囊 + 3 页签」单行模式；`StepRow` 最终采用卡片内编号单行列表：显示序号与 `agy` / `DSH` 中性胶囊角色徽章，摘要与错误详情单行省略，整行可点击 / 键盘展开完整详情。
 - **UI-30 微流光与控件精修**：聊天流运行中工具卡与审核结果卡共用同一套普通卡片样式，仅保留小绿点闪动，`思考中` 保留在 meta 行，活动 / 步骤行在卡片下方独立显示（不覆盖步骤数）；共享 `ModelCombobox` 候选项列表通过 portal 挂到最近 `aria-modal` 容器或 body，并以 fixed 几何悬浮（不占文档流），纯函数 `modelListPosition` 负责视口 clamp、bottom 锚定上翻与可用高度上限，列表可接住滚动条焦点并在输入行滚出视口时关闭；编排活动条与 live 席位使用 token 化微流光 `--agy-beam` / `--agy-beam-mask`，`prefers-reduced-motion` 与 `forced-colors` 下退回静态描边；高频开关升级为原生 checkbox + `role="switch"` 的深蓝鲸胶囊拨动样式（保留既有 id、`data-agy-field` 与 `onChange` 契约）；设置分组与编排小节增加 `grid-template-rows: 0fr → 1fr` 展开动画（折叠时不渲染 body，保持原 DOM / 测试语义）；作用域分段与三页签补滑动高亮指示器；宽容器下思考强度升级为「默认 + 6 档」胶囊分段条，窄容器自动回退原生 `<select>`，并与 UI-25 的模型后缀锁定态联动。
 - **UI-31 预览与基线**：`scripts/ui-preview.mjs` 同步覆盖 v1.2.5 ~ v1.2.6 的新形态（轻浮层、共享 Combobox、后缀锁定、拆组策略卡、胶囊开关、6 档强度条、折叠已解决卡、修复建议、用量条、窄栏叠放、步骤卡片单行列表、运行中工具卡、紧凑吸顶头与手风琴容器），并新增 `test/ui-v126.test.js` 守卫预览与本文档。
@@ -129,7 +130,7 @@
 
 - `npm test`：全量通过（v1.2.6 新增 `test/ui-v126.test.js` 的样式 / 预览 / 文档守卫，并扩充胶囊、编排、设置与弹窗回归）。
 - `npm run check:client`、`npm run check:patch`：通过。
-- 本机 Google Chrome headless 对生成预览做明暗双态 × 280 / 320 / 380 / 1024px 检查：三张编排面板无横向溢出，页面 `scrollWidth == clientWidth`，无控制台错误或未处理异常；完整记录见 `docs/VERIFICATION.md`。
+- 本机 Google Chrome headless 对生成预览做明暗双态 × 280 / 320 / 380 / 1024px 检查：三张编排面板无横向溢出，页面 `scrollWidth == clientWidth`，无控制台错误或未处理异常；完整记录见 [验证归档](./archive/verification-history.md)。
 - **未覆盖**：未在真实 DSH 桌面宿主里逐项点击轻浮层 / 开关 / 分段条与宿主窄侧栏，真实宿主截图与明暗切换瞬间仍留待发布前真机复核；本轮以 hooks shim 渲染交互回归、真实样式表静态预览与全量自动化作为替代。
 
 ### 7.4 署名补充

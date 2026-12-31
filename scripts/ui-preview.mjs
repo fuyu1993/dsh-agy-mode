@@ -114,20 +114,6 @@ function metric(label, value, over = false) {
   return `<div class="agy-metric" data-over="${over}"><span class="agy-metric-label">${label}</span><span class="agy-metric-value">${value}</span></div>`
 }
 
-function scenePresetCard(name, id, tagline, routes, active = false) {
-  return `
-    <article class="agy-preset-card" data-preset="${id}" data-active="${active}" data-disabled="false">
-      <button type="button" class="agy-preset-chip" data-preset="${id}" data-active="${active}" aria-pressed="${active}" aria-describedby="agy-preset-routes-${id}" title="${active ? '当前场景' : '点击应用此场景'}">
-        ${name}
-        <span class="agy-preset-tagline">${tagline}</span>
-        <span class="agy-preset-check" data-checked="${active}" aria-hidden="true">${active ? icon('check', 11) : ''}</span>
-      </button>
-      <div class="agy-preset-routes" id="agy-preset-routes-${id}">
-        ${routes.map(([label, route]) => `<span class="agy-preset-route"><span class="agy-preset-route-label">${label}</span><span class="agy-preset-route-model">${route}</span></span>`).join('')}
-      </div>
-    </article>`
-}
-
 function finding(severity, sevClass, location, problem, fix) {
   return `
     <div class="agy-tool-finding">
@@ -521,8 +507,8 @@ const configPanel = `
               <span class="agy-orch-fact">深度 1</span>
               <span class="agy-orch-src" data-src="session">会话覆盖</span>
             </div>
-            <div class="agy-orch-settings">
-              <div class="agy-orch-settings-text"><span class="agy-orch-sec-title">全局默认</span><span class="agy-orch-sub">在插件页或快捷配置中修改三档路线。</span></div>
+            <div class="agy-orch-config-hero">
+              <div class="agy-orch-config-hero-copy"><span class="agy-orch-config-hero-title">全局默认</span><span class="agy-orch-config-hero-hint">在插件页或快捷配置中修改三档路线。</span></div>
               <button type="button" class="agy-btn agy-btn-sm">打开快捷配置</button>
             </div>
           </div>
@@ -604,7 +590,7 @@ const settingsCard = `
         <button type="button" class="agy-group-toggle" aria-expanded="true">
           <span class="agy-group-chev">${chevronOpen}</span>
           <span class="agy-group-title">模型与场景</span>
-          <span class="agy-group-hint">三档模型、思考强度与一键场景</span>
+          <span class="agy-group-hint">三档模型与思考强度</span>
         </button>
         <div class="agy-group-actions"><button type="button" class="agy-btn agy-btn-sm">重新读取本机模型</button></div>
       </div>
@@ -619,17 +605,6 @@ const settingsCard = `
           <span class="agy-hint">输入可筛选；按 ↓ 选择后回车，或直接键入模型 id。</span>
           <span class="agy-hint">模型 id 以强度结尾（如 -high）时会自带强度，此时强度选项不生效。</span>
         </div>
-        <div class="agy-tier">
-          <div class="agy-row">
-            <span class="agy-row-label">一键场景</span>
-            <span class="agy-hint">点击场景卡片一次写入三档路线；只改模型与强度，不改开关。</span>
-          </div>
-          <div class="agy-scene-presets" role="group" aria-label="一键场景">
-            ${scenePresetCard('快速省钱', 'frugal', '更省的模型组合', [['规划', 'flash · medium'], ['快问', 'flash · none'], ['审核', 'flash · medium']])}
-            ${scenePresetCard('日常均衡', 'balanced', '日常的均衡组合', [['规划', 'hydrogen · high'], ['快问', 'flash · low'], ['审核', 'hydrogen · high']], true)}
-            ${scenePresetCard('严格把关', 'strict', '更强的评审把关', [['规划', 'hydrogen · xhigh'], ['快问', 'hydrogen · medium'], ['审核', 'hydrogen · xhigh']])}
-          </div>
-        </div>
       </div>
     </section>
 
@@ -643,13 +618,8 @@ const settingsCard = `
       </div>
       <div class="agy-group-body">
         <div class="agy-tier">
-          <div class="agy-row"><span class="agy-row-label">默认启用策略</span><span class="agy-hint">只决定没有显式开关的会话是否默认开启。</span></div>
+          <div class="agy-row"><span class="agy-row-label">默认启用策略</span><span class="agy-hint">只决定新会话是否默认开启，与宿主会话模式无关。</span></div>
           <label class="agy-check agy-switch"><input type="checkbox" role="switch" checked><span>全局默认：新会话默认开启</span></label>
-          <div class="agy-field">
-            <span class="agy-hint">按宿主预设默认启用（每行一个预设 id）</span>
-            <textarea class="agy-textarea" rows="2">standard
-ptc</textarea>
-          </div>
         </div>
         <div class="agy-tier">
           <div class="agy-row"><span class="agy-row-label">默认子代理预算</span><span class="agy-hint">持久化保存后，新任务直接生效。</span></div>
@@ -805,26 +775,6 @@ const quickDialog = `
       <span class="agy-row-label">反重力协同（跨模式）</span>
       <label class="agy-check agy-switch"><input type="checkbox" role="switch" checked><span>本会话开启反重力协同</span></label>
       <span class="agy-hint agy-quick-source">激活来源: 本会话覆盖</span>
-    </div>
-    <div class="agy-quick-presets">
-      <span class="agy-hint">一键场景 · 选择后只写三档模型与思考强度</span>
-      <div class="agy-quick-scene-grid" role="group" aria-label="一键场景">
-        <div class="agy-scene-card-box" data-active="false">
-          <button type="button" class="agy-scene-card" aria-pressed="false"><span class="agy-scene-card-label">快速省钱</span><span class="agy-scene-card-check"></span></button>
-          <span class="agy-scene-tagline">更省的模型组合</span>
-        </div>
-        <div class="agy-scene-card-box" data-active="true">
-          <button type="button" class="agy-scene-card" aria-pressed="true"><span class="agy-scene-card-label">日常均衡</span><span class="agy-scene-card-check">${icon('check', 12)}</span></button>
-          <span class="agy-scene-tagline">日常的均衡组合</span>
-          <div class="agy-scene-preview">
-            <span class="agy-scene-preview-line">快问档: gemini-4-hydrogen · high → gemini-3.8-flash · low</span>
-          </div>
-        </div>
-        <div class="agy-scene-card-box" data-active="false">
-          <button type="button" class="agy-scene-card" aria-pressed="false"><span class="agy-scene-card-label">严格把关</span><span class="agy-scene-card-check"></span></button>
-          <span class="agy-scene-tagline">更强的评审把关</span>
-        </div>
-      </div>
     </div>
     <div class="agy-quick-save-preview">
       <span class="agy-hint">保存将改动的档位路线</span>
@@ -1157,7 +1107,7 @@ ${previewChrome}
     <div class="preview-sec-head">
       <span class="agy-eyebrow">01 · CAPSULES &amp; ENTRY</span>
       <h2 class="preview-sec-title">胶囊与编排入口</h2>
-      <p class="preview-sec-desc">克制的宿主蓝文字、中性柔底与胶囊圆角；运行中、闸门待处理与会话覆盖用三色圆点叠加表达，未开启时保持安静的灰态。点击开启态胶囊会先展开 280px 轻浮层：三色状态图例、本会话总开关、三场景切换与完整配置 / 编排直达，支持方向键与 Esc。</p>
+      <p class="preview-sec-desc">克制的宿主蓝文字、中性柔底与胶囊圆角；运行中、闸门待处理与会话覆盖用三色圆点叠加表达，未开启时保持安静的灰态。点击开启态胶囊会先展开 280px 轻浮层：三色状态图例、本会话总开关与完整配置 / 编排直达，支持方向键与 Esc。</p>
     </div>
     <div class="preview-hostbar">
       <span class="preview-hostbar-title">会话标题栏 · Standard + agy</span>
@@ -1194,11 +1144,6 @@ ${previewChrome}
             <span>本会话协同</span>
             <input type="checkbox" role="switch" checked>
           </label>
-          <div class="agy-pill-scenes" role="group" aria-label="一键场景">
-            <button type="button" class="agy-pill-scene" data-preset="frugal" aria-pressed="false">快速省钱</button>
-            <button type="button" class="agy-pill-scene" data-preset="balanced" aria-pressed="true">日常均衡</button>
-            <button type="button" class="agy-pill-scene" data-preset="strict" aria-pressed="false">严格把关</button>
-          </div>
           <div class="agy-pill-pop-actions">
             <button type="button" class="agy-pill-action agy-pill-action-primary">完整快捷配置…</button>
             <button type="button" class="agy-pill-action">打开编排面板</button>
@@ -1212,7 +1157,7 @@ ${previewChrome}
     <div class="preview-sec-head">
       <span class="agy-eyebrow">02 · PLUGINS PAGE</span>
       <h2 class="preview-sec-title">插件设置页</h2>
-      <p class="preview-sec-desc">Hero 色带 + 吸顶设置导航（滚动定位、自动保存状态、过滤框、展开 / 收起全部）+ 可操作状态磁贴；场景卡与拆组策略卡统一到同一套 token；开关升级为胶囊拨动开关，宽容器展示 6 档强度分段条，窄容器回退原生 select；用量区展示软上限与缓存命中率进度条。</p>
+      <p class="preview-sec-desc">Hero 色带 + 吸顶设置导航（滚动定位、自动保存状态、过滤框、展开 / 收起全部）+ 可操作状态磁贴；拆组策略卡统一到同一套 token；开关升级为胶囊拨动开关，宽容器展示 6 档强度分段条，窄容器回退原生 select；用量区展示软上限与缓存命中率进度条。</p>
     </div>
     <div class="preview-settings">${settingsCard}</div>
   </section>

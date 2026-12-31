@@ -1,10 +1,9 @@
 /*
  * Antigravity planner — reusable review collection and layered repo-policy core.
  *
- * Pure Node helpers without DSH/Cordis imports. Both the in-DSH review runtime
- * and the standalone headless CLI call this module, so diff collection, secret
- * redaction input, repository policy trust and preflight source selection have
- * exactly one implementation (ECO-01 / ECO-02).
+ * Pure Node helpers without DSH/Cordis imports. The in-DSH review runtime calls
+ * this module, so diff collection, secret redaction input, repository policy
+ * trust and preflight source selection have exactly one implementation.
  *
  * @module dsh-agy-mode/review-core
  */
@@ -37,10 +36,10 @@ import { findRepoRootSync } from './shared.js'
 export const GIT_QUOTEPATH = Object.freeze(['-c', 'core.quotepath=false'])
 
 /**
- * Run one short-lived command for the headless CLI, with bounded output.
+ * Run one short-lived command with bounded output.
  *
- * The runtime uses DSH's subprocess service; the standalone CLI needs its own
- * small runner. Never resolves through a shell: argv is passed directly.
+ * The runtime normally uses DSH's subprocess service; this is the zero-dependency
+ * fallback runner. Never resolves through a shell: argv is passed directly.
  *
  * @param options.env - environment for child processes.
  * @param options.timeoutMs - per-command timeout.
@@ -332,7 +331,7 @@ export async function loadReviewRepoPolicyCore({
 
 /**
  * Collect a non-Git workspace snapshot as a synthetic diff.
- * Shared by the runtime and the headless CLI.
+ * Shared by the DSH review runtime.
  */
 export async function collectNonGitDiffCore({ cwd, baseSnapshot, budgetUnits, options = {} }) {
   const snap = await workspaceSnapshot(cwd)
@@ -437,7 +436,7 @@ export async function fetchDiffStatCore({ cwd, hasHead, diffRef, signal, runComm
 /**
  * Collect what actually changed in the repository (working tree + commits since
  * baseHead + non-binary untracked files), or fall back to a non-Git snapshot.
- * Shared by the runtime and the headless CLI.
+ * Shared by the DSH review runtime.
  */
 export async function collectDiffCore({
   cwd,

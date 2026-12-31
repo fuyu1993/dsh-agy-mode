@@ -93,7 +93,7 @@ export function nudgeText(gate, maxReviewRounds) {
     return 'Before you report this task as done: the work changed since it was last reviewed, and quality is agy\'s call. Call `agy_review` now (default `scope: diff` sends the working-tree diff for you), include how you verified it, and address every blocker and major finding. If the user asked you not to review, say so and finish.'
   }
 
-export function createGateRuntime({ ctx, config, settings, sharedRuntimeState, orchestrationReady, persistedState, workspace, consult, review, delegation, activation, dag, syncOrchestration }) {
+export function createGateRuntime({ ctx, config, settings, sharedRuntimeState, orchestrationReady, persistedState, workspace, consult, review, delegation, activation, syncOrchestration }) {
   const { requireReview, maxReviewRounds, isTierEnabled } = settings
   const {
     canonicalCwd, resolveCwd, workspaceFor, resolveFileTargetCwds, dirtyKeyFor,
@@ -160,7 +160,6 @@ export function createGateRuntime({ ctx, config, settings, sharedRuntimeState, o
     // "nothing changed since last time" against a round nobody will continue.
     review.clearReviewedDiffs(rootId)
     persistGate(rootId, gate)
-    sharedRuntimeState?.recordGateMetric?.(rootId, 'accepted')
     syncOrchestration(rootId)
     return true
   }
@@ -183,13 +182,11 @@ export function createGateRuntime({ ctx, config, settings, sharedRuntimeState, o
 
   const orchestrationControls = {
     interrupt(rootId) {
-      const dagResult = dag?.cancelDag?.(rootId)
       return {
         interrupted: consult.interruptActiveCalls(
           rootId,
           'agy call was interrupted by the user from the orchestration panel. Wait for their next instruction before calling agy again.',
         ),
-        ...dagResult?.cancelled === true ? { dagCancelled: true } : {},
       }
     },
     resetConversation(rootId) {
@@ -305,14 +302,6 @@ export function createGateRuntime({ ctx, config, settings, sharedRuntimeState, o
       }))
       session.append('todo/write', { todos })
       return { synced: true, count: todos.length }
-    },
-    startDag(rootId) {
-      if (dag === undefined || typeof dag.startDag !== 'function') throw new Error('DAG orchestration is unavailable on this runtime')
-      return dag.startDag(rootId)
-    },
-    cancelDag(rootId) {
-      if (dag === undefined || typeof dag.cancelDag !== 'function') throw new Error('DAG orchestration is unavailable on this runtime')
-      return dag.cancelDag(rootId)
     },
   }
 
@@ -572,13 +561,6 @@ export function createGateRuntime({ ctx, config, settings, sharedRuntimeState, o
       partial: partial ? true : undefined,
       omittedFiles: partial ? (meta.omittedFiles ?? value.omittedFiles) : undefined,
     })
-    // OBS-02: additive 30-day quality counters, independent of the review trail
-    // record and merged across processes by the state store.
-    sharedRuntimeState?.recordReviewMetric?.(rootId, {
-      verdict: finalVerdict,
-      round: meta.round ?? value.round,
-      findings,
-    })
     review.deleteReviewMeta(value)
 
     if (finalVerdict === 'stale') {
@@ -636,9 +618,7 @@ export function createGateRuntime({ ctx, config, settings, sharedRuntimeState, o
       if (body === undefined) return
       gate.nudgedTurn = turn
       if (gate.unresolved !== undefined && gate.rounds >= maxReviewRounds) {
-        const wasStalled = gate.stalled === true
         gate.stalled = true
-        if (!wasStalled) sharedRuntimeState?.recordGateMetric?.(rootId, 'stalled')
         // Only the stall is durable here; `nudgedTurn` stays in memory, so the
         // write happens only when the gate actually changed state.
         persistGate(rootId, gate)
@@ -679,16 +659,6 @@ export function createGateRuntime({ ctx, config, settings, sharedRuntimeState, o
     registerToolMiddleware,
     registerTurnStopping,
     settleReview,
-    /** Capture the directory key/epoch before a DAG integration review starts. */
-    async reviewContext(rootId, agent) {
-      if (rootId === undefined || rootId === null || agent === undefined || agent === null) {
-        throw new Error('DAG integration review requires a task root and live agent')
-      }
-      const callCwd = await canonicalCwd(resolveCwd({}, { agent }))
-      const dirKey = await dirtyKeyFor(callCwd, workspaceFor({ agent }))
-      const reviewEpoch = gateOf(rootId).dirs.get(dirKey)?.epoch ?? 0
-      return { dirKey, reviewEpoch }
-    },
     syncHydratedGates,
   }
 }

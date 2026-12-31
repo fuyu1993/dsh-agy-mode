@@ -68,42 +68,6 @@ window.__ModuleLoader__.load({
       { id: 'review', labelKey: 'tierReview', hintKey: 'tierReviewHint' },
     ]
 
-    /**
-     * Scene presets, mirrored from `config-model.js` for the plugin page.
-     *
-     * The page used to render these buttons from the config response only, so a
-     * failed first request removed them entirely. The bundle cannot `require` a
-     * server module, so the list is duplicated here and `client-bundle.test.js`
-     * asserts the two copies are identical — drift is caught by the suite, not
-     * by a user noticing a stale scene.
-     */
-    const SCENE_PRESETS = [
-      {
-        id: 'frugal',
-        tiers: {
-          plan: { model: 'gemini-3.8-flash', effort: 'medium' },
-          consult: { model: 'gemini-3.8-flash', effort: 'none' },
-          review: { model: 'gemini-3.8-flash', effort: 'medium' },
-        },
-      },
-      {
-        id: 'balanced',
-        tiers: {
-          plan: { model: 'gemini-4-hydrogen', effort: 'high' },
-          consult: { model: 'gemini-3.8-flash', effort: 'low' },
-          review: { model: 'gemini-4-hydrogen', effort: 'high' },
-        },
-      },
-      {
-        id: 'strict',
-        tiers: {
-          plan: { model: 'gemini-4-hydrogen', effort: 'xhigh' },
-          consult: { model: 'gemini-4-hydrogen', effort: 'medium' },
-          review: { model: 'gemini-4-hydrogen', effort: 'xhigh' },
-        },
-      },
-    ]
-
     /** Right-sidebar page identity for the orchestration panel. */
     const ORCH_TAB_ID = 'dsh-agy-mode/orchestration'
     const ORCH_TAB_KIND = 'agy-mode/orchestration'
@@ -118,7 +82,7 @@ window.__ModuleLoader__.load({
     const ORCH_SSE_OPEN_TIMEOUT_MS = 8_000
     const zh = {
       title: '反重力协同（跨模式）',
-      description: '叠加在当前宿主预设之上的外部规划、评审与质量闸门层：可配置三档模型与思考强度、默认启用策略（全局或按预设）以及仓库与成本策略。保存后下一次 agy 调用即生效，不必新建任务。',
+      description: '叠加在当前宿主预设之上的外部规划、评审与质量闸门层：可配置三档模型与思考强度、新会话默认开启以及仓库与成本策略。保存后下一次 agy 调用即生效，不必新建任务。',
       heroEyebrow: '反重力协同 · PLUGIN',
       tierPlan: '规划档',
       tierPlanHint: 'agy_consult 默认走这一档：出实现方案。',
@@ -177,14 +141,12 @@ window.__ModuleLoader__.load({
       activeTitle: '反重力协同（跨模式）',
       activeSessionOn: '本会话开启反重力协同',
       activeSessionHint: '关闭后本会话不注入协作提示词、不拦截收尾与子代理，agy_* 工具也从本会话隐藏；宿主模式本身不受影响。',
-      activeClearOverride: '恢复跟随预设/全局默认',
+      activeClearOverride: '恢复跟随全局默认',
       activationTitle: '默认启用策略',
-      activationHint: '只决定没有单独开关的会话是否默认开启；任意模式下的会话都可以通过胶囊或 /agy 单独开关。',
+      activationHint: '只决定新会话是否默认开启，与宿主会话模式无关；每个会话仍可通过胶囊或 /agy 单独开关。',
       activationGlobal: '全局默认：新会话自动开启',
-      activationPresets: '按宿主预设默认开启（每行一个，如 standard、ptc）',
       activationScopeHint: '全局默认当前只读；把「保存作用域」切到「全局默认」后再编辑。',
       activeSourceSession: '本会话单独设置',
-      activeSourcePreset: '按宿主预设默认开启',
       activeSourceGlobal: '全局默认',
       quickSubagentsOn: '子代理',
       quickSubagentsOff: '禁子代理',
@@ -194,14 +156,6 @@ window.__ModuleLoader__.load({
       quickScopeGlobal: '全局默认',
       quickAlsoDefault: '同时存为全局默认',
       quickResetSession: '重置本会话覆盖',
-      presetFrugal: '快速省钱',
-      presetBalanced: '日常均衡',
-      presetStrict: '严格把关',
-      presetTaglineFrugal: '更省的模型组合',
-      presetTaglineBalanced: '日常的均衡组合',
-      presetTaglineStrict: '更强的评审把关',
-      presetTitle: '一键场景',
-      presetHint: '只改三档模型与强度，不动开关；保存时按当前作用域生效。',
       settingsNavLabel: '设置导航',
       settingsFilterPlaceholder: '筛选设置…（按 / 聚焦）',
       settingsFilterLabel: '筛选设置',
@@ -214,29 +168,11 @@ window.__ModuleLoader__.load({
       settingsErrorCount: '{count} 项保存失败',
       settingsExpandAll: '展开全部',
       settingsCollapseAll: '收起全部',
-      settingsSceneApply: '点击应用此场景',
-      settingsSceneActive: '当前场景',
-      cmdGroupPresets: '一键场景',
       statsTitle: '累计用量',
       statsToday: '今日',
       statsWeek: '近 7 天',
       statsCached: '缓存命中',
       statsThinking: '思考',
-      quotaTitle: '账户额度',
-      quotaHint: '仅点击时调用官方 agy usage --json，绝不后台轮询；按个人 / Workspace 语义展示。',
-      quotaRefresh: '查看账户额度',
-      quotaLoading: '查询额度中…',
-      quotaLoaded: '额度已更新',
-      quotaFailed: '查询额度失败',
-      quotaUnsupported: '当前 agy CLI 不支持账户额度查询（自检能力矩阵已标注）。',
-      quotaDisabled: '不可用',
-      quotaRemaining: '剩余',
-      quotaResetAt: '重置时间',
-      quotaLowHint: '额度偏低：可手动切换到「快速省钱」场景，不会自动切换。',
-      quotaWorkspaceAdminHint: 'Workspace / Team 额度由管理员在 gemini.admin.google.com 管理；如需增额请联系管理员。',
-      quotaAccountPersonal: '个人账号额度',
-      quotaAccountWorkspace: 'Workspace / Team 账号',
-      quotaEmpty: '没有可展示的额度窗口。',
       conversationsTitle: '会话卫生',
       conversationsHint: '手动查看插件创建的 agy 会话占用，并只清理/压缩插件记录过的会话 ID。',
       conversationsRefresh: '刷新会话占用',
@@ -254,15 +190,6 @@ window.__ModuleLoader__.load({
       conversationsUnsupported: '当前 agy CLI 不支持会话列表（自检能力矩阵已标注）。',
       conversationsCleaned: '已处理会话',
       conversationsEmpty: '没有发现插件创建的会话。',
-      qualityTrendTitle: '近 30 天质量趋势',
-      qualityTrendHint: '首轮通过率、平均轮数、停滞/人工放行、问题分布与平均成本（跨重启累计）。',
-      qualityFirstRoundPass: '首轮通过率',
-      qualityAvgRounds: '平均评审轮数',
-      qualityStalled: '停滞次数',
-      qualityAccepted: '人工放行',
-      qualitySeverity: '问题分布',
-      qualityAvgCost: '每任务平均成本',
-      qualityNoData: '还没有可展示的趋势数据。',
       statsRefresh: '刷新用量',
       statsEmpty: '还没有调用记录；持久化状态启用后会跨重启累计。',
       doctorTitle: '环境自检',
@@ -280,7 +207,6 @@ window.__ModuleLoader__.load({
       doctorCapServer: '共享本地服务（--server）',
       doctorCapAgent: '自定义 Agent（--agent）',
       doctorCapStreamJsonInput: '多轮流式输入（--input-format stream-json）',
-      doctorCapUsage: '账户额度（agy usage）',
       doctorCapConversations: '会话管理（agy conversations）',
       doctorSafety: '安全与合规水位',
       safetyReadOnly: '只读模式（--mode plan）',
@@ -535,9 +461,6 @@ window.__ModuleLoader__.load({
       orchTodoPending: '待办',
       orchTodoActive: '进行中',
       orchTodoDone: '完成',
-      orchSettingsTitle: '编排面板',
-      orchSettingsHint: '在任意已开启反重力协同的任务里（Standard / PTC / Creator / Minimal 均可），从会话标题栏的「编排」入口打开：席位、质量闸门、agy 计划、评审、调用轨迹与步骤流都在那一页。',
-      orchOpenFailedHint: '打不开编排面板：当前没有可用的侧边栏，或本会话尚未开启反重力协同。',
       cmdOpenPanel: '打开编排面板',
       cmdOpenPanelDetail: '查看 agy 席位、质量闸门、调用轨迹与步骤流',
       // v1.2.1 panel keys (UI-05..UI-07)
@@ -665,10 +588,8 @@ window.__ModuleLoader__.load({
       modelClear: '清空模型输入',
       // v1.2.2 command/narrow keys (UI-12/13)
       cmdGroupSwitch: '开关',
-      cmdGroupScenes: '场景',
       cmdGroupSubagents: '子代理',
       cmdGroupDiagnostics: '诊断与配置',
-      cmdSceneDetail: '只改三档模型与强度，不动开关',
       cmdResetSessionDetail: '清除本会话的模型与预算覆盖',
       cmdGroupTier: '{tier}：{model} · {effort} · {source}',
       cmdCurrent: '当前：{model} · {effort} · {source}',
@@ -681,8 +602,8 @@ window.__ModuleLoader__.load({
       cmdSubagentsDetail: '{state} · 并发 {children} · 深度 {depth} · {source}',
       groupOverview: '状态概览',
       groupOverviewHint: '激活来源、自检摘要与今日用量',
-      groupModels: '模型与场景',
-      groupModelsHint: '三档模型、思考强度与一键场景',
+      groupModels: '模型',
+      groupModelsHint: '三档模型与思考强度',
       groupBehavior: '协同行为',
       groupBehaviorHint: '默认启用、子代理预算、开场与打断',
       groupReview: '评审与安全',
@@ -786,43 +707,11 @@ window.__ModuleLoader__.load({
       orchPlanSteps: '计划步骤',
       orchPlanAcceptance: '验收标准',
       orchPlanRisks: '风险',
-      orchDagTitle: '计划 DAG 编排',
-      orchDagHint: '按结构化计划的依赖并行派发子代理；每步完成后做范围分段评审，全部通过后再做一次集成评审。',
-      orchDagStart: '启动 DAG 编排',
-      orchDagStarting: '启动中…',
-      orchDagRerun: '重新运行 DAG',
-      orchDagReady: '就绪',
-      orchDagRunning: '运行中',
-      orchDagReviewing: '集成评审中',
-      orchDagCompleted: '已完成',
-      orchDagFailed: '未通过',
-      orchDagCancelled: '已取消',
-      orchDagParallel: '并行',
-      orchDagLayer: '层级',
-      orchDagNodePending: '待运行',
-      orchDagNodeRunning: '子代理运行中',
-      orchDagNodeReviewing: '分段评审中',
-      orchDagNodeCompleted: '已完成',
-      orchDagNodeReviewFailed: '分段评审未通过',
-      orchDagNodeFailed: '子代理失败',
-      orchDagNodeBlocked: '被阻塞',
-      orchDagNodeCancelled: '已取消',
-      orchDagDepends: '依赖',
-      orchDagFiles: '范围',
-      orchDagAgent: '子代理',
-      orchDagNoAgent: '尚未派发',
-      orchDagSegmentReview: '分段评审',
-      orchDagIntegrationReview: '集成评审',
-      orchDagPass: 'PASS',
-      orchDagFail: 'FAIL',
-      orchDagCost: '成本比',
-      orchDagCostOk: '≤ 1.2x 目标',
-      orchDagCostWarn: '超过 1.2x 目标',
     }
 
     const en = {
       title: 'Antigravity collaboration (cross-mode)',
-      description: 'An external planning, review and quality-gate layer on top of any host preset: configure the three tier models and reasoning effort, default activation policy (global or per preset), repo policy and cost guardrails. A save applies to the next agy call; no new task needed.',
+      description: 'An external planning, review and quality-gate layer on top of any host preset: configure the three tier models and reasoning effort, whether new sessions start enabled, repo policy and cost guardrails. A save applies to the next agy call; no new task needed.',
       heroEyebrow: 'ANTIGRAVITY · PLUGIN',
       tierPlan: 'Planning',
       tierPlanHint: 'The tier agy_consult uses by default, to produce an implementation plan.',
@@ -881,14 +770,12 @@ window.__ModuleLoader__.load({
       activeTitle: 'Antigravity collaboration (cross-mode)',
       activeSessionOn: 'Enable Antigravity collaboration in this session',
       activeSessionHint: 'When off, this session receives no collaboration prompt, no closing-gate or delegation hooks, and the agy_* tools are hidden from it. The host mode itself is unchanged.',
-      activeClearOverride: 'Follow preset/global defaults again',
+      activeClearOverride: 'Follow the global default again',
       activationTitle: 'Default activation policy',
-      activationHint: 'Only decides whether sessions without an explicit switch start enabled; any mode can still toggle it per session from the capsule or /agy.',
+      activationHint: 'Only decides whether new sessions start enabled, independent of the host mode; each session can still toggle it from the capsule or /agy.',
       activationGlobal: 'Global default: new sessions start enabled',
-      activationPresets: 'Default on for host presets (one per line, e.g. standard, ptc)',
       activationScopeHint: 'Global defaults are read-only right now; switch the save scope to “Global defaults” to edit them.',
       activeSourceSession: 'Session switch',
-      activeSourcePreset: 'Preset default',
       activeSourceGlobal: 'Global default',
       quickSubagentsOn: 'subagents',
       quickSubagentsOff: 'no subagents',
@@ -898,14 +785,6 @@ window.__ModuleLoader__.load({
       quickScopeGlobal: 'Global defaults',
       quickAlsoDefault: 'Also save as global default',
       quickResetSession: 'Reset session overrides',
-      presetFrugal: 'Fast & frugal',
-      presetBalanced: 'Balanced',
-      presetStrict: 'Strict',
-      presetTaglineFrugal: 'Lower-cost routes',
-      presetTaglineBalanced: 'Everyday balance',
-      presetTaglineStrict: 'Stronger review checks',
-      presetTitle: 'Scenes',
-      presetHint: 'Changes the three tier routes only, in the scope you save.',
       settingsNavLabel: 'Settings sections',
       settingsFilterPlaceholder: 'Filter settings… (/ to focus)',
       settingsFilterLabel: 'Filter settings',
@@ -918,29 +797,11 @@ window.__ModuleLoader__.load({
       settingsErrorCount: '{count} failed to save',
       settingsExpandAll: 'Expand all',
       settingsCollapseAll: 'Collapse all',
-      settingsSceneApply: 'Apply this scene',
-      settingsSceneActive: 'Active scene',
-      cmdGroupPresets: 'Scenes',
       statsTitle: 'Cumulative usage',
       statsToday: 'Today',
       statsWeek: 'Last 7 days',
       statsCached: 'cache hit',
       statsThinking: 'thinking',
-      quotaTitle: 'Account quota',
-      quotaHint: 'Runs the official agy usage --json only when clicked (never polled), with personal and Workspace semantics.',
-      quotaRefresh: 'View account quota',
-      quotaLoading: 'Loading quota…',
-      quotaLoaded: 'Quota updated',
-      quotaFailed: 'Quota check failed',
-      quotaUnsupported: 'This agy CLI does not support account usage (shown in the doctor capability matrix).',
-      quotaDisabled: 'disabled',
-      quotaRemaining: 'remaining',
-      quotaResetAt: 'Resets at',
-      quotaLowHint: 'Quota is low: switch to the Frugal scene manually; nothing is changed automatically.',
-      quotaWorkspaceAdminHint: 'Workspace / Team quota is managed by your administrator at gemini.admin.google.com; contact them for more quota.',
-      quotaAccountPersonal: 'Personal account quota',
-      quotaAccountWorkspace: 'Workspace / Team account',
-      quotaEmpty: 'No quota windows to display.',
       conversationsTitle: 'Conversation hygiene',
       conversationsHint: 'Manually inspect disk usage of plugin-created agy conversations; cleanup and compact only act on conversation IDs recorded by this plugin.',
       conversationsRefresh: 'Refresh conversation usage',
@@ -958,15 +819,6 @@ window.__ModuleLoader__.load({
       conversationsUnsupported: 'This agy CLI does not support conversation listing (shown in the doctor capability matrix).',
       conversationsCleaned: 'Conversations processed',
       conversationsEmpty: 'No plugin-created conversations found.',
-      qualityTrendTitle: '30-day quality trend',
-      qualityTrendHint: 'First-round pass rate, average rounds, stalls/manual accepts, finding mix and average cost (accumulated across restarts).',
-      qualityFirstRoundPass: 'First-round pass rate',
-      qualityAvgRounds: 'Average review rounds',
-      qualityStalled: 'Stalled',
-      qualityAccepted: 'Manual accepts',
-      qualitySeverity: 'Findings by severity',
-      qualityAvgCost: 'Avg cost per task',
-      qualityNoData: 'No trend data to display yet.',
       statsRefresh: 'Refresh usage',
       statsEmpty: 'No calls recorded yet; with the durable state enabled this survives restarts.',
       doctorTitle: 'Environment check',
@@ -984,7 +836,6 @@ window.__ModuleLoader__.load({
       doctorCapServer: 'Shared local server (--server)',
       doctorCapAgent: 'Custom agent (--agent)',
       doctorCapStreamJsonInput: 'Streamed multi-turn input (--input-format stream-json)',
-      doctorCapUsage: 'Account usage (agy usage)',
       doctorCapConversations: 'Conversation management (agy conversations)',
       doctorSafety: 'Safety & compliance posture',
       safetyReadOnly: 'Read-only plan mode (--mode plan)',
@@ -1239,9 +1090,6 @@ window.__ModuleLoader__.load({
       orchTodoPending: 'pending',
       orchTodoActive: 'in progress',
       orchTodoDone: 'done',
-      orchSettingsTitle: 'Orchestration panel',
-      orchSettingsHint: 'In any task with Antigravity collaboration enabled (Standard, PTC, Creator and Minimal alike), open it from the "Orchestrate" entry in the session header: seats, quality gate, agy plan, reviews, call trail and step flow live there.',
-      orchOpenFailedHint: 'Could not open the orchestration panel: no sidebar is available, or Antigravity collaboration is not enabled for this session.',
       cmdOpenPanel: 'Open orchestration panel',
       cmdOpenPanelDetail: 'See agy seats, quality gate, call trail and step flow',
       // v1.2.1 panel keys (UI-05..UI-07)
@@ -1369,10 +1217,8 @@ window.__ModuleLoader__.load({
       modelClear: 'Clear model input',
       // v1.2.2 command/narrow keys (UI-12/13)
       cmdGroupSwitch: 'Switch',
-      cmdGroupScenes: 'Scenes',
       cmdGroupSubagents: 'Subagents',
       cmdGroupDiagnostics: 'Diagnostics & config',
-      cmdSceneDetail: 'Changes the three tier routes only, not switches',
       cmdResetSessionDetail: 'Clear this session’s model and budget overrides',
       cmdGroupTier: '{tier}: {model} · {effort} · {source}',
       cmdCurrent: 'Current: {model} · {effort} · {source}',
@@ -1385,8 +1231,8 @@ window.__ModuleLoader__.load({
       cmdSubagentsDetail: '{state} · concurrent {children} · depth {depth} · {source}',
       groupOverview: 'Overview',
       groupOverviewHint: 'Activation source, check summary and today’s usage',
-      groupModels: 'Models & scenes',
-      groupModelsHint: 'Three tiers, reasoning effort and scenes',
+      groupModels: 'Models',
+      groupModelsHint: 'Three tiers and reasoning effort',
       groupBehavior: 'Collaboration behavior',
       groupBehaviorHint: 'Default activation, subagent budget, startup and interruption',
       groupReview: 'Review & safety',
@@ -1490,38 +1336,6 @@ window.__ModuleLoader__.load({
       orchPlanSteps: 'Plan steps',
       orchPlanAcceptance: 'Acceptance criteria',
       orchPlanRisks: 'Risks',
-      orchDagTitle: 'Plan DAG orchestration',
-      orchDagHint: 'Dispatches subagents in parallel along the structured plan; each step gets a scoped segmented review, then one integration review closes the gate.',
-      orchDagStart: 'Start DAG orchestration',
-      orchDagStarting: 'Starting…',
-      orchDagRerun: 'Run DAG again',
-      orchDagReady: 'Ready',
-      orchDagRunning: 'Running',
-      orchDagReviewing: 'Integration review',
-      orchDagCompleted: 'Completed',
-      orchDagFailed: 'Failed',
-      orchDagCancelled: 'Cancelled',
-      orchDagParallel: 'parallel',
-      orchDagLayer: 'Layer',
-      orchDagNodePending: 'Pending',
-      orchDagNodeRunning: 'Subagent running',
-      orchDagNodeReviewing: 'Segmented review',
-      orchDagNodeCompleted: 'Completed',
-      orchDagNodeReviewFailed: 'Segment review failed',
-      orchDagNodeFailed: 'Subagent failed',
-      orchDagNodeBlocked: 'Blocked',
-      orchDagNodeCancelled: 'Cancelled',
-      orchDagDepends: 'Depends on',
-      orchDagFiles: 'Scope',
-      orchDagAgent: 'Subagent',
-      orchDagNoAgent: 'Not dispatched',
-      orchDagSegmentReview: 'Segment review',
-      orchDagIntegrationReview: 'Integration review',
-      orchDagPass: 'PASS',
-      orchDagFail: 'FAIL',
-      orchDagCost: 'Cost ratio',
-      orchDagCostOk: 'within 1.2x target',
-      orchDagCostWarn: 'over 1.2x target',
     }
     /** Globally injected stylesheet: the settings card, the quick dialog and the inline tool cards. */
     const GLOBAL_STYLE = `/* ===== agy design tokens — Deep Blue Whale (深蓝鲸) · the only place with raw colour values ===== */
@@ -1710,28 +1524,7 @@ window.__ModuleLoader__.load({
 .agy-scope-option:focus-visible{outline:var(--agy-focus-ring);outline-offset:2px}
 .agy-quick-source{color:var(--agy-text-2)}
 .agy-quick-scope-hint{display:block}
-.agy-quick-presets{display:flex;flex-direction:column;gap:var(--agy-space-3);padding:var(--agy-space-4) 0 0;border:0;border-top:1px solid var(--agy-border-2);border-radius:0;background:transparent}
-.agy-quick-scene-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--agy-space-3);align-items:start;counter-reset:agy-scene}
-.agy-scene-card-box{position:relative;display:flex;flex-direction:column;gap:var(--agy-space-1);min-width:0;padding:var(--agy-space-3);border:1px solid var(--agy-border-2);border-radius:var(--agy-radius-md);background:var(--agy-bg-1);counter-increment:agy-scene;transition:border-color var(--agy-dur-fast) var(--agy-ease),background-color var(--agy-dur-fast) var(--agy-ease),box-shadow var(--agy-dur-fast) var(--agy-ease)}
-.agy-scene-card-box:hover{border-color:var(--agy-brand-soft-border);box-shadow:0 2px 8px var(--agy-shadow-tint)}
-.agy-scene-card-box[data-active="true"]{border-color:var(--agy-brand-soft-border);background:var(--agy-brand-soft-bg);box-shadow:0 0 0 3px var(--agy-brand-halo)}
-.agy-scene-card{display:flex;align-items:center;justify-content:space-between;gap:var(--agy-space-2);width:100%;padding:0;border:none;background:transparent;color:var(--agy-text-1);font:inherit;font-size:var(--agy-fs-base);font-weight:700;text-align:left;cursor:pointer}
-.agy-scene-card-label{display:inline-flex;align-items:baseline;gap:var(--agy-space-2);min-width:0}
-.agy-scene-card-label::before{content:counter(agy-scene,decimal-leading-zero);font-family:var(--agy-mono);font-size:var(--agy-fs-2xs);font-weight:700;letter-spacing:.08em;color:var(--agy-brand);background:var(--agy-gradient-brand);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent}
-.agy-scene-card:hover:not(:disabled){color:var(--agy-brand)}
-.agy-scene-tagline{display:block;font-size:var(--agy-fs-xs);line-height:16px;font-weight:400;color:var(--agy-text-3)}
-.agy-scene-card[aria-pressed="true"]{color:var(--agy-brand)}
-.agy-scene-card:disabled{opacity:.55;cursor:not-allowed}
-.agy-scene-card:focus-visible{outline:var(--agy-focus-ring);outline-offset:2px;border-radius:var(--agy-radius-xs)}
-.agy-scene-card::before{content:"";position:absolute;inset:0;border-radius:var(--agy-radius-md)}
-.agy-scene-card-check{display:inline-flex;align-items:center;justify-content:center;flex:none;width:18px;height:18px;border-radius:50%;border:1px solid var(--agy-border-1);background:var(--agy-bg-1);color:var(--agy-text-3)}
-.agy-scene-card-box[data-active="true"] .agy-scene-card-check{border-color:var(--agy-brand-bright);background:var(--agy-brand-bright);color:var(--agy-on-brand)}
-.agy-scene-card-check .agy-icon{opacity:0}
-.agy-scene-card-box[data-active="true"] .agy-scene-card-check .agy-icon{opacity:1}
-.agy-scene-preview{display:none;flex-direction:column;gap:var(--agy-space-1);margin-top:var(--agy-space-1);padding-top:var(--agy-space-2);border-top:1px solid var(--agy-border-2);font-size:var(--agy-fs-xs);line-height:16px;color:var(--agy-text-2);overflow-wrap:anywhere}
-.agy-scene-card-box[data-active="true"] .agy-scene-preview,.agy-scene-card-box:focus-within .agy-scene-preview{display:flex}
-.agy-scene-preview-line,.agy-quick-diff-line{font-family:var(--agy-mono);font-size:var(--agy-fs-xs);line-height:16px}
-.agy-scene-preview-none{color:var(--agy-text-3)}
+.agy-quick-diff-line{font-family:var(--agy-mono);font-size:var(--agy-fs-xs);line-height:16px}
 .agy-quick-save-preview{display:flex;flex-direction:column;gap:var(--agy-space-1);padding:var(--agy-space-3) var(--agy-space-4);border:1px solid var(--agy-border-2);border-radius:var(--agy-radius-md);background:var(--agy-bg-muted);font-size:var(--agy-fs-sm);line-height:18px}
 .agy-quick-diff-line{color:var(--agy-text-2);overflow-wrap:anywhere}
 .agy-quick-dirty{display:inline-flex;align-items:center;gap:var(--agy-space-1);font-size:var(--agy-fs-sm);font-weight:600;color:var(--agy-warning-fg)}
@@ -2088,8 +1881,6 @@ window.__ModuleLoader__.load({
 .agy-orch-empty-compact{gap:var(--agy-space-1);border-style:solid}
 .agy-orch-foot{display:flex;flex-direction:column;gap:2px;padding-top:var(--agy-space-3);border-top:1px solid var(--agy-border-2);font-size:var(--agy-fs-2xs);color:var(--agy-text-3)}
 .agy-orch-foot-meta{font-family:var(--agy-mono);letter-spacing:.04em}
-.agy-orch-settings{display:flex;align-items:center;justify-content:space-between;gap:var(--agy-space-3);flex-wrap:wrap;margin-top:var(--agy-space-3);padding:var(--agy-space-3);border:1px solid var(--agy-border-2);border-radius:var(--agy-radius-panel);background:var(--agy-bg-2)}
-.agy-orch-settings-text{display:flex;flex-direction:column;gap:2px;min-width:0}
 
 /* v1.2.1 panel sections: sticky top, summary, gate details, findings, timeline */
 .agy-orch-top{position:sticky;top:0;z-index:3;display:flex;flex-direction:column;gap:var(--agy-space-2);margin:0 -16px;padding:14px 16px 0;border-bottom:1px solid var(--agy-border-2);background:var(--agy-bg-2)}
@@ -2193,7 +1984,6 @@ window.__ModuleLoader__.load({
 .agy-tier-status{display:flex;flex-wrap:wrap;align-items:center;gap:var(--agy-space-1) var(--agy-space-3);padding-inline-start:24px}
 .agy-tier-status-item{display:inline-flex;min-width:0}
 .agy-tier-matrix-hints{display:flex;flex-direction:column;gap:2px}
-.agy-preset-chip{height:30px;padding:0 var(--agy-space-3);border-radius:var(--agy-radius-pill);font-size:var(--agy-fs-sm)}
 .agy-orch-tabs{display:flex;align-items:stretch;gap:var(--agy-space-1);margin:0;min-width:0}
 .agy-orch-tab{flex:1 1 0;min-width:0;display:inline-flex;align-items:center;justify-content:center;gap:var(--agy-space-1);height:36px;padding:0 var(--agy-space-3);border:none;border-radius:var(--agy-radius-md) var(--agy-radius-md) 0 0;background:transparent;color:var(--agy-text-2);font:inherit;font-size:var(--agy-fs-sm);font-weight:600;line-height:18px;cursor:pointer;white-space:nowrap;transition:background-color var(--agy-dur-fast) var(--agy-ease),color var(--agy-dur-fast) var(--agy-ease),border-color var(--agy-dur-fast) var(--agy-ease)}
 .agy-orch-tab:hover{color:var(--agy-text-1);background:var(--agy-brand-soft-2)}
@@ -2211,37 +2001,6 @@ window.__ModuleLoader__.load({
 .agy-orch-usage-title{font-weight:700;color:var(--agy-text-1)}
 .agy-orch-usage-bit{color:var(--agy-text-2);font-variant-numeric:tabular-nums}
 .agy-orch-plan-progress{display:flex;flex-direction:column;gap:var(--agy-space-3)}
-.agy-orch-dag{display:flex;flex-direction:column;gap:var(--agy-space-2);padding:var(--agy-space-3);border:1px solid var(--agy-border-2);border-radius:var(--agy-radius-md);background:var(--agy-bg-1);min-width:0}
-.agy-orch-dag-head{display:flex;align-items:flex-start;justify-content:space-between;gap:var(--agy-space-2);flex-wrap:wrap}
-.agy-orch-dag-title-row{display:flex;align-items:center;flex-wrap:wrap;gap:var(--agy-space-2);min-width:0}
-.agy-orch-dag-title{font-size:var(--agy-fs-sm);font-weight:700;color:var(--agy-text-1)}
-.agy-orch-dag-status,.agy-orch-dag-node-status,.agy-orch-dag-review-verdict{display:inline-flex;align-items:center;padding:1px 6px;border-radius:var(--agy-radius-pill);border:1px solid var(--agy-border-2);background:var(--agy-bg-2);font-size:var(--agy-fs-2xs);font-weight:700;line-height:16px;white-space:nowrap}
-.agy-orch-dag-status[data-status="completed"],.agy-orch-dag-node[data-status="completed"] .agy-orch-dag-node-status,.agy-orch-dag-review[data-verdict="pass"] .agy-orch-dag-review-verdict{color:var(--agy-success-fg);border-color:var(--agy-success-fg)}
-.agy-orch-dag-status[data-status="failed"],.agy-orch-dag-status[data-status="cancelled"],.agy-orch-dag-node[data-status="failed"] .agy-orch-dag-node-status,.agy-orch-dag-node[data-status="review_failed"] .agy-orch-dag-node-status,.agy-orch-dag-node[data-status="blocked"] .agy-orch-dag-node-status,.agy-orch-dag-review[data-verdict="fail"] .agy-orch-dag-review-verdict{color:var(--agy-danger-fg);border-color:var(--agy-danger-fg)}
-.agy-orch-dag-meta,.agy-orch-dag-hint,.agy-orch-dag-node-meta,.agy-orch-dag-node-agent,.agy-orch-dag-node-summary,.agy-orch-dag-review-summary{font-size:var(--agy-fs-xs);color:var(--agy-text-3);min-width:0;overflow-wrap:anywhere}
-.agy-orch-dag-hint{line-height:16px}
-.agy-orch-dag-cost{display:flex;flex-wrap:wrap;gap:var(--agy-space-2);font-size:var(--agy-fs-xs);color:var(--agy-text-2)}
-.agy-orch-dag-cost[data-budget="warn"]{color:var(--agy-warning-fg)}
-.agy-orch-dag-error{font-size:var(--agy-fs-xs);color:var(--agy-danger-fg);overflow-wrap:anywhere}
-.agy-orch-dag-warnings{display:flex;flex-direction:column;gap:2px;font-size:var(--agy-fs-xs);color:var(--agy-warning-fg)}
-.agy-orch-dag-layers{display:flex;flex-direction:column;gap:var(--agy-space-2);min-width:0}
-.agy-orch-dag-layer{display:flex;flex-direction:column;gap:var(--agy-space-1);min-width:0}
-.agy-orch-dag-layer-label{font-size:var(--agy-fs-2xs);font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--agy-text-3)}
-.agy-orch-dag-nodes{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:var(--agy-space-2);min-width:0}
-.agy-orch-dag-node{display:flex;flex-direction:column;gap:4px;min-width:0;padding:var(--agy-space-2);border:1px solid var(--agy-border-2);border-radius:var(--agy-radius-sm);background:var(--agy-bg-2)}
-.agy-orch-dag-node-head{display:flex;align-items:center;flex-wrap:wrap;gap:var(--agy-space-1);min-width:0}
-.agy-orch-dag-node-glyph{flex:none;width:12px;text-align:center;color:var(--agy-text-3)}
-.agy-orch-dag-node[data-status="completed"] .agy-orch-dag-node-glyph{color:var(--agy-success-fg)}
-.agy-orch-dag-node[data-status="running"] .agy-orch-dag-node-glyph,.agy-orch-dag-node[data-status="reviewing"] .agy-orch-dag-node-glyph{color:var(--agy-brand)}
-.agy-orch-dag-node[data-status="failed"] .agy-orch-dag-node-glyph,.agy-orch-dag-node[data-status="review_failed"] .agy-orch-dag-node-glyph,.agy-orch-dag-node[data-status="blocked"] .agy-orch-dag-node-glyph{color:var(--agy-danger-fg)}
-.agy-orch-dag-node-id{font-family:var(--agy-mono);font-size:var(--agy-fs-2xs);color:var(--agy-text-3)}
-.agy-orch-dag-node-title{font-size:var(--agy-fs-sm);font-weight:600;color:var(--agy-text-1);min-width:0;overflow-wrap:anywhere}
-.agy-orch-dag-review{display:flex;flex-wrap:wrap;align-items:center;gap:var(--agy-space-1);min-width:0}
-.agy-orch-dag-review-label{font-size:var(--agy-fs-2xs);font-weight:700;color:var(--agy-text-3)}
-.agy-orch-dag-node-summary{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
-.agy-orch-dag-node-error{font-size:var(--agy-fs-xs);color:var(--agy-danger-fg);overflow-wrap:anywhere}
-.agy-orch-dag-integration{display:flex;flex-direction:column;gap:4px;padding:var(--agy-space-2);border:1px solid var(--agy-border-2);border-radius:var(--agy-radius-sm);background:var(--agy-bg-2)}
-.agy-orch-dag-block-title{font-size:var(--agy-fs-2xs);font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--agy-text-3)}
 .agy-orch-todo-progress{display:flex;flex-direction:column;gap:var(--agy-space-1)}
 .agy-orch-todo-progress-head{display:flex;align-items:baseline;justify-content:space-between;gap:var(--agy-space-2)}
 .agy-orch-progressbar{height:8px;border-radius:var(--agy-radius-pill);background:var(--agy-bg-3);overflow:hidden}
@@ -2275,11 +2034,11 @@ window.__ModuleLoader__.load({
 }
 @media (max-width:420px){.agy-metrics{grid-template-columns:minmax(0,1fr)}}
 @container agy-quick (max-width: 560px) {
-.agy-quick-scene-grid{grid-template-columns:minmax(0,1fr)}
+
 .agy-quick-tier{grid-template-columns:minmax(0,1fr) 92px;row-gap:var(--agy-space-2)}
 .agy-quick-tier-label{grid-column:1/-1}
 }
-@media (max-width:560px){.agy-quick-scene-grid{grid-template-columns:minmax(0,1fr)}.agy-quick-tier{grid-template-columns:minmax(0,1fr) 92px;row-gap:var(--agy-space-2)}.agy-quick-tier-label{grid-column:1/-1}}
+@media (max-width:560px){.agy-quick-tier{grid-template-columns:minmax(0,1fr) 92px;row-gap:var(--agy-space-2)}.agy-quick-tier-label{grid-column:1/-1}}
 
 @container agy-orch (max-width: 560px) {
 .agy-orch-summary-usage{display:none}
@@ -2334,13 +2093,13 @@ window.__ModuleLoader__.load({
 [class^="agy-"],[class*=" agy-"]{animation:none!important;transition:none!important}
 }
 @media (forced-colors:active){
-.agy-chip-on,.agy-pill-on,.agy-orch-seat[data-live="true"],.agy-orch-gate,.agy-scene-card-box[data-active="true"],.agy-orch-tab[aria-selected="true"]{outline:2px solid Highlight;outline-offset:-1px}
+.agy-chip-on,.agy-pill-on,.agy-orch-seat[data-live="true"],.agy-orch-gate,.agy-orch-tab[aria-selected="true"]{outline:2px solid Highlight;outline-offset:-1px}
 .agy-pill-dot,.agy-pill-dot-live,.agy-pill-dot-gate,.agy-tool-live-dot,.agy-orch-live[data-live="true"],.agy-orch-activity-dot,.agy-orch-progressbar-fill,.agy-orch-tab-live{background:Highlight;forced-color-adjust:none}
 .agy-tool-verdict,.agy-tool-sev,.agy-orch-sev,.agy-orch-verdict,.agy-orch-summary-gate,.agy-orch-tab-badge,.agy-orch-progressbar{border:1px solid CanvasText}
 .agy-btn,.agy-orch-control,.agy-tool-abort,.agy-orch-copy,.agy-input,.agy-select,.agy-textarea,.agy-model-list{border-color:CanvasText}
 .agy-doctor-glyph{forced-color-adjust:none}
 }
-/* ===== UX round: contents rail, actionable scene cards, review tools ===== */
+/* ===== UX round: contents rail, review tools ===== */
 /* Contents-rail interaction adapted from LeiBox Sailing Scroll Contents (Emir Ayaz). */
 .agy-card>.agy-hero{position:relative;align-items:flex-start;padding:var(--agy-space-5);border:1px solid var(--agy-border-2);border-radius:var(--agy-radius-panel);background:var(--agy-hero-surface);overflow:hidden}
 .agy-card>.agy-hero::after{content:"";position:absolute;inset-block-start:-42px;inset-inline-end:-34px;width:164px;height:164px;border:28px solid var(--agy-brand-soft-bg);border-radius:50%;opacity:.72;pointer-events:none}
@@ -2370,32 +2129,7 @@ window.__ModuleLoader__.load({
 .agy-overview-actions{display:flex;align-items:center;gap:var(--agy-space-2);flex-wrap:wrap;padding-top:var(--agy-space-1)}
 .agy-overview-actions .agy-btn{height:30px}
 .agy-overview-autosave{margin-inline-start:auto}
-.agy-scene-presets{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--agy-space-3);align-items:stretch;margin-top:var(--agy-space-2)}
-.agy-preset-card{position:relative;display:flex;flex-direction:column;min-width:0;height:auto;min-height:0;overflow:hidden;border:1px solid var(--agy-border-2);border-radius:var(--agy-radius-card);background:var(--agy-bg-2);transition:background-color var(--agy-dur-fast) var(--agy-ease),border-color var(--agy-dur-fast) var(--agy-ease),box-shadow var(--agy-dur-fast) var(--agy-ease)}
-.agy-preset-card:has(.agy-preset-chip:hover:not(:disabled)){border-color:var(--agy-brand-soft-border);background:var(--agy-bg-1);box-shadow:0 4px 12px var(--agy-shadow-tint)}
-.agy-preset-card:has(.agy-preset-chip:focus-visible){outline:var(--agy-focus-ring);outline-offset:2px}
-.agy-preset-card[data-active="true"]{border-color:var(--agy-brand-soft-border);background:var(--agy-brand-soft-bg);box-shadow:0 0 0 2px var(--agy-brand-halo)}
-.agy-preset-card[data-disabled="true"]{opacity:.65}
-.agy-preset-card[data-disabled="true"] .agy-preset-chip:disabled{opacity:1}
-.agy-preset-card .agy-preset-chip{position:static;display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-start;gap:1px;width:100%;height:auto!important;min-height:0!important;max-height:none!important;overflow:visible!important;padding:var(--agy-space-2) var(--agy-space-3) var(--agy-space-1)!important;border:none;border-radius:0;background:transparent;color:var(--agy-text-1);font-family:var(--agy-font-display);font-size:var(--agy-fs-md);font-weight:700;line-height:var(--agy-lh-tight);letter-spacing:-.01em;white-space:normal;text-align:left;box-shadow:none;cursor:pointer;transition:color var(--agy-dur-fast) var(--agy-ease)}
-.agy-preset-card .agy-preset-chip::before{content:"";position:absolute;inset:0;z-index:1;border-radius:var(--agy-radius-card)}
-.agy-preset-card .agy-preset-chip:hover:not(:disabled){background:transparent;color:var(--agy-brand)}
-.agy-preset-card .agy-preset-chip[data-active="true"]{color:var(--agy-brand)}
-.agy-preset-card .agy-preset-chip:disabled{opacity:.6;cursor:not-allowed}
-.agy-preset-card .agy-preset-chip:focus-visible{outline:var(--agy-focus-ring);outline-offset:-2px;border-radius:var(--agy-radius-xs)}
-.agy-preset-card .agy-preset-chip[data-active="true"]::after{content:none}
-.agy-preset-check{position:absolute;inset-block-start:var(--agy-space-2);inset-inline-end:var(--agy-space-3);z-index:2;display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;border:1px solid var(--agy-border-1);border-radius:50%;background:var(--agy-bg-1);color:var(--agy-on-brand);pointer-events:none}
-.agy-preset-check[data-checked="true"]{border-color:var(--agy-brand-bright);background:var(--agy-brand-bright)}
-.agy-preset-tagline{font-family:var(--agy-font-sans);font-size:var(--agy-fs-sm);font-weight:500;line-height:var(--agy-lh-base);color:var(--agy-text-2)}
-.agy-preset-routes{display:flex;flex-direction:column;gap:1px;margin:0 var(--agy-space-3) var(--agy-space-2);padding-top:var(--agy-space-2);border-top:1px dashed var(--agy-border-2);font-family:var(--agy-font-sans);font-size:var(--agy-fs-xs);font-weight:500;line-height:1.5;letter-spacing:0;color:var(--agy-text-3)}
-.agy-preset-route{display:flex;align-items:baseline;justify-content:space-between;gap:var(--agy-space-2);min-width:0}
-.agy-preset-route-label{flex:none;color:var(--agy-text-2)}
-.agy-preset-route-model{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--agy-mono)}
 @container agy-settings (max-width: 640px){
-.agy-scene-presets{grid-template-columns:minmax(0,1fr)}
-.agy-preset-routes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--agy-space-2);padding-top:var(--agy-space-1)}
-.agy-preset-route{flex-direction:column;align-items:flex-start;gap:0}
-.agy-preset-route-model{width:100%}
 .agy-settings-nav-rail{flex-wrap:wrap;overflow-x:visible;border-radius:var(--agy-radius-md)}
 .agy-settings-nav-item{flex:1 1 auto;justify-content:center}
 .agy-settings-nav-meta{flex:1 1 100%;justify-content:space-between}
@@ -2461,7 +2195,7 @@ window.__ModuleLoader__.load({
 .agy-orch-copy-summary{height:24px;padding:0 var(--agy-space-2);font-size:var(--agy-fs-2xs);color:var(--agy-text-3)}
 .agy-orch-copy-summary:hover:not(:disabled){color:var(--agy-brand)}
 @media (forced-colors:active){
-.agy-settings-nav-item[aria-current="step"],.agy-preset-chip[data-active="true"],.agy-orch-sev-filter[aria-pressed="true"],.agy-orch-process-chip[aria-pressed="true"],.agy-orch-gate-viewtab[aria-pressed="true"],.agy-md-mode[aria-pressed="true"]{outline:2px solid Highlight;outline-offset:-1px}
+.agy-settings-nav-item[aria-current="step"],.agy-orch-sev-filter[aria-pressed="true"],.agy-orch-process-chip[aria-pressed="true"],.agy-orch-gate-viewtab[aria-pressed="true"],.agy-md-mode[aria-pressed="true"]{outline:2px solid Highlight;outline-offset:-1px}
 }
 /* ===== v1.2.5: review fix loop, resolved card, tool actions and copy feedback ===== */
 .agy-orch-finding-fix{display:flex;flex-direction:column;gap:2px;margin-top:var(--agy-space-1);padding-top:var(--agy-space-1);border-top:1px dashed var(--agy-border-2);color:var(--agy-text-2);font-size:var(--agy-fs-xs);line-height:16px;overflow-wrap:anywhere}
@@ -2558,7 +2292,7 @@ window.__ModuleLoader__.load({
 .agy-doctor-filter-on{border-color:var(--agy-warning-border);background:var(--agy-warning-bg);color:var(--agy-warning-fg)}
 .agy-orch-usage-bars{flex:1 1 100%;margin-top:var(--agy-space-1)}
 /* ===== compact density: tighten type, spacing and controls without changing palette tokens ===== */
-.agy-card,.agy-overlay,.agy-pill,.agy-orch-pill,.agy-orch,.agy-orch-status,.agy-tool,.agy-orch-settings,.agy-orch-tab-chip,.agy-model-list{
+.agy-card,.agy-overlay,.agy-pill,.agy-orch-pill,.agy-orch,.agy-orch-status,.agy-tool,.agy-orch-tab-chip,.agy-model-list{
 --agy-space-1:3px;
 --agy-space-2:6px;
 --agy-space-3:9px;
@@ -2634,15 +2368,6 @@ window.__ModuleLoader__.load({
 .agy-settings-nav-item{height:26px}
 .agy-quick-foot{padding-bottom:var(--agy-space-3)}
 }
-@supports not (container-type: inline-size){
-@media (max-width: 640px){
-.agy-scene-presets{grid-template-columns:minmax(0,1fr)}
-.agy-preset-routes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--agy-space-2);padding-top:var(--agy-space-1)}
-.agy-preset-route{flex-direction:column;align-items:flex-start;gap:0}
-.agy-preset-route-model{width:100%}
-}
-}
-
 /* ===== v1.2.6: capsule popover, stacked metadata, compact top and card-framed numbered step list ===== */
 .agy-pill-wrap{position:relative;display:inline-flex;align-items:center;max-width:100%}
 .agy-pill-flash{display:inline-flex;align-items:center;height:18px;padding:0 var(--agy-space-2);border:1px solid var(--agy-success-border);border-radius:var(--agy-radius-pill);background:var(--agy-success-bg);color:var(--agy-success-fg);font-size:var(--agy-fs-2xs);font-weight:700;white-space:nowrap}
@@ -2659,12 +2384,6 @@ window.__ModuleLoader__.load({
 .agy-pill-legend-item[data-kind="live"] .agy-pill-dot{background:var(--agy-success-fg)}
 .agy-pill-legend-item[data-kind="gate"] .agy-pill-dot{background:var(--agy-warning-fg)}
 .agy-pill-switch{justify-content:space-between;width:100%}
-.agy-pill-scenes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--agy-space-2)}
-.agy-pill-scene{display:inline-flex;align-items:center;justify-content:center;min-width:0;height:28px;padding:0 var(--agy-space-2);border:1px solid var(--agy-border-1);border-radius:var(--agy-radius-pill);background:var(--agy-bg-1);color:var(--agy-text-2);font:inherit;font-family:var(--agy-font-sans);font-size:var(--agy-fs-xs);font-weight:600;line-height:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer;transition:background-color var(--agy-dur-fast) var(--agy-ease),border-color var(--agy-dur-fast) var(--agy-ease),color var(--agy-dur-fast) var(--agy-ease)}
-.agy-pill-scene:hover:not(:disabled){border-color:var(--agy-border-strong);color:var(--agy-text-1);background:var(--agy-bg-2)}
-.agy-pill-scene[aria-pressed="true"]{border-color:var(--agy-brand-soft-border);background:var(--agy-brand-soft-bg);color:var(--agy-brand)}
-.agy-pill-scene:disabled{opacity:.55;cursor:not-allowed}
-.agy-pill-scene:focus-visible{outline:var(--agy-focus-ring);outline-offset:1px}
 .agy-pill-pop-actions{display:flex;flex-direction:column;gap:var(--agy-space-1);padding-top:var(--agy-space-1);border-top:1px solid var(--agy-border-2)}
 .agy-pill-action{display:inline-flex;align-items:center;justify-content:flex-start;height:28px;padding:0 var(--agy-space-2);border:1px solid transparent;border-radius:var(--agy-radius-xs);background:transparent;color:var(--agy-text-2);font:inherit;font-family:var(--agy-font-sans);font-size:var(--agy-fs-sm);font-weight:600;text-align:left;cursor:pointer;transition:background-color var(--agy-dur-fast) var(--agy-ease),border-color var(--agy-dur-fast) var(--agy-ease),color var(--agy-dur-fast) var(--agy-ease)}
 .agy-pill-action:hover:not(:disabled){border-color:var(--agy-brand-soft-border);background:var(--agy-bg-2);color:var(--agy-text-1)}
@@ -2768,8 +2487,8 @@ window.__ModuleLoader__.load({
 .agy-orch-activity[data-live="true"]{outline:2px solid Highlight;outline-offset:-1px}
 .agy-switch>input[type="checkbox"]::after{background:CanvasText;forced-color-adjust:none}
 .agy-switch>input[type="checkbox"]:checked::after{background:HighlightText}
-.agy-effort-segment[aria-pressed="true"],.agy-pill-scene[aria-pressed="true"]{outline:2px solid Highlight;outline-offset:-1px}
-.agy-orch-step-role,.agy-orch-call-tier,.agy-orch-review-search-clear,.agy-pill-scene,.agy-pill-action,.agy-effort-segment,.agy-switch>input[type="checkbox"]{border:1px solid CanvasText}
+.agy-effort-segment[aria-pressed="true"]{outline:2px solid Highlight;outline-offset:-1px}
+.agy-orch-step-role,.agy-orch-call-tier,.agy-orch-review-search-clear,.agy-pill-action,.agy-effort-segment,.agy-switch>input[type="checkbox"]{border:1px solid CanvasText}
 .agy-switch>input[type="checkbox"]:checked{background:Highlight;forced-color-adjust:none}
 }
 
@@ -2808,23 +2527,12 @@ window.__ModuleLoader__.load({
 .agy-orch-sync-todos{align-self:flex-start;margin-top:var(--agy-space-2)}
 .agy-quick-refresh-note{color:var(--agy-success-fg)}
 .agy-tool-finding-actions{display:flex;align-items:center;gap:var(--agy-space-2);flex-wrap:wrap;margin-top:var(--agy-space-1)}
-/* ===== v1.6.0: quota, conversation hygiene, quality trend and agent templates ===== */
+/* ===== v1.6.0: conversation hygiene and agent templates ===== */
 .agy-notice{padding:var(--agy-space-2) var(--agy-space-3);border:1px solid var(--agy-border-2);border-radius:var(--agy-radius-md);background:var(--agy-bg-2);font-size:var(--agy-fs-xs);line-height:18px;overflow-wrap:anywhere}
 .agy-notice-err{border-color:var(--agy-danger-border);background:var(--agy-danger-bg);color:var(--agy-danger-fg)}
 .agy-confirm-row{display:flex;align-items:center;gap:var(--agy-space-2);flex-wrap:wrap;padding:var(--agy-space-2) var(--agy-space-3);border:1px solid var(--agy-warning-border);border-radius:var(--agy-radius-md);background:var(--agy-warning-bg);font-size:var(--agy-fs-xs);color:var(--agy-warning-fg)}
 .agy-confirm-text{flex:1 1 220px;min-width:0;overflow-wrap:anywhere}
-.agy-quota-body,.agy-conversations-body,.agy-agents-result,.agy-conversations-summary{display:flex;flex-direction:column;gap:var(--agy-space-1);min-width:0}
-.agy-quota-account{font-size:var(--agy-fs-xs);font-weight:700;color:var(--agy-text-2)}
-.agy-quota-group{display:flex;flex-direction:column;gap:var(--agy-space-1);padding:var(--agy-space-2);border:1px solid var(--agy-border-2);border-radius:var(--agy-radius-xs);background:var(--agy-bg-1)}
-.agy-quota-group-name{font-weight:600;color:var(--agy-text-1)}
-.agy-quota-bucket{display:flex;flex-direction:column;gap:4px;min-width:0}
-.agy-quota-bucket-head{display:flex;align-items:baseline;justify-content:space-between;gap:var(--agy-space-2);flex-wrap:wrap;font-size:var(--agy-fs-xs);color:var(--agy-text-2)}
-.agy-quota-bucket-name{min-width:0;overflow-wrap:anywhere}
-.agy-quota-bucket-pct{font-family:var(--agy-mono);font-variant-numeric:tabular-nums;color:var(--agy-text-2);white-space:nowrap}
-.agy-quota-desc,.agy-quota-reset{font-size:var(--agy-fs-2xs);line-height:16px;color:var(--agy-text-3);overflow-wrap:anywhere}
-.agy-quota-low{color:var(--agy-warning-fg)}
-.agy-quota-card .agy-usage-bar[data-tone="ok"] .agy-usage-bar-fill{background:var(--agy-success-fg)}
-.agy-quota-card .agy-usage-bar[data-tone="danger"] .agy-usage-bar-fill{background:var(--agy-danger-fg)}
+.agy-conversations-body,.agy-agents-result,.agy-conversations-summary{display:flex;flex-direction:column;gap:var(--agy-space-1);min-width:0}
 .agy-conversations-summary{gap:2px;font-size:var(--agy-fs-xs);color:var(--agy-text-2)}
 .agy-conversation-list{display:flex;flex-direction:column;gap:var(--agy-space-1);min-width:0}
 .agy-conversation-row{display:flex;align-items:baseline;gap:var(--agy-space-2);flex-wrap:wrap;padding:var(--agy-space-1) var(--agy-space-2);border:1px solid var(--agy-border-2);border-radius:var(--agy-radius-xs);background:var(--agy-bg-1);font-size:var(--agy-fs-2xs);line-height:16px}
@@ -2832,39 +2540,7 @@ window.__ModuleLoader__.load({
 .agy-conversation-meta{color:var(--agy-text-3);font-variant-numeric:tabular-nums}
 .agy-conversation-title{color:var(--agy-text-2);min-width:0}
 .agy-conversations-result{color:var(--agy-success-fg)}
-.agy-quality-trend{display:flex;flex-direction:column;gap:var(--agy-space-2);margin-top:var(--agy-space-3);padding-top:var(--agy-space-3);border-top:1px solid var(--agy-border-2);min-width:0}
-.agy-trend-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:var(--agy-space-2)}
-.agy-trend-metric{display:flex;flex-direction:column;gap:2px;min-width:0;padding:var(--agy-space-2);border:1px solid var(--agy-border-2);border-radius:var(--agy-radius-xs);background:var(--agy-bg-1)}
-.agy-trend-metric-label{font-size:var(--agy-fs-2xs);color:var(--agy-text-3)}
-.agy-trend-metric-value{font-family:var(--agy-mono);font-size:var(--agy-fs-xs);font-variant-numeric:tabular-nums;color:var(--agy-text-1);overflow-wrap:anywhere}
-.agy-trend-bars{display:flex;align-items:flex-end;gap:2px;height:40px;padding:var(--agy-space-1);border:1px solid var(--agy-border-2);border-radius:var(--agy-radius-xs);background:var(--agy-bg-1)}
-.agy-trend-bar{flex:1 1 4px;min-width:2px;max-width:12px;border-radius:var(--agy-radius-xs) var(--agy-radius-xs) 0 0;background:var(--agy-brand-bright)}
 `
-
-    /**
-     * The tier payload one scene applies: `model` and `effort` only
-     * (V1.1.1-FIX-09).
-     *
-     * A scene chooses routes; it must never re-enable a tier the user switched
-     * off. The config route merges a tier object field by field, so an omitted
-     * `enabled` keeps whatever the user chose. All three scene entry points
-     * (plugin page, quick dialog, `/agy`) build their write from this helper so
-     * the promise cannot drift between them.
-     */
-    function sceneTierPayload(preset) {
-      const tiers = {}
-      if (preset === null || typeof preset !== 'object') return tiers
-      for (const tier of TIERS) {
-        const route = preset.tiers?.[tier.id]
-        if (route === null || route === undefined || typeof route !== 'object') continue
-        const entry = {}
-        if (typeof route.model === 'string') entry.model = route.model
-        if (typeof route.effort === 'string') entry.effort = route.effort
-        if (Object.keys(entry).length > 0) tiers[tier.id] = entry
-      }
-      return tiers
-    }
-
     /** Milliseconds as a short duration. */
     function duration(ms) {
       if (typeof ms !== 'number' || !Number.isFinite(ms) || ms <= 0) return '—'
@@ -2876,15 +2552,6 @@ window.__ModuleLoader__.load({
       return seconds === 0 ? `${minutes}m` : `${minutes}m ${String(seconds).padStart(2, '0')}s`
     }
 
-
-    /** Localized scene-preset label. */
-    function presetLabel(id, dict) {
-      const lookup = key => (typeof dict === 'function' ? dict(key) : key)
-      if (id === 'frugal') return lookup('presetFrugal')
-      if (id === 'balanced') return lookup('presetBalanced')
-      if (id === 'strict') return lookup('presetStrict')
-      return String(id ?? '')
-    }
 
     /** Display names of DSH's built-in host presets, matching the mode picker. */
     const HOST_PRESET_NAMES = { standard: 'Standard', ptc: 'PTC', minimal: 'Minimal', cordis: 'Creator', chat: 'Chat' }
@@ -2922,7 +2589,6 @@ window.__ModuleLoader__.load({
     function activeSourceLabel(source, dict) {
       const lookup = key => (typeof dict === 'function' ? dict(key) : key)
       if (source === 'session') return lookup('activeSourceSession')
-      if (source === 'preset-default') return lookup('activeSourcePreset')
       if (source === 'global-default') return lookup('activeSourceGlobal')
       return ''
     }
@@ -3193,32 +2859,8 @@ window.__ModuleLoader__.load({
       return command[0].trim()
     }
 
-    /** Compact route summary for a scene row in the /agy menu (UI-27). */
-    function compactSceneSummary(preset, dict) {
-      const lookup = key => (typeof dict === 'function' ? dict(key) : key)
-      const badgeKeys = { plan: 'tierPlanBadge', consult: 'tierQuickBadge', review: 'tierReviewBadge' }
-      return TIERS.map(tier => {
-        const route = preset?.tiers?.[tier.id] ?? {}
-        const model = typeof route.model === 'string' && route.model.length > 0 ? route.model : '—'
-        const effort = typeof route.effort === 'string' && route.effort.length > 0 ? route.effort : lookup('effortDefault')
-        return `${lookup(badgeKeys[tier.id])} ${model}·${effort}`
-      }).join(' · ')
-    }
-
-    /** Whether a scene's declared tier routes match the effective tiers (UI-27). */
-    function presetMatchesTiers(preset, tiers) {
-      if (preset === null || typeof preset !== 'object' || tiers === null || typeof tiers !== 'object') return false
-      return TIERS.every(tier => {
-        const route = preset.tiers?.[tier.id]
-        if (route === null || route === undefined || typeof route !== 'object') return true
-        const actual = tiers[tier.id] ?? {}
-        return (route.model === undefined || route.model === actual.model)
-          && (route.effort === undefined || route.effort === actual.effort)
-      })
-    }
-
-    /** Current model first, then models used by scenes, then the rest of the catalog. */
-    function orderTierCatalog(catalog, currentModel, presets) {
+    /** Current model first, then the rest of the catalog. */
+    function orderTierCatalog(catalog, currentModel) {
       const ids = Array.isArray(catalog) ? catalog.filter(id => typeof id === 'string' && id.length > 0) : []
       const out = []
       const seen = new Set()
@@ -3228,9 +2870,6 @@ window.__ModuleLoader__.load({
         out.push(id)
       }
       push(currentModel)
-      for (const preset of Array.isArray(presets) ? presets : []) {
-        for (const tier of TIERS) push(preset?.tiers?.[tier.id]?.model)
-      }
       for (const id of ids) push(id)
       return out
     }
@@ -4983,18 +4622,6 @@ window.__ModuleLoader__.load({
       return response.json()
     }
 
-    /** PERF-03: run the Host-side manual `agy usage --json` probe. */
-    async function postUsage(sessionId) {
-      const response = await fetch(`${ROUTE}/usage`, {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: { 'content-type': 'application/json', accept: 'application/json' },
-        body: JSON.stringify(typeof sessionId === 'string' && sessionId.length > 0 ? { sessionId } : {}),
-      })
-      if (!response.ok) throw new Error(`HTTP ${response.status}`)
-      return response.json()
-    }
-
     /** PERF-04: manual conversation inventory or cleanup (`clean` / `compact`). */
     async function postConversations(sessionId, action, extra = {}) {
       const payload = {
@@ -5269,13 +4896,11 @@ window.__ModuleLoader__.load({
           || payload?.active === null
           || payload?.activation !== undefined
           || typeof payload?.enabledByDefault === 'boolean'
-          || payload?.defaultPresets !== undefined
         if (activationChanged) {
           const globalActivationChanged = payload?.scope === 'global'
             || payload?.alsoSaveDefault === true
             || payload?.activation !== undefined
             || typeof payload?.enabledByDefault === 'boolean'
-            || payload?.defaultPresets !== undefined
           if (globalActivationChanged) {
             snapshotHub?.refreshAll?.()
           } else if (typeof payload?.sessionId === 'string' && payload.sessionId.length > 0) {
@@ -6225,7 +5850,6 @@ window.__ModuleLoader__.load({
       doctor: { saving: 'doctorRunning', ok: 'doctorDone', err: 'doctorFailed' },
       stats: { saving: 'statsRefreshing', ok: 'statsRefreshed', err: 'statsFailed' },
       models: { saving: 'modelsRefreshing', ok: 'modelsRefreshed', err: 'modelsFailed' },
-      quota: { saving: 'quotaLoading', ok: 'quotaLoaded', err: 'quotaFailed' },
       conversations: { saving: 'conversationsLoading', ok: 'conversationsLoaded', err: 'conversationsFailed' },
     }
 
@@ -6292,40 +5916,6 @@ window.__ModuleLoader__.load({
       { id: 'diagnostics', labelKey: 'groupDiagnostics', icon: 'activity' },
     ]
 
-    /** Locale key for a scene card's one-line positioning. */
-    function presetTaglineKey(id) {
-      if (id === 'frugal') return 'presetTaglineFrugal'
-      if (id === 'balanced') return 'presetTaglineBalanced'
-      if (id === 'strict') return 'presetTaglineStrict'
-      return ''
-    }
-
-    /** Compact route rows for a scene card (model + effort per tier). */
-    function presetRouteRows(preset, t) {
-      return TIERS.map(tier => {
-        const route = preset?.tiers?.[tier.id] ?? {}
-        return {
-          id: tier.id,
-          label: t(tier.labelKey),
-          model: typeof route.model === 'string' && route.model.length > 0 ? route.model : '—',
-          effort: typeof route.effort === 'string' && route.effort.length > 0 ? route.effort : t('effortDefault'),
-        }
-      })
-    }
-
-    /** Whether the saved form already matches a scene's three routes (never its switches). */
-    function presetMatchesValue(preset, value) {
-      if (preset === null || preset === undefined || value === null || value === undefined) return false
-      return TIERS.every(tier => {
-        const route = preset.tiers?.[tier.id]
-        if (route === undefined || route === null) return true
-        const model = value[`${tier.id}Model`] ?? ''
-        const effort = value[`${tier.id}Effort`] ?? ''
-        return (route.model === undefined || route.model === model)
-          && (route.effort === undefined || route.effort === effort)
-      })
-    }
-
     /**
      * Sticky settings contents rail.
      *
@@ -6333,7 +5923,7 @@ window.__ModuleLoader__.load({
      * the current section stays highlighted while the card scrolls and a click
      * travels straight to that group. The LeiBox sailboat runtime is not
      * bundled — this plugin is a single-file browser module with no bundler,
-     * and a 200 KB decorative scene would not fit the settings page.
+     * and a 200 KB decorative animation would not fit the settings page.
      */
     function SettingsNav({ t, active, onSelect, allOpen, onToggleAll, status, filterQuery, onFilterChange, onFilterClear, filterInputRef, matchCount, disabled }) {
       const query = typeof filterQuery === 'string' ? filterQuery : ''
@@ -7081,7 +6671,6 @@ window.__ModuleLoader__.load({
     function ActivationFields({ t, value, writable, save, statuses, matches }) {
       const match = text => (typeof matches === 'function' ? matches(text) === true : false)
       const enabledByDefault = value?.enabledByDefault === true
-      const currentPresets = typeof value?.defaultPresets === 'string' ? value.defaultPresets : ''
       return h('div', { className: 'agy-tier' },
         h('div', { className: 'agy-row' },
           h('span', { className: 'agy-row-label' }, t('activationTitle')),
@@ -7100,20 +6689,6 @@ window.__ModuleLoader__.load({
           h('span', null, t('activationGlobal')),
           h(FieldStatus, { t, state: statuses?.enabledByDefault }),
         ),
-        h(TextInputField, {
-          id: 'agy-default-presets',
-          field: 'defaultPresets',
-          label: t('activationPresets'),
-          value: currentPresets,
-          multiline: true,
-          rows: 2,
-          placeholder: 'standard\nptc',
-          writable,
-          save,
-          status: statuses?.defaultPresets,
-          t,
-          highlight: match(t('activationPresets')),
-        }),
       )
     }
 
@@ -7691,114 +7266,6 @@ window.__ModuleLoader__.load({
       return `${value >= 100 ? Math.round(value) : value.toFixed(1)} ${units[index]}`
     }
 
-    /** Normalize a 0..1 or 0..100 percentage for display. */
-    function normalPct(value) {
-      if (typeof value !== 'number' || !Number.isFinite(value)) return undefined
-      const pct = value <= 1 ? value * 100 : value
-      return Math.max(0, Math.min(100, Math.round(pct)))
-    }
-
-    /** PERF-03: account quota card (personal windows vs Workspace summary). */
-    function QuotaPanel({ report, busy, supported, status, onRefresh, t }) {
-      if (supported === false || report?.supported === false) {
-        return h('div', { id: 'agy-quota-card', className: 'agy-tier agy-quota-card' },
-          h('div', { className: 'agy-row' },
-            h('span', { className: 'agy-row-label' }, t('quotaTitle')),
-            h('span', { className: 'agy-hint' }, t('quotaUnsupported')),
-          ),
-        )
-      }
-      const groups = Array.isArray(report?.groups) ? report.groups : []
-      const windows = Array.isArray(report?.windows) ? report.windows : []
-      const workspace = report?.accountType === 'workspace' && report.workspace !== null && typeof report.workspace === 'object'
-        ? report.workspace
-        : undefined
-      const items = workspace !== undefined && Array.isArray(workspace.items) ? workspace.items : []
-      const anyLow = [...windows, ...items].some(item => typeof item?.remainingPercent === 'number' && item.remainingPercent <= 10)
-      const bucketRow = (bucket, key) => {
-        const pct = normalPct(bucket?.remainingPercent)
-        const disabled = bucket?.disabled === true
-        return h('div', {
-          className: 'agy-quota-bucket',
-          key,
-          'data-disabled': disabled ? 'true' : 'false',
-        }, [
-          h('div', { className: 'agy-quota-bucket-head', key: 'head' }, [
-            h('span', { className: 'agy-quota-bucket-name', key: 'name' }, bucket?.name ?? t('quotaRemaining')),
-            disabled
-              ? h('span', { className: 'agy-quota-bucket-pct', key: 'pct' }, t('quotaDisabled'))
-              : pct === undefined ? null : h('span', { className: 'agy-quota-bucket-pct', key: 'pct' }, `${pct}% ${t('quotaRemaining')}`),
-          ]),
-          !disabled && pct !== undefined
-            ? h('div', { className: 'agy-usage-bar', key: 'bar', 'data-tone': pct <= 10 ? 'danger' : (pct <= 30 ? 'warning' : 'ok') },
-                h('span', { className: 'agy-usage-bar-fill', style: { width: `${pct}%` } }))
-            : null,
-          typeof bucket?.description === 'string' && bucket.description.length > 0
-            ? h('span', { className: 'agy-quota-desc', key: 'desc' }, bucket.description)
-            : null,
-          !disabled && workspace === undefined && typeof bucket?.resetAt === 'string' && bucket.resetAt.length > 0
-            ? h('span', { className: 'agy-quota-reset', key: 'reset' }, `${t('quotaResetAt')}: ${bucket.resetAt}`)
-            : null,
-        ])
-      }
-      let body
-      if (report === undefined) {
-        body = h('span', { className: 'agy-hint', key: 'empty' }, t('quotaHint'))
-      } else if (report.ok === false) {
-        body = h('div', { className: 'agy-notice agy-notice-err', role: 'alert', key: 'error' }, String(report.error ?? t('quotaFailed')))
-      } else if (workspace !== undefined) {
-        const headerParts = [workspace.name, workspace.plan].filter(part => typeof part === 'string' && part.length > 0)
-        body = h('div', { className: 'agy-quota-body', key: 'workspace' }, [
-          h('span', { className: 'agy-quota-account', key: 'account' }, `${t('quotaAccountWorkspace')}${headerParts.length > 0 ? ` · ${headerParts.join(' · ')}` : ''}`),
-          typeof workspace.summary === 'string' && workspace.summary.length > 0
-            ? h('span', { className: 'agy-quota-desc', key: 'summary' }, workspace.summary)
-            : null,
-          ...items.map((item, index) => bucketRow(item, `ws-${index}`)),
-          items.length === 0 ? h('span', { className: 'agy-hint', key: 'no-items' }, t('quotaEmpty')) : null,
-          h('span', { className: 'agy-hint', key: 'admin' }, t('quotaWorkspaceAdminHint')),
-        ])
-      } else if (groups.length > 0) {
-        body = h('div', { className: 'agy-quota-body', key: 'personal' }, [
-          h('span', { className: 'agy-quota-account', key: 'account' }, t('quotaAccountPersonal')),
-          ...groups.map((group, groupIndex) => h('div', { className: 'agy-quota-group', key: `group-${groupIndex}` }, [
-            h('span', { className: 'agy-quota-group-name', key: 'name' }, group?.name ?? t('quotaTitle')),
-            typeof group?.description === 'string' && group.description.length > 0
-              ? h('span', { className: 'agy-quota-desc', key: 'desc' }, group.description)
-              : null,
-            ...(Array.isArray(group?.buckets) ? group.buckets : []).map((bucket, bucketIndex) => bucketRow(bucket, `bucket-${groupIndex}-${bucketIndex}`)),
-          ])),
-        ])
-      } else if (windows.length > 0) {
-        body = h('div', { className: 'agy-quota-body', key: 'windows' }, [
-          h('span', { className: 'agy-quota-account', key: 'account' }, t('quotaAccountPersonal')),
-          ...windows.map((bucket, index) => bucketRow(bucket, `window-${index}`)),
-        ])
-      } else {
-        body = h('div', { className: 'agy-quota-body', key: 'message' }, [
-          typeof report.message === 'string' && report.message.length > 0
-            ? h('span', { className: 'agy-quota-desc', key: 'message' }, report.message)
-            : h('span', { className: 'agy-hint', key: 'empty' }, t('quotaEmpty')),
-        ])
-      }
-      return h('div', { id: 'agy-quota-card', className: 'agy-tier agy-quota-card' }, [
-        h('div', { className: 'agy-row', key: 'head' },
-          h('span', { className: 'agy-row-label' }, t('quotaTitle')),
-          h('span', { className: 'agy-hint' }, t('quotaHint')),
-          h(FieldStatus, { t, state: status }),
-        ),
-        h('div', { className: 'agy-actions', key: 'actions' },
-          h('button', {
-            type: 'button',
-            className: 'agy-btn agy-btn-sm agy-quota-refresh',
-            disabled: busy === true || status?.state === 'saving',
-            onClick: () => { void onRefresh?.() },
-          }, busy === true || status?.state === 'saving' ? t('quotaLoading') : t('quotaRefresh')),
-        ),
-        body,
-        anyLow ? h('span', { className: 'agy-hint agy-quota-low', role: 'status', key: 'low' }, t('quotaLowHint')) : null,
-      ])
-    }
-
     /** PERF-04: plugin conversation inventory and cleanup controls. */
     function ConversationsPanel({ report, result, busy, supported, status, confirm, onRefresh, onClean, onCompact, onConfirm, onCancel, t }) {
       if (supported === false || report?.supported === false) {
@@ -7871,65 +7338,6 @@ window.__ModuleLoader__.load({
         result !== undefined && result !== null && result.ok === true
           ? h('span', { className: 'agy-hint agy-conversations-result', role: 'status', key: 'result' }, `${t('conversationsCleaned')}: ${formatCount(result.cleaned ?? 0)}`)
           : null,
-      ])
-    }
-
-    /** OBS-02: 30-day quality trend rendered with pure CSS bars. */
-    function QualityTrend({ stats, t }) {
-      const quality = stats?.quality
-      const trend = Array.isArray(stats?.trend) ? stats.trend : []
-      if ((quality === undefined || quality === null) && trend.length === 0) return null
-      const metric = (key, label, value) => h('div', { className: 'agy-trend-metric', key, 'data-metric': key }, [
-        h('span', { className: 'agy-trend-metric-label', key: 'label' }, label),
-        h('span', { className: 'agy-trend-metric-value', key: 'value' }, value),
-      ])
-      const maxCalls = trend.reduce((max, day) => Math.max(max, typeof day?.calls === 'number' ? day.calls : 0), 0)
-      const maxTokens = trend.reduce((max, day) => {
-        const tokens = (day?.input ?? 0) + (day?.output ?? 0) + (day?.thinking ?? 0)
-        return Math.max(max, tokens)
-      }, 0)
-      const firstPass = normalPct(quality?.firstRoundPassRate)
-      const avgRounds = typeof quality?.avgReviewRounds === 'number' && Number.isFinite(quality.avgReviewRounds)
-        ? quality.avgReviewRounds.toFixed(1)
-        : '—'
-      const severity = quality?.severityDistribution !== null && typeof quality?.severityDistribution === 'object'
-        ? quality.severityDistribution
-        : (quality?.findingsBySeverity !== null && typeof quality?.findingsBySeverity === 'object' ? quality.findingsBySeverity : undefined)
-      const severityText = severity === undefined
-        ? '—'
-        : ['blocker', 'major', 'minor', 'nit'].map(key => `${key[0].toUpperCase()}:${formatCount(severity[key] ?? 0)}`).join(' ')
-      const avgCost = typeof quality?.avgCostPerTask === 'number' && Number.isFinite(quality.avgCostPerTask)
-        ? formatCount(Math.round(quality.avgCostPerTask))
-        : '—'
-      const bars = trend.slice(-30).map((day, index) => {
-        const calls = typeof day?.calls === 'number' ? day.calls : 0
-        const tokens = (day?.input ?? 0) + (day?.output ?? 0) + (day?.thinking ?? 0)
-        const height = maxCalls > 0 ? Math.max(4, Math.round((calls / maxCalls) * 100)) : (maxTokens > 0 ? Math.max(4, Math.round((tokens / maxTokens) * 100)) : 4)
-        return h('span', {
-          className: 'agy-trend-bar',
-          key: day?.date ?? index,
-          'data-date': day?.date,
-          'data-calls': calls,
-          style: { height: `${height}%` },
-          title: `${day?.date ?? ''} · ${formatCount(calls)} calls`,
-        })
-      })
-      return h('div', { className: 'agy-quality-trend', 'data-quality-trend': 'true' }, [
-        h('div', { className: 'agy-row', key: 'head' },
-          h('span', { className: 'agy-row-label' }, t('qualityTrendTitle')),
-          h('span', { className: 'agy-hint' }, t('qualityTrendHint')),
-        ),
-        h('div', { className: 'agy-trend-metrics', key: 'metrics' }, [
-          metric('firstPass', t('qualityFirstRoundPass'), firstPass === undefined ? '—' : `${firstPass}%`),
-          metric('avgRounds', t('qualityAvgRounds'), avgRounds),
-          metric('stalled', t('qualityStalled'), formatCount(quality?.stalledCount ?? 0)),
-          metric('accepted', t('qualityAccepted'), formatCount(quality?.acceptedCount ?? 0)),
-          metric('severity', t('qualitySeverity'), severityText),
-          metric('avgCost', t('qualityAvgCost'), avgCost),
-        ]),
-        bars.length === 0
-          ? h('span', { className: 'agy-hint', key: 'empty' }, t('qualityNoData'))
-          : h('div', { className: 'agy-trend-bars', key: 'bars', role: 'img', 'aria-label': t('qualityTrendTitle') }, ...bars),
       ])
     }
 
@@ -8347,8 +7755,8 @@ window.__ModuleLoader__.load({
     /**
      * The bundle's configuration card on its Plugins page.
      *
-     * UI-02 reorganises it into five collapsible groups (overview, models &
-     * scenes, collaboration behaviour, review & safety, diagnostics). The fold
+     * UI-02 reorganises it into five collapsible groups (overview, models,
+     * collaboration behaviour, review & safety, diagnostics). The fold
      * state is client-only and survives a reload via localStorage. UI-03 moves
      * save feedback from one page-wide note to each field (and a group summary
      * in the header), with debounced writes and rollback on failure.
@@ -8359,8 +7767,6 @@ window.__ModuleLoader__.load({
       const [remote, setRemote] = useState(undefined)
       const [doctor, setDoctor] = useState(undefined)
       const [doctorBusy, setDoctorBusy] = useState(false)
-      const [quota, setQuota] = useState(undefined)
-      const [quotaBusy, setQuotaBusy] = useState(false)
       const [conversations, setConversations] = useState(undefined)
       const [conversationResult, setConversationResult] = useState(undefined)
       const [conversationConfirm, setConversationConfirm] = useState(undefined)
@@ -8594,25 +8000,6 @@ window.__ModuleLoader__.load({
         }, 'models')
       }
 
-      /**
-       * Apply a scene in ONE write.
-       *
-       * The old handler called `form.set` up to nine times, so one click drove
-       * nine DSH profile re-compositions and left a half-applied scene behind if
-       * one of them failed (V1-UX-01). `enabled` is deliberately not part of
-       * the payload: a scene chooses models, it must not silently re-enable a
-       * tier the user switched off.
-       */
-      const applyPreset = async (preset) => {
-        if (preset === undefined) return
-        const tiers = sceneTierPayload(preset)
-        if (Object.keys(tiers).length === 0) return
-        await runAction('scene', async () => {
-          const data = await configStore.save({ scope: 'global', tiers })
-          if (data !== undefined) setRemote(data)
-        })
-      }
-
       /** Re-read the cumulative usage block on demand (V1-UX-01). */
       const refreshStats = async () => {
         await runAction('stats', async () => {
@@ -8629,19 +8016,6 @@ window.__ModuleLoader__.load({
         if (reveal === true && ok) {
           navigateTo('diagnostics')
         }
-      }
-
-      /** PERF-03: manual account quota probe (never polled). */
-      const refreshQuota = async () => {
-        setQuotaBusy(true)
-        await runAction('quota', async () => {
-          const report = await postUsage(sessionId)
-          setQuota(report)
-          if (report !== undefined && report !== null && report.ok === false) {
-            throw new Error(String(report.error ?? t.t('quotaFailed')))
-          }
-        }, 'quota')
-        setQuotaBusy(false)
       }
 
       /** PERF-04: manual conversation inventory / cleanup. */
@@ -8721,10 +8095,10 @@ window.__ModuleLoader__.load({
       const matchesText = (text) => filterActive && String(text ?? '').toLowerCase().includes(filterText)
       const groupSearchKeys = {
         overview: ['groupOverview', 'groupOverviewHint', 'overviewActivation', 'overviewDoctor', 'overviewUsage', 'overviewActiveOn', 'overviewActiveOff', 'overviewUnknown', 'overviewDoctorNone', 'overviewDoctorSummary', 'overviewUsageSummary', 'statsEmpty'],
-        models: ['groupModels', 'groupModelsHint', 'matrixTier', 'model', 'effort', 'tierPlan', 'tierConsult', 'tierReview', 'tierPlanHint', 'tierConsultHint', 'tierReviewHint', 'modelPlaceholder', 'effortDefault', 'modelHint', 'modelPickerHint', 'listModels', 'presetTitle', 'presetHint', 'presetFrugal', 'presetBalanced', 'presetStrict', 'presetTaglineFrugal', 'presetTaglineBalanced', 'presetTaglineStrict', 'settingsSceneApply', 'settingsSceneActive', 'catalogAt', 'modelsEmpty'],
-        behavior: ['groupBehavior', 'groupBehaviorHint', 'activationTitle', 'activationHint', 'activationGlobal', 'activationPresets', 'delegationTitle', 'delegationDesc', 'allowSubagents', 'maxChildren', 'maxDepth', 'behaviorTitle', 'skipStartup', 'skipStartupHint', 'interruptOnMsg', 'interruptOnMsgHint', 'behaviorGlobalHint', 'notificationsTitle', 'notificationsHint', 'desktopNotifications', 'desktopNotificationsHint', 'requestNotificationPermission', 'requestNotificationPermissionHint', 'notificationThreshold', 'notificationThresholdHint'],
+        models: ['groupModels', 'groupModelsHint', 'matrixTier', 'model', 'effort', 'tierPlan', 'tierConsult', 'tierReview', 'tierPlanHint', 'tierConsultHint', 'tierReviewHint', 'modelPlaceholder', 'effortDefault', 'modelHint', 'modelPickerHint', 'listModels', 'catalogAt', 'modelsEmpty'],
+        behavior: ['groupBehavior', 'groupBehaviorHint', 'activationTitle', 'activationHint', 'activationGlobal', 'delegationTitle', 'delegationDesc', 'allowSubagents', 'maxChildren', 'maxDepth', 'behaviorTitle', 'skipStartup', 'skipStartupHint', 'interruptOnMsg', 'interruptOnMsgHint', 'behaviorGlobalHint', 'notificationsTitle', 'notificationsHint', 'desktopNotifications', 'desktopNotificationsHint', 'requestNotificationPermission', 'requestNotificationPermissionHint', 'notificationThreshold', 'notificationThresholdHint'],
         review: ['groupReview', 'groupReviewHint', 'preflightTitle', 'preflightHint', 'preflightCommand', 'preflightPlaceholder', 'preflightTimeout', 'preflightNote', 'strategyTitle', 'policyTrustTitle', 'policyCliTitle', 'policyAdaptiveTitle', 'policyCostTitle', 'policyAgentsTitle', 'policyRepoPreflightBadge', 'policyRepoPreflightWarn', 'policyUnlimited', 'policyLinkedHint', 'repoConfigAllow', 'redactSecrets', 'repoPreflightAllow', 'cliSandbox', 'cliPermissionDeny', 'cliTurbo', 'cliTurboOffHint', 'serverMode', 'serverModeStandalone', 'serverModeAttach', 'serverModeNoServer', 'serverModeHint', 'project', 'projectPlaceholder', 'projectHint', 'remoteAgent', 'remoteAgentHint', 'largeDiffMode', 'largeDiffRepo', 'largeDiffStrict', 'cliDisableSlash', 'cliPassRoots', 'cliAllowedRoots', 'cliAllowedRootsHint', 'adaptiveReview', 'adaptiveTinyCode', 'adaptiveMaxLines', 'adaptiveDocsMaxLines', 'softCallLimit', 'softTokenLimit', 'planAgent', 'planAgentHint', 'reviewAgent', 'reviewAgentHint', 'policyAgentsHint'],
-        diagnostics: ['groupDiagnostics', 'groupDiagnosticsHint', 'doctorTitle', 'doctorHint', 'doctorRun', 'doctorRunning', 'statsTitle', 'statsHint', 'statsRefresh', 'statsRefreshing', 'statsToday', 'statsWeek', 'statsCached', 'statsInput', 'statsOutput', 'statsThinking', 'quotaTitle', 'quotaHint', 'conversationsTitle', 'conversationsHint', 'qualityTrendTitle', 'qualityTrendHint'],
+        diagnostics: ['groupDiagnostics', 'groupDiagnosticsHint', 'doctorTitle', 'doctorHint', 'doctorRun', 'doctorRunning', 'statsTitle', 'statsHint', 'statsRefresh', 'statsRefreshing', 'statsToday', 'statsWeek', 'statsCached', 'statsInput', 'statsOutput', 'statsThinking', 'conversationsTitle', 'conversationsHint'],
       }
       const groupMatches = {}
       for (const section of SETTINGS_SECTIONS) {
@@ -8761,8 +8135,6 @@ window.__ModuleLoader__.load({
         h('span', { className: 'agy-summary-value' }, text),
       )
 
-      const scenePresets = Array.isArray(remote?.presets) && remote.presets.length > 0 ? remote.presets : SCENE_PRESETS
-      const activePresetId = scenePresets.find(preset => presetMatchesValue(preset, value))?.id
       const savingFields = Object.values(statuses).filter(state => state?.state === 'saving').length
       const failedFields = Object.values(statuses).filter(state => state?.state === 'err').length
       const navStatus = failedFields > 0
@@ -8846,7 +8218,7 @@ window.__ModuleLoader__.load({
           ],
         }),
 
-        // 2 — models & scenes: three tiers, scene presets, catalog refresh.
+        // 2 — models: three tiers and catalog refresh.
         h(SettingsGroup, {
           id: 'models',
           title: t.t('groupModels'),
@@ -8855,7 +8227,7 @@ window.__ModuleLoader__.load({
           onToggle: toggleGroup,
           hidden: groupHidden('models'),
           highlighted: groupHighlighted('models'),
-          status: groupStatus([...tierFields, 'scene', 'models']),
+          status: groupStatus([...tierFields, 'models']),
           actions: h('button', {
             type: 'button',
             className: 'agy-btn agy-btn-sm',
@@ -8885,63 +8257,6 @@ window.__ModuleLoader__.load({
             catalog.length > 0 ? h('span', { className: 'agy-hint' }, t.t('modelPickerHint')) : null,
             h('span', { className: 'agy-hint' }, t.t('modelHint')),
           ),
-          h('div', { className: 'agy-tier' },
-            h('div', { className: 'agy-row' },
-              h('span', { className: 'agy-row-label' }, t.t('presetTitle')),
-              h('span', { className: 'agy-hint' }, t.t('presetHint')),
-              h(FieldStatus, { t: t.t, state: statuses.scene }),
-            ),
-            h('div', { className: 'agy-scene-presets', role: 'group', 'aria-label': t.t('presetTitle') },
-              // The built-in list is the fallback, so a failed first config read
-              // no longer removes the scene cards (V1-UX-01). The label stays a
-              // direct child so existing controls and tests can address it.
-              ...scenePresets.map(preset => {
-                const active = activePresetId === preset.id
-                const routes = presetRouteRows(preset, t.t)
-                return h('article', {
-                  key: preset.id,
-                  className: matchesText(`${presetLabel(preset.id, t.t)} ${t.t(presetTaglineKey(preset.id))} ${t.t('presetTitle')}`) ? 'agy-preset-card agy-filter-hit' : 'agy-preset-card',
-                  'data-preset': preset.id,
-                  'data-active': active ? 'true' : 'false',
-                  'data-disabled': writable ? 'false' : 'true',
-                },
-                  // Keep the selectable control to the header only. Route rows
-                  // are ordinary sibling content, so a host button height rule
-                  // can never clip or overlap the preview list.
-                  h('button', {
-                    type: 'button',
-                    className: 'agy-preset-chip',
-                    'data-preset': preset.id,
-                    'data-active': active ? 'true' : 'false',
-                    'aria-pressed': active,
-                    'aria-describedby': `agy-preset-routes-${preset.id}`,
-                    title: t.t(active ? 'settingsSceneActive' : 'settingsSceneApply'),
-                    disabled: !writable,
-                    onClick: () => { void applyPreset(preset) },
-                  },
-                    presetLabel(preset.id, t.t),
-                    h('span', { className: 'agy-preset-tagline' }, t.t(presetTaglineKey(preset.id))),
-                    h('span', {
-                      className: 'agy-preset-check',
-                      'aria-hidden': 'true',
-                      'data-checked': active ? 'true' : 'false',
-                    }, active ? h(AgyIcon, { name: 'check', size: 11 }) : null),
-                  ),
-                  h('div', { className: 'agy-preset-routes', id: `agy-preset-routes-${preset.id}` }, ...routes.map(route => h('span', {
-                    key: route.id,
-                    className: 'agy-preset-route',
-                    'data-tier': route.id,
-                  },
-                    h('span', { className: 'agy-preset-route-label' }, route.label),
-                    h('span', {
-                      className: 'agy-preset-route-model',
-                      title: `${route.model} · ${route.effort}`,
-                    }, `${middleEllipsis(route.model, 22)} · ${route.effort}`),
-                  ))),
-                )
-              }),
-            ),
-          ),
           typeof value.modelCatalogAt === 'string' && value.modelCatalogAt.length > 0
             ? h('span', { className: 'agy-hint' }, `${t.t('catalogAt')} ${value.modelCatalogAt}`)
             : null,
@@ -8957,7 +8272,7 @@ window.__ModuleLoader__.load({
           onToggle: toggleGroup,
           hidden: groupHidden('behavior'),
           highlighted: groupHighlighted('behavior'),
-          status: groupStatus(['enabledByDefault', 'defaultPresets', 'defaultAllowSubagents', 'defaultMaxChildren', 'defaultMaxDepth', 'skipStartupQuestions', 'interruptOnUserMessage', 'desktopNotifications', 'notificationThresholdSeconds']),
+          status: groupStatus(['enabledByDefault', 'defaultAllowSubagents', 'defaultMaxChildren', 'defaultMaxDepth', 'skipStartupQuestions', 'interruptOnUserMessage', 'desktopNotifications', 'notificationThresholdSeconds']),
           t: t.t,
           children: [
           h(ActivationFields, { t: t.t, value, writable, save, statuses, matches: matchesText }),
@@ -8994,7 +8309,7 @@ window.__ModuleLoader__.load({
           onToggle: toggleGroup,
           hidden: groupHidden('diagnostics'),
           highlighted: groupHighlighted('diagnostics'),
-          status: groupStatus(['doctor', 'stats', 'quota', 'conversations']),
+          status: groupStatus(['doctor', 'stats', 'conversations']),
           t: t.t,
           children: [
           h('div', { className: matchesText(`${t.t('doctorTitle')} ${t.t('doctorHint')}`) ? 'agy-tier agy-filter-hit' : 'agy-tier' },
@@ -9035,16 +8350,7 @@ window.__ModuleLoader__.load({
               limits: { softCallLimit: value.softCallLimit, softTokenLimit: value.softTokenLimit },
               t: t.t,
             }),
-            h(QualityTrend, { stats: remote?.stats, t: t.t }),
           ),
-          h(QuotaPanel, {
-            report: quota,
-            busy: quotaBusy,
-            supported: doctor?.capabilities?.usage ?? remote?.capabilities?.usage,
-            status: statuses.quota,
-            onRefresh: refreshQuota,
-            t: t.t,
-          }),
           h(ConversationsPanel, {
             report: conversations,
             result: conversationResult,
@@ -9253,24 +8559,6 @@ window.__ModuleLoader__.load({
         gateText,
         ...statusBits.length === 0 ? [] : [`${t('pillStatus')}: ${statusBits.join(' · ')}`],
       ].join('\n')
-      const scenePresets = Array.isArray(state.presets) && state.presets.length > 0
-        ? state.presets
-        : SCENE_PRESETS
-      const applyScene = async (preset) => {
-        if (busy) return
-        setBusy(true)
-        try {
-          const payloadTiers = sceneTierPayload(preset)
-          if (Object.keys(payloadTiers).length === 0) return
-          const scopeKind = state.isBlank === false ? 'session' : 'global'
-          await configStore.save({ sessionId, scope: scopeKind, tiers: payloadTiers })
-          setOpen(false)
-        } catch {
-          // Keep the popover open so the user can retry.
-        } finally {
-          setBusy(false)
-        }
-      }
       const toggleActive = async (next) => {
         if (busy) return
         setBusy(true)
@@ -9389,22 +8677,6 @@ window.__ModuleLoader__.load({
                   onChange: (event) => { void toggleActive(event?.target?.checked === true) },
                 }),
               ]),
-              h('div', {
-                className: 'agy-pill-scenes',
-                role: 'group',
-                'aria-label': t('presetTitle'),
-                key: 'scenes',
-              }, scenePresets.slice(0, 3).map(preset => h('button', {
-                key: preset.id,
-                type: 'button',
-                className: 'agy-pill-scene',
-                'data-preset': preset.id,
-                'data-pill-item': true,
-                'aria-pressed': presetMatchesTiers(preset, tiers) ? 'true' : 'false',
-                disabled: busy,
-                title: compactSceneSummary(preset, t),
-                onClick: () => { void applyScene(preset) },
-              }, presetLabel(preset.id, t)))),
               h('div', { className: 'agy-pill-pop-actions', key: 'actions' }, [
                 h('button', {
                   type: 'button',
@@ -9492,7 +8764,7 @@ window.__ModuleLoader__.load({
       const effectiveKey = state === undefined ? '' : JSON.stringify(state.effective)
       const activationKey = state === undefined
         ? ''
-        : `${state.active === true}:${state.defaults?.activation?.enabledByDefault === true}:${(Array.isArray(state.defaults?.activation?.defaultPresets) ? state.defaults.activation.defaultPresets : []).join('\n')}`
+        : `${state.active === true}:${state.defaults?.activation?.enabledByDefault === true}`
       useEffect(() => {
         if (!isOwner) {
           // Closing resets the visit so a reopen never flashes the discarded
@@ -9509,9 +8781,6 @@ window.__ModuleLoader__.load({
         const next = {
           active: state.active === true,
           enabledByDefault: state.defaults?.activation?.enabledByDefault === true,
-          defaultPresets: (Array.isArray(state.defaults?.activation?.defaultPresets)
-            ? state.defaults.activation.defaultPresets
-            : []).join('\n'),
           planModel: state.effective?.tiers?.plan?.model ?? '',
           planEffort: state.effective?.tiers?.plan?.effort ?? '',
           planEnabled: state.effective?.tiers?.plan?.enabled !== false,
@@ -9605,7 +8874,6 @@ window.__ModuleLoader__.load({
       const globalEditable = writeScope === 'global'
       const catalog = Array.isArray(state.catalog) ? state.catalog : []
       const hasOverride = isSessionScope && (state.session?.hasRoutes || state.session?.hasBudget)
-      const presets = Array.isArray(state.presets) ? state.presets : []
       const activationSource = activeSourceLabel(state.activeSource, t)
       const requestClose = () => {
         if (dirty) {
@@ -9623,69 +8891,20 @@ window.__ModuleLoader__.load({
           setDraft(prev => ({
             ...prev,
             enabledByDefault: baseline.enabledByDefault,
-            defaultPresets: baseline.defaultPresets,
           }))
         }
         setScope(next)
-      }
-      const applyPresetToDraft = (preset, base) => {
-        // Models and efforts only (V1.1.1-FIX-09): a scene must not switch a
-        // tier the user turned off back on. The draft keeps its enabled
-        // flags, and `onSave` sends them as the user left them.
-        const tiers = sceneTierPayload(preset)
-        const next = { ...base }
-        for (const tier of TIERS) {
-          const route = tiers[tier.id]
-          if (route === undefined) continue
-          if (typeof route.model === 'string') next[`${tier.id}Model`] = route.model
-          if (typeof route.effort === 'string') next[`${tier.id}Effort`] = route.effort
-        }
-        return next
-      }
-      const applyPreset = (preset) => {
-        setDraft(prev => applyPresetToDraft(preset, prev))
-      }
-
-      // Previews compare tier routes against the effective tiers loaded
-      // with the session, so what a card promises is exactly what Save
-      // writes from the draft it produces (models and efforts only).
-      const routeText = (model, effort) => {
-        const modelText = typeof model === 'string' && model.length > 0 ? model : '—'
-        const effortText = typeof effort === 'string' && effort.length > 0 ? effort : t('effortDefault')
-        return `${modelText} · ${effortText}`
-      }
-      const tierChanges = (values) => {
-        const savedTiers = state.effective?.tiers ?? {}
-        const lines = []
-        for (const tier of TIERS) {
-          const saved = savedTiers[tier.id] ?? {}
-          const beforeModel = typeof saved.model === 'string' ? saved.model : ''
-          const beforeEffort = typeof saved.effort === 'string' ? saved.effort : ''
-          const afterModel = values[`${tier.id}Model`] ?? ''
-          const afterEffort = values[`${tier.id}Effort`] ?? ''
-          if (beforeModel === afterModel && beforeEffort === afterEffort) continue
-          lines.push({
-            id: tier.id,
-            text: `${t(tier.labelKey)}: ${routeText(beforeModel, beforeEffort)} → ${routeText(afterModel, afterEffort)}`,
-          })
-        }
-        return lines
       }
       const formatDraftValue = (key, value) => {
         if (typeof value === 'boolean') return value ? t('quickValueOn') : t('quickValueOff')
         if (typeof value === 'number') return String(value)
         const text = String(value ?? '')
         if (text.length === 0) return t('quickValueEmpty')
-        if (key === 'defaultPresets') {
-          const lines = text.split(/\r?\n/).map(line => line.trim()).filter(Boolean)
-          return lines.length === 0 ? t('quickValueEmpty') : lines.join(', ')
-        }
         return text
       }
       const changeLabel = (key) => {
         if (key === 'active') return t('activeSessionOn')
         if (key === 'enabledByDefault') return t('activationGlobal')
-        if (key === 'defaultPresets') return t('activationPresets')
         if (key === 'allow') return t('allowSubagents')
         if (key === 'maxChildren') return t('maxChildren')
         if (key === 'maxDepth') return t('maxDepth')
@@ -9701,7 +8920,6 @@ window.__ModuleLoader__.load({
       const fieldIdFor = (key) => {
         if (key === 'active') return 'active'
         if (key === 'enabledByDefault') return 'activation-enabledByDefault'
-        if (key === 'defaultPresets') return 'activation-defaultPresets'
         if (key === 'allow') return 'delegation-allow'
         if (key === 'maxChildren') return 'delegation-maxChildren'
         if (key === 'maxDepth') return 'delegation-maxDepth'
@@ -9732,13 +8950,6 @@ window.__ModuleLoader__.load({
           to: formatDraftValue(key, draft?.[key]),
         }),
       }))
-      const presetPreview = (preset) => tierChanges(applyPresetToDraft(preset, draft))
-      const presetActive = (preset) => {
-        const next = applyPresetToDraft(preset, draft)
-        return TIERS.every(tier => next[`${tier.id}Model`] === draft[`${tier.id}Model`]
-          && next[`${tier.id}Effort`] === draft[`${tier.id}Effort`])
-      }
-
       const onSave = async () => {
         // UI-25: a clean session-scope save would write an unnecessary
         // session override; block it in the handler as well as the button.
@@ -9778,7 +8989,6 @@ window.__ModuleLoader__.load({
           if (writeScope === 'global') {
             payload.activation = {
               enabledByDefault: draft.enabledByDefault === true,
-              defaultPresets: draft.defaultPresets,
             }
           }
           await configStore.save(payload)
@@ -10019,19 +9229,6 @@ window.__ModuleLoader__.load({
                   }),
                   h('span', null, t('activationGlobal')),
                 ),
-                h('div', { className: 'agy-field', key: 'presets' },
-                  h('label', { className: 'agy-hint', htmlFor: 'agy-quick-activation-defaultPresets' }, t('activationPresets')),
-                  h('textarea', {
-                    id: 'agy-quick-activation-defaultPresets',
-                    className: 'agy-textarea',
-                    'data-agy-field': 'activation-defaultPresets',
-                    rows: 2,
-                    disabled: !globalEditable,
-                    placeholder: 'standard\nptc',
-                    value: draft.defaultPresets ?? '',
-                    onChange: (event) => setDraft(prev => ({ ...prev, defaultPresets: event.target.value })),
-                  }),
-                ),
                 !globalEditable
                   ? h('span', { className: 'agy-hint', key: 'scope' }, t('activationScopeHint'))
                   : null,
@@ -10049,52 +9246,6 @@ window.__ModuleLoader__.load({
                     : h('span', { className: 'agy-note agy-note-err' }, `${t('doctorFailed')}: ${doctor.error}`),
                 )
               : null,
-            presets.length === 0
-              ? null
-              : h('div', { className: 'agy-quick-presets', key: 'presets' },
-                  h('span', { className: 'agy-hint' }, `${t('presetTitle')} · ${t('presetHint')}`),
-                  h('div', { className: 'agy-quick-scene-grid', role: 'group', 'aria-label': t('presetTitle') },
-                    ...presets.map(preset => {
-                      const active = presetActive(preset)
-                      const changes = presetPreview(preset)
-                      const tagline = preset.id === 'frugal'
-                        ? t('presetTaglineFrugal')
-                        : preset.id === 'balanced'
-                          ? t('presetTaglineBalanced')
-                          : preset.id === 'strict' ? t('presetTaglineStrict') : ''
-                      return h('div', {
-                        key: preset.id,
-                        className: 'agy-scene-card-box',
-                        'data-preset': preset.id,
-                        'data-active': active ? 'true' : 'false',
-                      },
-                        h('button', {
-                          type: 'button',
-                          className: 'agy-scene-card',
-                          'data-preset': preset.id,
-                          'aria-pressed': active,
-                          'aria-describedby': `agy-scene-preview-${preset.id}`,
-                          disabled: saving,
-                          onClick: () => applyPreset(preset),
-                        },
-                          h('span', { className: 'agy-scene-card-label' }, presetLabel(preset.id, t)),
-                          h('span', { className: 'agy-scene-card-check', 'aria-hidden': 'true' },
-                            active ? h(AgyIcon, { name: 'check', size: 12 }) : null),
-                        ),
-                        h('span', { className: 'agy-scene-tagline' }, tagline),
-                        h('div', { className: 'agy-scene-preview', id: `agy-scene-preview-${preset.id}` },
-                          changes.length === 0
-                            ? h('span', { className: 'agy-scene-preview-none agy-hint' }, t('quickNoChanges'))
-                            : changes.map(change => h('span', {
-                                key: change.id,
-                                className: 'agy-scene-preview-line',
-                                'data-tier': change.id,
-                              }, change.text)),
-                        ),
-                      )
-                    }),
-                  ),
-                ),
             draftChanges.length === 0
               ? null
               : h('div', { className: 'agy-quick-save-preview', key: 'save-preview' },
@@ -12212,146 +11363,7 @@ window.__ModuleLoader__.load({
          * conclusion tab stays about the current outcome; the evidence remains
          * one click away and is still in the DOM for the existing tests.
          */
-        const DAG_NODE_GLYPHS = {
-          pending: '○',
-          running: '◌',
-          reviewing: '◐',
-          completed: '✓',
-          review_failed: '✗',
-          failed: '✗',
-          blocked: '⊘',
-          cancelled: '–',
-        }
-
-        /** Wrapper without hooks so existing panels keep their hook order when no DAG exists. */
-        function DagView({ dag, onAction }) {
-          if (dag === undefined || dag === null || !Array.isArray(dag.nodes) || dag.nodes.length === 0) return null
-          return h(DagViewBody, { dag, onAction })
-        }
-
-        /** Plan-driven DAG view: step → subagent → segmented review, plus integration review. */
-        function DagViewBody({ dag, onAction }) {
-          const [rawState, setState] = useState({ busy: false, error: undefined })
-          const state = rawState ?? { busy: false, error: undefined }
-          const status = typeof dag.status === 'string' ? dag.status : 'ready'
-          const running = status === 'running' || status === 'reviewing'
-          const summary = dag.summary !== null && typeof dag.summary === 'object' ? dag.summary : {}
-          const nodesById = new Map(dag.nodes.map(node => [node.id, node]))
-          const layers = Array.isArray(dag.layers) && dag.layers.length > 0
-            ? dag.layers.map(layer => (Array.isArray(layer) ? layer : []).map(id => nodesById.get(id)).filter(Boolean))
-            : dag.nodes.reduce((rows, node) => {
-                const layer = Number.isInteger(node.layer) && node.layer >= 0 ? node.layer : 0
-                while (rows.length <= layer) rows.push([])
-                rows[layer].push(node)
-                return rows
-              }, [])
-          const statusKey = status === 'running' ? 'orchDagRunning' : status === 'reviewing' ? 'orchDagReviewing' : status === 'completed' ? 'orchDagCompleted' : status === 'failed' ? 'orchDagFailed' : status === 'cancelled' ? 'orchDagCancelled' : 'orchDagReady'
-          const nodeStatusKey = (value) => ({
-            pending: 'orchDagNodePending', running: 'orchDagNodeRunning', reviewing: 'orchDagNodeReviewing',
-            completed: 'orchDagNodeCompleted', review_failed: 'orchDagNodeReviewFailed', failed: 'orchDagNodeFailed',
-            blocked: 'orchDagNodeBlocked', cancelled: 'orchDagNodeCancelled',
-          }[value] ?? 'orchDagNodePending')
-          const start = async () => {
-            if (state.busy || running || typeof onAction !== 'function') return
-            setState({ busy: true, error: undefined })
-            try {
-              await onAction('start-dag')
-            } catch (error) {
-              setState({ busy: false, error: String(error?.message ?? error) })
-              return
-            }
-            setState({ busy: false, error: undefined })
-          }
-          const cost = dag.cost !== null && typeof dag.cost === 'object' ? dag.cost : undefined
-          const reviewLine = (review, labelKey) => {
-            if (review === undefined || review === null || typeof review !== 'object') return null
-            const verdict = review.verdict === 'pass' ? t('orchDagPass') : t('orchDagFail')
-            return h('div', { className: 'agy-orch-dag-review', 'data-verdict': review.verdict === 'pass' ? 'pass' : 'fail' }, [
-              h('span', { className: 'agy-orch-dag-review-label', key: 'label' }, t(labelKey)),
-              h('span', { className: 'agy-orch-dag-review-verdict', key: 'verdict' }, verdict),
-              typeof review.summary === 'string' && review.summary.length > 0
-                ? h('span', { className: 'agy-orch-dag-review-summary', key: 'summary' }, review.summary)
-                : null,
-            ])
-          }
-          return h('div', { className: 'agy-orch-dag', 'data-status': status }, [
-            h('div', { className: 'agy-orch-dag-head', key: 'head' }, [
-              h('div', { className: 'agy-orch-dag-title-row', key: 'title-row' }, [
-                h('span', { className: 'agy-orch-dag-title', key: 'title' }, t('orchDagTitle')),
-                h('span', { className: 'agy-orch-dag-status', key: 'status', 'data-status': status }, t(statusKey)),
-                h('span', { className: 'agy-orch-dag-meta', key: 'meta' }, [
-                  `${Number.isFinite(summary.completed) ? summary.completed : 0}/${Number.isFinite(summary.total) ? summary.total : dag.nodes.length}`,
-                  Number.isFinite(dag.maxParallel) && dag.maxParallel > 1 ? ` · ${t('orchDagParallel')} ${dag.maxParallel}` : '',
-                ].join('')),
-              ]),
-              h('div', { className: 'agy-orch-dag-actions', key: 'actions' }, [
-                h('button', {
-                  type: 'button',
-                  className: 'agy-btn agy-btn-sm agy-orch-dag-start',
-                  key: 'start',
-                  disabled: running || state.busy || typeof onAction !== 'function',
-                  onClick: () => { void start() },
-                }, state.busy ? t('orchDagStarting') : (status === 'ready' ? t('orchDagStart') : t('orchDagRerun'))),
-              ]),
-            ]),
-            h('div', { className: 'agy-orch-dag-hint', key: 'hint' }, t('orchDagHint')),
-            cost === undefined
-              ? null
-              : h('div', { className: 'agy-orch-dag-cost', key: 'cost', 'data-budget': cost.withinBudget === true ? 'ok' : 'warn' }, [
-                  h('span', { key: 'label' }, `${t('orchDagCost')}: ${Number.isFinite(cost.totalTokens) ? cost.totalTokens : 0} tok · ${Number.isFinite(cost.ratio) ? cost.ratio : 0}x`),
-                  h('span', { key: 'limit' }, cost.withinBudget === true ? t('orchDagCostOk') : t('orchDagCostWarn')),
-                ]),
-            dag.error !== undefined && dag.error !== null
-              ? h('div', { className: 'agy-orch-dag-error', key: 'error', role: 'alert' }, String(dag.error))
-              : null,
-            Array.isArray(dag.warnings) && dag.warnings.length > 0
-              ? h('div', { className: 'agy-orch-dag-warnings', key: 'warnings' }, dag.warnings.map((warning, index) => h('div', { key: `w${index}` }, String(warning))))
-              : null,
-            h('div', { className: 'agy-orch-dag-layers', key: 'layers' }, layers.map((layer, layerIndex) => h('div', {
-              className: 'agy-orch-dag-layer',
-              key: `layer-${layerIndex}`,
-            }, [
-              h('div', { className: 'agy-orch-dag-layer-label', key: 'label' }, `${t('orchDagLayer')} ${layerIndex + 1}`),
-              h('div', { className: 'agy-orch-dag-nodes', key: 'nodes' }, layer.map(node => h('div', {
-                className: 'agy-orch-dag-node',
-                key: node.id,
-                'data-status': node.status,
-              }, [
-                h('div', { className: 'agy-orch-dag-node-head', key: 'head' }, [
-                  h('span', { className: 'agy-orch-dag-node-glyph', key: 'glyph', 'aria-hidden': 'true' }, DAG_NODE_GLYPHS[node.status] ?? '○'),
-                  h('span', { className: 'agy-orch-dag-node-id', key: 'id' }, String(node.id)),
-                  h('span', { className: 'agy-orch-dag-node-title', key: 'title' }, String(node.title ?? '')),
-                  h('span', { className: 'agy-orch-dag-node-status', key: 'status' }, t(nodeStatusKey(node.status))),
-                ]),
-                Array.isArray(node.dependsOn) && node.dependsOn.length > 0
-                  ? h('div', { className: 'agy-orch-dag-node-meta', key: 'deps' }, `${t('orchDagDepends')}: ${node.dependsOn.join(', ')}`)
-                  : null,
-                Array.isArray(node.files) && node.files.length > 0
-                  ? h('div', { className: 'agy-orch-dag-node-meta', key: 'files', title: node.files.join('\n') }, `${t('orchDagFiles')}: ${node.files.join(', ')}`)
-                  : null,
-                h('div', { className: 'agy-orch-dag-node-agent', key: 'agent' }, `${t('orchDagAgent')}: ${node.childName ?? node.childId ?? t('orchDagNoAgent')}`),
-                reviewLine(node.review, 'orchDagSegmentReview'),
-                typeof node.resultSummary === 'string' && node.resultSummary.length > 0
-                  ? h('div', { className: 'agy-orch-dag-node-summary', key: 'summary' }, node.resultSummary)
-                  : null,
-                typeof node.error === 'string' && node.error.length > 0
-                  ? h('div', { className: 'agy-orch-dag-node-error', key: 'error', role: 'alert' }, node.error)
-                  : null,
-              ]))),
-            ]))),
-            dag.integrationReview !== undefined && dag.integrationReview !== null
-              ? h('div', { className: 'agy-orch-dag-integration', key: 'integration' }, [
-                  h('div', { className: 'agy-orch-dag-block-title', key: 'title' }, t('orchDagIntegrationReview')),
-                  reviewLine(dag.integrationReview, 'orchDagIntegrationReview'),
-                ])
-              : null,
-            state.error === undefined
-              ? null
-              : h('div', { className: 'agy-orch-dag-error', key: 'action-error', role: 'alert' }, state.error),
-          ])
-        }
-
-        function PlanProgress({ plan, history, todos, sessionId, planVisible, onAction, dag }) {
+        function PlanProgress({ plan, history, todos, sessionId, planVisible, onAction }) {
           const list = Array.isArray(todos) ? todos : []
           const done = list.filter(todo => todo?.status === 'completed').length
           const pct = list.length === 0 ? 0 : Math.round((done / list.length) * 100)
@@ -12359,7 +11371,6 @@ window.__ModuleLoader__.load({
           const current = versions[versions.length - 1] ?? plan
           const versionText = typeof current?.version === 'number' ? ` v${current.version}` : ''
           return h('div', { className: 'agy-orch-plan-progress' }, [
-            h(DagView, { key: 'dag', dag, onAction }),
             list.length === 0
               ? null
               : h('div', { className: 'agy-orch-todo-progress', key: 'progress' }, [
@@ -12724,8 +11735,6 @@ window.__ModuleLoader__.load({
             : undefined
           const planVisible = snapshot?.plan !== undefined && snapshot?.plan !== null
             && typeof snapshot?.plan?.text === 'string' && snapshot.plan.text.length > 0
-          const dag = snapshot?.dag
-          const dagVisible = dag !== undefined && dag !== null
           const todos = Array.isArray(snapshot?.todos) ? snapshot.todos : []
           const completedTodos = todos.filter(todo => todo?.status === 'completed').length
           const copySummary = () => {
@@ -12845,7 +11854,7 @@ window.__ModuleLoader__.load({
                 ],
               })
 
-          const planSection = !planVisible && todos.length === 0 && !dagVisible
+          const planSection = !planVisible && todos.length === 0
             ? null
             : h(PanelSection, {
                 key: 'plan',
@@ -12862,7 +11871,6 @@ window.__ModuleLoader__.load({
                     todos,
                     sessionId: snapshot.sessionId,
                     planVisible,
-                    dag,
                     onAction,
                   }),
                 ],
@@ -13480,7 +12488,7 @@ window.__ModuleLoader__.load({
          * The sidebar's services may not exist yet when this bundle loads (and may
          * not exist at all in a host without the right sidebar), so registration
          * retries briefly and degrades to a no-op: the pill, the settings footer
-         * and `/agy` all keep working without the panel.
+         * and `/agy` keep working without the panel.
          */
         function installOrchestrationTab(store) {
           let disposed = false
@@ -13505,7 +12513,7 @@ window.__ModuleLoader__.load({
                 title: () => t('orchTab'),
                 // No guide entry: the right-sidebar guide is global, so listing
                 // the panel there would advertise it in every mode. The header
-                // pill, the settings footer and `/agy` open it instead.
+                // pill and `/agy` open it instead.
               }))
               const Body = (props) => h(OrchestrationPage, {
                 store,
@@ -13559,36 +12567,12 @@ window.__ModuleLoader__.load({
           }
         }
 
-        /** Plugins-page footer that opens the panel when this host has a sidebar. */
-        function OrchestrationSettingsFooter() {
-          const [hint, setHint] = useState(false)
-          useStoreVersion(configStore)
-          if (!configStore.sidebarReady()) return null
-          return h('div', { className: 'agy-orch-settings' }, [
-            h('div', { className: 'agy-orch-settings-text', key: 'text' }, [
-              h('div', { className: 'agy-title', key: 'title' }, t('orchSettingsTitle')),
-              h('div', { className: 'agy-desc', key: 'desc' }, hint ? t('orchOpenFailedHint') : t('orchSettingsHint')),
-            ]),
-            h('button', {
-              type: 'button',
-              key: 'button',
-              className: 'agy-btn agy-btn-primary',
-              onClick: () => {
-                // No session here (plugin page): `openPanel()` with no
-                // sessionId opens the panel for whatever session the
-                // sidebar shows. A false return means no sidebar answered.
-                setHint(configStore.openPanel() !== true)
-              },
-            }, t('cmdOpenPanel')),
-          ])
-        }
       return {
         OrchestrationPanelView,
         OrchestrationPage,
         OrchestrationTabTitle,
         OrchestrationEntryButton,
         installOrchestrationTab,
-        OrchestrationSettingsFooter,
       }
     }
 
@@ -13605,9 +12589,9 @@ window.__ModuleLoader__.load({
         pickDialogHost, clampReviewIndex, toggleOnKey, isSessionMissing404, formatCount, fillTemplate, middleEllipsis,
         severityLabel, scopeLabel, formatTokenBits, formatReviewCycleLabel, formatActivity,
         classifyToolError, toolResultMetrics, toolSeverityCounts,
-        findingClipboardText, parseReviewText, repoPolicyLine, presetLabel, SCENE_PRESETS, sceneTierPayload, doctorLines,
+        findingClipboardText, parseReviewText, repoPolicyLine, doctorLines,
         doctorSections, usageOver, FOLD_STORAGE_KEY, SETTINGS_GROUP_OPEN, SAVE_DEBOUNCE_MS, SAVE_NOTE_FADE_MS,
-        modelEffortSuffix, fixPromptMarkdown, doctorAdviceCommand, compactSceneSummary, presetMatchesTiers,
+        modelEffortSuffix, fixPromptMarkdown, doctorAdviceCommand,
         orderTierCatalog, usageBarTone, useCopyFeedback, COPY_FEEDBACK_MS,
         MarkdownDocument, renderMarkdownBlocks,
         hostPresetLabel, hostModeLabel, snapshotHasHistory, activeSourceLabel,
@@ -13687,10 +12671,7 @@ window.__ModuleLoader__.load({
           name: 'plugins.bundle.config',
           key: 'dsh-agy-mode',
           locale: NS,
-        }, (props) => h(React.Fragment, null,
-          h(SettingsCard, { ...props, t: { ...t, t, form }, hasHostNotify: typeof hostNotify === 'function' }),
-          h(orchestration.OrchestrationSettingsFooter),
-        )))
+        }, (props) => h(SettingsCard, { ...props, t: { ...t, t, form }, hasHostNotify: typeof hostNotify === 'function' })))
 
 
         ctx.effect(() => {
@@ -13846,17 +12827,6 @@ window.__ModuleLoader__.load({
                 // Inactive groups state the reason once above the rows instead
                 // of repeating it on every option.
                 const inactiveGroupLabel = (label) => active ? label : `${label} · ${inactiveReason}`
-                const effectiveTiers = st?.effective?.tiers ?? {}
-                for (const preset of Array.isArray(st?.presets) ? st.presets : []) {
-                  const matched = presetMatchesTiers(preset, effectiveTiers)
-                  rows.push({
-                    id: `preset:${preset.id}`,
-                    label: presetLabel(preset.id, t),
-                    detail: compactSceneSummary(preset, t),
-                    group: { name: 'scenes', label: inactiveGroupLabel(t('cmdGroupScenes')) },
-                    ...matched ? { active: true } : {},
-                  })
-                }
                 for (const tier of ['plan', 'consult', 'review']) {
                   const labelKey = tier === 'plan' ? 'tierPlan' : (tier === 'consult' ? 'tierConsult' : 'tierReview')
                   const current = tierState(tier)
@@ -13870,7 +12840,7 @@ window.__ModuleLoader__.load({
                   const groupLabel = active
                     ? fillTemplate(t('cmdGroupTier'), { tier: t(labelKey), ...values })
                     : `${t(labelKey)} · ${inactiveReason}`
-                  for (const id of orderTierCatalog(catalog, current.model, st?.presets)) {
+                  for (const id of orderTierCatalog(catalog, current.model)) {
                     rows.push({
                       id: `${tier}:${id}`,
                       label: id,
@@ -13939,7 +12909,6 @@ window.__ModuleLoader__.load({
                 if (st?.active !== true) {
                   const gated = option.id === '__open_panel__'
                     || option.id === '__toggle_subagents__'
-                    || option.id.startsWith('preset:')
                     || option.id.startsWith('plan:')
                     || option.id.startsWith('consult:')
                     || option.id.startsWith('review:')
@@ -13965,20 +12934,6 @@ window.__ModuleLoader__.load({
                       maxDepth: nextAllow ? Math.max(1, cur.maxDepth || 1) : 0,
                     },
                   })
-                  return
-                }
-                if (option.id.startsWith('preset:')) {
-                  const preset = (Array.isArray(st?.presets) ? st.presets : [])
-                    .find(candidate => `preset:${candidate.id}` === option.id)
-                  if (preset !== undefined) {
-                    // Same payload helper as the dialog and plugin page
-                    // (V1.1.1-FIX-09): no `enabled: true`, so a scene never
-                    // re-opens a tier the user switched off.
-                    const tiers = sceneTierPayload(preset)
-                    if (Object.keys(tiers).length > 0) {
-                      await configStore.save({ sessionId: sid, scope: scopeKind, tiers })
-                    }
-                  }
                   return
                 }
                 if (option.id.startsWith('plan:')) {

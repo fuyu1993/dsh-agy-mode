@@ -35,7 +35,6 @@ export {
   detectLegacyPreset,
   formatLegacyMigrationNotice,
   migrationSummary,
-  normalizeDefaultPresets,
   parseModelCatalog,
   readActivationDefaults,
   readAgents,
@@ -215,8 +214,6 @@ export const Config = z.object({
    */
   enabledByDefault: z.boolean().default(false).volatile()
     .description('全局默认：新会话是否自动开启反重力协同。默认关闭，保证普通会话零侵入；单会话开关始终优先于本项。'),
-  defaultPresets: z.string().default('').volatile()
-    .description('按预设默认开启：每行一个宿主预设 id（如 standard、ptc、minimal、cordis），留空表示不按预设默认开启。'),
 })
 
 /**

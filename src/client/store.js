@@ -245,13 +245,11 @@
           || payload?.active === null
           || payload?.activation !== undefined
           || typeof payload?.enabledByDefault === 'boolean'
-          || payload?.defaultPresets !== undefined
         if (activationChanged) {
           const globalActivationChanged = payload?.scope === 'global'
             || payload?.alsoSaveDefault === true
             || payload?.activation !== undefined
             || typeof payload?.enabledByDefault === 'boolean'
-            || payload?.defaultPresets !== undefined
           if (globalActivationChanged) {
             snapshotHub?.refreshAll?.()
           } else if (typeof payload?.sessionId === 'string' && payload.sessionId.length > 0) {

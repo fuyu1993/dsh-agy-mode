@@ -30,7 +30,6 @@ const CAPABILITY_LABELS = Object.freeze({
   server: '--server',
   agent: '--agent',
   streamJsonInput: '--input-format stream-json',
-  usage: 'usage subcommand',
   conversations: 'conversations subcommand',
 })
 
@@ -38,15 +37,15 @@ const CAPABILITY_LABELS = Object.freeze({
 export const AGY_HELP_SNAPSHOTS = Object.freeze({
   '1.5.17': Object.freeze({
     flags: Object.freeze({ stdin: true, streamJson: true, jsonSchema: true, disableSlashCommands: true, addDir: true }),
-    capabilities: Object.freeze({ sandbox: false, settings: false, server: false, agent: false, streamJsonInput: false, usage: false, conversations: false }),
+    capabilities: Object.freeze({ sandbox: false, settings: false, server: false, agent: false, streamJsonInput: false, conversations: false }),
   }),
   '1.5.28': Object.freeze({
     flags: Object.freeze({ stdin: true, streamJson: true, jsonSchema: true, disableSlashCommands: true, addDir: true }),
-    capabilities: Object.freeze({ sandbox: false, settings: false, server: false, agent: false, streamJsonInput: false, usage: false, conversations: false }),
+    capabilities: Object.freeze({ sandbox: false, settings: false, server: false, agent: false, streamJsonInput: false, conversations: false }),
   }),
   '1.6.4': Object.freeze({
     flags: Object.freeze({ stdin: true, streamJson: true, jsonSchema: true, disableSlashCommands: true, addDir: true }),
-    capabilities: Object.freeze({ sandbox: true, settings: true, server: true, agent: true, streamJsonInput: true, usage: true, conversations: true }),
+    capabilities: Object.freeze({ sandbox: true, settings: true, server: true, agent: true, streamJsonInput: true, conversations: true }),
   }),
 })
 

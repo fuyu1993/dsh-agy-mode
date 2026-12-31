@@ -1,29 +1,3 @@
-    import { TIERS } from './constants.js'
-
-    /**
-     * The tier payload one scene applies: `model` and `effort` only
-     * (V1.1.1-FIX-09).
-     *
-     * A scene chooses routes; it must never re-enable a tier the user switched
-     * off. The config route merges a tier object field by field, so an omitted
-     * `enabled` keeps whatever the user chose. All three scene entry points
-     * (plugin page, quick dialog, `/agy`) build their write from this helper so
-     * the promise cannot drift between them.
-     */
-    function sceneTierPayload(preset) {
-      const tiers = {}
-      if (preset === null || typeof preset !== 'object') return tiers
-      for (const tier of TIERS) {
-        const route = preset.tiers?.[tier.id]
-        if (route === null || route === undefined || typeof route !== 'object') continue
-        const entry = {}
-        if (typeof route.model === 'string') entry.model = route.model
-        if (typeof route.effort === 'string') entry.effort = route.effort
-        if (Object.keys(entry).length > 0) tiers[tier.id] = entry
-      }
-      return tiers
-    }
-
     /** Milliseconds as a short duration. */
     function duration(ms) {
       if (typeof ms !== 'number' || !Number.isFinite(ms) || ms <= 0) return '—'
@@ -35,15 +9,6 @@
       return seconds === 0 ? `${minutes}m` : `${minutes}m ${String(seconds).padStart(2, '0')}s`
     }
 
-
-    /** Localized scene-preset label. */
-    function presetLabel(id, dict) {
-      const lookup = key => (typeof dict === 'function' ? dict(key) : key)
-      if (id === 'frugal') return lookup('presetFrugal')
-      if (id === 'balanced') return lookup('presetBalanced')
-      if (id === 'strict') return lookup('presetStrict')
-      return String(id ?? '')
-    }
 
     /** Display names of DSH's built-in host presets, matching the mode picker. */
     const HOST_PRESET_NAMES = { standard: 'Standard', ptc: 'PTC', minimal: 'Minimal', cordis: 'Creator', chat: 'Chat' }
@@ -81,7 +46,6 @@
     function activeSourceLabel(source, dict) {
       const lookup = key => (typeof dict === 'function' ? dict(key) : key)
       if (source === 'session') return lookup('activeSourceSession')
-      if (source === 'preset-default') return lookup('activeSourcePreset')
       if (source === 'global-default') return lookup('activeSourceGlobal')
       return ''
     }
@@ -352,32 +316,8 @@
       return command[0].trim()
     }
 
-    /** Compact route summary for a scene row in the /agy menu (UI-27). */
-    function compactSceneSummary(preset, dict) {
-      const lookup = key => (typeof dict === 'function' ? dict(key) : key)
-      const badgeKeys = { plan: 'tierPlanBadge', consult: 'tierQuickBadge', review: 'tierReviewBadge' }
-      return TIERS.map(tier => {
-        const route = preset?.tiers?.[tier.id] ?? {}
-        const model = typeof route.model === 'string' && route.model.length > 0 ? route.model : '—'
-        const effort = typeof route.effort === 'string' && route.effort.length > 0 ? route.effort : lookup('effortDefault')
-        return `${lookup(badgeKeys[tier.id])} ${model}·${effort}`
-      }).join(' · ')
-    }
-
-    /** Whether a scene's declared tier routes match the effective tiers (UI-27). */
-    function presetMatchesTiers(preset, tiers) {
-      if (preset === null || typeof preset !== 'object' || tiers === null || typeof tiers !== 'object') return false
-      return TIERS.every(tier => {
-        const route = preset.tiers?.[tier.id]
-        if (route === null || route === undefined || typeof route !== 'object') return true
-        const actual = tiers[tier.id] ?? {}
-        return (route.model === undefined || route.model === actual.model)
-          && (route.effort === undefined || route.effort === actual.effort)
-      })
-    }
-
-    /** Current model first, then models used by scenes, then the rest of the catalog. */
-    function orderTierCatalog(catalog, currentModel, presets) {
+    /** Current model first, then the rest of the catalog. */
+    function orderTierCatalog(catalog, currentModel) {
       const ids = Array.isArray(catalog) ? catalog.filter(id => typeof id === 'string' && id.length > 0) : []
       const out = []
       const seen = new Set()
@@ -387,9 +327,6 @@
         out.push(id)
       }
       push(currentModel)
-      for (const preset of Array.isArray(presets) ? presets : []) {
-        for (const tier of TIERS) push(preset?.tiers?.[tier.id]?.model)
-      }
       for (const id of ids) push(id)
       return out
     }
@@ -915,4 +852,4 @@
       return undefined
     }
 
-    export { HOST_PRESET_NAMES, activeSourceLabel, applyFindingDraft, classifyToolError, compactSceneSummary, doctorAdviceCommand, doctorLines, duration, fillTemplate, findingClipboardText, findingDraftText, fixPromptMarkdown, formatActivity, formatCount, formatReviewCycleLabel, formatTokenBits, gateSummaryLine, hostModeLabel, hostPresetLabel, insertDraftAvailable, isSessionMissing404, middleEllipsis, modelEffortSuffix, modelListPosition, nextPopoverFocusIndex, orderTierCatalog, parseReviewText, parseReviewTextCore, parseToolResultText, popoverPosition, presetLabel, presetMatchesTiers, repoPolicyLine, sceneTierPayload, scopeLabel, severityLabel, shortModel, snapshotHasHistory, toggleOnKey, toolResultMetrics, toolSeverityCounts, usageBarTone }
+    export { HOST_PRESET_NAMES, activeSourceLabel, applyFindingDraft, classifyToolError, doctorAdviceCommand, doctorLines, duration, fillTemplate, findingClipboardText, findingDraftText, fixPromptMarkdown, formatActivity, formatCount, formatReviewCycleLabel, formatTokenBits, gateSummaryLine, hostModeLabel, hostPresetLabel, insertDraftAvailable, isSessionMissing404, middleEllipsis, modelEffortSuffix, modelListPosition, nextPopoverFocusIndex, orderTierCatalog, parseReviewText, parseReviewTextCore, parseToolResultText, popoverPosition, repoPolicyLine, scopeLabel, severityLabel, shortModel, snapshotHasHistory, toggleOnKey, toolResultMetrics, toolSeverityCounts, usageBarTone }
