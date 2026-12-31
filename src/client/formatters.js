@@ -175,7 +175,7 @@
      * calculation is testable without a DOM.
      */
     function popoverPosition(rect, viewport, popHeight = 360) {
-      const width = Math.min(280, Math.max(0, viewport.width - 16))
+      const width = Math.min(320, Math.max(0, viewport.width - 16))
       const left = Math.min(Math.max(8, rect.left), Math.max(8, viewport.width - width - 8))
       const gap = 6
       const margin = 8
@@ -273,6 +273,36 @@
       if (typeof model !== 'string') return undefined
       const match = /-(none|low|medium|high|xhigh|max)$/.exec(model.trim())
       return match === null ? undefined : match[1]
+    }
+
+    /**
+     * Derive the single status shown by the merged header capsule.
+     *
+     * Priority is gate > live > ready on an active session; an inactive
+     * session is always off, and an active session with no current snapshot
+     * is unknown rather than falsely ready. Gate pending uses the same rule
+     * as the orchestration entry: any unresolved blocker or a gate state other
+     * than clean/accepted.
+     */
+    function deriveAgyStatus({ active = false, snapshotReady = false, snapshot, hasOverride = false, sidebarReady = false } = {}) {
+      const ready = snapshotReady === true && snapshot !== undefined && snapshot !== null
+      const gate = ready ? snapshot.gate : undefined
+      const hasGate = gate !== undefined && gate !== null
+      const unresolved = hasGate && Array.isArray(gate.unresolved) ? gate.unresolved.length : 0
+      const gateState = hasGate && typeof gate.state === 'string' ? gate.state : undefined
+      const gatePending = hasGate && (unresolved > 0 || (gateState !== undefined && gateState !== 'clean' && gateState !== 'accepted'))
+      const live = ready && snapshot.live?.status === 'running'
+      const code = active !== true ? 'off' : !ready ? 'unknown' : gatePending ? 'gate' : live ? 'live' : 'ready'
+      return {
+        code,
+        active: active === true,
+        snapshotReady: ready,
+        live,
+        gatePending,
+        unresolved,
+        hasOverride: hasOverride === true,
+        sidebarReady: sidebarReady === true,
+      }
     }
 
     /** Structured Markdown fix instructions for the visible findings (UI-24). */
@@ -852,4 +882,4 @@
       return undefined
     }
 
-    export { HOST_PRESET_NAMES, activeSourceLabel, applyFindingDraft, classifyToolError, doctorAdviceCommand, doctorLines, duration, fillTemplate, findingClipboardText, findingDraftText, fixPromptMarkdown, formatActivity, formatCount, formatReviewCycleLabel, formatTokenBits, gateSummaryLine, hostModeLabel, hostPresetLabel, insertDraftAvailable, isSessionMissing404, middleEllipsis, modelEffortSuffix, modelListPosition, nextPopoverFocusIndex, orderTierCatalog, parseReviewText, parseReviewTextCore, parseToolResultText, popoverPosition, repoPolicyLine, scopeLabel, severityLabel, shortModel, snapshotHasHistory, toggleOnKey, toolResultMetrics, toolSeverityCounts, usageBarTone }
+    export { HOST_PRESET_NAMES, activeSourceLabel, applyFindingDraft, classifyToolError, deriveAgyStatus, doctorAdviceCommand, doctorLines, duration, fillTemplate, findingClipboardText, findingDraftText, fixPromptMarkdown, formatActivity, formatCount, formatReviewCycleLabel, formatTokenBits, gateSummaryLine, hostModeLabel, hostPresetLabel, insertDraftAvailable, isSessionMissing404, middleEllipsis, modelEffortSuffix, modelListPosition, nextPopoverFocusIndex, orderTierCatalog, parseReviewText, parseReviewTextCore, parseToolResultText, popoverPosition, repoPolicyLine, scopeLabel, severityLabel, shortModel, snapshotHasHistory, toggleOnKey, toolResultMetrics, toolSeverityCounts, usageBarTone }

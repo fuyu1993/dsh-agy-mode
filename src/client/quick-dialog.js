@@ -1,338 +1,131 @@
     import { AgyIcon, Eyebrow, h, useEffect, useRef, useState } from './ui.js'
     import { TIERS } from './constants.js'
-    import { activeSourceLabel, fillTemplate, gateSummaryLine, modelEffortSuffix, nextPopoverFocusIndex, popoverPosition, repoPolicyLine, shortModel } from './formatters.js'
+    import { activeSourceLabel, fillTemplate, gateSummaryLine, modelEffortSuffix, repoPolicyLine } from './formatters.js'
     import { cancelLater, configStore, later, useConfigState, useStoreVersion } from './store.js'
     import { useOrchestrationSnapshot } from './snapshot-hub.js'
-    import { DoctorReport, EffortControl, ModelCombobox } from './settings.js'
+    import { DoctorReport, EffortControl, EffortFixed, ModelCombobox } from './settings.js'
 
-    /** Compact status/config pill rendered in hero options and session header. */
-    function QuickConfigPill({ sessionId, placement, t }) {
+    /** Glyphs pair with state colour so status never relies on colour alone. */
+    const AGY_STATUS_MARKS = { off: '○', unknown: '◌', ready: '●', live: '◉', gate: '▲' }
+
+    /** Compact status capsule rendered in hero options and session header. */
+    function AgyStatusPill({ sessionId, placement, t }) {
       const state = useConfigState(sessionId)
       const [busy, setBusy] = useState(false)
-      const [open, setOpen] = useState(false)
-      const [justEnabled, setJustEnabled] = useState(false)
-      const [popoverStyle, setPopoverStyle] = useState(undefined)
-      const wrapRef = useRef(undefined)
-      const pillRef = useRef(undefined)
-      const popoverRef = useRef(undefined)
-      const flashRef = useRef(undefined)
       // UI-10: read the shared per-session snapshot channel passively. The
       // capsule never starts a poll of its own (request count unchanged); it
       // shows running / gate state whenever a panel or a running tool card is
       // already keeping that channel alive, and keeps the last known state.
       const snapshotState = useOrchestrationSnapshot(state?.active === true ? sessionId : undefined, false)
-      useEffect(() => {
-        setOpen(false)
-        setJustEnabled(false)
-      }, [sessionId])
-      useEffect(() => {
-        if (state?.active !== true) setOpen(false)
-      }, [state?.active])
-      // UI-28: outside click and Escape close the light popover; Escape
-      // returns focus to the capsule so keyboard users never lose place.
-      useEffect(() => {
-        if (!open) return undefined
-        const doc = typeof document !== 'undefined' ? document : undefined
-        const onPointer = (event) => {
-          const root = wrapRef.current
-          try {
-            if (root !== undefined && root !== null && typeof root.contains === 'function' && root.contains(event?.target)) return
-          } catch {}
-          setOpen(false)
-        }
-        const onKey = (event) => {
-          if (event?.key !== 'Escape') return
-          event.preventDefault?.()
-          setOpen(false)
-          try { pillRef.current?.focus?.({ preventScroll: true }) } catch {}
-        }
-        doc?.addEventListener?.('mousedown', onPointer)
-        doc?.addEventListener?.('keydown', onKey)
-        return () => {
-          doc?.removeEventListener?.('mousedown', onPointer)
-          doc?.removeEventListener?.('keydown', onKey)
-        }
-      }, [open])
-      // Move focus to the popover container when it opens; arrow keys then
-      // walk its controls and Tab follows normal browser focus order.
-      useEffect(() => {
-        if (!open) return undefined
-        const handle = later(() => {
-          try { popoverRef.current?.focus?.({ preventScroll: true }) } catch {}
-        }, 0)
-        return () => cancelLater(handle)
-      }, [open])
-      // Clamp the popover inside the viewport when the browser exposes
-      // geometry (home hero and session header can sit at either edge).
-      useEffect(() => {
-        if (!open) {
-          setPopoverStyle(undefined)
-          return
-        }
-        const pill = pillRef.current
-        const width = typeof window !== 'undefined' && window !== null && typeof window.innerWidth === 'number' ? window.innerWidth : undefined
-        const height = typeof window !== 'undefined' && window !== null && typeof window.innerHeight === 'number' ? window.innerHeight : undefined
-        if (pill === undefined || pill === null || typeof pill.getBoundingClientRect !== 'function' || width === undefined || height === undefined) return
-        try {
-          const rect = pill.getBoundingClientRect()
-          const measured = popoverRef.current !== undefined && popoverRef.current !== null
-            && typeof popoverRef.current.offsetHeight === 'number'
-            ? popoverRef.current.offsetHeight
-            : 360
-          setPopoverStyle(popoverPosition(rect, { width, height }, measured))
-        } catch {}
-      }, [open])
-      useEffect(() => () => {
-        if (flashRef.current !== undefined) cancelLater(flashRef.current)
-      }, [])
       if (state === undefined) return null
-      if (state.active !== true) {
-        // ARCH-06: every host mode shows the capsule. Inactive is a quiet
-        // grey toggle; one click turns collaboration on for this session.
-        const enable = async () => {
-          if (busy) return
-          setBusy(true)
-          try {
-            await configStore.setActive(sessionId, true)
-            setJustEnabled(true)
-            if (flashRef.current !== undefined) cancelLater(flashRef.current)
-            flashRef.current = later(() => {
-              flashRef.current = undefined
-              setJustEnabled(false)
-            }, 1500)
-          } catch {
-            // Leave the capsule in its off state; the next render retries.
-          } finally {
-            setBusy(false)
-          }
-        }
-        return h('div', {
-          className: 'agy-pill-wrap',
-          'data-placement': placement ?? 'header',
-          ref: wrapRef,
-        }, [
-          h('button', {
-            type: 'button',
-            className: 'agy-pill agy-pill-off',
-            title: t('pillEnableTitle'),
-            'aria-pressed': false,
-            'data-active': 'false',
-            'data-placement': placement ?? 'header',
-            disabled: busy,
-            ref: pillRef,
-            key: 'pill',
-            onClick: enable,
-          },
-            h('span', { className: 'agy-pill-tag', key: 'tag' }, 'agy'),
-            h('span', { className: 'agy-pill-sub', key: 'sub' }, `· ${busy ? t('pillEnabling') : t('pillOff')}`),
-          ),
-          justEnabled
-            ? h('span', { className: 'agy-pill-flash', role: 'status', key: 'flash' }, t('pillEnabledFeedback'))
-            : null,
-        ])
-      }
-      // The pill names the first runnable tier; a switched-off plan must
-      // not keep advertising itself as the route.
-      const tiers = state.effective?.tiers ?? {}
-      const plan = tiers.plan ?? {}
-      const firstOn = ['plan', 'consult', 'review']
-        .map(id => tiers[id] ?? {})
-        .find(tier => tier.enabled !== false)
-      const pillModel = firstOn?.model ?? plan.model
-      const allOff = firstOn === undefined
-      const del = state.effective?.delegation ?? { allow: true, maxChildren: 2 }
+      const active = state.active === true
+      const sidebarReady = configStore.sidebarReady() === true
+      const snapshotReady = snapshotState.current === true && snapshotState.loaded === true
+        && snapshotState.snapshot !== undefined && snapshotState.snapshot !== null
+      const snapshot = snapshotReady ? snapshotState.snapshot : undefined
       const hasOverride = !state.isBlank && (state.session?.hasRoutes || state.session?.hasBudget)
-      const subText = del.allow
-        ? `${t('quickSubagentsOn')}×${del.maxChildren ?? 2}`
-        : t('quickSubagentsOff')
-      // UI-10: running / gate-pending / session-override states can stack.
-      const snapshot = snapshotState.current ? snapshotState.snapshot : undefined
-      const live = snapshot?.live?.status === 'running'
+      const status = deriveAgyStatus({ active, snapshotReady, snapshot, hasOverride, sidebarReady })
+      const stateMark = AGY_STATUS_MARKS[status.code] ?? '●'
+      const stateText = status.code === 'gate'
+        ? (status.unresolved > 0
+            ? `${t('pillStateGate')} · ${fillTemplate(t('pillUnresolved'), { count: status.unresolved })}`
+            : t('pillStateGate'))
+        : status.code === 'live' ? t('pillStateLive')
+          : status.code === 'ready' ? t('pillStateReady')
+            : status.code === 'unknown' ? t('pillStateUnknown')
+              : t('pillStateOff')
+      const shortState = status.code === 'gate' ? t('pillStateGate')
+        : status.code === 'live' ? t('pillStateLive')
+          : status.code === 'ready' ? t('pillStateReady')
+            : status.code === 'unknown' ? t('pillStateUnknown')
+              : t('pillStateOff')
+      const statusBits = []
+      if (status.live) statusBits.push({ kind: 'live', label: t('orchLive') })
+      if (hasOverride && active) statusBits.push({ kind: 'override', label: t('pillStateOverride') })
+      if (status.gatePending) statusBits.push({ kind: 'gate', label: t('pillGatePending') })
       const gate = snapshot?.gate
-      const gateState = typeof gate?.state === 'string' ? gate.state : undefined
-      const gatePending = gate !== undefined && gate !== null && (
-        gateState === 'dirty' || gateState === 'fail' || gateState === 'stalled'
-        || gateState === 'stale' || gateState === 'reviewing'
-        || (Array.isArray(gate.unresolved) && gate.unresolved.length > 0)
-      )
-      const dots = []
-      if (hasOverride) {
-        dots.push(h('span', { className: 'agy-pill-dot', 'data-kind': 'override', 'aria-hidden': true, key: 'override' }))
-      }
-      if (live) {
-        dots.push(h('span', { className: 'agy-pill-dot agy-pill-dot-live', 'data-kind': 'live', 'aria-hidden': true, key: 'live' }))
-      }
-      if (gatePending) {
-        dots.push(h('span', { className: 'agy-pill-dot agy-pill-dot-gate', 'data-kind': 'gate', 'aria-hidden': true, key: 'gate' }))
-      }
-      // The hover title summarizes the three tier routes, the activation
-      // source, the gate state and the stacked capsule states.
-      const routeLines = [
-        ['tierPlan', tiers.plan ?? {}],
-        ['tierConsult', tiers.consult ?? {}],
-        ['tierReview', tiers.review ?? {}],
-      ].map(([labelKey, tier]) => {
-        const modelText = typeof tier.model === 'string' && tier.model.length > 0 ? tier.model : t('orchNoModel')
-        const effortText = typeof tier.effort === 'string' && tier.effort.length > 0 ? ` · ${tier.effort}` : ''
-        const offText = tier.enabled === false ? ` (${t('orchSeatDisabled')})` : ''
-        return `${t(labelKey)}: ${modelText}${effortText}${offText}`
-      })
       const sourceText = typeof state.activeSource === 'string' && state.activeSource.length > 0
         ? activeSourceLabel(state.activeSource, t)
         : undefined
-      const gateText = gate !== undefined && gate !== null
-        ? gateSummaryLine(gate, t)
-        : `${t('orchGate')}: ${t('pillGateNone')}`
-      const statusBits = []
-      if (live) statusBits.push(t('orchLive'))
-      if (hasOverride) statusBits.push(t('pillStateOverride'))
-      if (gatePending) statusBits.push(t('pillGatePending'))
+      const gateText = status.code === 'unknown'
+        ? `${t('orchGate')}: ${t('pillStateUnknown')}`
+        : gate !== undefined && gate !== null
+          ? gateSummaryLine(gate, t)
+          : `${t('orchGate')}: ${t('pillGateNone')}`
+      // No model ids in the capsule or its tooltip: the capsule only reports
+      // collaboration state and its next click target.
       const tooltip = [
-        t('quickTitle'),
-        ...routeLines,
+        t('pillStatusTitle'),
+        stateText,
+        sidebarReady ? t('orchOpenTitle') : t('pillOpenQuick'),
         `${t('overviewActivation')}: ${sourceText || '—'}`,
         gateText,
-        ...statusBits.length === 0 ? [] : [`${t('pillStatus')}: ${statusBits.join(' · ')}`],
+        ...statusBits.length === 0 ? [] : [`${t('pillStatus')}: ${statusBits.map(bit => bit.label).join(' · ')}`],
       ].join('\n')
-      const toggleActive = async (next) => {
+      const changeActive = async (next) => {
         if (busy) return
         setBusy(true)
         try {
           await configStore.setActive(sessionId, next === true)
-          if (next !== true) setOpen(false)
         } catch {
-          // Keep the popover open on failure.
+          // Leave the capsule in its current state; the next click retries.
         } finally {
           setBusy(false)
         }
       }
       const openQuickConfig = () => {
-        setOpen(false)
         configStore.openDialog(sessionId, `${placement}:${sessionId ?? ''}`)
       }
-      const openOrchestration = () => {
-        setOpen(false)
-        configStore.openPanel(sessionId)
+      const openDefault = () => {
+        if (sidebarReady) configStore.openPanel(sessionId)
+        else openQuickConfig()
       }
-      const onPopoverKeyDown = (event) => {
-        if (event === undefined || event === null) return
-        if (event.key === 'Escape') {
-          event.preventDefault?.()
-          event.stopPropagation?.()
-          setOpen(false)
-          try { pillRef.current?.focus?.({ preventScroll: true }) } catch {}
-          return
-        }
-        if (!['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
-        const root = popoverRef.current
-        if (root === undefined || root === null || typeof root.querySelectorAll !== 'function') return
-        const list = [...root.querySelectorAll('[data-pill-item]')].filter(node => node?.disabled !== true)
-        if (list.length === 0) return
-        event.preventDefault?.()
-        let active
-        try { active = typeof document !== 'undefined' && document !== null ? document.activeElement : undefined } catch {}
-        const at = list.indexOf(active)
-        const nextIndex = nextPopoverFocusIndex(event.key, at, list.length)
-        if (nextIndex < 0) return
-        list[nextIndex]?.focus?.()
-      }
-      const legend = [
-        { kind: 'override', label: t('pillStateOverride'), on: hasOverride },
-        { kind: 'live', label: t('orchLive'), on: live },
-        { kind: 'gate', label: t('pillGatePending'), on: gatePending },
-      ]
-      const sidebarReady = configStore.sidebarReady() === true
+      const pillClass = `agy-pill agy-status-pill ${active ? 'agy-pill-on' : 'agy-pill-off'}`
       return h('div', {
         className: 'agy-pill-wrap',
         'data-placement': placement ?? 'header',
-        ref: wrapRef,
       }, [
-        h('button', {
-          type: 'button',
-          className: 'agy-pill agy-pill-on',
-          title: tooltip,
-          'aria-label': tooltip.replace(/\n/g, ' · '),
-          'aria-pressed': true,
-          'aria-haspopup': 'dialog',
-          'aria-expanded': open ? 'true' : 'false',
-          'data-active': 'true',
+        h('div', {
+          className: 'agy-pill-group',
+          'data-state': status.code,
+          'data-active': active ? 'true' : 'false',
           'data-placement': placement ?? 'header',
-          'data-live': live ? 'true' : 'false',
-          'data-gate': gatePending ? 'true' : 'false',
-          'data-override': hasOverride ? 'true' : 'false',
-          ref: pillRef,
-          key: 'pill',
-          onClick: () => setOpen(value => value !== true),
-        },
-          dots.length === 0 ? null : h('span', { className: 'agy-pill-dots', key: 'dots' }, dots),
-          h('span', { className: 'agy-pill-tag', key: 'tag' }, 'agy'),
-          h('span', { className: 'agy-pill-model', key: 'model' }, allOff ? t('orchSeatDisabled') : shortModel(pillModel)),
-          h('span', { className: 'agy-pill-sub', key: 'sub' }, `· ${subText}`),
-        ),
-        justEnabled
-          ? h('span', { className: 'agy-pill-flash', role: 'status', key: 'flash' }, t('pillEnabledFeedback'))
-          : null,
-        open
-          ? h('div', {
-              className: 'agy-pill-popover',
-              role: 'dialog',
-              'aria-label': t('pillPopoverLabel'),
-              ref: popoverRef,
-              tabIndex: -1,
-              key: 'popover',
-              style: popoverStyle,
-              onKeyDown: onPopoverKeyDown,
-            }, [
-              h('div', { className: 'agy-pill-pop-head', key: 'head' }, [
-                h('span', { className: 'agy-pill-pop-title', key: 'title' }, t('quickTitle')),
-                h('span', { className: 'agy-pill-pop-hint', key: 'hint' }, t('pillPopoverHint')),
-              ]),
-              h('div', {
-                className: 'agy-pill-legend',
-                role: 'group',
-                'aria-label': t('pillLegendTitle'),
-                key: 'legend',
-              }, legend.map(item => h('span', {
-                className: 'agy-pill-legend-item',
-                key: item.kind,
-                'data-kind': item.kind,
-                'data-on': item.on ? 'true' : 'false',
-              }, [
-                h('span', { className: 'agy-pill-dot', key: 'dot', 'aria-hidden': true }),
-                h('span', { key: 'label' }, item.label),
-              ]))),
-              h('label', { className: 'agy-switch agy-pill-switch', key: 'switch' }, [
-                h('span', { key: 'label' }, t('pillSessionSwitch')),
-                h('input', {
-                  type: 'checkbox',
-                  role: 'switch',
-                  'data-pill-item': true,
-                  checked: state.active === true,
-                  disabled: busy,
-                  onChange: (event) => { void toggleActive(event?.target?.checked === true) },
-                }),
-              ]),
-              h('div', { className: 'agy-pill-pop-actions', key: 'actions' }, [
-                h('button', {
-                  type: 'button',
-                  className: 'agy-pill-action agy-pill-action-primary',
-                  'data-pill-item': true,
-                  disabled: busy,
-                  key: 'quick',
-                  onClick: openQuickConfig,
-                }, t('pillOpenQuick')),
-                h('button', {
-                  type: 'button',
-                  className: 'agy-pill-action',
-                  'data-pill-item': true,
-                  disabled: busy || !sidebarReady,
-                  title: sidebarReady ? undefined : t('pillOpenPanelUnavailable'),
-                  key: 'panel',
-                  onClick: openOrchestration,
-                }, t('pillOpenPanel')),
-              ]),
-            ])
-          : null,
+          key: 'group',
+        }, [
+          h('button', {
+            type: 'button',
+            className: pillClass,
+            title: tooltip,
+            'aria-label': tooltip.replace(/\n/g, ' · '),
+            'data-active': active ? 'true' : 'false',
+            'data-state': status.code,
+            'data-placement': placement ?? 'header',
+            'data-live': status.live ? 'true' : 'false',
+            'data-gate': status.gatePending ? 'true' : 'false',
+            'data-override': hasOverride && active ? 'true' : 'false',
+            key: 'pill',
+            onClick: openDefault,
+          }, [
+            h('span', { className: 'agy-pill-state-mark', 'aria-hidden': true, key: 'mark' }, stateMark),
+            h('span', { className: 'agy-pill-tag', key: 'tag' }, 'agy'),
+            h('span', { className: 'agy-pill-state-label', key: 'label' }, shortState),
+            status.code === 'gate' && status.unresolved > 0
+              ? h('span', { className: 'agy-pill-count', 'data-count': status.unresolved, key: 'count' }, String(status.unresolved))
+              : null,
+          ]),
+          h('button', {
+            type: 'button',
+            className: 'agy-status-toggle',
+            role: 'switch',
+            'aria-checked': active,
+            'aria-label': t('pillSessionSwitch'),
+            title: active ? t('pillDisableTitle') : t('pillEnableTitle'),
+            'data-on': active ? 'true' : 'false',
+            disabled: busy,
+            key: 'toggle',
+            onClick: () => { void changeActive(active !== true) },
+          }, h(AgyIcon, { name: 'power', size: 14, className: 'agy-toggle-icon' })),
+        ]),
       ])
     }
 
@@ -901,7 +694,8 @@
               ...TIERS.map(tier => {
                 const tierOn = draft[`${tier.id}Enabled`] !== false
                 const tierModel = draft[`${tier.id}Model`] ?? ''
-                const suffixLocked = modelEffortSuffix(tierModel) !== undefined
+                const suffix = modelEffortSuffix(tierModel)
+                const suffixLocked = suffix !== undefined
                 return h('div', {
                   key: tier.id,
                   className: 'agy-quick-tier',
@@ -935,18 +729,23 @@
                     onChange: (next) => setDraft(prev => ({ ...prev, [`${tier.id}Model`]: next })),
                   }),
                   h('div', { className: 'agy-quick-effort-field', key: 'effort' }, [
-                    h(EffortControl, {
-                      ariaLabel: `${t(tier.labelKey)} ${t('effort')}`,
-                      fieldId: `${tier.id}-effort`,
-                      value: draft[`${tier.id}Effort`],
-                      disabled: !tierOn || suffixLocked,
-                      locked: suffixLocked,
-                      t,
-                      onChange: (next) => setDraft(prev => ({ ...prev, [`${tier.id}Effort`]: next })),
-                    }),
                     suffixLocked
-                      ? h('span', { className: 'agy-effort-lock', key: 'lock', title: t('effortFromModel') }, t('effortFromModel'))
-                      : null,
+                      ? h(EffortFixed, {
+                          key: 'fixed',
+                          ariaLabel: `${t(tier.labelKey)} ${t('effort')}`,
+                          effort: suffix,
+                          disabled: !tierOn,
+                          t,
+                        })
+                      : h(EffortControl, {
+                          key: 'control',
+                          ariaLabel: `${t(tier.labelKey)} ${t('effort')}`,
+                          fieldId: `${tier.id}-effort`,
+                          value: draft[`${tier.id}Effort`],
+                          disabled: !tierOn,
+                          t,
+                          onChange: (next) => setDraft(prev => ({ ...prev, [`${tier.id}Effort`]: next })),
+                        }),
                   ]),
                 )
               }),
@@ -1130,4 +929,4 @@
       )
     }
 
-    export { QuickConfigDialogHost, QuickConfigPill, QuickFold }
+    export { AgyStatusPill, QuickConfigDialogHost, QuickFold }

@@ -20,7 +20,7 @@
  * @module dsh-agy-mode/orchestration-snapshot
  */
 
-import { effectiveTier, evaluateCostGuard } from './config-model.js'
+import { effectiveTier, evaluateCostGuard, modelEffortSuffix } from './config-model.js'
 import { mergeHistoryIntoRecord } from './orchestration-history.js'
 import { parseReviewTextCore } from './review-parser.js'
 import {
@@ -782,6 +782,10 @@ export function buildSeats(input = {}) {
   const live = input.live
   return ['plan', 'consult', 'review'].map((tier) => {
     const effective = effectiveTier(defaults, routes, tier)
+    // A suffixed model id owns its effort; never surface a stale stored
+    // effort beside it in the seat row.
+    const suffix = modelEffortSuffix(effective.model)
+    const effort = suffix ?? effective.effort
     const specific = routes?.[tier]
     const fallback = tier === 'review' ? routes?.plan : undefined
     const sourceOf = (field) => {
@@ -802,9 +806,9 @@ export function buildSeats(input = {}) {
       tier,
       enabled: effective.enabled !== false,
       ...effective.model === undefined ? {} : { model: effective.model },
-      ...effective.effort === undefined ? {} : { effort: effective.effort },
+      ...effort === undefined ? {} : { effort },
       modelSource: sourceOf('model'),
-      effortSource: sourceOf('effort'),
+      effortSource: suffix === undefined ? sourceOf('effort') : 'model',
       ...last === undefined
         ? {}
         : {

@@ -2,12 +2,12 @@
     import { ENTRY_ID, NS } from './constants.js'
     import { en, zh } from './dict.js'
     import { GLOBAL_STYLE } from './styles.js'
-    import { activeSourceLabel, classifyToolError, doctorAdviceCommand, doctorLines, fillTemplate, findingClipboardText, fixPromptMarkdown, formatActivity, formatCount, formatReviewCycleLabel, formatTokenBits, hostModeLabel, hostPresetLabel, isSessionMissing404, middleEllipsis, modelEffortSuffix, modelListPosition, nextPopoverFocusIndex, orderTierCatalog, parseReviewText, popoverPosition, repoPolicyLine, scopeLabel, severityLabel, snapshotHasHistory, toggleOnKey, toolResultMetrics, toolSeverityCounts, usageBarTone } from './formatters.js'
+    import { activeSourceLabel, classifyToolError, deriveAgyStatus, doctorAdviceCommand, doctorLines, fillTemplate, findingClipboardText, fixPromptMarkdown, formatActivity, formatCount, formatReviewCycleLabel, formatTokenBits, hostModeLabel, hostPresetLabel, isSessionMissing404, middleEllipsis, modelEffortSuffix, modelListPosition, nextPopoverFocusIndex, orderTierCatalog, parseReviewText, popoverPosition, repoPolicyLine, scopeLabel, severityLabel, snapshotHasHistory, toggleOnKey, toolResultMetrics, toolSeverityCounts, usageBarTone } from './formatters.js'
     import { COPY_FEEDBACK_MS, bindStores, clampReviewIndex, configStore, createConfigStore, findHostFileOpener, later, openHostFile, pickDialogHost, serviceOf, snapshotHub, useCopyFeedback } from './store.js'
     import { MarkdownDocument, renderMarkdownBlocks } from './markdown.js'
     import { createDesktopNotifier, createSnapshotHub, requestDesktopNotificationPermission } from './snapshot-hub.js'
     import { FOLD_STORAGE_KEY, SAVE_DEBOUNCE_MS, SAVE_NOTE_FADE_MS, SETTINGS_GROUP_OPEN, SettingsCard, doctorSections, scrollSettingsSection, usageOver } from './settings.js'
-    import { QuickConfigDialogHost, QuickConfigPill } from './quick-dialog.js'
+    import { AgyStatusPill, QuickConfigDialogHost } from './quick-dialog.js'
     import { AgyToolView } from './tool-view.js'
     import { createOrchestrationPanel } from './orchestration-panel.js'
 
@@ -26,7 +26,7 @@
         classifyToolError, toolResultMetrics, toolSeverityCounts,
         findingClipboardText, parseReviewText, repoPolicyLine, doctorLines,
         doctorSections, usageOver, FOLD_STORAGE_KEY, SETTINGS_GROUP_OPEN, SAVE_DEBOUNCE_MS, SAVE_NOTE_FADE_MS,
-        modelEffortSuffix, fixPromptMarkdown, doctorAdviceCommand,
+        modelEffortSuffix, deriveAgyStatus, fixPromptMarkdown, doctorAdviceCommand,
         orderTierCatalog, usageBarTone, useCopyFeedback, COPY_FEEDBACK_MS,
         MarkdownDocument, renderMarkdownBlocks,
         hostPresetLabel, hostModeLabel, snapshotHasHistory, activeSourceLabel,
@@ -125,7 +125,7 @@
           locale: NS,
           inject: sessionId => ({ sessionId }),
         }, (props) => h(React.Fragment, null,
-          h(QuickConfigPill, { sessionId: props?.sessionId, placement: 'hero', t }),
+          h(AgyStatusPill, { sessionId: props?.sessionId, placement: 'hero', t }),
           h(QuickConfigDialogHost, { hostId: `hero:${props?.sessionId ?? ''}`, t }),
         )))
 
@@ -137,11 +137,7 @@
           locale: NS,
           inject: sessionId => ({ sessionId }),
         }, (props) => h(React.Fragment, null,
-          h(QuickConfigPill, { sessionId: props?.sessionId, placement: 'header', t }),
-          // The entry to the orchestration panel. Both the pill and this button
-          // stay available in every host mode while collaboration is enabled,
-          // and stay quiet while it is off.
-          h(orchestration.OrchestrationEntryButton, { store: configStore, sessionId: props?.sessionId }),
+          h(AgyStatusPill, { sessionId: props?.sessionId, placement: 'header', t }),
           h(QuickConfigDialogHost, { hostId: `header:${props?.sessionId ?? ''}`, t }),
         )))
 
@@ -217,7 +213,7 @@
                 const tierState = (tier) => {
                   const effective = st?.effective?.tiers?.[tier] ?? {}
                   const model = typeof effective.model === 'string' ? effective.model : ''
-                  const effort = typeof effective.effort === 'string' ? effective.effort : ''
+                  const effort = modelEffortSuffix(model) ?? (typeof effective.effort === 'string' ? effective.effort : '')
                   const specific = sessionRoutes?.[tier]
                   const fallback = tier === 'review' ? sessionRoutes?.plan : undefined
                   // An explicit empty string on the tier's own route stops the

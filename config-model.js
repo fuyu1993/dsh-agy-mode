@@ -15,6 +15,16 @@
 export const AGY_EFFORTS = ['none', 'low', 'medium', 'high', 'xhigh', 'max']
 
 /**
+ * The reasoning effort baked into a model id, e.g. `gemini-4-neon-high` → `high`.
+ * Undefined for unsuffixed ids, where `--effort` is still available.
+ */
+export function modelEffortSuffix(model) {
+  if (typeof model !== 'string') return undefined
+  const match = /-(none|low|medium|high|xhigh|max)$/.exec(model.trim())
+  return match === null ? undefined : match[1]
+}
+
+/**
  * The safety flags the planner's argv actually carries (UX-07).
  *
  * One shared definition, read both by the argv builder in `index.js` and by

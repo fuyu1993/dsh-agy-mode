@@ -71,16 +71,20 @@ function modelPicker(label, model, openList = false) {
         </div>`
 }
 
+function effortFixed(effort) {
+  return `<span class="agy-effort-fixed" role="note" data-effort-fixed="${effort}" aria-label="思考强度: ${effort} · 由模型名决定" title="由模型名决定"><span class="agy-effort-fixed-label">思考强度</span><span class="agy-effort-fixed-value">${effort}</span><span class="agy-effort-fixed-hint">· 由模型名决定</span></span>`
+}
+
 function effortControl(effort, locked = false) {
+  if (locked) return effortFixed(effort)
   const levels = ['none', 'low', 'medium', 'high', 'xhigh', 'max']
   const isDefault = effort === '' || effort === '默认' || effort === undefined
-  const attr = locked ? ' disabled data-effort-locked="true"' : ''
-  return `\n            <div class="agy-effort-control"${locked ? ' data-locked="true"' : ''}>
+  return `\n            <div class="agy-effort-control">
               <div class="agy-effort-segments" role="group" aria-label="思考强度">
-                <button type="button" class="agy-effort-segment" aria-pressed="${isDefault ? 'true' : 'false'}" title="CLI 默认"${locked ? ' disabled' : ''}>默认</button>
-                ${levels.map(level => `<button type="button" class="agy-effort-segment" data-effort-option="${level}" aria-pressed="${effort === level ? 'true' : 'false'}"${locked ? ' disabled' : ''}>${level}</button>`).join('')}
+                <button type="button" class="agy-effort-segment" aria-pressed="${isDefault ? 'true' : 'false'}" title="CLI 默认">默认</button>
+                ${levels.map(level => `<button type="button" class="agy-effort-segment" data-effort-option="${level}" aria-pressed="${effort === level ? 'true' : 'false'}">${level}</button>`).join('')}
               </div>
-              <select class="agy-select agy-effort-select" aria-label="思考强度"${attr}>
+              <select class="agy-select agy-effort-select" aria-label="思考强度">
                 <option${isDefault ? ' selected' : ''}>默认</option>
                 ${levels.map(level => `<option${effort === level ? ' selected' : ''}>${level}</option>`).join('')}
               </select>
@@ -105,7 +109,6 @@ function quickTier(tier, label, model, effort, enabled = true, locked = false, o
       ${modelPicker(label, model, openList)}
       <div class="agy-quick-effort-field">
         ${effortControl(effort, locked)}
-        ${locked ? '<span class="agy-effort-lock" title="由模型名决定">由模型名决定</span>' : ''}
       </div>
     </div>`
 }
@@ -1105,49 +1108,45 @@ ${previewChrome}
 <main class="preview-wrap">
   <section class="preview-sec">
     <div class="preview-sec-head">
-      <span class="agy-eyebrow">01 · CAPSULES &amp; ENTRY</span>
-      <h2 class="preview-sec-title">胶囊与编排入口</h2>
-      <p class="preview-sec-desc">克制的宿主蓝文字、中性柔底与胶囊圆角；运行中、闸门待处理与会话覆盖用三色圆点叠加表达，未开启时保持安静的灰态。点击开启态胶囊会先展开 280px 轻浮层：三色状态图例、本会话总开关与完整配置 / 编排直达，支持方向键与 Esc。</p>
+      <span class="agy-eyebrow">01 · STATUS CAPSULE</span>
+      <h2 class="preview-sec-title">胶囊与快捷开关</h2>
+      <p class="preview-sec-desc">单一 agy 状态舱按闸门 &gt; 运行 &gt; 就绪 &gt; 未知 &gt; 关闭派生状态，只显示状态、agy 与未决数字，不显示模型信息。点击主胶囊默认打开编排面板（无侧栏时回退快捷配置）；右侧开关图标直接开启/关闭本会话协同。</p>
     </div>
     <div class="preview-hostbar">
       <span class="preview-hostbar-title">会话标题栏 · Standard + agy</span>
       <div class="preview-hostbar-actions">
-        <button type="button" class="agy-pill agy-pill-on" data-live="false" data-gate="false">
-          <span class="agy-pill-tag">agy</span>
-          <span class="agy-pill-model">gemini-4-hydrogen</span>
-          <span class="agy-pill-sub">· 子代理 ×2</span>
-        </button>
-        <button type="button" class="agy-pill agy-pill-on" data-live="true" data-gate="true" data-override="true">
-          <span class="agy-pill-dots"><span class="agy-pill-dot" data-kind="override"></span><span class="agy-pill-dot agy-pill-dot-live"></span><span class="agy-pill-dot agy-pill-dot-gate"></span></span>
-          <span class="agy-pill-tag">agy</span>
-          <span class="agy-pill-model">gemini-4-hydrogen</span>
-          <span class="agy-pill-sub">· 子代理 ×2</span>
-        </button>
-        <button type="button" class="agy-pill agy-pill-off"><span class="agy-pill-tag">agy</span><span class="agy-pill-sub">· 关</span></button>
-        <button type="button" class="agy-orch-pill"><span class="agy-orch-glyph" aria-hidden="true">◈</span><span>编排</span><span class="agy-orch-entry-count">2</span></button>
-      </div>
-    </div>
-    <div class="preview-hostbar" style="align-items:flex-start">
-      <span class="preview-hostbar-title">v1.2.6 · 胶囊轻浮层（方向键切换 · Esc / 外部点击关闭）</span>
-      <div class="agy-pill-wrap">
-        <div class="agy-pill-popover" role="dialog" aria-label="反重力协同状态与快捷操作" tabindex="-1" style="position:static;width:280px;max-width:none">
-          <div class="agy-pill-pop-head">
-            <span class="agy-pill-pop-title">反重力快捷配置</span>
-            <span class="agy-pill-pop-hint">↑↓ 切换 · Esc 关闭</span>
-          </div>
-          <div class="agy-pill-legend" role="group" aria-label="状态图例">
-            <span class="agy-pill-legend-item" data-kind="override" data-on="true"><span class="agy-pill-dot"></span><span>会话覆盖</span></span>
-            <span class="agy-pill-legend-item" data-kind="live" data-on="true"><span class="agy-pill-dot"></span><span>运行中</span></span>
-            <span class="agy-pill-legend-item" data-kind="gate" data-on="false"><span class="agy-pill-dot"></span><span>闸门待处理</span></span>
-          </div>
-          <label class="agy-switch agy-pill-switch">
-            <span>本会话协同</span>
-            <input type="checkbox" role="switch" checked>
-          </label>
-          <div class="agy-pill-pop-actions">
-            <button type="button" class="agy-pill-action agy-pill-action-primary">完整快捷配置…</button>
-            <button type="button" class="agy-pill-action">打开编排面板</button>
-          </div>
+        <div class="agy-pill-group" data-state="ready" data-active="true">
+          <button type="button" class="agy-pill agy-status-pill agy-pill-on" data-state="ready" data-active="true" data-placement="header">
+            <span class="agy-pill-state-mark" aria-hidden="true">●</span>
+            <span class="agy-pill-tag">agy</span>
+            <span class="agy-pill-state-label">就绪</span>
+          </button>
+          <button type="button" class="agy-status-toggle" role="switch" aria-checked="true" aria-label="本会话协同" title="关闭本会话反重力协同"><svg class="agy-icon agy-toggle-icon" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.24 4.43a6 6 0 1 1-8.49 0"/><path d="M8 1.33v6.67"/></svg></button>
+        </div>
+        <div class="agy-pill-group" data-state="gate" data-active="true">
+          <button type="button" class="agy-pill agy-status-pill agy-pill-on" data-state="gate" data-active="true" data-placement="header" data-live="true">
+            <span class="agy-pill-state-mark" aria-hidden="true">▲</span>
+            <span class="agy-pill-tag">agy</span>
+            <span class="agy-pill-state-label">待闸门</span>
+            <span class="agy-pill-count">2</span>
+          </button>
+          <button type="button" class="agy-status-toggle" role="switch" aria-checked="true" aria-label="本会话协同" title="关闭本会话反重力协同"><svg class="agy-icon agy-toggle-icon" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.24 4.43a6 6 0 1 1-8.49 0"/><path d="M8 1.33v6.67"/></svg></button>
+        </div>
+        <div class="agy-pill-group" data-state="live" data-active="true">
+          <button type="button" class="agy-pill agy-status-pill agy-pill-on" data-state="live" data-active="true" data-placement="header" data-live="true">
+            <span class="agy-pill-state-mark" aria-hidden="true">◉</span>
+            <span class="agy-pill-tag">agy</span>
+            <span class="agy-pill-state-label">运行中</span>
+          </button>
+          <button type="button" class="agy-status-toggle" role="switch" aria-checked="true" aria-label="本会话协同" title="关闭本会话反重力协同"><svg class="agy-icon agy-toggle-icon" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.24 4.43a6 6 0 1 1-8.49 0"/><path d="M8 1.33v6.67"/></svg></button>
+        </div>
+        <div class="agy-pill-group" data-state="off" data-active="false">
+          <button type="button" class="agy-pill agy-status-pill agy-pill-off" data-state="off" data-active="false" data-placement="header">
+            <span class="agy-pill-state-mark" aria-hidden="true">○</span>
+            <span class="agy-pill-tag">agy</span>
+            <span class="agy-pill-state-label">已关闭</span>
+          </button>
+          <button type="button" class="agy-status-toggle" role="switch" aria-checked="false" aria-label="本会话协同" title="开启本会话反重力协同（也可在 /agy 或快捷配置中切换）"><svg class="agy-icon agy-toggle-icon" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.24 4.43a6 6 0 1 1-8.49 0"/><path d="M8 1.33v6.67"/></svg></button>
         </div>
       </div>
     </div>

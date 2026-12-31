@@ -2599,37 +2599,6 @@
           )
         }
 
-        /** The header entry that opens the panel; only in an agy task with a sidebar. */
-        function OrchestrationEntryButton({ store, sessionId }) {
-          const state = useConfigState(sessionId, store)
-          const active = state?.active === true
-          // UI-10: passive reuse of the shared snapshot channel — no extra poll.
-          const snapshotState = useOrchestrationSnapshot(active ? sessionId : undefined, false)
-          if (state?.active !== true || !store.sidebarReady()) return null
-          const snapshot = snapshotState.current ? snapshotState.snapshot : undefined
-          const gate = snapshot?.gate
-          const unresolved = Array.isArray(gate?.unresolved) ? gate.unresolved.length : 0
-          const gatePending = unresolved > 0 || (typeof gate?.state === 'string'
-            && gate.state !== 'clean' && gate.state !== 'accepted')
-          const title = unresolved > 0
-            ? `${t('orchOpenTitle')} · ${fillTemplate(t('orchEntryUnresolved'), { count: unresolved })}`
-            : t('orchOpenTitle')
-          return h('button', {
-            type: 'button',
-            className: 'agy-orch-pill',
-            title,
-            'aria-label': title,
-            'data-gate': gatePending ? 'pending' : 'none',
-            onClick: () => store.openPanel(sessionId),
-          }, [
-            h('span', { className: 'agy-orch-glyph', key: 'glyph', 'aria-hidden': true }, '◈'),
-            h('span', { key: 'label' }, t('orchOpen')),
-            unresolved > 0
-              ? h('span', { className: 'agy-orch-entry-count', key: 'count', 'data-count': unresolved }, String(unresolved))
-              : null,
-          ])
-        }
-
         /**
          * Register the orchestration page in the right Sidebar.
          *
@@ -2719,7 +2688,6 @@
         OrchestrationPanelView,
         OrchestrationPage,
         OrchestrationTabTitle,
-        OrchestrationEntryButton,
         installOrchestrationTab,
       }
     }

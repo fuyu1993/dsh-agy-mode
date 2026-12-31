@@ -665,14 +665,6 @@
     }
 
     /**
-     * One tier: the enable switch, a searchable inline model picker and the
-     * effort select (UI-02 / UI-25).
-     *
-     * The model picker is the shared ModelCombobox. When the model id ends with
-     * an effort suffix (`-high` etc.) the effort select is locked and an inline
-     * badge explains that the model name decides the effort.
-     */
-    /**
      * UI-30: 6-level reasoning-effort control. Wide containers render a compact
      * segmented capsule bar; narrow containers show the native select. Both
      * share the exact same value and disabled/locked contract as before.
@@ -724,6 +716,35 @@
       ])
     }
 
+    /**
+     * A model id that already carries an effort suffix cannot forward `--effort`
+     * (agy rejects the conflict), so no selectable control is rendered at all.
+     * Show the strength the suffix implies as a read-only readout instead.
+     */
+    function EffortFixed({ ariaLabel, effort, disabled, t }) {
+      const hint = t('effortFromModel')
+      return h('span', {
+        className: 'agy-effort-fixed',
+        role: 'note',
+        'data-effort-fixed': effort,
+        'data-disabled': disabled === true ? 'true' : undefined,
+        'aria-label': `${ariaLabel}: ${effort} · ${hint}`,
+        title: hint,
+      }, [
+        h('span', { className: 'agy-effort-fixed-label', key: 'label' }, t('effort')),
+        h('span', { className: 'agy-effort-fixed-value', key: 'value' }, effort),
+        h('span', { className: 'agy-effort-fixed-hint', key: 'hint' }, `· ${hint}`),
+      ])
+    }
+
+    /**
+     * One tier: the enable switch, a searchable inline model picker and either
+     * the effort select or a read-only strength readout (UI-02 / UI-25).
+     *
+     * The model picker is the shared ModelCombobox. When the model id ends with
+     * an effort suffix (`-high` etc.) `agy` rejects `--effort`, so TierFields
+     * renders `EffortFixed` instead of an effort control at all.
+     */
     function TierFields({ tier, t, value, catalog, writable, save, statuses }) {
       const [draft, setDraft] = useState(undefined)
       const current = value?.[`${tier.id}Model`]
@@ -732,8 +753,8 @@
       const effortValue = value?.[`${tier.id}Effort`]
       const enabled = value?.[`${tier.id}Enabled`] !== false
       const editable = writable && enabled
-      const suffixLocked = modelEffortSuffix(shown) !== undefined
-      const effortEditable = editable && !suffixLocked
+      const suffix = modelEffortSuffix(shown)
+      const suffixLocked = suffix !== undefined
       const field = `${tier.id}Model`
       const effortField = `${tier.id}Effort`
       const enabledField = `${tier.id}Enabled`
@@ -804,19 +825,25 @@
             }),
           ),
           h('div', { className: 'agy-field agy-tier-effort-field' },
-            h('label', { className: 'agy-sr-only', htmlFor: `agy-${tier.id}-effort` }, `${t(tier.labelKey)} ${t('effort')}`),
-            h(EffortControl, {
-              id: `agy-${tier.id}-effort`,
-              ariaLabel: `${t(tier.labelKey)} ${t('effort')}`,
-              value: typeof effortValue === 'string' ? effortValue : '',
-              disabled: !editable,
-              locked: suffixLocked,
-              t,
-              onChange: (next) => { void save(effortField, next) },
-            }),
             suffixLocked
-              ? h('span', { className: 'agy-effort-lock', key: 'effort-lock', title: t('effortFromModel') }, t('effortFromModel'))
-              : null,
+              ? h(EffortFixed, {
+                  ariaLabel: `${t(tier.labelKey)} ${t('effort')}`,
+                  effort: suffix,
+                  disabled: !editable,
+                  t,
+                })
+              : [
+                  h('label', { className: 'agy-sr-only', key: 'label', htmlFor: `agy-${tier.id}-effort` }, `${t(tier.labelKey)} ${t('effort')}`),
+                  h(EffortControl, {
+                    key: 'control',
+                    id: `agy-${tier.id}-effort`,
+                    ariaLabel: `${t(tier.labelKey)} ${t('effort')}`,
+                    value: typeof effortValue === 'string' ? effortValue : '',
+                    disabled: !editable,
+                    t,
+                    onChange: (next) => { void save(effortField, next) },
+                  }),
+                ],
           ),
         ),
         rowStatuses.length === 0
@@ -2580,4 +2607,4 @@
       )
     }
 
-    export { ActivationFields, AgentsPanel, BehaviorFields, ConversationsPanel, DelegationFields, DoctorReport, EffortControl, FIELD_STATUS_LABELS, FOLD_STORAGE_KEY, FieldStatus, ModelCombobox, NumberInput, PolicyFields, PreflightFields, SAVE_DEBOUNCE_MS, SAVE_NOTE_FADE_MS, SETTINGS_GROUP_OPEN, SETTINGS_SECTIONS, SettingsCard, SettingsGroup, SettingsNav, TextInputField, TierFields, UsageBars, UsageGrid, computedStyleOf, doctorSections, findVerticalScrollParent, formatBytes, readFoldState, scrollSettingsSection, usageOver, useDebouncedScheduler, useForm, writeFoldState }
+    export { ActivationFields, AgentsPanel, BehaviorFields, ConversationsPanel, DelegationFields, DoctorReport, EffortControl, EffortFixed, FIELD_STATUS_LABELS, FOLD_STORAGE_KEY, FieldStatus, ModelCombobox, NumberInput, PolicyFields, PreflightFields, SAVE_DEBOUNCE_MS, SAVE_NOTE_FADE_MS, SETTINGS_GROUP_OPEN, SETTINGS_SECTIONS, SettingsCard, SettingsGroup, SettingsNav, TextInputField, TierFields, UsageBars, UsageGrid, computedStyleOf, doctorSections, findVerticalScrollParent, formatBytes, readFoldState, scrollSettingsSection, usageOver, useDebouncedScheduler, useForm, writeFoldState }

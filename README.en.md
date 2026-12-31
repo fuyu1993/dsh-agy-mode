@@ -163,7 +163,7 @@ Three independent tiers separate deep reasoning from quick lookups and update li
 | `consult` | `agy_consult` (`mode: quick`) | `gemini-3.8-flash` / `low` |
 | `review` | `agy_review`, `agy_consult` (`mode: review`) | `gemini-4-hydrogen` / `high` |
 
-- **Reasoning Efforts**: Supports `none`, `low`, `medium`, `high`, `xhigh`, and `max`. When a model ID already carries an effort suffix (e.g. `gemini-4-hydrogen-high`), the plugin omits `--effort` automatically to prevent CLI conflicts.
+- **Reasoning Efforts**: Supports `none`, `low`, `medium`, `high`, `xhigh`, and `max`. When a model ID already carries an effort suffix (e.g. `gemini-4-hydrogen-high`), the plugin omits `--effort` automatically to prevent CLI conflicts; the settings page and quick dialog then show only the read-only strength implied by the suffix (`high · Set by model name`) instead of selectable effort controls. Models without a suffix keep the manual six-level selector or the CLI default.
 - **Conversation Reuse & Net Usage**: `plan`, `consult`, and `review` share one `agy` conversation per task (up to `maxConversationTurns: 12`), tracking per-call net token increments via high-water marks and reporting cache hit rate as `cache_read / (input + cache_read)`.
 - **Adaptive Fast Review (Opt-In)**: Enabling `adaptiveReview` routes first-round, unclipped, attachment-free **docs-only** changes (default ≤ 400 lines, ≤ 20 files) to the `consult` tier using the exact same JSON Schema and gate. Tiny source-code downgrades require explicitly enabling `adaptiveTinyCode` (default ≤ 30 lines, ≤ 3 files).
 - **Soft Cost Guardrails**: `softCallLimit` and `softTokenLimit` (counting `input + output + thinking`) highlight warnings in tool results and the orchestration panel without blocking work; the plugin page tracks today's and 7-day cumulative usage.
@@ -222,16 +222,12 @@ Both the repository root and package directories (e.g. `packages/web/.dsh-agy.js
 
 All entry points read and write the same Host route (`GET/POST /api/agy-mode/config`) and apply immediately on the next `agy` call:
 
-1. **`agy` Capsule (Home & Session Header)**:
-   - Subtle muted `agy · off` pill when inactive—one click enables collaboration for the session;
-   - When active, opens a lightweight popover (status legend, session switch, quick shortcuts to full config & orchestration panel);
-   - Up to three independent status dots appear on the left in fixed order (**Blue → Green → Orange**):
-
-   | Dot | Meaning | When Shown |
-   |---|---|---|
-   | **Blue** | Session override | Custom routes or delegation budget saved for this session (simply toggling on does not show it) |
-   | **Green (pulsing)** | Running | An `agy_consult` or `agy_review` call is in progress |
-   | **Orange** | Gate needs attention | Gate is `dirty`, `fail`, `stalled`, `stale`, `reviewing`, or has unresolved findings |
+1. **`agy` Status Capsule (Home & Session Header)**:
+   - A single capsule merges the former quick-config capsule with the separate `◈ Orchestrate` entry and never shows model IDs;
+   - It derives one state in the order **gate > running > ready > unknown > off**: `▲ agy Gate pending N` (N shown only when unresolved > 0), `◉ agy Running`, `● agy Ready`, `◌ agy Status not synced`, or `○ agy Off`;
+   - Clicking the main capsule opens the right-sidebar orchestration panel; hosts without a sidebar fall back to the quick-config dialog;
+   - The right-hand control is a direct switch with a power icon: one click enables or disables collaboration for the session, with icon colour reflecting state and no extra “Enabled” flash badge;
+   - Running, session-override and gate-pending details remain in the tooltip; the old three-colour dots and the dropdown status panel are removed.
 
 2. **`/agy` Slash Command**: Available in every mode, grouped into Toggle, Tier Models, Subagents, and Diagnostics/Config.
 3. **Quick Config Dialog & Plugin Settings Page (`Plugins → dsh-agy-mode`)**:
@@ -240,7 +236,7 @@ All entry points read and write the same Host route (`GET/POST /api/agy-mode/con
 
 ### Right-Sidebar Orchestration Panel
 
-Open via `◈ Orchestration` in the session header, `/agy`, or the plugin page. Responsive across narrow sidebars and wide two-column layouts, with the header labeling the active host combination (e.g. `Standard + agy`, `PTC + agy`):
+Open by clicking the main status capsule, `/agy`, or the plugin page. Responsive across narrow sidebars and wide two-column layouts, with the header labeling the active host combination (e.g. `Standard + agy`, `PTC + agy`):
 
 | Tab | Contents |
 |---|---|

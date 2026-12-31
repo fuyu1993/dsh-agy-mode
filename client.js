@@ -17,6 +17,7 @@ window.__ModuleLoader__.load({
       search: ['M7 12.2a5.2 5.2 0 1 0 0-10.4 5.2 5.2 0 0 0 0 10.4z', 'M10.9 10.9 14 14'],
       copy: ['M5.5 5.5h7v8h-7z', 'M3.5 10.5v-7h7'],
       refresh: ['M13.2 6.4A5.7 5.7 0 1 0 13 10.8', 'M13.2 2.7v3.8h-3.8'],
+      power: ['M12.24 4.43a6 6 0 1 1-8.49 0', 'M8 1.33v6.67'],
       play: ['M5.2 3.4 12 8l-6.8 4.6z'],
     }
 
@@ -674,6 +675,20 @@ window.__ModuleLoader__.load({
       pillEnabling: '开启中…',
       pillEnabledFeedback: '已开启',
       pillPopoverHint: '↑↓ 切换 · Esc 关闭',
+      pillStatusTitle: 'agy 状态舱',
+      pillStateReady: '就绪',
+      pillStateLive: '运行中',
+      pillStateGate: '待闸门',
+      pillStateUnknown: '状态未同步',
+      pillStateOff: '已关闭',
+      pillUnresolved: '{count} 项未决',
+      pillOpenGate: '处理未决（{count}）',
+      pillReviewGate: '处理待复核',
+      pillEnableCta: '开启协同',
+      pillDetails: '详情',
+      pillAllTiersOff: '三档已关闭',
+      pillMenuLabel: '打开状态舱与快捷配置',
+      pillDisableTitle: '关闭本会话反重力协同',
       effortSegmentDefault: '默认',
       metaStackLabel: '状态标签（聚焦或点击展开，Esc 收起）',
       orchRolePlanner: 'agy',
@@ -1303,6 +1318,20 @@ window.__ModuleLoader__.load({
       pillEnabling: 'Enabling…',
       pillEnabledFeedback: 'Enabled',
       pillPopoverHint: '↑↓ navigate · Esc close',
+      pillStatusTitle: 'agy status',
+      pillStateReady: 'Ready',
+      pillStateLive: 'Running',
+      pillStateGate: 'Gate pending',
+      pillStateUnknown: 'Status not synced',
+      pillStateOff: 'Off',
+      pillUnresolved: '{count} unresolved',
+      pillOpenGate: 'Resolve {count} unresolved',
+      pillReviewGate: 'Review pending gate',
+      pillEnableCta: 'Enable collaboration',
+      pillDetails: 'Details',
+      pillAllTiersOff: 'All tiers off',
+      pillMenuLabel: 'Open status and quick config',
+      pillDisableTitle: 'Disable Antigravity collaboration for this session',
       effortSegmentDefault: 'Auto',
       metaStackLabel: 'Status tags (focus or click to expand, Esc to collapse)',
       orchRolePlanner: 'agy',
@@ -1964,6 +1993,33 @@ window.__ModuleLoader__.load({
 .agy-pill[data-gate="true"]{border-color:var(--agy-warning-border)}
 .agy-pill[data-placement]{max-width:260px}
 .agy-pill[data-placement] .agy-pill-model{max-width:130px}
+.agy-pill-state-mark{flex:none;font-size:var(--agy-fs-xs);line-height:1;color:var(--agy-brand)}
+.agy-pill-state-label{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.agy-pill[data-placement] .agy-pill-state-label{max-width:130px}
+.agy-pill[data-state="live"]{border-color:var(--agy-success-border)}
+.agy-pill[data-state="live"] .agy-pill-state-mark{color:var(--agy-success-fg)}
+.agy-pill[data-state="gate"]{border-color:var(--agy-warning-border)}
+.agy-pill[data-state="gate"] .agy-pill-state-mark{color:var(--agy-warning-fg)}
+.agy-pill[data-state="unknown"]{border-color:var(--agy-border-2);background:var(--agy-bg-2);color:var(--agy-text-3);box-shadow:none}
+.agy-pill[data-state="unknown"] .agy-pill-state-mark{color:var(--agy-text-3)}
+.agy-pill-group{display:inline-flex;align-items:stretch;flex:none;max-width:100%;height:30px;box-sizing:border-box;border:1px solid var(--agy-border-1);border-radius:var(--agy-radius-pill);background:var(--agy-bg-1);color:var(--agy-text-1);box-shadow:0 1px 2px var(--agy-shadow-xs);transition:background-color var(--agy-dur-fast) var(--agy-ease),border-color var(--agy-dur-fast) var(--agy-ease),color var(--agy-dur-fast) var(--agy-ease),box-shadow var(--agy-dur-fast) var(--agy-ease)}
+.agy-pill-group:hover{border-color:var(--agy-border-strong);background:var(--agy-bg-2)}
+.agy-pill-group[data-state="live"]{border-color:var(--agy-success-border)}
+.agy-pill-group[data-state="gate"]{border-color:var(--agy-warning-border)}
+.agy-pill-group[data-state="unknown"]{border-color:var(--agy-border-2);background:var(--agy-bg-2);color:var(--agy-text-3);box-shadow:none}
+.agy-pill-group[data-active="false"]{border-color:var(--agy-border-2);background:transparent;color:var(--agy-text-3);box-shadow:none}
+.agy-pill-group[data-active="false"]:hover{background:var(--agy-bg-2)}
+.agy-pill-group>.agy-pill{flex:0 1 auto;min-width:0;height:100%;border:0;border-radius:var(--agy-radius-pill) 0 0 var(--agy-radius-pill);background:transparent;box-shadow:none;padding-inline:var(--agy-space-3) var(--agy-space-2)}
+.agy-pill-group>.agy-pill:hover{background:transparent;border-color:transparent}
+.agy-pill-group>.agy-pill:focus-visible{outline:var(--agy-focus-ring);outline-offset:-2px}
+.agy-pill-group[data-active="false"]>.agy-pill{color:var(--agy-text-3)}
+.agy-status-toggle{display:inline-flex;align-items:center;justify-content:center;flex:none;box-sizing:border-box;height:100%;width:28px;padding:0;border:0;border-inline-start:1px solid var(--agy-border-2);border-radius:0 var(--agy-radius-pill) var(--agy-radius-pill) 0;background:transparent;color:var(--agy-text-3);cursor:pointer;transition:background-color var(--agy-dur-fast) var(--agy-ease),color var(--agy-dur-fast) var(--agy-ease)}
+.agy-status-toggle:hover:not(:disabled){background:var(--agy-bg-3);color:var(--agy-text-1)}
+.agy-status-toggle:focus-visible{outline:var(--agy-focus-ring);outline-offset:-2px}
+.agy-status-toggle:disabled{opacity:.55;cursor:default}
+.agy-toggle-icon{color:var(--agy-brand)}
+.agy-pill-group[data-active="false"] .agy-toggle-icon{color:var(--agy-text-3)}
+.agy-pill-count{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 var(--agy-space-1);border:1px solid var(--agy-warning-border);border-radius:var(--agy-radius-pill);background:var(--agy-warning-bg);color:var(--agy-warning-fg);font-size:var(--agy-fs-2xs);font-weight:700;line-height:1;flex:none}
 .agy-orch-entry-count{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 var(--agy-space-1);border-radius:var(--agy-radius-pill);background:var(--agy-warning-bg);color:var(--agy-warning-fg);font-size:var(--agy-fs-2xs);font-weight:700;line-height:1;flex:none}
 
 /* v1.2.2 command menu & narrow sidebar */
@@ -2231,6 +2287,11 @@ window.__ModuleLoader__.load({
 .agy-model-clear:hover{background:var(--agy-bg-3);color:var(--agy-text-1)}
 .agy-model-clear:focus-visible{outline:var(--agy-focus-ring);outline-offset:1px}
 .agy-effort-lock{display:inline-block;max-width:100%;height:18px;line-height:16px;padding:0 var(--agy-space-2);border:1px solid var(--agy-info-border);border-radius:var(--agy-radius-pill);background:var(--agy-info-bg);color:var(--agy-info-fg);font-size:var(--agy-fs-2xs);font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;vertical-align:middle}
+.agy-effort-fixed{display:inline-flex;align-items:center;align-self:flex-start;flex-wrap:wrap;box-sizing:border-box;gap:2px var(--agy-space-1);max-width:100%;min-height:30px;padding:2px var(--agy-space-3);border:1px solid var(--agy-border-2);border-radius:var(--agy-radius-md);background:var(--agy-bg-2);color:var(--agy-text-2);font-size:var(--agy-fs-2xs);line-height:16px;white-space:normal;overflow:visible}
+.agy-effort-fixed[data-disabled="true"]{opacity:.55}
+.agy-effort-fixed-label{color:var(--agy-text-3)}
+.agy-effort-fixed-value{font-family:var(--agy-mono);font-weight:700;color:var(--agy-text-1)}
+.agy-effort-fixed-hint{min-width:0;color:var(--agy-info-fg);font-weight:600;overflow-wrap:anywhere}
 .agy-tier-effort-field,.agy-quick-effort-field{display:flex;flex-direction:column;gap:var(--agy-space-1);min-width:0}
 .agy-quick-tier[data-focused="true"]{outline:2px solid var(--agy-brand);outline-offset:2px;border-radius:var(--agy-radius-sm);background:var(--agy-brand-soft-bg)}
 .agy-quick-sec-head{display:flex;align-items:center;justify-content:space-between;gap:var(--agy-space-2);flex-wrap:wrap}
@@ -2336,6 +2397,7 @@ window.__ModuleLoader__.load({
 .agy-btn-sm,.agy-orch-control,.agy-tool-abort,.agy-orch-copy{height:25px;padding:0 var(--agy-space-2)}
 .agy-tool-open-panel{height:25px;padding:0 var(--agy-space-2)}
 .agy-pill,.agy-orch-pill{height:26px;padding:0 var(--agy-space-2)}
+.agy-pill-group{height:26px}
 .agy-close{width:28px;height:28px;top:var(--agy-space-2);inset-inline-end:var(--agy-space-3)}
 .agy-title,.agy-quick-title{font-size:var(--agy-fs-lg)}
 .agy-card>.agy-hero .agy-title{font-size:var(--agy-fs-hero)}
@@ -2351,7 +2413,7 @@ window.__ModuleLoader__.load({
 .agy-quick-tier{grid-template-columns:96px minmax(0,1fr) 92px;gap:var(--agy-space-2)}
 }
 @container agy-settings (min-width: 561px){
-.agy-matrix-head,.agy-tier-line{grid-template-columns:106px minmax(0,1fr) 96px}
+.agy-matrix-head,.agy-tier-line{grid-template-columns:106px minmax(0,1fr) 200px}
 }
 .agy-orch{gap:var(--agy-space-3);padding:0 12px 18px}
 .agy-orch-top{gap:var(--agy-space-1);margin:0 -12px;padding:10px 12px 0}
@@ -2370,8 +2432,7 @@ window.__ModuleLoader__.load({
 }
 /* ===== v1.2.6: capsule popover, stacked metadata, compact top and card-framed numbered step list ===== */
 .agy-pill-wrap{position:relative;display:inline-flex;align-items:center;max-width:100%}
-.agy-pill-flash{display:inline-flex;align-items:center;height:18px;padding:0 var(--agy-space-2);border:1px solid var(--agy-success-border);border-radius:var(--agy-radius-pill);background:var(--agy-success-bg);color:var(--agy-success-fg);font-size:var(--agy-fs-2xs);font-weight:700;white-space:nowrap}
-.agy-pill-popover{position:absolute;top:calc(100% + var(--agy-space-2));inset-inline-start:0;z-index:2147482000;display:flex;flex-direction:column;gap:var(--agy-space-3);width:280px;max-width:calc(100vw - 16px);box-sizing:border-box;padding:var(--agy-space-3);border:1px solid var(--agy-border-2);border-radius:var(--agy-radius-md);background:var(--agy-bg-1);box-shadow:0 18px 44px var(--agy-shadow-pop);color:var(--agy-text-1);font-family:var(--agy-font-sans);font-size:var(--agy-fs-sm);line-height:var(--agy-lh-base);animation:agy-rise-in var(--agy-dur) var(--agy-ease) both}
+.agy-pill-popover{position:absolute;top:calc(100% + var(--agy-space-2));inset-inline-start:0;z-index:2147482000;display:flex;flex-direction:column;gap:var(--agy-space-3);width:320px;max-width:calc(100vw - 16px);box-sizing:border-box;padding:var(--agy-space-3);border:1px solid var(--agy-border-2);border-radius:var(--agy-radius-md);background:var(--agy-bg-1);box-shadow:0 18px 44px var(--agy-shadow-pop);color:var(--agy-text-1);font-family:var(--agy-font-sans);font-size:var(--agy-fs-sm);line-height:var(--agy-lh-base);animation:agy-rise-in var(--agy-dur) var(--agy-ease) both}
 .agy-pill-wrap[data-placement="header"]>.agy-pill-popover{inset-inline-start:auto;inset-inline-end:0}
 .agy-pill-popover:focus{outline:none}
 .agy-pill-pop-head{display:flex;align-items:baseline;justify-content:space-between;gap:var(--agy-space-2);min-width:0}
@@ -2390,6 +2451,32 @@ window.__ModuleLoader__.load({
 .agy-pill-action-primary{color:var(--agy-brand)}
 .agy-pill-action:disabled{opacity:.5;cursor:not-allowed}
 .agy-pill-action:focus-visible{outline:var(--agy-focus-ring);outline-offset:1px}
+.agy-pill-close{display:inline-flex;align-items:center;justify-content:center;flex:none;width:22px;height:22px;padding:0;border:1px solid transparent;border-radius:var(--agy-radius-pill);background:transparent;color:var(--agy-text-3);cursor:pointer;transition:background-color var(--agy-dur-fast) var(--agy-ease),color var(--agy-dur-fast) var(--agy-ease)}
+.agy-pill-close:hover{background:var(--agy-bg-3);color:var(--agy-text-1)}
+.agy-pill-close:focus-visible{outline:var(--agy-focus-ring);outline-offset:1px}
+.agy-pill-status{display:flex;align-items:flex-start;gap:var(--agy-space-2);padding:var(--agy-space-2);border:1px solid var(--agy-border-2);border-radius:var(--agy-radius-md);background:var(--agy-bg-2)}
+.agy-pill-status[data-state="gate"]{border-color:var(--agy-warning-border);background:var(--agy-warning-bg)}
+.agy-pill-status[data-state="live"]{border-color:var(--agy-success-border);background:var(--agy-success-bg)}
+.agy-pill-status-mark{flex:none;font-size:var(--agy-fs-xs);line-height:18px;color:var(--agy-text-3)}
+.agy-pill-status[data-state="gate"] .agy-pill-status-mark{color:var(--agy-warning-fg)}
+.agy-pill-status[data-state="live"] .agy-pill-status-mark{color:var(--agy-success-fg)}
+.agy-pill-status[data-state="ready"] .agy-pill-status-mark{color:var(--agy-brand)}
+.agy-pill-status-copy{display:flex;flex-direction:column;gap:2px;min-width:0}
+.agy-pill-status-title{font-size:var(--agy-fs-sm);font-weight:700;line-height:18px;color:var(--agy-text-1);overflow-wrap:anywhere}
+.agy-pill-status-meta{font-size:var(--agy-fs-xs);line-height:16px;color:var(--agy-text-2);overflow-wrap:anywhere}
+.agy-pill-status-tags{display:flex;flex-wrap:wrap;gap:var(--agy-space-1)}
+.agy-pill-status-tag{display:inline-flex;align-items:center;height:20px;padding:0 var(--agy-space-2);border:1px solid var(--agy-border-2);border-radius:var(--agy-radius-pill);background:var(--agy-bg-2);color:var(--agy-text-2);font-size:var(--agy-fs-2xs);font-weight:600}
+.agy-pill-status-tag[data-kind="live"]{border-color:var(--agy-success-border);background:var(--agy-success-bg);color:var(--agy-success-fg)}
+.agy-pill-status-tag[data-kind="gate"]{border-color:var(--agy-warning-border);background:var(--agy-warning-bg);color:var(--agy-warning-fg)}
+.agy-pill-status-tag[data-kind="override"]{border-color:var(--agy-brand-soft-border);background:var(--agy-brand-soft-bg);color:var(--agy-brand)}
+.agy-pill-details{border-top:1px solid var(--agy-border-2);padding-top:var(--agy-space-1)}
+.agy-pill-details-summary{display:flex;align-items:center;justify-content:space-between;gap:var(--agy-space-2);min-height:24px;list-style:none;cursor:pointer;font-size:var(--agy-fs-xs);font-weight:600;color:var(--agy-text-2);user-select:none}
+.agy-pill-details-summary::-webkit-details-marker{display:none}
+.agy-pill-details-summary:focus-visible{outline:var(--agy-focus-ring);outline-offset:2px;border-radius:var(--agy-radius-xs)}
+.agy-pill-details-chev{display:inline-flex;color:var(--agy-text-3);transition:transform var(--agy-dur-fast) var(--agy-ease)}
+.agy-pill-details[open] .agy-pill-details-chev{transform:rotate(90deg)}
+.agy-pill-details-body{display:flex;flex-direction:column;gap:2px;padding-top:var(--agy-space-1);font-size:var(--agy-fs-2xs);line-height:16px;color:var(--agy-text-3)}
+.agy-pill-details-line{min-width:0;overflow-wrap:anywhere}
 
 .agy-meta-stack{display:inline-flex;align-items:center;justify-content:flex-end;gap:var(--agy-space-1);min-width:0;max-width:100%}
 .agy-meta-stack>*{transition:margin-inline-start var(--agy-dur) var(--agy-ease)}
@@ -2718,7 +2805,7 @@ window.__ModuleLoader__.load({
      * calculation is testable without a DOM.
      */
     function popoverPosition(rect, viewport, popHeight = 360) {
-      const width = Math.min(280, Math.max(0, viewport.width - 16))
+      const width = Math.min(320, Math.max(0, viewport.width - 16))
       const left = Math.min(Math.max(8, rect.left), Math.max(8, viewport.width - width - 8))
       const gap = 6
       const margin = 8
@@ -2816,6 +2903,36 @@ window.__ModuleLoader__.load({
       if (typeof model !== 'string') return undefined
       const match = /-(none|low|medium|high|xhigh|max)$/.exec(model.trim())
       return match === null ? undefined : match[1]
+    }
+
+    /**
+     * Derive the single status shown by the merged header capsule.
+     *
+     * Priority is gate > live > ready on an active session; an inactive
+     * session is always off, and an active session with no current snapshot
+     * is unknown rather than falsely ready. Gate pending uses the same rule
+     * as the orchestration entry: any unresolved blocker or a gate state other
+     * than clean/accepted.
+     */
+    function deriveAgyStatus({ active = false, snapshotReady = false, snapshot, hasOverride = false, sidebarReady = false } = {}) {
+      const ready = snapshotReady === true && snapshot !== undefined && snapshot !== null
+      const gate = ready ? snapshot.gate : undefined
+      const hasGate = gate !== undefined && gate !== null
+      const unresolved = hasGate && Array.isArray(gate.unresolved) ? gate.unresolved.length : 0
+      const gateState = hasGate && typeof gate.state === 'string' ? gate.state : undefined
+      const gatePending = hasGate && (unresolved > 0 || (gateState !== undefined && gateState !== 'clean' && gateState !== 'accepted'))
+      const live = ready && snapshot.live?.status === 'running'
+      const code = active !== true ? 'off' : !ready ? 'unknown' : gatePending ? 'gate' : live ? 'live' : 'ready'
+      return {
+        code,
+        active: active === true,
+        snapshotReady: ready,
+        live,
+        gatePending,
+        unresolved,
+        hasOverride: hasOverride === true,
+        sidebarReady: sidebarReady === true,
+      }
     }
 
     /** Structured Markdown fix instructions for the visible findings (UI-24). */
@@ -6455,14 +6572,6 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * One tier: the enable switch, a searchable inline model picker and the
-     * effort select (UI-02 / UI-25).
-     *
-     * The model picker is the shared ModelCombobox. When the model id ends with
-     * an effort suffix (`-high` etc.) the effort select is locked and an inline
-     * badge explains that the model name decides the effort.
-     */
-    /**
      * UI-30: 6-level reasoning-effort control. Wide containers render a compact
      * segmented capsule bar; narrow containers show the native select. Both
      * share the exact same value and disabled/locked contract as before.
@@ -6514,6 +6623,35 @@ window.__ModuleLoader__.load({
       ])
     }
 
+    /**
+     * A model id that already carries an effort suffix cannot forward `--effort`
+     * (agy rejects the conflict), so no selectable control is rendered at all.
+     * Show the strength the suffix implies as a read-only readout instead.
+     */
+    function EffortFixed({ ariaLabel, effort, disabled, t }) {
+      const hint = t('effortFromModel')
+      return h('span', {
+        className: 'agy-effort-fixed',
+        role: 'note',
+        'data-effort-fixed': effort,
+        'data-disabled': disabled === true ? 'true' : undefined,
+        'aria-label': `${ariaLabel}: ${effort} · ${hint}`,
+        title: hint,
+      }, [
+        h('span', { className: 'agy-effort-fixed-label', key: 'label' }, t('effort')),
+        h('span', { className: 'agy-effort-fixed-value', key: 'value' }, effort),
+        h('span', { className: 'agy-effort-fixed-hint', key: 'hint' }, `· ${hint}`),
+      ])
+    }
+
+    /**
+     * One tier: the enable switch, a searchable inline model picker and either
+     * the effort select or a read-only strength readout (UI-02 / UI-25).
+     *
+     * The model picker is the shared ModelCombobox. When the model id ends with
+     * an effort suffix (`-high` etc.) `agy` rejects `--effort`, so TierFields
+     * renders `EffortFixed` instead of an effort control at all.
+     */
     function TierFields({ tier, t, value, catalog, writable, save, statuses }) {
       const [draft, setDraft] = useState(undefined)
       const current = value?.[`${tier.id}Model`]
@@ -6522,8 +6660,8 @@ window.__ModuleLoader__.load({
       const effortValue = value?.[`${tier.id}Effort`]
       const enabled = value?.[`${tier.id}Enabled`] !== false
       const editable = writable && enabled
-      const suffixLocked = modelEffortSuffix(shown) !== undefined
-      const effortEditable = editable && !suffixLocked
+      const suffix = modelEffortSuffix(shown)
+      const suffixLocked = suffix !== undefined
       const field = `${tier.id}Model`
       const effortField = `${tier.id}Effort`
       const enabledField = `${tier.id}Enabled`
@@ -6594,19 +6732,25 @@ window.__ModuleLoader__.load({
             }),
           ),
           h('div', { className: 'agy-field agy-tier-effort-field' },
-            h('label', { className: 'agy-sr-only', htmlFor: `agy-${tier.id}-effort` }, `${t(tier.labelKey)} ${t('effort')}`),
-            h(EffortControl, {
-              id: `agy-${tier.id}-effort`,
-              ariaLabel: `${t(tier.labelKey)} ${t('effort')}`,
-              value: typeof effortValue === 'string' ? effortValue : '',
-              disabled: !editable,
-              locked: suffixLocked,
-              t,
-              onChange: (next) => { void save(effortField, next) },
-            }),
             suffixLocked
-              ? h('span', { className: 'agy-effort-lock', key: 'effort-lock', title: t('effortFromModel') }, t('effortFromModel'))
-              : null,
+              ? h(EffortFixed, {
+                  ariaLabel: `${t(tier.labelKey)} ${t('effort')}`,
+                  effort: suffix,
+                  disabled: !editable,
+                  t,
+                })
+              : [
+                  h('label', { className: 'agy-sr-only', key: 'label', htmlFor: `agy-${tier.id}-effort` }, `${t(tier.labelKey)} ${t('effort')}`),
+                  h(EffortControl, {
+                    key: 'control',
+                    id: `agy-${tier.id}-effort`,
+                    ariaLabel: `${t(tier.labelKey)} ${t('effort')}`,
+                    value: typeof effortValue === 'string' ? effortValue : '',
+                    disabled: !editable,
+                    t,
+                    onChange: (next) => { void save(effortField, next) },
+                  }),
+                ],
           ),
         ),
         rowStatuses.length === 0
@@ -8370,334 +8514,127 @@ window.__ModuleLoader__.load({
       )
     }
 
-    /** Compact status/config pill rendered in hero options and session header. */
-    function QuickConfigPill({ sessionId, placement, t }) {
+    /** Glyphs pair with state colour so status never relies on colour alone. */
+    const AGY_STATUS_MARKS = { off: '○', unknown: '◌', ready: '●', live: '◉', gate: '▲' }
+
+    /** Compact status capsule rendered in hero options and session header. */
+    function AgyStatusPill({ sessionId, placement, t }) {
       const state = useConfigState(sessionId)
       const [busy, setBusy] = useState(false)
-      const [open, setOpen] = useState(false)
-      const [justEnabled, setJustEnabled] = useState(false)
-      const [popoverStyle, setPopoverStyle] = useState(undefined)
-      const wrapRef = useRef(undefined)
-      const pillRef = useRef(undefined)
-      const popoverRef = useRef(undefined)
-      const flashRef = useRef(undefined)
       // UI-10: read the shared per-session snapshot channel passively. The
       // capsule never starts a poll of its own (request count unchanged); it
       // shows running / gate state whenever a panel or a running tool card is
       // already keeping that channel alive, and keeps the last known state.
       const snapshotState = useOrchestrationSnapshot(state?.active === true ? sessionId : undefined, false)
-      useEffect(() => {
-        setOpen(false)
-        setJustEnabled(false)
-      }, [sessionId])
-      useEffect(() => {
-        if (state?.active !== true) setOpen(false)
-      }, [state?.active])
-      // UI-28: outside click and Escape close the light popover; Escape
-      // returns focus to the capsule so keyboard users never lose place.
-      useEffect(() => {
-        if (!open) return undefined
-        const doc = typeof document !== 'undefined' ? document : undefined
-        const onPointer = (event) => {
-          const root = wrapRef.current
-          try {
-            if (root !== undefined && root !== null && typeof root.contains === 'function' && root.contains(event?.target)) return
-          } catch {}
-          setOpen(false)
-        }
-        const onKey = (event) => {
-          if (event?.key !== 'Escape') return
-          event.preventDefault?.()
-          setOpen(false)
-          try { pillRef.current?.focus?.({ preventScroll: true }) } catch {}
-        }
-        doc?.addEventListener?.('mousedown', onPointer)
-        doc?.addEventListener?.('keydown', onKey)
-        return () => {
-          doc?.removeEventListener?.('mousedown', onPointer)
-          doc?.removeEventListener?.('keydown', onKey)
-        }
-      }, [open])
-      // Move focus to the popover container when it opens; arrow keys then
-      // walk its controls and Tab follows normal browser focus order.
-      useEffect(() => {
-        if (!open) return undefined
-        const handle = later(() => {
-          try { popoverRef.current?.focus?.({ preventScroll: true }) } catch {}
-        }, 0)
-        return () => cancelLater(handle)
-      }, [open])
-      // Clamp the popover inside the viewport when the browser exposes
-      // geometry (home hero and session header can sit at either edge).
-      useEffect(() => {
-        if (!open) {
-          setPopoverStyle(undefined)
-          return
-        }
-        const pill = pillRef.current
-        const width = typeof window !== 'undefined' && window !== null && typeof window.innerWidth === 'number' ? window.innerWidth : undefined
-        const height = typeof window !== 'undefined' && window !== null && typeof window.innerHeight === 'number' ? window.innerHeight : undefined
-        if (pill === undefined || pill === null || typeof pill.getBoundingClientRect !== 'function' || width === undefined || height === undefined) return
-        try {
-          const rect = pill.getBoundingClientRect()
-          const measured = popoverRef.current !== undefined && popoverRef.current !== null
-            && typeof popoverRef.current.offsetHeight === 'number'
-            ? popoverRef.current.offsetHeight
-            : 360
-          setPopoverStyle(popoverPosition(rect, { width, height }, measured))
-        } catch {}
-      }, [open])
-      useEffect(() => () => {
-        if (flashRef.current !== undefined) cancelLater(flashRef.current)
-      }, [])
       if (state === undefined) return null
-      if (state.active !== true) {
-        // ARCH-06: every host mode shows the capsule. Inactive is a quiet
-        // grey toggle; one click turns collaboration on for this session.
-        const enable = async () => {
-          if (busy) return
-          setBusy(true)
-          try {
-            await configStore.setActive(sessionId, true)
-            setJustEnabled(true)
-            if (flashRef.current !== undefined) cancelLater(flashRef.current)
-            flashRef.current = later(() => {
-              flashRef.current = undefined
-              setJustEnabled(false)
-            }, 1500)
-          } catch {
-            // Leave the capsule in its off state; the next render retries.
-          } finally {
-            setBusy(false)
-          }
-        }
-        return h('div', {
-          className: 'agy-pill-wrap',
-          'data-placement': placement ?? 'header',
-          ref: wrapRef,
-        }, [
-          h('button', {
-            type: 'button',
-            className: 'agy-pill agy-pill-off',
-            title: t('pillEnableTitle'),
-            'aria-pressed': false,
-            'data-active': 'false',
-            'data-placement': placement ?? 'header',
-            disabled: busy,
-            ref: pillRef,
-            key: 'pill',
-            onClick: enable,
-          },
-            h('span', { className: 'agy-pill-tag', key: 'tag' }, 'agy'),
-            h('span', { className: 'agy-pill-sub', key: 'sub' }, `· ${busy ? t('pillEnabling') : t('pillOff')}`),
-          ),
-          justEnabled
-            ? h('span', { className: 'agy-pill-flash', role: 'status', key: 'flash' }, t('pillEnabledFeedback'))
-            : null,
-        ])
-      }
-      // The pill names the first runnable tier; a switched-off plan must
-      // not keep advertising itself as the route.
-      const tiers = state.effective?.tiers ?? {}
-      const plan = tiers.plan ?? {}
-      const firstOn = ['plan', 'consult', 'review']
-        .map(id => tiers[id] ?? {})
-        .find(tier => tier.enabled !== false)
-      const pillModel = firstOn?.model ?? plan.model
-      const allOff = firstOn === undefined
-      const del = state.effective?.delegation ?? { allow: true, maxChildren: 2 }
+      const active = state.active === true
+      const sidebarReady = configStore.sidebarReady() === true
+      const snapshotReady = snapshotState.current === true && snapshotState.loaded === true
+        && snapshotState.snapshot !== undefined && snapshotState.snapshot !== null
+      const snapshot = snapshotReady ? snapshotState.snapshot : undefined
       const hasOverride = !state.isBlank && (state.session?.hasRoutes || state.session?.hasBudget)
-      const subText = del.allow
-        ? `${t('quickSubagentsOn')}×${del.maxChildren ?? 2}`
-        : t('quickSubagentsOff')
-      // UI-10: running / gate-pending / session-override states can stack.
-      const snapshot = snapshotState.current ? snapshotState.snapshot : undefined
-      const live = snapshot?.live?.status === 'running'
+      const status = deriveAgyStatus({ active, snapshotReady, snapshot, hasOverride, sidebarReady })
+      const stateMark = AGY_STATUS_MARKS[status.code] ?? '●'
+      const stateText = status.code === 'gate'
+        ? (status.unresolved > 0
+            ? `${t('pillStateGate')} · ${fillTemplate(t('pillUnresolved'), { count: status.unresolved })}`
+            : t('pillStateGate'))
+        : status.code === 'live' ? t('pillStateLive')
+          : status.code === 'ready' ? t('pillStateReady')
+            : status.code === 'unknown' ? t('pillStateUnknown')
+              : t('pillStateOff')
+      const shortState = status.code === 'gate' ? t('pillStateGate')
+        : status.code === 'live' ? t('pillStateLive')
+          : status.code === 'ready' ? t('pillStateReady')
+            : status.code === 'unknown' ? t('pillStateUnknown')
+              : t('pillStateOff')
+      const statusBits = []
+      if (status.live) statusBits.push({ kind: 'live', label: t('orchLive') })
+      if (hasOverride && active) statusBits.push({ kind: 'override', label: t('pillStateOverride') })
+      if (status.gatePending) statusBits.push({ kind: 'gate', label: t('pillGatePending') })
       const gate = snapshot?.gate
-      const gateState = typeof gate?.state === 'string' ? gate.state : undefined
-      const gatePending = gate !== undefined && gate !== null && (
-        gateState === 'dirty' || gateState === 'fail' || gateState === 'stalled'
-        || gateState === 'stale' || gateState === 'reviewing'
-        || (Array.isArray(gate.unresolved) && gate.unresolved.length > 0)
-      )
-      const dots = []
-      if (hasOverride) {
-        dots.push(h('span', { className: 'agy-pill-dot', 'data-kind': 'override', 'aria-hidden': true, key: 'override' }))
-      }
-      if (live) {
-        dots.push(h('span', { className: 'agy-pill-dot agy-pill-dot-live', 'data-kind': 'live', 'aria-hidden': true, key: 'live' }))
-      }
-      if (gatePending) {
-        dots.push(h('span', { className: 'agy-pill-dot agy-pill-dot-gate', 'data-kind': 'gate', 'aria-hidden': true, key: 'gate' }))
-      }
-      // The hover title summarizes the three tier routes, the activation
-      // source, the gate state and the stacked capsule states.
-      const routeLines = [
-        ['tierPlan', tiers.plan ?? {}],
-        ['tierConsult', tiers.consult ?? {}],
-        ['tierReview', tiers.review ?? {}],
-      ].map(([labelKey, tier]) => {
-        const modelText = typeof tier.model === 'string' && tier.model.length > 0 ? tier.model : t('orchNoModel')
-        const effortText = typeof tier.effort === 'string' && tier.effort.length > 0 ? ` · ${tier.effort}` : ''
-        const offText = tier.enabled === false ? ` (${t('orchSeatDisabled')})` : ''
-        return `${t(labelKey)}: ${modelText}${effortText}${offText}`
-      })
       const sourceText = typeof state.activeSource === 'string' && state.activeSource.length > 0
         ? activeSourceLabel(state.activeSource, t)
         : undefined
-      const gateText = gate !== undefined && gate !== null
-        ? gateSummaryLine(gate, t)
-        : `${t('orchGate')}: ${t('pillGateNone')}`
-      const statusBits = []
-      if (live) statusBits.push(t('orchLive'))
-      if (hasOverride) statusBits.push(t('pillStateOverride'))
-      if (gatePending) statusBits.push(t('pillGatePending'))
+      const gateText = status.code === 'unknown'
+        ? `${t('orchGate')}: ${t('pillStateUnknown')}`
+        : gate !== undefined && gate !== null
+          ? gateSummaryLine(gate, t)
+          : `${t('orchGate')}: ${t('pillGateNone')}`
+      // No model ids in the capsule or its tooltip: the capsule only reports
+      // collaboration state and its next click target.
       const tooltip = [
-        t('quickTitle'),
-        ...routeLines,
+        t('pillStatusTitle'),
+        stateText,
+        sidebarReady ? t('orchOpenTitle') : t('pillOpenQuick'),
         `${t('overviewActivation')}: ${sourceText || '—'}`,
         gateText,
-        ...statusBits.length === 0 ? [] : [`${t('pillStatus')}: ${statusBits.join(' · ')}`],
+        ...statusBits.length === 0 ? [] : [`${t('pillStatus')}: ${statusBits.map(bit => bit.label).join(' · ')}`],
       ].join('\n')
-      const toggleActive = async (next) => {
+      const changeActive = async (next) => {
         if (busy) return
         setBusy(true)
         try {
           await configStore.setActive(sessionId, next === true)
-          if (next !== true) setOpen(false)
         } catch {
-          // Keep the popover open on failure.
+          // Leave the capsule in its current state; the next click retries.
         } finally {
           setBusy(false)
         }
       }
       const openQuickConfig = () => {
-        setOpen(false)
         configStore.openDialog(sessionId, `${placement}:${sessionId ?? ''}`)
       }
-      const openOrchestration = () => {
-        setOpen(false)
-        configStore.openPanel(sessionId)
+      const openDefault = () => {
+        if (sidebarReady) configStore.openPanel(sessionId)
+        else openQuickConfig()
       }
-      const onPopoverKeyDown = (event) => {
-        if (event === undefined || event === null) return
-        if (event.key === 'Escape') {
-          event.preventDefault?.()
-          event.stopPropagation?.()
-          setOpen(false)
-          try { pillRef.current?.focus?.({ preventScroll: true }) } catch {}
-          return
-        }
-        if (!['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
-        const root = popoverRef.current
-        if (root === undefined || root === null || typeof root.querySelectorAll !== 'function') return
-        const list = [...root.querySelectorAll('[data-pill-item]')].filter(node => node?.disabled !== true)
-        if (list.length === 0) return
-        event.preventDefault?.()
-        let active
-        try { active = typeof document !== 'undefined' && document !== null ? document.activeElement : undefined } catch {}
-        const at = list.indexOf(active)
-        const nextIndex = nextPopoverFocusIndex(event.key, at, list.length)
-        if (nextIndex < 0) return
-        list[nextIndex]?.focus?.()
-      }
-      const legend = [
-        { kind: 'override', label: t('pillStateOverride'), on: hasOverride },
-        { kind: 'live', label: t('orchLive'), on: live },
-        { kind: 'gate', label: t('pillGatePending'), on: gatePending },
-      ]
-      const sidebarReady = configStore.sidebarReady() === true
+      const pillClass = `agy-pill agy-status-pill ${active ? 'agy-pill-on' : 'agy-pill-off'}`
       return h('div', {
         className: 'agy-pill-wrap',
         'data-placement': placement ?? 'header',
-        ref: wrapRef,
       }, [
-        h('button', {
-          type: 'button',
-          className: 'agy-pill agy-pill-on',
-          title: tooltip,
-          'aria-label': tooltip.replace(/\n/g, ' · '),
-          'aria-pressed': true,
-          'aria-haspopup': 'dialog',
-          'aria-expanded': open ? 'true' : 'false',
-          'data-active': 'true',
+        h('div', {
+          className: 'agy-pill-group',
+          'data-state': status.code,
+          'data-active': active ? 'true' : 'false',
           'data-placement': placement ?? 'header',
-          'data-live': live ? 'true' : 'false',
-          'data-gate': gatePending ? 'true' : 'false',
-          'data-override': hasOverride ? 'true' : 'false',
-          ref: pillRef,
-          key: 'pill',
-          onClick: () => setOpen(value => value !== true),
-        },
-          dots.length === 0 ? null : h('span', { className: 'agy-pill-dots', key: 'dots' }, dots),
-          h('span', { className: 'agy-pill-tag', key: 'tag' }, 'agy'),
-          h('span', { className: 'agy-pill-model', key: 'model' }, allOff ? t('orchSeatDisabled') : shortModel(pillModel)),
-          h('span', { className: 'agy-pill-sub', key: 'sub' }, `· ${subText}`),
-        ),
-        justEnabled
-          ? h('span', { className: 'agy-pill-flash', role: 'status', key: 'flash' }, t('pillEnabledFeedback'))
-          : null,
-        open
-          ? h('div', {
-              className: 'agy-pill-popover',
-              role: 'dialog',
-              'aria-label': t('pillPopoverLabel'),
-              ref: popoverRef,
-              tabIndex: -1,
-              key: 'popover',
-              style: popoverStyle,
-              onKeyDown: onPopoverKeyDown,
-            }, [
-              h('div', { className: 'agy-pill-pop-head', key: 'head' }, [
-                h('span', { className: 'agy-pill-pop-title', key: 'title' }, t('quickTitle')),
-                h('span', { className: 'agy-pill-pop-hint', key: 'hint' }, t('pillPopoverHint')),
-              ]),
-              h('div', {
-                className: 'agy-pill-legend',
-                role: 'group',
-                'aria-label': t('pillLegendTitle'),
-                key: 'legend',
-              }, legend.map(item => h('span', {
-                className: 'agy-pill-legend-item',
-                key: item.kind,
-                'data-kind': item.kind,
-                'data-on': item.on ? 'true' : 'false',
-              }, [
-                h('span', { className: 'agy-pill-dot', key: 'dot', 'aria-hidden': true }),
-                h('span', { key: 'label' }, item.label),
-              ]))),
-              h('label', { className: 'agy-switch agy-pill-switch', key: 'switch' }, [
-                h('span', { key: 'label' }, t('pillSessionSwitch')),
-                h('input', {
-                  type: 'checkbox',
-                  role: 'switch',
-                  'data-pill-item': true,
-                  checked: state.active === true,
-                  disabled: busy,
-                  onChange: (event) => { void toggleActive(event?.target?.checked === true) },
-                }),
-              ]),
-              h('div', { className: 'agy-pill-pop-actions', key: 'actions' }, [
-                h('button', {
-                  type: 'button',
-                  className: 'agy-pill-action agy-pill-action-primary',
-                  'data-pill-item': true,
-                  disabled: busy,
-                  key: 'quick',
-                  onClick: openQuickConfig,
-                }, t('pillOpenQuick')),
-                h('button', {
-                  type: 'button',
-                  className: 'agy-pill-action',
-                  'data-pill-item': true,
-                  disabled: busy || !sidebarReady,
-                  title: sidebarReady ? undefined : t('pillOpenPanelUnavailable'),
-                  key: 'panel',
-                  onClick: openOrchestration,
-                }, t('pillOpenPanel')),
-              ]),
-            ])
-          : null,
+          key: 'group',
+        }, [
+          h('button', {
+            type: 'button',
+            className: pillClass,
+            title: tooltip,
+            'aria-label': tooltip.replace(/\n/g, ' · '),
+            'data-active': active ? 'true' : 'false',
+            'data-state': status.code,
+            'data-placement': placement ?? 'header',
+            'data-live': status.live ? 'true' : 'false',
+            'data-gate': status.gatePending ? 'true' : 'false',
+            'data-override': hasOverride && active ? 'true' : 'false',
+            key: 'pill',
+            onClick: openDefault,
+          }, [
+            h('span', { className: 'agy-pill-state-mark', 'aria-hidden': true, key: 'mark' }, stateMark),
+            h('span', { className: 'agy-pill-tag', key: 'tag' }, 'agy'),
+            h('span', { className: 'agy-pill-state-label', key: 'label' }, shortState),
+            status.code === 'gate' && status.unresolved > 0
+              ? h('span', { className: 'agy-pill-count', 'data-count': status.unresolved, key: 'count' }, String(status.unresolved))
+              : null,
+          ]),
+          h('button', {
+            type: 'button',
+            className: 'agy-status-toggle',
+            role: 'switch',
+            'aria-checked': active,
+            'aria-label': t('pillSessionSwitch'),
+            title: active ? t('pillDisableTitle') : t('pillEnableTitle'),
+            'data-on': active ? 'true' : 'false',
+            disabled: busy,
+            key: 'toggle',
+            onClick: () => { void changeActive(active !== true) },
+          }, h(AgyIcon, { name: 'power', size: 14, className: 'agy-toggle-icon' })),
+        ]),
       ])
     }
 
@@ -9266,7 +9203,8 @@ window.__ModuleLoader__.load({
               ...TIERS.map(tier => {
                 const tierOn = draft[`${tier.id}Enabled`] !== false
                 const tierModel = draft[`${tier.id}Model`] ?? ''
-                const suffixLocked = modelEffortSuffix(tierModel) !== undefined
+                const suffix = modelEffortSuffix(tierModel)
+                const suffixLocked = suffix !== undefined
                 return h('div', {
                   key: tier.id,
                   className: 'agy-quick-tier',
@@ -9300,18 +9238,23 @@ window.__ModuleLoader__.load({
                     onChange: (next) => setDraft(prev => ({ ...prev, [`${tier.id}Model`]: next })),
                   }),
                   h('div', { className: 'agy-quick-effort-field', key: 'effort' }, [
-                    h(EffortControl, {
-                      ariaLabel: `${t(tier.labelKey)} ${t('effort')}`,
-                      fieldId: `${tier.id}-effort`,
-                      value: draft[`${tier.id}Effort`],
-                      disabled: !tierOn || suffixLocked,
-                      locked: suffixLocked,
-                      t,
-                      onChange: (next) => setDraft(prev => ({ ...prev, [`${tier.id}Effort`]: next })),
-                    }),
                     suffixLocked
-                      ? h('span', { className: 'agy-effort-lock', key: 'lock', title: t('effortFromModel') }, t('effortFromModel'))
-                      : null,
+                      ? h(EffortFixed, {
+                          key: 'fixed',
+                          ariaLabel: `${t(tier.labelKey)} ${t('effort')}`,
+                          effort: suffix,
+                          disabled: !tierOn,
+                          t,
+                        })
+                      : h(EffortControl, {
+                          key: 'control',
+                          ariaLabel: `${t(tier.labelKey)} ${t('effort')}`,
+                          fieldId: `${tier.id}-effort`,
+                          value: draft[`${tier.id}Effort`],
+                          disabled: !tierOn,
+                          t,
+                          onChange: (next) => setDraft(prev => ({ ...prev, [`${tier.id}Effort`]: next })),
+                        }),
                   ]),
                 )
               }),
@@ -12451,37 +12394,6 @@ window.__ModuleLoader__.load({
           )
         }
 
-        /** The header entry that opens the panel; only in an agy task with a sidebar. */
-        function OrchestrationEntryButton({ store, sessionId }) {
-          const state = useConfigState(sessionId, store)
-          const active = state?.active === true
-          // UI-10: passive reuse of the shared snapshot channel — no extra poll.
-          const snapshotState = useOrchestrationSnapshot(active ? sessionId : undefined, false)
-          if (state?.active !== true || !store.sidebarReady()) return null
-          const snapshot = snapshotState.current ? snapshotState.snapshot : undefined
-          const gate = snapshot?.gate
-          const unresolved = Array.isArray(gate?.unresolved) ? gate.unresolved.length : 0
-          const gatePending = unresolved > 0 || (typeof gate?.state === 'string'
-            && gate.state !== 'clean' && gate.state !== 'accepted')
-          const title = unresolved > 0
-            ? `${t('orchOpenTitle')} · ${fillTemplate(t('orchEntryUnresolved'), { count: unresolved })}`
-            : t('orchOpenTitle')
-          return h('button', {
-            type: 'button',
-            className: 'agy-orch-pill',
-            title,
-            'aria-label': title,
-            'data-gate': gatePending ? 'pending' : 'none',
-            onClick: () => store.openPanel(sessionId),
-          }, [
-            h('span', { className: 'agy-orch-glyph', key: 'glyph', 'aria-hidden': true }, '◈'),
-            h('span', { key: 'label' }, t('orchOpen')),
-            unresolved > 0
-              ? h('span', { className: 'agy-orch-entry-count', key: 'count', 'data-count': unresolved }, String(unresolved))
-              : null,
-          ])
-        }
-
         /**
          * Register the orchestration page in the right Sidebar.
          *
@@ -12571,7 +12483,6 @@ window.__ModuleLoader__.load({
         OrchestrationPanelView,
         OrchestrationPage,
         OrchestrationTabTitle,
-        OrchestrationEntryButton,
         installOrchestrationTab,
       }
     }
@@ -12591,7 +12502,7 @@ window.__ModuleLoader__.load({
         classifyToolError, toolResultMetrics, toolSeverityCounts,
         findingClipboardText, parseReviewText, repoPolicyLine, doctorLines,
         doctorSections, usageOver, FOLD_STORAGE_KEY, SETTINGS_GROUP_OPEN, SAVE_DEBOUNCE_MS, SAVE_NOTE_FADE_MS,
-        modelEffortSuffix, fixPromptMarkdown, doctorAdviceCommand,
+        modelEffortSuffix, deriveAgyStatus, fixPromptMarkdown, doctorAdviceCommand,
         orderTierCatalog, usageBarTone, useCopyFeedback, COPY_FEEDBACK_MS,
         MarkdownDocument, renderMarkdownBlocks,
         hostPresetLabel, hostModeLabel, snapshotHasHistory, activeSourceLabel,
@@ -12690,7 +12601,7 @@ window.__ModuleLoader__.load({
           locale: NS,
           inject: sessionId => ({ sessionId }),
         }, (props) => h(React.Fragment, null,
-          h(QuickConfigPill, { sessionId: props?.sessionId, placement: 'hero', t }),
+          h(AgyStatusPill, { sessionId: props?.sessionId, placement: 'hero', t }),
           h(QuickConfigDialogHost, { hostId: `hero:${props?.sessionId ?? ''}`, t }),
         )))
 
@@ -12702,11 +12613,7 @@ window.__ModuleLoader__.load({
           locale: NS,
           inject: sessionId => ({ sessionId }),
         }, (props) => h(React.Fragment, null,
-          h(QuickConfigPill, { sessionId: props?.sessionId, placement: 'header', t }),
-          // The entry to the orchestration panel. Both the pill and this button
-          // stay available in every host mode while collaboration is enabled,
-          // and stay quiet while it is off.
-          h(orchestration.OrchestrationEntryButton, { store: configStore, sessionId: props?.sessionId }),
+          h(AgyStatusPill, { sessionId: props?.sessionId, placement: 'header', t }),
           h(QuickConfigDialogHost, { hostId: `header:${props?.sessionId ?? ''}`, t }),
         )))
 
@@ -12782,7 +12689,7 @@ window.__ModuleLoader__.load({
                 const tierState = (tier) => {
                   const effective = st?.effective?.tiers?.[tier] ?? {}
                   const model = typeof effective.model === 'string' ? effective.model : ''
-                  const effort = typeof effective.effort === 'string' ? effective.effort : ''
+                  const effort = modelEffortSuffix(model) ?? (typeof effective.effort === 'string' ? effective.effort : '')
                   const specific = sessionRoutes?.[tier]
                   const fallback = tier === 'review' ? sessionRoutes?.plan : undefined
                   // An explicit empty string on the tier's own route stops the
