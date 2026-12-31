@@ -777,21 +777,19 @@ async function main() {
     record(report, 'C6', 'per-preset activation, defaults off', allOff ? 'pass' : 'fail',
       off.rows.map(entry => `${entry.label}=${entry.active}/${entry.activeSource}`).join(' ') || 'probe produced no sessions')
 
-    // Turn the preset allow-list on for PTC / Creator / Minimal only.
+    // Turn the new-session default on: every preset follows it equally.
     const allow = await postJson(first.base, '/api/agy-mode/config', first.cookie, {
       scope: 'global',
-      activation: { enabledByDefault: false, defaultPresets: 'ptc,cordis,minimal' },
+      activation: { enabledByDefault: true },
     })
     const on = await readMatrix(first, probe)
-    const expected = { Standard: false, PTC: true, Creator: true, Minimal: true }
     const presetDefaultOk = allow.status === 200 && on.rows.length === PRESETS.length
-      && on.rows.every(entry => entry.active === expected[entry.label])
-      && on.rows.filter(entry => entry.label !== 'Standard').every(entry => entry.activeSource === 'preset-default')
-    record(report, 'C6', 'per-preset activation follows the preset allow-list', presetDefaultOk ? 'pass' : 'fail',
+      && on.rows.every(entry => entry.active === true && entry.activeSource === 'global-default')
+    record(report, 'C6', 'new-session default applies equally to every preset', presetDefaultOk ? 'pass' : 'fail',
       on.rows.map(entry => `${entry.label}=${entry.active}/${entry.activeSource}`).join(' '))
     report.activationMatrix = { defaultsOff: off.rows, presetAllowList: on.rows, legacy: on.legacy }
 
-    // An explicit per-session switch beats the preset default in both directions.
+    // An explicit per-session switch beats the new-session default.
     const standardId = probe?.sessions?.standard?.sessionId
     const legacyId = probe?.sessions?.['legacy-agy']?.sessionId
     const sessionOn = standardId === undefined
@@ -863,13 +861,13 @@ async function main() {
     // route's own verdict, and the values below are the ones just written.
     const defaultsKept = afterRestart.status === 200
       && afterRestart.body?.ok === true
-      && afterRestart.body?.defaults?.activation?.defaultPresets?.join(',') === 'ptc,cordis,minimal'
+      && afterRestart.body?.defaults?.activation?.enabledByDefault === true
     const overrideKept = standardId !== undefined
       && afterRestart.body?.ok === true
       && afterRestart.body?.session?.activeOverride === true
       && afterRestart.body?.activeSource === 'session'
     record(report, 'D9', 'defaults and session activation survive a restart', defaultsKept && overrideKept ? 'pass' : 'fail',
-      `defaultPresets before=[${beforeRestart.body?.defaults?.activation?.defaultPresets}] after=[${afterRestart.body?.defaults?.activation?.defaultPresets}]; override after=${afterRestart.body?.session?.activeOverride} source=${afterRestart.body?.activeSource} (${afterRestart.status})`,
+      `enabledByDefault before=${beforeRestart.body?.defaults?.activation?.enabledByDefault} after=${afterRestart.body?.defaults?.activation?.enabledByDefault}; override after=${afterRestart.body?.session?.activeOverride} source=${afterRestart.body?.activeSource} (${afterRestart.status})`,
       { probeReused: (await readProbe(second))?.sessions?.standard?.reused === true })
 
     const orchestrationAfterRestart = standardId === undefined

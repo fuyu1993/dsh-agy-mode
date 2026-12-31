@@ -618,13 +618,8 @@ const settingsCard = `
       </div>
       <div class="agy-group-body">
         <div class="agy-tier">
-          <div class="agy-row"><span class="agy-row-label">默认启用策略</span><span class="agy-hint">只决定没有显式开关的会话是否默认开启。</span></div>
+          <div class="agy-row"><span class="agy-row-label">默认启用策略</span><span class="agy-hint">只决定新会话是否默认开启，与宿主会话模式无关。</span></div>
           <label class="agy-check agy-switch"><input type="checkbox" role="switch" checked><span>全局默认：新会话默认开启</span></label>
-          <div class="agy-field">
-            <span class="agy-hint">按宿主预设默认启用（每行一个预设 id）</span>
-            <textarea class="agy-textarea" rows="2">standard
-ptc</textarea>
-          </div>
         </div>
         <div class="agy-tier">
           <div class="agy-row"><span class="agy-row-label">默认子代理预算</span><span class="agy-hint">持久化保存后，新任务直接生效。</span></div>

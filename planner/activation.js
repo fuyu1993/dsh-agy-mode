@@ -150,43 +150,6 @@ export function createActivationRuntime({ ctx, config, settings, sharedRuntimeSt
   }
 
   /**
-   * The host preset recorded for one Session (ARCH-03).
-   *
-   * Prefers the registry's projection-aware answer and falls back to the
-   * header plus any recorded `agent-preset/selected` events, so the planner
-   * also works on older hosts without the projection API and in unit tests.
-   */
-  function presetOfSession(session) {
-    if (session === undefined || session === null) return undefined
-    try {
-      const recorded = ctx.get('agentPresets')?.presetForSession?.(session)
-      if (typeof recorded === 'string' && recorded.length > 0) return recorded
-    } catch {}
-    let preset = session.header?.agentPreset
-    try {
-      const events = typeof session.snapshotEvents === 'function' ? session.snapshotEvents() : []
-      for (const event of events) {
-        if (event?.type !== 'agent-preset/selected') continue
-        const value = event.data?.agentPreset
-        if (typeof value === 'string' && value.length > 0) preset = value
-      }
-    } catch {}
-    return typeof preset === 'string' && preset.length > 0 ? preset : undefined
-  }
-
-  /** The preset a live Agent is composed under, with the Session log as fallback. */
-  function presetOfAgent(agent) {
-    if (agent === undefined || agent === null) return undefined
-    let composed
-    try {
-      composed = ctx.get('agentPresets')?.composedPreset?.(agent.ctx)
-    } catch {}
-    const recorded = presetOfSession(agent.session)
-    if (typeof composed === 'string' && composed.length > 0) return composed
-    return recorded
-  }
-
-  /**
    * Resolve one task's activation state (ARCH-03/05).
    *
    * The Host configuration row owns the single source of truth
@@ -195,23 +158,12 @@ export function createActivationRuntime({ ctx, config, settings, sharedRuntimeSt
    * state; standalone test fibers can still provide their own.
    */
   function activationFor(rootId, agent) {
-    let preset = agent === undefined ? undefined : presetOfAgent(agent)
-    if (rootId !== undefined) {
-      const rootAgent = ctx.get('agents')?.get?.(rootId)
-      if (rootAgent !== undefined && rootAgent !== agent) {
-        preset = presetOfAgent(rootAgent) ?? preset
-      } else if (rootAgent === undefined) {
-        const rootSession = ctx.get('sessions')?.get?.(rootId)
-        if (rootSession !== undefined) preset = presetOfSession(rootSession) ?? preset
-      }
-    }
     const defaults = ctx.get('agyModeDefaults')?.activation?.() ?? readActivationDefaults(config)
     const override = typeof sharedRuntimeState?.getActivation === 'function'
       ? sharedRuntimeState.getActivation(rootId)
       : undefined
     return resolveSessionActivation({
       override,
-      preset,
       defaults,
     })
   }

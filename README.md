@@ -101,8 +101,7 @@ dsh plugin --profile <你的 profile> add /绝对路径/dsh-agy-mode
 激活状态与 Agent 预设完全正交，由单一真相源 `resolveSessionActive` 按以下优先级解析（从高到低）：
 
 1. **会话显式开关**：通过胶囊、快捷弹窗或 `/agy` 为本会话手动设置的开/关状态（跨重启持久化，子会话自动继承任务根）。
-2. **按预设默认（`defaultPresets`）**：在插件页指定默认开启的宿主预设 ID 列表（如仅对 `standard`、`ptc` 开启）。
-3. **全局默认（`enabledByDefault`）**：默认为 `false`，确保普通会话默认不受打扰。
+2. **全局默认（`enabledByDefault`）**：只决定新会话是否默认开启，对所有宿主会话模式一视同仁；默认为 `false`，确保普通会话默认不受打扰。
 
 同一会话中途切换宿主预设（如 Standard → PTC）时，已开启的协同状态、模型覆盖、子任务预算与质量闸门均会完整保留。
 
@@ -156,7 +155,7 @@ dsh plugin --profile <你的 profile> add /绝对路径/dsh-agy-mode
 - **评审文本往返、草稿插入与可访问性（REV-08 / UX-02 / UX-05）**：`renderReview → parseReviewText` 支持多行 problem/fix、含空格路径与 `:line`，重启后评审历史不丢失；finding 旁可通过宿主输入 API「插入草稿」而不自动发送；快捷弹窗与策略表单补齐 label、`aria-describedby`、`role="alert"` / `role="status"` 与完整键盘流程。
 - **配置接口反馈与来源收口（UX-06）**：`refreshModels` 返回结构化 `{ refreshed, count | reason }`，失败不更新时间戳且前端展示原因；`POST /config` 对未知 `sessionId`（宿主提供 `sessions.get` 时）返回 404 `session-not-found` 且不落盘；Host 配置行方法返回值原样生效，缺失时才逐项回落到旧 planner 配置，预检分层为 Host 命令 / 超时 > 可信仓库预检 > 旧配置兜底。
 - **官方共享服务与只读工具裁剪（v1.6.0 PERF-01/02）**：`serverMode` 支持 `standalone`（默认）/ `attach`（透传 `--server` 附着运行中的共享本地 CLI server，未运行或旧版 CLI 不支持时本次调用安全回落 standalone）/ `no-server`（显式 `--no-server`，旧 CLI 不支持时一次性回落）；共享服务仅限本机单用户。`planAgent` / `reviewAgent` 可分别给规划档与审核档透传 `--agent <name>`，agent 不存在或旧 CLI 不支持时一次性安全回落并按名称记忆；`extraArgs` 拒绝注入 `--agent` / `--server` / `--no-server`。附两份只读模板 `.agents/agents/dsh-readonly-planner` 与 `.agents/agents/dsh-diff-reviewer`，可在插件页手动探测 `agy agents` 并显式导出到当前仓库 `.agents/agents/`，绝不静默写用户 home。常驻 `--input-format stream-json` 第二阶段暂缓。
-- **账户额度、会话卫生与可观测性（v1.6.0 PERF-03/04/05、OBS-02/03）**：插件页诊断区新增「账户额度」（仅点击时调用 `agy usage --json`；个人账号展示 5 小时 / 每周重置窗口，Workspace / Team 仅展示信息性 Team Quota / Workspace AI Credits 摘要，不套用消费级 5 小时倒计时，绝不展示 `one.google.com/ai/credits` 或 `/credits` 购买链接，额度偏低时仅提示可手动调整档位模型），「会话卫生」（仅点击 `agy conversations list` 展示插件创建会话数与磁盘占用，清理/压缩只作用于状态文件记录过的 conversation ID，不触碰用户自己的会话，清理后下次调用自动冷启动），「近 30 天质量趋势」（首轮通过率、平均评审轮数、停滞次数、人工放行次数、finding 严重度分布、每任务平均成本，纯 CSS 小图，状态文件增量合并跨重启累计）。评审/调用精确元信息独立持久化到 `${stateFile}.history/`（每任务 calls ≤ 40、reviews ≤ 24、保留 30 天、最多 200 任务根），重启后仍可展示 `model` / `effort` / `ms` / `tokens` / `adaptive` / `preflight`；编排快照 GET 增加输入签名缓存，无变化轮询复用已序列化字节、ETag 与 304（1200+ 事件基准首次 ~20ms、缓存轮询均值 ~2.5ms）。新增手动接口 `POST /api/agy-mode/usage`、`POST /api/agy-mode/conversations`、`POST /api/agy-mode/agents`。
+- **会话卫生与可观测性（v1.6.0 PERF-04/05、OBS-03）**：插件页诊断区新增「会话卫生」（仅点击 `agy conversations list` 展示插件创建会话数与磁盘占用，清理/压缩只作用于状态文件记录过的 conversation ID，不触碰用户自己的会话，清理后下次调用自动冷启动）。评审/调用精确元信息独立持久化到 `${stateFile}.history/`（每任务 calls ≤ 40、reviews ≤ 24、保留 30 天、最多 200 任务根），重启后仍可展示 `model` / `effort` / `ms` / `tokens` / `adaptive` / `preflight`；编排快照 GET 增加输入签名缓存，无变化轮询复用已序列化字节、ETag 与 304（1200+ 事件基准首次 ~20ms、缓存轮询均值 ~2.5ms）。新增手动接口 `POST /api/agy-mode/conversations`、`POST /api/agy-mode/agents`。
 - **增量复审与上限保护**：复审时自动携带上一轮 findings 聚焦核验；评审期间若有并发改动，此次 `pass` 作废并要求重审；连续失败达到 `maxReviewRounds`（默认 3）后停止自动循环，交由用户人工决策。
 
 #### 三档路由与成本护栏
@@ -204,7 +203,7 @@ Monorepo 子包可在自身目录再放置 `.dsh-agy.json`，与根配置按「�
 
 任务状态以读-合并-写（原子替换 + 多窗口冲突合并）持久化至 `$DSH_HOME/agy-mode-state.json`（保留上限 200 任务根 / 400 基线 / 30 天统计）：
 
-- **跨重启保留**：`agy` 会话 ID 与轮数、任务起始 `HEAD` 基线、累计花费与每日用量、30 天质量趋势计数（首轮通过率 / 平均轮数 / 停滞 / 人工放行 / 严重度分布 / 每任务平均成本）、单会话模型/预算覆盖、跨模式激活覆盖、质量闸门状态（脏目录、未解决项、轮次、停滞与人工放行原因）；评审/调用精确元信息另存于 `${stateFile}.history/` 独立目录。
+- **跨重启保留**：`agy` 会话 ID 与轮数、任务起始 `HEAD` 基线、累计花费与每日用量、单会话模型/预算覆盖、跨模式激活覆盖、质量闸门状态（脏目录、未解决项、轮次、停滞与人工放行原因）；评审/调用精确元信息另存于 `${stateFile}.history/` 独立目录。
 - **不落盘**：运行中的瞬时调用与非 Git 大目录快照。删掉该文件即可彻底重置状态。
 
 #### Monorepo 分包策略继承（ECO-02）
@@ -218,7 +217,7 @@ Monorepo 子包可在自身目录再放置 `.dsh-agy.json`，与根配置按「�
 
 #### 兼容层清理（ENG-04）
 
-- **兼容层清理（ENG-04）**：v1.8.0 移除 `diffMaxChars` / `maxPromptChars` 旧字段别名、`index.js` 与 `orchestration-http.js` 的历史转发导出、`secondOpinion` / `secondOpinionModel` 与 `largeDiffMode: 'chunked'` 兼容读取，以及 `agentPreset: 'agy'` 的 `legacy-preset` 自动激活与运行时桥接；`index.js` 只导出 Cordis 插件契约 `name` / `inject` / `apply`。旧配置首次挂载会给出一次性迁移说明（`onMigration` / 日志、`GET /api/agy-mode/config` 的 `migration` 摘要与 doctor 报告的 `migration` 字段），提示把 `diffMaxChars` 改为 `diffMaxBytes`、`maxPromptChars` 改为 `maxPromptBytes`、`largeDiffMode` 使用 `repo` 或 `strict` 并移除已废弃字段；旧的 `agy` 预设会话不再自动激活，需通过胶囊 / `/agy` 显式开启或配置宿主预设默认启用。
+- **兼容层清理（ENG-04）**：v1.8.0 移除 `diffMaxChars` / `maxPromptChars` 旧字段别名、`index.js` 与 `orchestration-http.js` 的历史转发导出、`secondOpinion` / `secondOpinionModel` 与 `largeDiffMode: 'chunked'` 兼容读取，以及 `agentPreset: 'agy'` 的 `legacy-preset` 自动激活与运行时桥接；`index.js` 只导出 Cordis 插件契约 `name` / `inject` / `apply`。旧配置首次挂载会给出一次性迁移说明（`onMigration` / 日志、`GET /api/agy-mode/config` 的 `migration` 摘要与 doctor 报告的 `migration` 字段），提示把 `diffMaxChars` 改为 `diffMaxBytes`、`maxPromptChars` 改为 `maxPromptBytes`、`largeDiffMode` 使用 `repo` 或 `strict` 并移除已废弃字段；旧的 `agy` 预设会话不再自动激活，需通过胶囊 / `/agy` 显式开启或打开新会话默认启用。
 
 ---
 
@@ -292,7 +291,7 @@ open review/ui-preview/index.html
 
 | 分组 | 字段与默认值 | 说明 |
 |---|---|---|
-| **激活策略** | `enabledByDefault` (`false`), `defaultPresets` (`""`) | 全局默认是否开启；按宿主预设默认开启（每行一个 ID） |
+| **激活策略** | `enabledByDefault` (`false`) | 新会话是否默认开启（与宿主会话模式无关；单会话开关始终优先） |
 | **三档路由** | `{plan,consult,review}{Model,Effort,Enabled}` | 三档模型 ID、思考强度与启停开关 |
 | **子代理预算** | `defaultAllowSubagents` (`true`), `defaultMaxChildren` (`2`), `defaultMaxDepth` (`1`) | 默认是否允许子代理、并发数与递归深度 |
 | **启动与打断** | `skipStartupQuestions` (`true`), `interruptOnUserMessage` (`true`) | 默认直接沿用配置开工；用户发新消息时中止运行中的 `agy` |
@@ -450,8 +449,7 @@ Restart DSH once after installation. The plugin no longer adds a separate Agent 
 Activation is orthogonal to the Agent preset and resolved by one source of truth (`resolveSessionActive`) in descending priority:
 
 1. **Explicit per-session toggle**: Switched on/off via the capsule, quick dialog, or `/agy` (persisted across restarts; subagents inherit the task root).
-2. **Per-preset defaults (`defaultPresets`)**: Optional allow-list of host preset IDs (e.g. `standard`, `ptc`) that start active automatically.
-3. **Global default (`enabledByDefault`)**: Defaults to `false`, leaving regular sessions untouched.
+2. **Global default (`enabledByDefault`)**: Only decides whether new sessions start enabled, for every host preset alike; defaults to `false`, leaving regular sessions untouched.
 
 Switching host presets mid-session (e.g. Standard → PTC) preserves activation state, route overrides, delegation budgets, and quality-gate history.
 
@@ -641,7 +639,7 @@ The reader methods on `agy-planner-config` (`preflight` / `repo` / `reviewPolicy
 
 | Group | Keys & Defaults | Description |
 |---|---|---|
-| **Activation** | `enabledByDefault` (`false`), `defaultPresets` (`""`) | Global auto-enable switch; newline-separated host preset IDs enabled by default |
+| **Activation** | `enabledByDefault` (`false`) | Whether new sessions start enabled, independent of the host mode; per-session switches always win |
 | **Three Tiers** | `{plan,consult,review}{Model,Effort,Enabled}` | Model ID, reasoning effort, and enable toggle per tier |
 | **Subagents** | `defaultAllowSubagents` (`true`), `defaultMaxChildren` (`2`), `defaultMaxDepth` (`1`) | Default delegation toggle, concurrency cap, and max recursion depth |
 | **Behavior** | `skipStartupQuestions` (`true`), `interruptOnUserMessage` (`true`) | Start immediately with saved defaults; abort in-flight `agy` on new user messages |

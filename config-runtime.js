@@ -37,7 +37,7 @@ import { createOrchestrationStore } from './orchestration-store.js'
 import { createOrchestrationHandler } from './orchestration-http.js'
 import { createOrchestrationHistory } from './orchestration-history.js'
 import { readRepoConfig } from './repo-config.js'
-import { buildConversationCleanupArgv, parseConversationList, parseUsageReport, sanitizeAccountText, selectRecordedConversationIds, summarizePluginConversations } from './planner/account.js'
+import { buildConversationCleanupArgv, parseConversationList, sanitizeAccountText, selectRecordedConversationIds, summarizePluginConversations } from './planner/account.js'
 import { createStateStore, resolveStateFile } from './state-store.js'
 import { MAX_TRACKED_ROOTS, boundedSet, falsePositiveCategory, falsePositiveKey, falsePositiveRubric, findRepoRootSync } from './shared.js'
 
@@ -48,7 +48,6 @@ export {
   detectLegacyPreset,
   formatLegacyMigrationNotice,
   migrationSummary,
-  normalizeDefaultPresets,
   readActivationDefaults,
   resolveSessionActivation,
   resolveSessionActive,
@@ -346,9 +345,6 @@ export function createRuntimeState(options = {}) {
       return store.getSpend(rootId)
     },
     recordUsage: (rootId, usage) => store.recordUsage(rootId, usage),
-    /** OBS-02: additive quality-trend counters (survive restarts, cross-process safe). */
-    recordReviewMetric: (rootId, review) => store.recordReviewMetric?.(rootId, review),
-    recordGateMetric: (rootId, kind) => store.recordGateMetric?.(rootId, kind),
     getStats: (at) => {
       refreshViews()
       return store.getStats(at)
@@ -502,7 +498,7 @@ export function mountConfig(ctx, config = {}, options = {}) {
 
   // The Plugins page writes volatile fields through DSH's `settings` form,
   // which emits `settings/document-updated` after a successful save. Listen so
-  // a change to `enabledByDefault` / `defaultPresets` re-syncs live agents'
+  // a change to `enabledByDefault` re-syncs live agents'
   // tool visibility immediately, not only at the next restart (ARCH-03/05).
   track(() => {
     if (typeof ctx.on !== 'function') return undefined
@@ -555,7 +551,7 @@ export function mountConfig(ctx, config = {}, options = {}) {
         await settings.update(ENTRY_ID, cleanPatch, row.revision)
         // Activation defaults are read live from the same row; tell the
         // planner and any open panel to re-evaluate sessions right away.
-        if ('enabledByDefault' in cleanPatch || 'defaultPresets' in cleanPatch) {
+        if ('enabledByDefault' in cleanPatch) {
           runtimeState.notifyActivationChange?.()
         }
         return true
@@ -748,40 +744,7 @@ export function mountConfig(ctx, config = {}, options = {}) {
     return undefined
   }
 
-  const unsupportedCliText = text => /unknown (?:command|subcommand)|not supported|unsupported command|invalid command|Usage: agy (?:usage|conversations)/i.test(text)
-
-  /**
-   * PERF-03: manual account quota probe using the official `agy usage --json`.
-   * Never polls; personal and Workspace payloads are normalized separately.
-   */
-  const probeUsage = async (probeOptions = {}) => {
-    const checkedAt = now()
-    const cwd = probeOptions.cwd ?? process.cwd()
-    const result = await runManualCli(['usage', '--json'], { timeoutMs: 20_000, cwd })
-    if (result.reason === 'subprocess-unavailable') {
-      return { ok: false, checkedAt, supported: true, accountType: 'unknown', error: result.error }
-    }
-    const output = `${result.stdout ?? ''}\n${result.stderr ?? ''}`.trim()
-    if (!result.ok) {
-      const unsupported = unsupportedCliText(output) || unsupportedCliText(result.error ?? '')
-      const message = sanitizeAccountText(output || result.error, 600)
-      return {
-        ok: false,
-        checkedAt,
-        supported: unsupported ? false : true,
-        accountType: 'unknown',
-        error: unsupported ? 'usage command is not supported by this agy CLI' : (message ?? 'usage probe failed'),
-        ...result.timedOut === true ? { timedOut: true } : {},
-      }
-    }
-    const envelope = parseTrailingJson(result.stdout)
-    if (envelope === undefined) {
-      const text = sanitizeAccountText(result.stdout, 2000)
-      return { ok: text !== undefined, checkedAt, supported: true, accountType: 'unknown', ...text === undefined ? { error: 'usage returned no output' } : { message: text } }
-    }
-    const parsed = parseUsageReport(envelope, { checkedAt })
-    return { ...parsed, ok: parsed.ok !== false, supported: true }
-  }
+  const unsupportedCliText = text => /unknown (?:command|subcommand)|not supported|unsupported command|invalid command|Usage: agy conversations/i.test(text)
 
   /** All conversation IDs this plugin recorded, with the root each belongs to. */
   const recordedConversations = () => {
@@ -1150,7 +1113,6 @@ export function mountConfig(ctx, config = {}, options = {}) {
     updateGlobal: patch => publishPatch(patch),
     refreshModels: () => probeModels(),
     doctor: runDoctor,
-    usage: probeOptions => probeUsage(probeOptions),
     conversations: probeOptions => probeConversations(probeOptions),
     cleanupConversations: (kind, cleanupOptions) => cleanupConversations(kind, cleanupOptions),
     agents: probeOptions => probeAgents(probeOptions),
@@ -1160,104 +1122,6 @@ export function mountConfig(ctx, config = {}, options = {}) {
     resolveActivation: (rootId, preset) => runtimeState.resolveActivation(rootId, preset, readAllConfig(config).activation),
   }
 
-  /**
-   * Keep an active session active when the user switches the host preset of
-   * a session that already has work (ARCH-03 acceptance: Standard → PTC must
-   * not lose activation, routes, budget or gate).
-   *
-   * A session activated only by the preset-default allow-list would otherwise
-   * flip off when its preset moves to one not on the list. When that exact
-   * transition happens we pin the session with an explicit `true` override;
-   * an explicit session switch (either value) is never touched. A still-blank
-   * session instead follows the newly selected preset.
-   */
-  const presetBeforeSelection = (session, newPreset) => {
-    const headerPreset = session?.header?.agentPreset
-    try {
-      const events = typeof session?.snapshotEvents === 'function' ? session.snapshotEvents() : []
-      const selections = events.filter(event => event?.type === 'agent-preset/selected' && typeof event.data?.agentPreset === 'string')
-      const last = selections[selections.length - 1]
-      const prior = last !== undefined && last.data.agentPreset === newPreset ? selections[selections.length - 2] : last
-      return prior?.data?.agentPreset ?? headerPreset
-    } catch {
-      return headerPreset
-    }
-  }
-  /**
-   * Whether a session already has task work behind it. A still-blank session
-   * that is only active because its host preset is on `defaultPresets` must
-   * follow the newly selected preset; pinning it to an explicit session
-   * override would turn the allow-list into a near-global default.
-   */
-  const sessionHasWork = (session, rootId) => {
-    try {
-      const events = typeof session?.snapshotEvents === 'function' ? session.snapshotEvents() : []
-      if (events.some(event => event?.type === 'user/message'
-        || event?.type === 'turn/start'
-        || event?.type === 'assistant/message')) return true
-    } catch {}
-    try {
-      if (runtimeState.getRoutes?.(rootId) !== undefined) return true
-      if (runtimeState.getBudget?.(rootId) !== undefined) return true
-      if (runtimeState.getGate?.(rootId) !== undefined) return true
-      if (runtimeState.getConversation?.(rootId) !== undefined) return true
-      const record = runtimeState.getRecord?.(rootId)
-      if (record !== undefined && (
-        (Array.isArray(record.calls) && record.calls.length > 0)
-        || (Array.isArray(record.reviews) && record.reviews.length > 0)
-        || record.plan !== undefined
-      )) return true
-    } catch {}
-    return false
-  }
-  track(() => {
-    if (typeof ctx.on !== 'function') return undefined
-    return ctx.on('session/event', (session, event) => {
-      if (event?.type !== 'agent-preset/selected') return
-      const newPreset = event.data?.agentPreset
-      if (typeof newPreset !== 'string' || newPreset.length === 0) return
-      // A subagent's preset selection must never rewrite its task root's
-      // activation; reject it before any session-service lookup can fail.
-      if (session?.header?.parentSession !== undefined) return
-      const eventSessionId = session?.id ?? session?.header?.id
-      let rootSession = session
-      let rootId = session?.id ?? session?.header?.id
-      try {
-        const sessions = ctx.get?.('sessions')
-        let header = session?.header
-        const seen = new Set([header?.id])
-        while (header?.parentSession !== undefined && !seen.has(header.parentSession)) {
-          const parent = sessions?.get?.(header.parentSession)
-          if (parent === undefined) {
-            rootId = header.parentSession
-            break
-          }
-          seen.add(parent.header.id)
-          header = parent.header
-          rootSession = parent
-          rootId = header.id
-        }
-        if (rootId === undefined) rootId = header?.id
-      } catch {}
-      if (typeof rootId !== 'string' || rootId.length === 0) return
-      // A subagent's preset selection must never rewrite its task root's
-      // activation. Only the root session's own event may pin the root.
-      if (rootId !== eventSessionId) return
-      if (runtimeState.getActivation(rootId) !== undefined) return
-      const defaults = readActivationDefaults(config)
-      const beforePreset = presetBeforeSelection(rootSession, newPreset)
-      const before = resolveSessionActivation({
-        preset: beforePreset,
-        defaults,
-      })
-      const after = resolveSessionActivation({ preset: newPreset, defaults })
-      // Only a session with real work is pinned; a blank session follows the
-      // newly selected preset. The retired legacy-preset branch is gone.
-      if (before.active && !after.active && sessionHasWork(rootSession, rootId)) {
-        runtimeState.setActivation(rootId, true)
-      }
-    })
-  }, 'agy-mode.preset-activation')
 
   // The HTTP surface is optional: a profile without a web server must still load
   // this row, so `webServer` is injected rather than required.
@@ -1279,7 +1143,6 @@ export function mountConfig(ctx, config = {}, options = {}) {
     publish,
     publishPatch,
     doctor: runDoctor,
-    probeUsage,
     probeConversations,
     cleanupConversations,
     probeAgents,

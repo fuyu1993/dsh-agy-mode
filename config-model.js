@@ -116,46 +116,16 @@ export function readBehaviorDefaults(config) {
 }
 
 /**
- * Normalize the preset ids listed in `defaultPresets`.
- *
- * The settings form stores a newline-separated string (like `allowedRoots`),
- * while a hand-written profile or test fixture may pass an array. Accept both,
- * trim, drop empties, de-duplicate and bound the list so a typo cannot grow the
- * configuration without limit.
- * @param value - raw volatile or plain value.
- * @returns preset ids in their configured order.
- */
-export function normalizeDefaultPresets(value) {
-  const raw = unwrap(value)
-  const parts = typeof raw === 'string'
-    ? raw.split(/[\r\n,]+/)
-    : Array.isArray(raw)
-      ? raw.map(String)
-      : []
-  const seen = new Set()
-  const out = []
-  for (const part of parts) {
-    const id = String(part).trim()
-    if (id.length === 0 || id.length > 64 || seen.has(id)) continue
-    seen.add(id)
-    out.push(id)
-    if (out.length >= 32) break
-  }
-  return out
-}
-
-/**
  * Publish the cross-mode activation defaults.
  *
  * `enabledByDefault` is the process-wide switch: false by default so a plain
- * session is never touched unless the user asks for agy. `defaultPresets` is
- * the optional per-preset allow-list ("only Standard and PTC start active").
+ * session is never touched unless the user asks for agy. It applies to new
+ * sessions regardless of the host preset; an explicit per-session switch wins.
  * @param config - this row's config, whose fields may be volatile references.
  */
 export function readActivationDefaults(config) {
   return {
     enabledByDefault: unwrap(config?.enabledByDefault) === true,
-    defaultPresets: normalizeDefaultPresets(config?.defaultPresets),
   }
 }
 
@@ -170,6 +140,7 @@ export const LEGACY_CONFIG_FIELDS = Object.freeze([
   'maxPromptChars',
   'secondOpinion',
   'secondOpinionModel',
+  'defaultPresets',
 ])
 
 /** Read a raw config field, tolerating volatile references and throwing getters. */
@@ -212,7 +183,7 @@ export function detectLegacyConfig(config = {}) {
   if (fields.length > 0) parts.push(`retired config field(s): ${fields.join(', ')}`)
   if (values.length > 0) parts.push(`retired config value(s): ${values.join(', ')}`)
   const summary = detected
-    ? `dsh-agy-mode v1.8.0 removed the legacy compatibility layer; ${parts.join('; ')} no longer take effect. Rename diffMaxChars -> diffMaxBytes and maxPromptChars -> maxPromptBytes, use largeDiffMode 'repo' or 'strict', and remove secondOpinion/secondOpinionModel from the profile configuration.`
+    ? `dsh-agy-mode v1.8.0 removed the legacy compatibility layer; ${parts.join('; ')} no longer take effect. Rename diffMaxChars -> diffMaxBytes and maxPromptChars -> maxPromptBytes, use largeDiffMode 'repo' or 'strict', and remove the other retired fields from the profile configuration.`
     : ''
   return { detected, fields, values, summary }
 }
@@ -221,7 +192,7 @@ export function detectLegacyConfig(config = {}) {
  * Detect a session still carrying the retired `agy` agent preset.
  *
  * Such sessions are no longer auto-activated. The notice points the user at the
- * current per-session switch and the preset/global activation defaults.
+ * current per-session switch and the new-session activation default.
  * @param preset - the session's host preset id, when known.
  */
 export function detectLegacyPreset(preset) {
@@ -230,7 +201,7 @@ export function detectLegacyPreset(preset) {
     detected,
     ...detected ? { preset: 'agy' } : {},
     summary: detected
-      ? "Legacy agentPreset 'agy' sessions are no longer auto-activated in v1.8.0. Turn the session on explicitly with the agy capsule or /agy, or use enabledByDefault / defaultPresets for the host preset."
+      ? "Legacy agentPreset 'agy' sessions are no longer auto-activated in v1.8.0. Turn the session on explicitly with the agy capsule or /agy, or enable enabledByDefault for new sessions."
       : '',
   }
 }
@@ -269,29 +240,24 @@ export function formatLegacyMigrationNotice(report) {
  *
  * Precedence, strongest first:
  *   1. a session's explicit on/off override (`source: 'session'`);
- *   2. the preset-default allow-list (`source: 'preset-default'`);
- *   3. the global default (`source: 'global-default'`).
+ *   2. the new-session default (`source: 'global-default'`).
  *
- * The historical `preset === 'agy'` compatibility branch was removed in
- * v1.8.0: an old session follows the same defaults as every other preset and
- * never activates by its recorded preset id alone.
+ * Activation is independent of the host preset. The preset value is never
+ * read: every session follows the same new-session default unless it has an
+ * explicit override.
  *
  * @param input.override - the session override (`true`, `false`, or undefined).
- * @param input.preset - the session's current host preset id.
- * @param input.defaults - activation defaults (`{ enabledByDefault, defaultPresets }`)
+ * @param input.defaults - activation defaults (`{ enabledByDefault }`)
  *   or a full `readAllConfig()` answer carrying `.activation`.
  * @returns `{ active, source }`.
  */
 export function resolveSessionActivation(input = {}) {
   const defaults = input.defaults?.activation ?? input.defaults ?? {}
   const enabledByDefault = unwrap(defaults.enabledByDefault) === true
-  const defaultPresets = normalizeDefaultPresets(defaults.defaultPresets)
-  const preset = typeof input.preset === 'string' && input.preset.length > 0 ? input.preset : undefined
   const override = input.override
 
   if (override === true) return { active: true, source: 'session' }
   if (override === false) return { active: false, source: 'session' }
-  if (preset !== undefined && defaultPresets.includes(preset)) return { active: true, source: 'preset-default' }
   return { active: enabledByDefault, source: 'global-default' }
 }
 
@@ -794,7 +760,6 @@ export function parseCliCapabilities(helpText) {
       // same line by an unrelated `--output-format stream-json` must not read
       // as streamed *input*. The negative lookahead stops at the next flag.
       streamJsonInput: /--input-format(?:(?!--)[^\n])*\bstream-json\b/i.test(text),
-      usage: /^\s*usage\s{2,}\S/m.test(text),
       conversations: /^\s*conversations\s{2,}\S/m.test(text),
     },
   }

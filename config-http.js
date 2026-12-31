@@ -50,7 +50,6 @@ import {
   TIERS,
   detectLegacyPreset,
   effectiveTier,
-  normalizeDefaultPresets,
   readNotificationSettings,
   readProject,
   readRemoteAgent,
@@ -345,8 +344,8 @@ function buildConfigPayload(ctx, configBridge, sessionId) {
   }
   return {
     ok: true,
-    // Single source of truth (ARCH-03): explicit session switch > preset-default
-    // > global-default. The legacy `preset === 'agy'` rule was removed in v1.8.0.
+    // Single source of truth (ARCH-03): explicit session switch > new-session
+    // default. Activation no longer depends on the host preset.
     active: activation.active,
     activeSource: activation.source,
     preset: info.preset,
@@ -363,7 +362,7 @@ function buildConfigPayload(ctx, configBridge, sessionId) {
       guardrails: defaults.guardrails,
       cli: defaults.cli,
       repo: defaults.repo,
-      activation: defaults.activation ?? { enabledByDefault: false, defaultPresets: [] },
+      activation: defaults.activation ?? { enabledByDefault: false },
       notifications: defaults.notifications ?? readNotificationSettings({}),
     },
     session: {
@@ -467,37 +466,6 @@ export function createConfigHandler(options) {
           sendJson(res, 200, report)
         } catch (error) {
           sendJson(res, 500, { ok: false, error: 'doctor-failed', message: String(error?.message ?? error) })
-        }
-        return
-      }
-
-      if (action === 'usage') {
-        // PERF-03: manual account quota probe (`agy usage --json`), never polled.
-        if (method !== 'POST') {
-          sendJson(res, 405, { ok: false, error: 'method-not-allowed' })
-          return
-        }
-        if (configBridge === undefined || typeof configBridge.usage !== 'function') {
-          sendJson(res, 503, { ok: false, error: 'unavailable', message: '额度接口不可用 / usage probe is unavailable' })
-          return
-        }
-        if (!sameOrigin(req)) {
-          sendJson(res, 403, { ok: false, error: 'forbidden-origin', message: '拒绝跨站写入 / cross-site request rejected' })
-          return
-        }
-        let body
-        try {
-          body = await readJsonBody(req)
-        } catch (error) {
-          sendJson(res, 400, { ok: false, error: 'bad-request', message: String(error?.message ?? error) })
-          return
-        }
-        const sessionId = typeof body.sessionId === 'string' && body.sessionId.length > 0 ? body.sessionId : undefined
-        try {
-          const report = await configBridge.usage({ cwd: sessionCwdOf(ctx, sessionId) })
-          sendJson(res, 200, report)
-        } catch (error) {
-          sendJson(res, 500, { ok: false, error: 'usage-failed', message: String(error?.message ?? error) })
         }
         return
       }
@@ -732,19 +700,14 @@ export function createConfigHandler(options) {
             if (normalizedBudget.maxChildren !== undefined) patch.defaultMaxChildren = normalizedBudget.maxChildren
             if (normalizedBudget.maxDepth !== undefined) patch.defaultMaxDepth = normalizedBudget.maxDepth
           }
-          // Global activation defaults: the master switch and the preset allow-list.
+          // Global activation default: only the new-session switch remains;
+          // activation no longer depends on the host preset.
           if (body.activation !== undefined && body.activation !== null && typeof body.activation === 'object') {
             if (typeof body.activation.enabledByDefault === 'boolean') {
               patch.enabledByDefault = body.activation.enabledByDefault
             }
-            if (body.activation.defaultPresets !== undefined) {
-              patch.defaultPresets = normalizeDefaultPresets(body.activation.defaultPresets).join('\n')
-            }
           }
           if (typeof body.enabledByDefault === 'boolean') patch.enabledByDefault = body.enabledByDefault
-          if (body.defaultPresets !== undefined) {
-            patch.defaultPresets = normalizeDefaultPresets(body.defaultPresets).join('\n')
-          }
           if (body.scope === 'global' && typeof body.active === 'boolean') {
             patch.enabledByDefault = body.active
           }

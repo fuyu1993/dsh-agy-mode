@@ -82,7 +82,7 @@ window.__ModuleLoader__.load({
     const ORCH_SSE_OPEN_TIMEOUT_MS = 8_000
     const zh = {
       title: '反重力协同（跨模式）',
-      description: '叠加在当前宿主预设之上的外部规划、评审与质量闸门层：可配置三档模型与思考强度、默认启用策略（全局或按预设）以及仓库与成本策略。保存后下一次 agy 调用即生效，不必新建任务。',
+      description: '叠加在当前宿主预设之上的外部规划、评审与质量闸门层：可配置三档模型与思考强度、新会话默认开启以及仓库与成本策略。保存后下一次 agy 调用即生效，不必新建任务。',
       heroEyebrow: '反重力协同 · PLUGIN',
       tierPlan: '规划档',
       tierPlanHint: 'agy_consult 默认走这一档：出实现方案。',
@@ -141,14 +141,12 @@ window.__ModuleLoader__.load({
       activeTitle: '反重力协同（跨模式）',
       activeSessionOn: '本会话开启反重力协同',
       activeSessionHint: '关闭后本会话不注入协作提示词、不拦截收尾与子代理，agy_* 工具也从本会话隐藏；宿主模式本身不受影响。',
-      activeClearOverride: '恢复跟随预设/全局默认',
+      activeClearOverride: '恢复跟随全局默认',
       activationTitle: '默认启用策略',
-      activationHint: '只决定没有单独开关的会话是否默认开启；任意模式下的会话都可以通过胶囊或 /agy 单独开关。',
+      activationHint: '只决定新会话是否默认开启，与宿主会话模式无关；每个会话仍可通过胶囊或 /agy 单独开关。',
       activationGlobal: '全局默认：新会话自动开启',
-      activationPresets: '按宿主预设默认开启（每行一个，如 standard、ptc）',
       activationScopeHint: '全局默认当前只读；把「保存作用域」切到「全局默认」后再编辑。',
       activeSourceSession: '本会话单独设置',
-      activeSourcePreset: '按宿主预设默认开启',
       activeSourceGlobal: '全局默认',
       quickSubagentsOn: '子代理',
       quickSubagentsOff: '禁子代理',
@@ -175,21 +173,6 @@ window.__ModuleLoader__.load({
       statsWeek: '近 7 天',
       statsCached: '缓存命中',
       statsThinking: '思考',
-      quotaTitle: '账户额度',
-      quotaHint: '仅点击时调用官方 agy usage --json，绝不后台轮询；按个人 / Workspace 语义展示。',
-      quotaRefresh: '查看账户额度',
-      quotaLoading: '查询额度中…',
-      quotaLoaded: '额度已更新',
-      quotaFailed: '查询额度失败',
-      quotaUnsupported: '当前 agy CLI 不支持账户额度查询（自检能力矩阵已标注）。',
-      quotaDisabled: '不可用',
-      quotaRemaining: '剩余',
-      quotaResetAt: '重置时间',
-      quotaLowHint: '额度偏低：可手动降低三档模型或强度，不会自动切换。',
-      quotaWorkspaceAdminHint: 'Workspace / Team 额度由管理员在 gemini.admin.google.com 管理；如需增额请联系管理员。',
-      quotaAccountPersonal: '个人账号额度',
-      quotaAccountWorkspace: 'Workspace / Team 账号',
-      quotaEmpty: '没有可展示的额度窗口。',
       conversationsTitle: '会话卫生',
       conversationsHint: '手动查看插件创建的 agy 会话占用，并只清理/压缩插件记录过的会话 ID。',
       conversationsRefresh: '刷新会话占用',
@@ -207,15 +190,6 @@ window.__ModuleLoader__.load({
       conversationsUnsupported: '当前 agy CLI 不支持会话列表（自检能力矩阵已标注）。',
       conversationsCleaned: '已处理会话',
       conversationsEmpty: '没有发现插件创建的会话。',
-      qualityTrendTitle: '近 30 天质量趋势',
-      qualityTrendHint: '首轮通过率、平均轮数、停滞/人工放行、问题分布与平均成本（跨重启累计）。',
-      qualityFirstRoundPass: '首轮通过率',
-      qualityAvgRounds: '平均评审轮数',
-      qualityStalled: '停滞次数',
-      qualityAccepted: '人工放行',
-      qualitySeverity: '问题分布',
-      qualityAvgCost: '每任务平均成本',
-      qualityNoData: '还没有可展示的趋势数据。',
       statsRefresh: '刷新用量',
       statsEmpty: '还没有调用记录；持久化状态启用后会跨重启累计。',
       doctorTitle: '环境自检',
@@ -233,7 +207,6 @@ window.__ModuleLoader__.load({
       doctorCapServer: '共享本地服务（--server）',
       doctorCapAgent: '自定义 Agent（--agent）',
       doctorCapStreamJsonInput: '多轮流式输入（--input-format stream-json）',
-      doctorCapUsage: '账户额度（agy usage）',
       doctorCapConversations: '会话管理（agy conversations）',
       doctorSafety: '安全与合规水位',
       safetyReadOnly: '只读模式（--mode plan）',
@@ -738,7 +711,7 @@ window.__ModuleLoader__.load({
 
     const en = {
       title: 'Antigravity collaboration (cross-mode)',
-      description: 'An external planning, review and quality-gate layer on top of any host preset: configure the three tier models and reasoning effort, default activation policy (global or per preset), repo policy and cost guardrails. A save applies to the next agy call; no new task needed.',
+      description: 'An external planning, review and quality-gate layer on top of any host preset: configure the three tier models and reasoning effort, whether new sessions start enabled, repo policy and cost guardrails. A save applies to the next agy call; no new task needed.',
       heroEyebrow: 'ANTIGRAVITY · PLUGIN',
       tierPlan: 'Planning',
       tierPlanHint: 'The tier agy_consult uses by default, to produce an implementation plan.',
@@ -797,14 +770,12 @@ window.__ModuleLoader__.load({
       activeTitle: 'Antigravity collaboration (cross-mode)',
       activeSessionOn: 'Enable Antigravity collaboration in this session',
       activeSessionHint: 'When off, this session receives no collaboration prompt, no closing-gate or delegation hooks, and the agy_* tools are hidden from it. The host mode itself is unchanged.',
-      activeClearOverride: 'Follow preset/global defaults again',
+      activeClearOverride: 'Follow the global default again',
       activationTitle: 'Default activation policy',
-      activationHint: 'Only decides whether sessions without an explicit switch start enabled; any mode can still toggle it per session from the capsule or /agy.',
+      activationHint: 'Only decides whether new sessions start enabled, independent of the host mode; each session can still toggle it from the capsule or /agy.',
       activationGlobal: 'Global default: new sessions start enabled',
-      activationPresets: 'Default on for host presets (one per line, e.g. standard, ptc)',
       activationScopeHint: 'Global defaults are read-only right now; switch the save scope to “Global defaults” to edit them.',
       activeSourceSession: 'Session switch',
-      activeSourcePreset: 'Preset default',
       activeSourceGlobal: 'Global default',
       quickSubagentsOn: 'subagents',
       quickSubagentsOff: 'no subagents',
@@ -831,21 +802,6 @@ window.__ModuleLoader__.load({
       statsWeek: 'Last 7 days',
       statsCached: 'cache hit',
       statsThinking: 'thinking',
-      quotaTitle: 'Account quota',
-      quotaHint: 'Runs the official agy usage --json only when clicked (never polled), with personal and Workspace semantics.',
-      quotaRefresh: 'View account quota',
-      quotaLoading: 'Loading quota…',
-      quotaLoaded: 'Quota updated',
-      quotaFailed: 'Quota check failed',
-      quotaUnsupported: 'This agy CLI does not support account usage (shown in the doctor capability matrix).',
-      quotaDisabled: 'disabled',
-      quotaRemaining: 'remaining',
-      quotaResetAt: 'Resets at',
-      quotaLowHint: 'Quota is low: manually adjust the three tier models or efforts; nothing is changed automatically.',
-      quotaWorkspaceAdminHint: 'Workspace / Team quota is managed by your administrator at gemini.admin.google.com; contact them for more quota.',
-      quotaAccountPersonal: 'Personal account quota',
-      quotaAccountWorkspace: 'Workspace / Team account',
-      quotaEmpty: 'No quota windows to display.',
       conversationsTitle: 'Conversation hygiene',
       conversationsHint: 'Manually inspect disk usage of plugin-created agy conversations; cleanup and compact only act on conversation IDs recorded by this plugin.',
       conversationsRefresh: 'Refresh conversation usage',
@@ -863,15 +819,6 @@ window.__ModuleLoader__.load({
       conversationsUnsupported: 'This agy CLI does not support conversation listing (shown in the doctor capability matrix).',
       conversationsCleaned: 'Conversations processed',
       conversationsEmpty: 'No plugin-created conversations found.',
-      qualityTrendTitle: '30-day quality trend',
-      qualityTrendHint: 'First-round pass rate, average rounds, stalls/manual accepts, finding mix and average cost (accumulated across restarts).',
-      qualityFirstRoundPass: 'First-round pass rate',
-      qualityAvgRounds: 'Average review rounds',
-      qualityStalled: 'Stalled',
-      qualityAccepted: 'Manual accepts',
-      qualitySeverity: 'Findings by severity',
-      qualityAvgCost: 'Avg cost per task',
-      qualityNoData: 'No trend data to display yet.',
       statsRefresh: 'Refresh usage',
       statsEmpty: 'No calls recorded yet; with the durable state enabled this survives restarts.',
       doctorTitle: 'Environment check',
@@ -889,7 +836,6 @@ window.__ModuleLoader__.load({
       doctorCapServer: 'Shared local server (--server)',
       doctorCapAgent: 'Custom agent (--agent)',
       doctorCapStreamJsonInput: 'Streamed multi-turn input (--input-format stream-json)',
-      doctorCapUsage: 'Account usage (agy usage)',
       doctorCapConversations: 'Conversation management (agy conversations)',
       doctorSafety: 'Safety & compliance posture',
       safetyReadOnly: 'Read-only plan mode (--mode plan)',
@@ -2581,23 +2527,12 @@ window.__ModuleLoader__.load({
 .agy-orch-sync-todos{align-self:flex-start;margin-top:var(--agy-space-2)}
 .agy-quick-refresh-note{color:var(--agy-success-fg)}
 .agy-tool-finding-actions{display:flex;align-items:center;gap:var(--agy-space-2);flex-wrap:wrap;margin-top:var(--agy-space-1)}
-/* ===== v1.6.0: quota, conversation hygiene, quality trend and agent templates ===== */
+/* ===== v1.6.0: conversation hygiene and agent templates ===== */
 .agy-notice{padding:var(--agy-space-2) var(--agy-space-3);border:1px solid var(--agy-border-2);border-radius:var(--agy-radius-md);background:var(--agy-bg-2);font-size:var(--agy-fs-xs);line-height:18px;overflow-wrap:anywhere}
 .agy-notice-err{border-color:var(--agy-danger-border);background:var(--agy-danger-bg);color:var(--agy-danger-fg)}
 .agy-confirm-row{display:flex;align-items:center;gap:var(--agy-space-2);flex-wrap:wrap;padding:var(--agy-space-2) var(--agy-space-3);border:1px solid var(--agy-warning-border);border-radius:var(--agy-radius-md);background:var(--agy-warning-bg);font-size:var(--agy-fs-xs);color:var(--agy-warning-fg)}
 .agy-confirm-text{flex:1 1 220px;min-width:0;overflow-wrap:anywhere}
-.agy-quota-body,.agy-conversations-body,.agy-agents-result,.agy-conversations-summary{display:flex;flex-direction:column;gap:var(--agy-space-1);min-width:0}
-.agy-quota-account{font-size:var(--agy-fs-xs);font-weight:700;color:var(--agy-text-2)}
-.agy-quota-group{display:flex;flex-direction:column;gap:var(--agy-space-1);padding:var(--agy-space-2);border:1px solid var(--agy-border-2);border-radius:var(--agy-radius-xs);background:var(--agy-bg-1)}
-.agy-quota-group-name{font-weight:600;color:var(--agy-text-1)}
-.agy-quota-bucket{display:flex;flex-direction:column;gap:4px;min-width:0}
-.agy-quota-bucket-head{display:flex;align-items:baseline;justify-content:space-between;gap:var(--agy-space-2);flex-wrap:wrap;font-size:var(--agy-fs-xs);color:var(--agy-text-2)}
-.agy-quota-bucket-name{min-width:0;overflow-wrap:anywhere}
-.agy-quota-bucket-pct{font-family:var(--agy-mono);font-variant-numeric:tabular-nums;color:var(--agy-text-2);white-space:nowrap}
-.agy-quota-desc,.agy-quota-reset{font-size:var(--agy-fs-2xs);line-height:16px;color:var(--agy-text-3);overflow-wrap:anywhere}
-.agy-quota-low{color:var(--agy-warning-fg)}
-.agy-quota-card .agy-usage-bar[data-tone="ok"] .agy-usage-bar-fill{background:var(--agy-success-fg)}
-.agy-quota-card .agy-usage-bar[data-tone="danger"] .agy-usage-bar-fill{background:var(--agy-danger-fg)}
+.agy-conversations-body,.agy-agents-result,.agy-conversations-summary{display:flex;flex-direction:column;gap:var(--agy-space-1);min-width:0}
 .agy-conversations-summary{gap:2px;font-size:var(--agy-fs-xs);color:var(--agy-text-2)}
 .agy-conversation-list{display:flex;flex-direction:column;gap:var(--agy-space-1);min-width:0}
 .agy-conversation-row{display:flex;align-items:baseline;gap:var(--agy-space-2);flex-wrap:wrap;padding:var(--agy-space-1) var(--agy-space-2);border:1px solid var(--agy-border-2);border-radius:var(--agy-radius-xs);background:var(--agy-bg-1);font-size:var(--agy-fs-2xs);line-height:16px}
@@ -2605,13 +2540,6 @@ window.__ModuleLoader__.load({
 .agy-conversation-meta{color:var(--agy-text-3);font-variant-numeric:tabular-nums}
 .agy-conversation-title{color:var(--agy-text-2);min-width:0}
 .agy-conversations-result{color:var(--agy-success-fg)}
-.agy-quality-trend{display:flex;flex-direction:column;gap:var(--agy-space-2);margin-top:var(--agy-space-3);padding-top:var(--agy-space-3);border-top:1px solid var(--agy-border-2);min-width:0}
-.agy-trend-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:var(--agy-space-2)}
-.agy-trend-metric{display:flex;flex-direction:column;gap:2px;min-width:0;padding:var(--agy-space-2);border:1px solid var(--agy-border-2);border-radius:var(--agy-radius-xs);background:var(--agy-bg-1)}
-.agy-trend-metric-label{font-size:var(--agy-fs-2xs);color:var(--agy-text-3)}
-.agy-trend-metric-value{font-family:var(--agy-mono);font-size:var(--agy-fs-xs);font-variant-numeric:tabular-nums;color:var(--agy-text-1);overflow-wrap:anywhere}
-.agy-trend-bars{display:flex;align-items:flex-end;gap:2px;height:40px;padding:var(--agy-space-1);border:1px solid var(--agy-border-2);border-radius:var(--agy-radius-xs);background:var(--agy-bg-1)}
-.agy-trend-bar{flex:1 1 4px;min-width:2px;max-width:12px;border-radius:var(--agy-radius-xs) var(--agy-radius-xs) 0 0;background:var(--agy-brand-bright)}
 `
     /** Milliseconds as a short duration. */
     function duration(ms) {
@@ -2661,7 +2589,6 @@ window.__ModuleLoader__.load({
     function activeSourceLabel(source, dict) {
       const lookup = key => (typeof dict === 'function' ? dict(key) : key)
       if (source === 'session') return lookup('activeSourceSession')
-      if (source === 'preset-default') return lookup('activeSourcePreset')
       if (source === 'global-default') return lookup('activeSourceGlobal')
       return ''
     }
@@ -4695,18 +4622,6 @@ window.__ModuleLoader__.load({
       return response.json()
     }
 
-    /** PERF-03: run the Host-side manual `agy usage --json` probe. */
-    async function postUsage(sessionId) {
-      const response = await fetch(`${ROUTE}/usage`, {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: { 'content-type': 'application/json', accept: 'application/json' },
-        body: JSON.stringify(typeof sessionId === 'string' && sessionId.length > 0 ? { sessionId } : {}),
-      })
-      if (!response.ok) throw new Error(`HTTP ${response.status}`)
-      return response.json()
-    }
-
     /** PERF-04: manual conversation inventory or cleanup (`clean` / `compact`). */
     async function postConversations(sessionId, action, extra = {}) {
       const payload = {
@@ -4981,13 +4896,11 @@ window.__ModuleLoader__.load({
           || payload?.active === null
           || payload?.activation !== undefined
           || typeof payload?.enabledByDefault === 'boolean'
-          || payload?.defaultPresets !== undefined
         if (activationChanged) {
           const globalActivationChanged = payload?.scope === 'global'
             || payload?.alsoSaveDefault === true
             || payload?.activation !== undefined
             || typeof payload?.enabledByDefault === 'boolean'
-            || payload?.defaultPresets !== undefined
           if (globalActivationChanged) {
             snapshotHub?.refreshAll?.()
           } else if (typeof payload?.sessionId === 'string' && payload.sessionId.length > 0) {
@@ -5937,7 +5850,6 @@ window.__ModuleLoader__.load({
       doctor: { saving: 'doctorRunning', ok: 'doctorDone', err: 'doctorFailed' },
       stats: { saving: 'statsRefreshing', ok: 'statsRefreshed', err: 'statsFailed' },
       models: { saving: 'modelsRefreshing', ok: 'modelsRefreshed', err: 'modelsFailed' },
-      quota: { saving: 'quotaLoading', ok: 'quotaLoaded', err: 'quotaFailed' },
       conversations: { saving: 'conversationsLoading', ok: 'conversationsLoaded', err: 'conversationsFailed' },
     }
 
@@ -6759,7 +6671,6 @@ window.__ModuleLoader__.load({
     function ActivationFields({ t, value, writable, save, statuses, matches }) {
       const match = text => (typeof matches === 'function' ? matches(text) === true : false)
       const enabledByDefault = value?.enabledByDefault === true
-      const currentPresets = typeof value?.defaultPresets === 'string' ? value.defaultPresets : ''
       return h('div', { className: 'agy-tier' },
         h('div', { className: 'agy-row' },
           h('span', { className: 'agy-row-label' }, t('activationTitle')),
@@ -6778,20 +6689,6 @@ window.__ModuleLoader__.load({
           h('span', null, t('activationGlobal')),
           h(FieldStatus, { t, state: statuses?.enabledByDefault }),
         ),
-        h(TextInputField, {
-          id: 'agy-default-presets',
-          field: 'defaultPresets',
-          label: t('activationPresets'),
-          value: currentPresets,
-          multiline: true,
-          rows: 2,
-          placeholder: 'standard\nptc',
-          writable,
-          save,
-          status: statuses?.defaultPresets,
-          t,
-          highlight: match(t('activationPresets')),
-        }),
       )
     }
 
@@ -7369,114 +7266,6 @@ window.__ModuleLoader__.load({
       return `${value >= 100 ? Math.round(value) : value.toFixed(1)} ${units[index]}`
     }
 
-    /** Normalize a 0..1 or 0..100 percentage for display. */
-    function normalPct(value) {
-      if (typeof value !== 'number' || !Number.isFinite(value)) return undefined
-      const pct = value <= 1 ? value * 100 : value
-      return Math.max(0, Math.min(100, Math.round(pct)))
-    }
-
-    /** PERF-03: account quota card (personal windows vs Workspace summary). */
-    function QuotaPanel({ report, busy, supported, status, onRefresh, t }) {
-      if (supported === false || report?.supported === false) {
-        return h('div', { id: 'agy-quota-card', className: 'agy-tier agy-quota-card' },
-          h('div', { className: 'agy-row' },
-            h('span', { className: 'agy-row-label' }, t('quotaTitle')),
-            h('span', { className: 'agy-hint' }, t('quotaUnsupported')),
-          ),
-        )
-      }
-      const groups = Array.isArray(report?.groups) ? report.groups : []
-      const windows = Array.isArray(report?.windows) ? report.windows : []
-      const workspace = report?.accountType === 'workspace' && report.workspace !== null && typeof report.workspace === 'object'
-        ? report.workspace
-        : undefined
-      const items = workspace !== undefined && Array.isArray(workspace.items) ? workspace.items : []
-      const anyLow = [...windows, ...items].some(item => typeof item?.remainingPercent === 'number' && item.remainingPercent <= 10)
-      const bucketRow = (bucket, key) => {
-        const pct = normalPct(bucket?.remainingPercent)
-        const disabled = bucket?.disabled === true
-        return h('div', {
-          className: 'agy-quota-bucket',
-          key,
-          'data-disabled': disabled ? 'true' : 'false',
-        }, [
-          h('div', { className: 'agy-quota-bucket-head', key: 'head' }, [
-            h('span', { className: 'agy-quota-bucket-name', key: 'name' }, bucket?.name ?? t('quotaRemaining')),
-            disabled
-              ? h('span', { className: 'agy-quota-bucket-pct', key: 'pct' }, t('quotaDisabled'))
-              : pct === undefined ? null : h('span', { className: 'agy-quota-bucket-pct', key: 'pct' }, `${pct}% ${t('quotaRemaining')}`),
-          ]),
-          !disabled && pct !== undefined
-            ? h('div', { className: 'agy-usage-bar', key: 'bar', 'data-tone': pct <= 10 ? 'danger' : (pct <= 30 ? 'warning' : 'ok') },
-                h('span', { className: 'agy-usage-bar-fill', style: { width: `${pct}%` } }))
-            : null,
-          typeof bucket?.description === 'string' && bucket.description.length > 0
-            ? h('span', { className: 'agy-quota-desc', key: 'desc' }, bucket.description)
-            : null,
-          !disabled && workspace === undefined && typeof bucket?.resetAt === 'string' && bucket.resetAt.length > 0
-            ? h('span', { className: 'agy-quota-reset', key: 'reset' }, `${t('quotaResetAt')}: ${bucket.resetAt}`)
-            : null,
-        ])
-      }
-      let body
-      if (report === undefined) {
-        body = h('span', { className: 'agy-hint', key: 'empty' }, t('quotaHint'))
-      } else if (report.ok === false) {
-        body = h('div', { className: 'agy-notice agy-notice-err', role: 'alert', key: 'error' }, String(report.error ?? t('quotaFailed')))
-      } else if (workspace !== undefined) {
-        const headerParts = [workspace.name, workspace.plan].filter(part => typeof part === 'string' && part.length > 0)
-        body = h('div', { className: 'agy-quota-body', key: 'workspace' }, [
-          h('span', { className: 'agy-quota-account', key: 'account' }, `${t('quotaAccountWorkspace')}${headerParts.length > 0 ? ` · ${headerParts.join(' · ')}` : ''}`),
-          typeof workspace.summary === 'string' && workspace.summary.length > 0
-            ? h('span', { className: 'agy-quota-desc', key: 'summary' }, workspace.summary)
-            : null,
-          ...items.map((item, index) => bucketRow(item, `ws-${index}`)),
-          items.length === 0 ? h('span', { className: 'agy-hint', key: 'no-items' }, t('quotaEmpty')) : null,
-          h('span', { className: 'agy-hint', key: 'admin' }, t('quotaWorkspaceAdminHint')),
-        ])
-      } else if (groups.length > 0) {
-        body = h('div', { className: 'agy-quota-body', key: 'personal' }, [
-          h('span', { className: 'agy-quota-account', key: 'account' }, t('quotaAccountPersonal')),
-          ...groups.map((group, groupIndex) => h('div', { className: 'agy-quota-group', key: `group-${groupIndex}` }, [
-            h('span', { className: 'agy-quota-group-name', key: 'name' }, group?.name ?? t('quotaTitle')),
-            typeof group?.description === 'string' && group.description.length > 0
-              ? h('span', { className: 'agy-quota-desc', key: 'desc' }, group.description)
-              : null,
-            ...(Array.isArray(group?.buckets) ? group.buckets : []).map((bucket, bucketIndex) => bucketRow(bucket, `bucket-${groupIndex}-${bucketIndex}`)),
-          ])),
-        ])
-      } else if (windows.length > 0) {
-        body = h('div', { className: 'agy-quota-body', key: 'windows' }, [
-          h('span', { className: 'agy-quota-account', key: 'account' }, t('quotaAccountPersonal')),
-          ...windows.map((bucket, index) => bucketRow(bucket, `window-${index}`)),
-        ])
-      } else {
-        body = h('div', { className: 'agy-quota-body', key: 'message' }, [
-          typeof report.message === 'string' && report.message.length > 0
-            ? h('span', { className: 'agy-quota-desc', key: 'message' }, report.message)
-            : h('span', { className: 'agy-hint', key: 'empty' }, t('quotaEmpty')),
-        ])
-      }
-      return h('div', { id: 'agy-quota-card', className: 'agy-tier agy-quota-card' }, [
-        h('div', { className: 'agy-row', key: 'head' },
-          h('span', { className: 'agy-row-label' }, t('quotaTitle')),
-          h('span', { className: 'agy-hint' }, t('quotaHint')),
-          h(FieldStatus, { t, state: status }),
-        ),
-        h('div', { className: 'agy-actions', key: 'actions' },
-          h('button', {
-            type: 'button',
-            className: 'agy-btn agy-btn-sm agy-quota-refresh',
-            disabled: busy === true || status?.state === 'saving',
-            onClick: () => { void onRefresh?.() },
-          }, busy === true || status?.state === 'saving' ? t('quotaLoading') : t('quotaRefresh')),
-        ),
-        body,
-        anyLow ? h('span', { className: 'agy-hint agy-quota-low', role: 'status', key: 'low' }, t('quotaLowHint')) : null,
-      ])
-    }
-
     /** PERF-04: plugin conversation inventory and cleanup controls. */
     function ConversationsPanel({ report, result, busy, supported, status, confirm, onRefresh, onClean, onCompact, onConfirm, onCancel, t }) {
       if (supported === false || report?.supported === false) {
@@ -7549,65 +7338,6 @@ window.__ModuleLoader__.load({
         result !== undefined && result !== null && result.ok === true
           ? h('span', { className: 'agy-hint agy-conversations-result', role: 'status', key: 'result' }, `${t('conversationsCleaned')}: ${formatCount(result.cleaned ?? 0)}`)
           : null,
-      ])
-    }
-
-    /** OBS-02: 30-day quality trend rendered with pure CSS bars. */
-    function QualityTrend({ stats, t }) {
-      const quality = stats?.quality
-      const trend = Array.isArray(stats?.trend) ? stats.trend : []
-      if ((quality === undefined || quality === null) && trend.length === 0) return null
-      const metric = (key, label, value) => h('div', { className: 'agy-trend-metric', key, 'data-metric': key }, [
-        h('span', { className: 'agy-trend-metric-label', key: 'label' }, label),
-        h('span', { className: 'agy-trend-metric-value', key: 'value' }, value),
-      ])
-      const maxCalls = trend.reduce((max, day) => Math.max(max, typeof day?.calls === 'number' ? day.calls : 0), 0)
-      const maxTokens = trend.reduce((max, day) => {
-        const tokens = (day?.input ?? 0) + (day?.output ?? 0) + (day?.thinking ?? 0)
-        return Math.max(max, tokens)
-      }, 0)
-      const firstPass = normalPct(quality?.firstRoundPassRate)
-      const avgRounds = typeof quality?.avgReviewRounds === 'number' && Number.isFinite(quality.avgReviewRounds)
-        ? quality.avgReviewRounds.toFixed(1)
-        : '—'
-      const severity = quality?.severityDistribution !== null && typeof quality?.severityDistribution === 'object'
-        ? quality.severityDistribution
-        : (quality?.findingsBySeverity !== null && typeof quality?.findingsBySeverity === 'object' ? quality.findingsBySeverity : undefined)
-      const severityText = severity === undefined
-        ? '—'
-        : ['blocker', 'major', 'minor', 'nit'].map(key => `${key[0].toUpperCase()}:${formatCount(severity[key] ?? 0)}`).join(' ')
-      const avgCost = typeof quality?.avgCostPerTask === 'number' && Number.isFinite(quality.avgCostPerTask)
-        ? formatCount(Math.round(quality.avgCostPerTask))
-        : '—'
-      const bars = trend.slice(-30).map((day, index) => {
-        const calls = typeof day?.calls === 'number' ? day.calls : 0
-        const tokens = (day?.input ?? 0) + (day?.output ?? 0) + (day?.thinking ?? 0)
-        const height = maxCalls > 0 ? Math.max(4, Math.round((calls / maxCalls) * 100)) : (maxTokens > 0 ? Math.max(4, Math.round((tokens / maxTokens) * 100)) : 4)
-        return h('span', {
-          className: 'agy-trend-bar',
-          key: day?.date ?? index,
-          'data-date': day?.date,
-          'data-calls': calls,
-          style: { height: `${height}%` },
-          title: `${day?.date ?? ''} · ${formatCount(calls)} calls`,
-        })
-      })
-      return h('div', { className: 'agy-quality-trend', 'data-quality-trend': 'true' }, [
-        h('div', { className: 'agy-row', key: 'head' },
-          h('span', { className: 'agy-row-label' }, t('qualityTrendTitle')),
-          h('span', { className: 'agy-hint' }, t('qualityTrendHint')),
-        ),
-        h('div', { className: 'agy-trend-metrics', key: 'metrics' }, [
-          metric('firstPass', t('qualityFirstRoundPass'), firstPass === undefined ? '—' : `${firstPass}%`),
-          metric('avgRounds', t('qualityAvgRounds'), avgRounds),
-          metric('stalled', t('qualityStalled'), formatCount(quality?.stalledCount ?? 0)),
-          metric('accepted', t('qualityAccepted'), formatCount(quality?.acceptedCount ?? 0)),
-          metric('severity', t('qualitySeverity'), severityText),
-          metric('avgCost', t('qualityAvgCost'), avgCost),
-        ]),
-        bars.length === 0
-          ? h('span', { className: 'agy-hint', key: 'empty' }, t('qualityNoData'))
-          : h('div', { className: 'agy-trend-bars', key: 'bars', role: 'img', 'aria-label': t('qualityTrendTitle') }, ...bars),
       ])
     }
 
@@ -8037,8 +7767,6 @@ window.__ModuleLoader__.load({
       const [remote, setRemote] = useState(undefined)
       const [doctor, setDoctor] = useState(undefined)
       const [doctorBusy, setDoctorBusy] = useState(false)
-      const [quota, setQuota] = useState(undefined)
-      const [quotaBusy, setQuotaBusy] = useState(false)
       const [conversations, setConversations] = useState(undefined)
       const [conversationResult, setConversationResult] = useState(undefined)
       const [conversationConfirm, setConversationConfirm] = useState(undefined)
@@ -8290,19 +8018,6 @@ window.__ModuleLoader__.load({
         }
       }
 
-      /** PERF-03: manual account quota probe (never polled). */
-      const refreshQuota = async () => {
-        setQuotaBusy(true)
-        await runAction('quota', async () => {
-          const report = await postUsage(sessionId)
-          setQuota(report)
-          if (report !== undefined && report !== null && report.ok === false) {
-            throw new Error(String(report.error ?? t.t('quotaFailed')))
-          }
-        }, 'quota')
-        setQuotaBusy(false)
-      }
-
       /** PERF-04: manual conversation inventory / cleanup. */
       const refreshConversations = async () => {
         setConversationsBusy(true)
@@ -8381,9 +8096,9 @@ window.__ModuleLoader__.load({
       const groupSearchKeys = {
         overview: ['groupOverview', 'groupOverviewHint', 'overviewActivation', 'overviewDoctor', 'overviewUsage', 'overviewActiveOn', 'overviewActiveOff', 'overviewUnknown', 'overviewDoctorNone', 'overviewDoctorSummary', 'overviewUsageSummary', 'statsEmpty'],
         models: ['groupModels', 'groupModelsHint', 'matrixTier', 'model', 'effort', 'tierPlan', 'tierConsult', 'tierReview', 'tierPlanHint', 'tierConsultHint', 'tierReviewHint', 'modelPlaceholder', 'effortDefault', 'modelHint', 'modelPickerHint', 'listModels', 'catalogAt', 'modelsEmpty'],
-        behavior: ['groupBehavior', 'groupBehaviorHint', 'activationTitle', 'activationHint', 'activationGlobal', 'activationPresets', 'delegationTitle', 'delegationDesc', 'allowSubagents', 'maxChildren', 'maxDepth', 'behaviorTitle', 'skipStartup', 'skipStartupHint', 'interruptOnMsg', 'interruptOnMsgHint', 'behaviorGlobalHint', 'notificationsTitle', 'notificationsHint', 'desktopNotifications', 'desktopNotificationsHint', 'requestNotificationPermission', 'requestNotificationPermissionHint', 'notificationThreshold', 'notificationThresholdHint'],
+        behavior: ['groupBehavior', 'groupBehaviorHint', 'activationTitle', 'activationHint', 'activationGlobal', 'delegationTitle', 'delegationDesc', 'allowSubagents', 'maxChildren', 'maxDepth', 'behaviorTitle', 'skipStartup', 'skipStartupHint', 'interruptOnMsg', 'interruptOnMsgHint', 'behaviorGlobalHint', 'notificationsTitle', 'notificationsHint', 'desktopNotifications', 'desktopNotificationsHint', 'requestNotificationPermission', 'requestNotificationPermissionHint', 'notificationThreshold', 'notificationThresholdHint'],
         review: ['groupReview', 'groupReviewHint', 'preflightTitle', 'preflightHint', 'preflightCommand', 'preflightPlaceholder', 'preflightTimeout', 'preflightNote', 'strategyTitle', 'policyTrustTitle', 'policyCliTitle', 'policyAdaptiveTitle', 'policyCostTitle', 'policyAgentsTitle', 'policyRepoPreflightBadge', 'policyRepoPreflightWarn', 'policyUnlimited', 'policyLinkedHint', 'repoConfigAllow', 'redactSecrets', 'repoPreflightAllow', 'cliSandbox', 'cliPermissionDeny', 'cliTurbo', 'cliTurboOffHint', 'serverMode', 'serverModeStandalone', 'serverModeAttach', 'serverModeNoServer', 'serverModeHint', 'project', 'projectPlaceholder', 'projectHint', 'remoteAgent', 'remoteAgentHint', 'largeDiffMode', 'largeDiffRepo', 'largeDiffStrict', 'cliDisableSlash', 'cliPassRoots', 'cliAllowedRoots', 'cliAllowedRootsHint', 'adaptiveReview', 'adaptiveTinyCode', 'adaptiveMaxLines', 'adaptiveDocsMaxLines', 'softCallLimit', 'softTokenLimit', 'planAgent', 'planAgentHint', 'reviewAgent', 'reviewAgentHint', 'policyAgentsHint'],
-        diagnostics: ['groupDiagnostics', 'groupDiagnosticsHint', 'doctorTitle', 'doctorHint', 'doctorRun', 'doctorRunning', 'statsTitle', 'statsHint', 'statsRefresh', 'statsRefreshing', 'statsToday', 'statsWeek', 'statsCached', 'statsInput', 'statsOutput', 'statsThinking', 'quotaTitle', 'quotaHint', 'conversationsTitle', 'conversationsHint', 'qualityTrendTitle', 'qualityTrendHint'],
+        diagnostics: ['groupDiagnostics', 'groupDiagnosticsHint', 'doctorTitle', 'doctorHint', 'doctorRun', 'doctorRunning', 'statsTitle', 'statsHint', 'statsRefresh', 'statsRefreshing', 'statsToday', 'statsWeek', 'statsCached', 'statsInput', 'statsOutput', 'statsThinking', 'conversationsTitle', 'conversationsHint'],
       }
       const groupMatches = {}
       for (const section of SETTINGS_SECTIONS) {
@@ -8557,7 +8272,7 @@ window.__ModuleLoader__.load({
           onToggle: toggleGroup,
           hidden: groupHidden('behavior'),
           highlighted: groupHighlighted('behavior'),
-          status: groupStatus(['enabledByDefault', 'defaultPresets', 'defaultAllowSubagents', 'defaultMaxChildren', 'defaultMaxDepth', 'skipStartupQuestions', 'interruptOnUserMessage', 'desktopNotifications', 'notificationThresholdSeconds']),
+          status: groupStatus(['enabledByDefault', 'defaultAllowSubagents', 'defaultMaxChildren', 'defaultMaxDepth', 'skipStartupQuestions', 'interruptOnUserMessage', 'desktopNotifications', 'notificationThresholdSeconds']),
           t: t.t,
           children: [
           h(ActivationFields, { t: t.t, value, writable, save, statuses, matches: matchesText }),
@@ -8594,7 +8309,7 @@ window.__ModuleLoader__.load({
           onToggle: toggleGroup,
           hidden: groupHidden('diagnostics'),
           highlighted: groupHighlighted('diagnostics'),
-          status: groupStatus(['doctor', 'stats', 'quota', 'conversations']),
+          status: groupStatus(['doctor', 'stats', 'conversations']),
           t: t.t,
           children: [
           h('div', { className: matchesText(`${t.t('doctorTitle')} ${t.t('doctorHint')}`) ? 'agy-tier agy-filter-hit' : 'agy-tier' },
@@ -8635,16 +8350,7 @@ window.__ModuleLoader__.load({
               limits: { softCallLimit: value.softCallLimit, softTokenLimit: value.softTokenLimit },
               t: t.t,
             }),
-            h(QualityTrend, { stats: remote?.stats, t: t.t }),
           ),
-          h(QuotaPanel, {
-            report: quota,
-            busy: quotaBusy,
-            supported: doctor?.capabilities?.usage ?? remote?.capabilities?.usage,
-            status: statuses.quota,
-            onRefresh: refreshQuota,
-            t: t.t,
-          }),
           h(ConversationsPanel, {
             report: conversations,
             result: conversationResult,
@@ -9058,7 +8764,7 @@ window.__ModuleLoader__.load({
       const effectiveKey = state === undefined ? '' : JSON.stringify(state.effective)
       const activationKey = state === undefined
         ? ''
-        : `${state.active === true}:${state.defaults?.activation?.enabledByDefault === true}:${(Array.isArray(state.defaults?.activation?.defaultPresets) ? state.defaults.activation.defaultPresets : []).join('\n')}`
+        : `${state.active === true}:${state.defaults?.activation?.enabledByDefault === true}`
       useEffect(() => {
         if (!isOwner) {
           // Closing resets the visit so a reopen never flashes the discarded
@@ -9075,9 +8781,6 @@ window.__ModuleLoader__.load({
         const next = {
           active: state.active === true,
           enabledByDefault: state.defaults?.activation?.enabledByDefault === true,
-          defaultPresets: (Array.isArray(state.defaults?.activation?.defaultPresets)
-            ? state.defaults.activation.defaultPresets
-            : []).join('\n'),
           planModel: state.effective?.tiers?.plan?.model ?? '',
           planEffort: state.effective?.tiers?.plan?.effort ?? '',
           planEnabled: state.effective?.tiers?.plan?.enabled !== false,
@@ -9188,7 +8891,6 @@ window.__ModuleLoader__.load({
           setDraft(prev => ({
             ...prev,
             enabledByDefault: baseline.enabledByDefault,
-            defaultPresets: baseline.defaultPresets,
           }))
         }
         setScope(next)
@@ -9198,16 +8900,11 @@ window.__ModuleLoader__.load({
         if (typeof value === 'number') return String(value)
         const text = String(value ?? '')
         if (text.length === 0) return t('quickValueEmpty')
-        if (key === 'defaultPresets') {
-          const lines = text.split(/\r?\n/).map(line => line.trim()).filter(Boolean)
-          return lines.length === 0 ? t('quickValueEmpty') : lines.join(', ')
-        }
         return text
       }
       const changeLabel = (key) => {
         if (key === 'active') return t('activeSessionOn')
         if (key === 'enabledByDefault') return t('activationGlobal')
-        if (key === 'defaultPresets') return t('activationPresets')
         if (key === 'allow') return t('allowSubagents')
         if (key === 'maxChildren') return t('maxChildren')
         if (key === 'maxDepth') return t('maxDepth')
@@ -9223,7 +8920,6 @@ window.__ModuleLoader__.load({
       const fieldIdFor = (key) => {
         if (key === 'active') return 'active'
         if (key === 'enabledByDefault') return 'activation-enabledByDefault'
-        if (key === 'defaultPresets') return 'activation-defaultPresets'
         if (key === 'allow') return 'delegation-allow'
         if (key === 'maxChildren') return 'delegation-maxChildren'
         if (key === 'maxDepth') return 'delegation-maxDepth'
@@ -9293,7 +8989,6 @@ window.__ModuleLoader__.load({
           if (writeScope === 'global') {
             payload.activation = {
               enabledByDefault: draft.enabledByDefault === true,
-              defaultPresets: draft.defaultPresets,
             }
           }
           await configStore.save(payload)
@@ -9533,19 +9228,6 @@ window.__ModuleLoader__.load({
                     onChange: (event) => setDraft(prev => ({ ...prev, enabledByDefault: event.target.checked })),
                   }),
                   h('span', null, t('activationGlobal')),
-                ),
-                h('div', { className: 'agy-field', key: 'presets' },
-                  h('label', { className: 'agy-hint', htmlFor: 'agy-quick-activation-defaultPresets' }, t('activationPresets')),
-                  h('textarea', {
-                    id: 'agy-quick-activation-defaultPresets',
-                    className: 'agy-textarea',
-                    'data-agy-field': 'activation-defaultPresets',
-                    rows: 2,
-                    disabled: !globalEditable,
-                    placeholder: 'standard\nptc',
-                    value: draft.defaultPresets ?? '',
-                    onChange: (event) => setDraft(prev => ({ ...prev, defaultPresets: event.target.value })),
-                  }),
                 ),
                 !globalEditable
                   ? h('span', { className: 'agy-hint', key: 'scope' }, t('activationScopeHint'))

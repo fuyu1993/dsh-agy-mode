@@ -1,7 +1,7 @@
     import { AgyIcon, Eyebrow, React, h, useCallback, useEffect, useRef, useState, useSyncExternalStore } from './ui.js'
     import { EFFORTS, TIERS } from './constants.js'
     import { activeSourceLabel, doctorAdviceCommand, doctorLines, fillTemplate, formatCount, middleEllipsis, modelEffortSuffix, modelListPosition, usageBarTone } from './formatters.js'
-    import { fetchConfig, postAgents, postConversations, postDoctor, postUsage } from './api.js'
+    import { fetchConfig, postAgents, postConversations, postDoctor } from './api.js'
     import { cancelLater, configStore, later, useCopyFeedback } from './store.js'
     import { currentDesktopNotificationPermission, requestDesktopNotificationPermission } from './snapshot-hub.js'
 
@@ -60,7 +60,6 @@
       doctor: { saving: 'doctorRunning', ok: 'doctorDone', err: 'doctorFailed' },
       stats: { saving: 'statsRefreshing', ok: 'statsRefreshed', err: 'statsFailed' },
       models: { saving: 'modelsRefreshing', ok: 'modelsRefreshed', err: 'modelsFailed' },
-      quota: { saving: 'quotaLoading', ok: 'quotaLoaded', err: 'quotaFailed' },
       conversations: { saving: 'conversationsLoading', ok: 'conversationsLoaded', err: 'conversationsFailed' },
     }
 
@@ -882,7 +881,6 @@
     function ActivationFields({ t, value, writable, save, statuses, matches }) {
       const match = text => (typeof matches === 'function' ? matches(text) === true : false)
       const enabledByDefault = value?.enabledByDefault === true
-      const currentPresets = typeof value?.defaultPresets === 'string' ? value.defaultPresets : ''
       return h('div', { className: 'agy-tier' },
         h('div', { className: 'agy-row' },
           h('span', { className: 'agy-row-label' }, t('activationTitle')),
@@ -901,20 +899,6 @@
           h('span', null, t('activationGlobal')),
           h(FieldStatus, { t, state: statuses?.enabledByDefault }),
         ),
-        h(TextInputField, {
-          id: 'agy-default-presets',
-          field: 'defaultPresets',
-          label: t('activationPresets'),
-          value: currentPresets,
-          multiline: true,
-          rows: 2,
-          placeholder: 'standard\nptc',
-          writable,
-          save,
-          status: statuses?.defaultPresets,
-          t,
-          highlight: match(t('activationPresets')),
-        }),
       )
     }
 
@@ -1492,114 +1476,6 @@
       return `${value >= 100 ? Math.round(value) : value.toFixed(1)} ${units[index]}`
     }
 
-    /** Normalize a 0..1 or 0..100 percentage for display. */
-    function normalPct(value) {
-      if (typeof value !== 'number' || !Number.isFinite(value)) return undefined
-      const pct = value <= 1 ? value * 100 : value
-      return Math.max(0, Math.min(100, Math.round(pct)))
-    }
-
-    /** PERF-03: account quota card (personal windows vs Workspace summary). */
-    function QuotaPanel({ report, busy, supported, status, onRefresh, t }) {
-      if (supported === false || report?.supported === false) {
-        return h('div', { id: 'agy-quota-card', className: 'agy-tier agy-quota-card' },
-          h('div', { className: 'agy-row' },
-            h('span', { className: 'agy-row-label' }, t('quotaTitle')),
-            h('span', { className: 'agy-hint' }, t('quotaUnsupported')),
-          ),
-        )
-      }
-      const groups = Array.isArray(report?.groups) ? report.groups : []
-      const windows = Array.isArray(report?.windows) ? report.windows : []
-      const workspace = report?.accountType === 'workspace' && report.workspace !== null && typeof report.workspace === 'object'
-        ? report.workspace
-        : undefined
-      const items = workspace !== undefined && Array.isArray(workspace.items) ? workspace.items : []
-      const anyLow = [...windows, ...items].some(item => typeof item?.remainingPercent === 'number' && item.remainingPercent <= 10)
-      const bucketRow = (bucket, key) => {
-        const pct = normalPct(bucket?.remainingPercent)
-        const disabled = bucket?.disabled === true
-        return h('div', {
-          className: 'agy-quota-bucket',
-          key,
-          'data-disabled': disabled ? 'true' : 'false',
-        }, [
-          h('div', { className: 'agy-quota-bucket-head', key: 'head' }, [
-            h('span', { className: 'agy-quota-bucket-name', key: 'name' }, bucket?.name ?? t('quotaRemaining')),
-            disabled
-              ? h('span', { className: 'agy-quota-bucket-pct', key: 'pct' }, t('quotaDisabled'))
-              : pct === undefined ? null : h('span', { className: 'agy-quota-bucket-pct', key: 'pct' }, `${pct}% ${t('quotaRemaining')}`),
-          ]),
-          !disabled && pct !== undefined
-            ? h('div', { className: 'agy-usage-bar', key: 'bar', 'data-tone': pct <= 10 ? 'danger' : (pct <= 30 ? 'warning' : 'ok') },
-                h('span', { className: 'agy-usage-bar-fill', style: { width: `${pct}%` } }))
-            : null,
-          typeof bucket?.description === 'string' && bucket.description.length > 0
-            ? h('span', { className: 'agy-quota-desc', key: 'desc' }, bucket.description)
-            : null,
-          !disabled && workspace === undefined && typeof bucket?.resetAt === 'string' && bucket.resetAt.length > 0
-            ? h('span', { className: 'agy-quota-reset', key: 'reset' }, `${t('quotaResetAt')}: ${bucket.resetAt}`)
-            : null,
-        ])
-      }
-      let body
-      if (report === undefined) {
-        body = h('span', { className: 'agy-hint', key: 'empty' }, t('quotaHint'))
-      } else if (report.ok === false) {
-        body = h('div', { className: 'agy-notice agy-notice-err', role: 'alert', key: 'error' }, String(report.error ?? t('quotaFailed')))
-      } else if (workspace !== undefined) {
-        const headerParts = [workspace.name, workspace.plan].filter(part => typeof part === 'string' && part.length > 0)
-        body = h('div', { className: 'agy-quota-body', key: 'workspace' }, [
-          h('span', { className: 'agy-quota-account', key: 'account' }, `${t('quotaAccountWorkspace')}${headerParts.length > 0 ? ` · ${headerParts.join(' · ')}` : ''}`),
-          typeof workspace.summary === 'string' && workspace.summary.length > 0
-            ? h('span', { className: 'agy-quota-desc', key: 'summary' }, workspace.summary)
-            : null,
-          ...items.map((item, index) => bucketRow(item, `ws-${index}`)),
-          items.length === 0 ? h('span', { className: 'agy-hint', key: 'no-items' }, t('quotaEmpty')) : null,
-          h('span', { className: 'agy-hint', key: 'admin' }, t('quotaWorkspaceAdminHint')),
-        ])
-      } else if (groups.length > 0) {
-        body = h('div', { className: 'agy-quota-body', key: 'personal' }, [
-          h('span', { className: 'agy-quota-account', key: 'account' }, t('quotaAccountPersonal')),
-          ...groups.map((group, groupIndex) => h('div', { className: 'agy-quota-group', key: `group-${groupIndex}` }, [
-            h('span', { className: 'agy-quota-group-name', key: 'name' }, group?.name ?? t('quotaTitle')),
-            typeof group?.description === 'string' && group.description.length > 0
-              ? h('span', { className: 'agy-quota-desc', key: 'desc' }, group.description)
-              : null,
-            ...(Array.isArray(group?.buckets) ? group.buckets : []).map((bucket, bucketIndex) => bucketRow(bucket, `bucket-${groupIndex}-${bucketIndex}`)),
-          ])),
-        ])
-      } else if (windows.length > 0) {
-        body = h('div', { className: 'agy-quota-body', key: 'windows' }, [
-          h('span', { className: 'agy-quota-account', key: 'account' }, t('quotaAccountPersonal')),
-          ...windows.map((bucket, index) => bucketRow(bucket, `window-${index}`)),
-        ])
-      } else {
-        body = h('div', { className: 'agy-quota-body', key: 'message' }, [
-          typeof report.message === 'string' && report.message.length > 0
-            ? h('span', { className: 'agy-quota-desc', key: 'message' }, report.message)
-            : h('span', { className: 'agy-hint', key: 'empty' }, t('quotaEmpty')),
-        ])
-      }
-      return h('div', { id: 'agy-quota-card', className: 'agy-tier agy-quota-card' }, [
-        h('div', { className: 'agy-row', key: 'head' },
-          h('span', { className: 'agy-row-label' }, t('quotaTitle')),
-          h('span', { className: 'agy-hint' }, t('quotaHint')),
-          h(FieldStatus, { t, state: status }),
-        ),
-        h('div', { className: 'agy-actions', key: 'actions' },
-          h('button', {
-            type: 'button',
-            className: 'agy-btn agy-btn-sm agy-quota-refresh',
-            disabled: busy === true || status?.state === 'saving',
-            onClick: () => { void onRefresh?.() },
-          }, busy === true || status?.state === 'saving' ? t('quotaLoading') : t('quotaRefresh')),
-        ),
-        body,
-        anyLow ? h('span', { className: 'agy-hint agy-quota-low', role: 'status', key: 'low' }, t('quotaLowHint')) : null,
-      ])
-    }
-
     /** PERF-04: plugin conversation inventory and cleanup controls. */
     function ConversationsPanel({ report, result, busy, supported, status, confirm, onRefresh, onClean, onCompact, onConfirm, onCancel, t }) {
       if (supported === false || report?.supported === false) {
@@ -1672,65 +1548,6 @@
         result !== undefined && result !== null && result.ok === true
           ? h('span', { className: 'agy-hint agy-conversations-result', role: 'status', key: 'result' }, `${t('conversationsCleaned')}: ${formatCount(result.cleaned ?? 0)}`)
           : null,
-      ])
-    }
-
-    /** OBS-02: 30-day quality trend rendered with pure CSS bars. */
-    function QualityTrend({ stats, t }) {
-      const quality = stats?.quality
-      const trend = Array.isArray(stats?.trend) ? stats.trend : []
-      if ((quality === undefined || quality === null) && trend.length === 0) return null
-      const metric = (key, label, value) => h('div', { className: 'agy-trend-metric', key, 'data-metric': key }, [
-        h('span', { className: 'agy-trend-metric-label', key: 'label' }, label),
-        h('span', { className: 'agy-trend-metric-value', key: 'value' }, value),
-      ])
-      const maxCalls = trend.reduce((max, day) => Math.max(max, typeof day?.calls === 'number' ? day.calls : 0), 0)
-      const maxTokens = trend.reduce((max, day) => {
-        const tokens = (day?.input ?? 0) + (day?.output ?? 0) + (day?.thinking ?? 0)
-        return Math.max(max, tokens)
-      }, 0)
-      const firstPass = normalPct(quality?.firstRoundPassRate)
-      const avgRounds = typeof quality?.avgReviewRounds === 'number' && Number.isFinite(quality.avgReviewRounds)
-        ? quality.avgReviewRounds.toFixed(1)
-        : '—'
-      const severity = quality?.severityDistribution !== null && typeof quality?.severityDistribution === 'object'
-        ? quality.severityDistribution
-        : (quality?.findingsBySeverity !== null && typeof quality?.findingsBySeverity === 'object' ? quality.findingsBySeverity : undefined)
-      const severityText = severity === undefined
-        ? '—'
-        : ['blocker', 'major', 'minor', 'nit'].map(key => `${key[0].toUpperCase()}:${formatCount(severity[key] ?? 0)}`).join(' ')
-      const avgCost = typeof quality?.avgCostPerTask === 'number' && Number.isFinite(quality.avgCostPerTask)
-        ? formatCount(Math.round(quality.avgCostPerTask))
-        : '—'
-      const bars = trend.slice(-30).map((day, index) => {
-        const calls = typeof day?.calls === 'number' ? day.calls : 0
-        const tokens = (day?.input ?? 0) + (day?.output ?? 0) + (day?.thinking ?? 0)
-        const height = maxCalls > 0 ? Math.max(4, Math.round((calls / maxCalls) * 100)) : (maxTokens > 0 ? Math.max(4, Math.round((tokens / maxTokens) * 100)) : 4)
-        return h('span', {
-          className: 'agy-trend-bar',
-          key: day?.date ?? index,
-          'data-date': day?.date,
-          'data-calls': calls,
-          style: { height: `${height}%` },
-          title: `${day?.date ?? ''} · ${formatCount(calls)} calls`,
-        })
-      })
-      return h('div', { className: 'agy-quality-trend', 'data-quality-trend': 'true' }, [
-        h('div', { className: 'agy-row', key: 'head' },
-          h('span', { className: 'agy-row-label' }, t('qualityTrendTitle')),
-          h('span', { className: 'agy-hint' }, t('qualityTrendHint')),
-        ),
-        h('div', { className: 'agy-trend-metrics', key: 'metrics' }, [
-          metric('firstPass', t('qualityFirstRoundPass'), firstPass === undefined ? '—' : `${firstPass}%`),
-          metric('avgRounds', t('qualityAvgRounds'), avgRounds),
-          metric('stalled', t('qualityStalled'), formatCount(quality?.stalledCount ?? 0)),
-          metric('accepted', t('qualityAccepted'), formatCount(quality?.acceptedCount ?? 0)),
-          metric('severity', t('qualitySeverity'), severityText),
-          metric('avgCost', t('qualityAvgCost'), avgCost),
-        ]),
-        bars.length === 0
-          ? h('span', { className: 'agy-hint', key: 'empty' }, t('qualityNoData'))
-          : h('div', { className: 'agy-trend-bars', key: 'bars', role: 'img', 'aria-label': t('qualityTrendTitle') }, ...bars),
       ])
     }
 
@@ -2160,8 +1977,6 @@
       const [remote, setRemote] = useState(undefined)
       const [doctor, setDoctor] = useState(undefined)
       const [doctorBusy, setDoctorBusy] = useState(false)
-      const [quota, setQuota] = useState(undefined)
-      const [quotaBusy, setQuotaBusy] = useState(false)
       const [conversations, setConversations] = useState(undefined)
       const [conversationResult, setConversationResult] = useState(undefined)
       const [conversationConfirm, setConversationConfirm] = useState(undefined)
@@ -2413,19 +2228,6 @@
         }
       }
 
-      /** PERF-03: manual account quota probe (never polled). */
-      const refreshQuota = async () => {
-        setQuotaBusy(true)
-        await runAction('quota', async () => {
-          const report = await postUsage(sessionId)
-          setQuota(report)
-          if (report !== undefined && report !== null && report.ok === false) {
-            throw new Error(String(report.error ?? t.t('quotaFailed')))
-          }
-        }, 'quota')
-        setQuotaBusy(false)
-      }
-
       /** PERF-04: manual conversation inventory / cleanup. */
       const refreshConversations = async () => {
         setConversationsBusy(true)
@@ -2504,9 +2306,9 @@
       const groupSearchKeys = {
         overview: ['groupOverview', 'groupOverviewHint', 'overviewActivation', 'overviewDoctor', 'overviewUsage', 'overviewActiveOn', 'overviewActiveOff', 'overviewUnknown', 'overviewDoctorNone', 'overviewDoctorSummary', 'overviewUsageSummary', 'statsEmpty'],
         models: ['groupModels', 'groupModelsHint', 'matrixTier', 'model', 'effort', 'tierPlan', 'tierConsult', 'tierReview', 'tierPlanHint', 'tierConsultHint', 'tierReviewHint', 'modelPlaceholder', 'effortDefault', 'modelHint', 'modelPickerHint', 'listModels', 'catalogAt', 'modelsEmpty'],
-        behavior: ['groupBehavior', 'groupBehaviorHint', 'activationTitle', 'activationHint', 'activationGlobal', 'activationPresets', 'delegationTitle', 'delegationDesc', 'allowSubagents', 'maxChildren', 'maxDepth', 'behaviorTitle', 'skipStartup', 'skipStartupHint', 'interruptOnMsg', 'interruptOnMsgHint', 'behaviorGlobalHint', 'notificationsTitle', 'notificationsHint', 'desktopNotifications', 'desktopNotificationsHint', 'requestNotificationPermission', 'requestNotificationPermissionHint', 'notificationThreshold', 'notificationThresholdHint'],
+        behavior: ['groupBehavior', 'groupBehaviorHint', 'activationTitle', 'activationHint', 'activationGlobal', 'delegationTitle', 'delegationDesc', 'allowSubagents', 'maxChildren', 'maxDepth', 'behaviorTitle', 'skipStartup', 'skipStartupHint', 'interruptOnMsg', 'interruptOnMsgHint', 'behaviorGlobalHint', 'notificationsTitle', 'notificationsHint', 'desktopNotifications', 'desktopNotificationsHint', 'requestNotificationPermission', 'requestNotificationPermissionHint', 'notificationThreshold', 'notificationThresholdHint'],
         review: ['groupReview', 'groupReviewHint', 'preflightTitle', 'preflightHint', 'preflightCommand', 'preflightPlaceholder', 'preflightTimeout', 'preflightNote', 'strategyTitle', 'policyTrustTitle', 'policyCliTitle', 'policyAdaptiveTitle', 'policyCostTitle', 'policyAgentsTitle', 'policyRepoPreflightBadge', 'policyRepoPreflightWarn', 'policyUnlimited', 'policyLinkedHint', 'repoConfigAllow', 'redactSecrets', 'repoPreflightAllow', 'cliSandbox', 'cliPermissionDeny', 'cliTurbo', 'cliTurboOffHint', 'serverMode', 'serverModeStandalone', 'serverModeAttach', 'serverModeNoServer', 'serverModeHint', 'project', 'projectPlaceholder', 'projectHint', 'remoteAgent', 'remoteAgentHint', 'largeDiffMode', 'largeDiffRepo', 'largeDiffStrict', 'cliDisableSlash', 'cliPassRoots', 'cliAllowedRoots', 'cliAllowedRootsHint', 'adaptiveReview', 'adaptiveTinyCode', 'adaptiveMaxLines', 'adaptiveDocsMaxLines', 'softCallLimit', 'softTokenLimit', 'planAgent', 'planAgentHint', 'reviewAgent', 'reviewAgentHint', 'policyAgentsHint'],
-        diagnostics: ['groupDiagnostics', 'groupDiagnosticsHint', 'doctorTitle', 'doctorHint', 'doctorRun', 'doctorRunning', 'statsTitle', 'statsHint', 'statsRefresh', 'statsRefreshing', 'statsToday', 'statsWeek', 'statsCached', 'statsInput', 'statsOutput', 'statsThinking', 'quotaTitle', 'quotaHint', 'conversationsTitle', 'conversationsHint', 'qualityTrendTitle', 'qualityTrendHint'],
+        diagnostics: ['groupDiagnostics', 'groupDiagnosticsHint', 'doctorTitle', 'doctorHint', 'doctorRun', 'doctorRunning', 'statsTitle', 'statsHint', 'statsRefresh', 'statsRefreshing', 'statsToday', 'statsWeek', 'statsCached', 'statsInput', 'statsOutput', 'statsThinking', 'conversationsTitle', 'conversationsHint'],
       }
       const groupMatches = {}
       for (const section of SETTINGS_SECTIONS) {
@@ -2680,7 +2482,7 @@
           onToggle: toggleGroup,
           hidden: groupHidden('behavior'),
           highlighted: groupHighlighted('behavior'),
-          status: groupStatus(['enabledByDefault', 'defaultPresets', 'defaultAllowSubagents', 'defaultMaxChildren', 'defaultMaxDepth', 'skipStartupQuestions', 'interruptOnUserMessage', 'desktopNotifications', 'notificationThresholdSeconds']),
+          status: groupStatus(['enabledByDefault', 'defaultAllowSubagents', 'defaultMaxChildren', 'defaultMaxDepth', 'skipStartupQuestions', 'interruptOnUserMessage', 'desktopNotifications', 'notificationThresholdSeconds']),
           t: t.t,
           children: [
           h(ActivationFields, { t: t.t, value, writable, save, statuses, matches: matchesText }),
@@ -2717,7 +2519,7 @@
           onToggle: toggleGroup,
           hidden: groupHidden('diagnostics'),
           highlighted: groupHighlighted('diagnostics'),
-          status: groupStatus(['doctor', 'stats', 'quota', 'conversations']),
+          status: groupStatus(['doctor', 'stats', 'conversations']),
           t: t.t,
           children: [
           h('div', { className: matchesText(`${t.t('doctorTitle')} ${t.t('doctorHint')}`) ? 'agy-tier agy-filter-hit' : 'agy-tier' },
@@ -2758,16 +2560,7 @@
               limits: { softCallLimit: value.softCallLimit, softTokenLimit: value.softTokenLimit },
               t: t.t,
             }),
-            h(QualityTrend, { stats: remote?.stats, t: t.t }),
           ),
-          h(QuotaPanel, {
-            report: quota,
-            busy: quotaBusy,
-            supported: doctor?.capabilities?.usage ?? remote?.capabilities?.usage,
-            status: statuses.quota,
-            onRefresh: refreshQuota,
-            t: t.t,
-          }),
           h(ConversationsPanel, {
             report: conversations,
             result: conversationResult,
@@ -2787,4 +2580,4 @@
       )
     }
 
-    export { ActivationFields, AgentsPanel, BehaviorFields, ConversationsPanel, DelegationFields, DoctorReport, EffortControl, FIELD_STATUS_LABELS, FOLD_STORAGE_KEY, FieldStatus, ModelCombobox, NumberInput, PolicyFields, PreflightFields, QualityTrend, QuotaPanel, SAVE_DEBOUNCE_MS, SAVE_NOTE_FADE_MS, SETTINGS_GROUP_OPEN, SETTINGS_SECTIONS, SettingsCard, SettingsGroup, SettingsNav, TextInputField, TierFields, UsageBars, UsageGrid, computedStyleOf, doctorSections, findVerticalScrollParent, formatBytes, normalPct, readFoldState, scrollSettingsSection, usageOver, useDebouncedScheduler, useForm, writeFoldState }
+    export { ActivationFields, AgentsPanel, BehaviorFields, ConversationsPanel, DelegationFields, DoctorReport, EffortControl, FIELD_STATUS_LABELS, FOLD_STORAGE_KEY, FieldStatus, ModelCombobox, NumberInput, PolicyFields, PreflightFields, SAVE_DEBOUNCE_MS, SAVE_NOTE_FADE_MS, SETTINGS_GROUP_OPEN, SETTINGS_SECTIONS, SettingsCard, SettingsGroup, SettingsNav, TextInputField, TierFields, UsageBars, UsageGrid, computedStyleOf, doctorSections, findVerticalScrollParent, formatBytes, readFoldState, scrollSettingsSection, usageOver, useDebouncedScheduler, useForm, writeFoldState }

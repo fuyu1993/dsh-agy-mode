@@ -914,7 +914,7 @@ function normalizeFalsePositivesSnapshot(input) {
  *   When omitted the snapshot reports inactive; it no longer infers activation
  *   from the retired `preset === 'agy'` rule.
  * @param input.activeSource - which rule decided activation (`session`,
- *   `preset-default`, `global-default`).
+ *   `global-default`).
  * @param input.conversation - the task's reusable agy conversation, if any.
  * @param input.persistedGate - the gate the durable state kept, used only when
  *   the live record carries none (a panel opened before the preset remounted).

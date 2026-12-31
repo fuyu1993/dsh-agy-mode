@@ -399,7 +399,7 @@
       const effectiveKey = state === undefined ? '' : JSON.stringify(state.effective)
       const activationKey = state === undefined
         ? ''
-        : `${state.active === true}:${state.defaults?.activation?.enabledByDefault === true}:${(Array.isArray(state.defaults?.activation?.defaultPresets) ? state.defaults.activation.defaultPresets : []).join('\n')}`
+        : `${state.active === true}:${state.defaults?.activation?.enabledByDefault === true}`
       useEffect(() => {
         if (!isOwner) {
           // Closing resets the visit so a reopen never flashes the discarded
@@ -416,9 +416,6 @@
         const next = {
           active: state.active === true,
           enabledByDefault: state.defaults?.activation?.enabledByDefault === true,
-          defaultPresets: (Array.isArray(state.defaults?.activation?.defaultPresets)
-            ? state.defaults.activation.defaultPresets
-            : []).join('\n'),
           planModel: state.effective?.tiers?.plan?.model ?? '',
           planEffort: state.effective?.tiers?.plan?.effort ?? '',
           planEnabled: state.effective?.tiers?.plan?.enabled !== false,
@@ -529,7 +526,6 @@
           setDraft(prev => ({
             ...prev,
             enabledByDefault: baseline.enabledByDefault,
-            defaultPresets: baseline.defaultPresets,
           }))
         }
         setScope(next)
@@ -539,16 +535,11 @@
         if (typeof value === 'number') return String(value)
         const text = String(value ?? '')
         if (text.length === 0) return t('quickValueEmpty')
-        if (key === 'defaultPresets') {
-          const lines = text.split(/\r?\n/).map(line => line.trim()).filter(Boolean)
-          return lines.length === 0 ? t('quickValueEmpty') : lines.join(', ')
-        }
         return text
       }
       const changeLabel = (key) => {
         if (key === 'active') return t('activeSessionOn')
         if (key === 'enabledByDefault') return t('activationGlobal')
-        if (key === 'defaultPresets') return t('activationPresets')
         if (key === 'allow') return t('allowSubagents')
         if (key === 'maxChildren') return t('maxChildren')
         if (key === 'maxDepth') return t('maxDepth')
@@ -564,7 +555,6 @@
       const fieldIdFor = (key) => {
         if (key === 'active') return 'active'
         if (key === 'enabledByDefault') return 'activation-enabledByDefault'
-        if (key === 'defaultPresets') return 'activation-defaultPresets'
         if (key === 'allow') return 'delegation-allow'
         if (key === 'maxChildren') return 'delegation-maxChildren'
         if (key === 'maxDepth') return 'delegation-maxDepth'
@@ -634,7 +624,6 @@
           if (writeScope === 'global') {
             payload.activation = {
               enabledByDefault: draft.enabledByDefault === true,
-              defaultPresets: draft.defaultPresets,
             }
           }
           await configStore.save(payload)
@@ -874,19 +863,6 @@
                     onChange: (event) => setDraft(prev => ({ ...prev, enabledByDefault: event.target.checked })),
                   }),
                   h('span', null, t('activationGlobal')),
-                ),
-                h('div', { className: 'agy-field', key: 'presets' },
-                  h('label', { className: 'agy-hint', htmlFor: 'agy-quick-activation-defaultPresets' }, t('activationPresets')),
-                  h('textarea', {
-                    id: 'agy-quick-activation-defaultPresets',
-                    className: 'agy-textarea',
-                    'data-agy-field': 'activation-defaultPresets',
-                    rows: 2,
-                    disabled: !globalEditable,
-                    placeholder: 'standard\nptc',
-                    value: draft.defaultPresets ?? '',
-                    onChange: (event) => setDraft(prev => ({ ...prev, defaultPresets: event.target.value })),
-                  }),
                 ),
                 !globalEditable
                   ? h('span', { className: 'agy-hint', key: 'scope' }, t('activationScopeHint'))

@@ -34,19 +34,19 @@ The registration model below was verified against installed DSH 0.3.0-rc.4 sourc
 - **Tools**: `ctx.tools` inherits root-level registrations down each scope chain, so the five `agy_*` tools registered by the Host planner are visible to Standard / PTC / Creator / Minimal. `ctx.tools.restrict({ deny })` hides inherited tools per session on `agent.ctx`, so an inactive session sees exactly the host preset's tool catalog.
 - **System prompts**: Global `ctx.systemPrompt.section/context/variable` registrations are visible to every scope, with the nearest scope winning on name collisions. The plugin uses non-conflicting names (`agy-mode-collaboration`, `agy-mode-startup-policy`, `agy_startup_policy`) and never overrides the host persona. `AssembleContext` carries `agent`/`session`, so text providers gate on session activation and return an empty string when off (no prompt entry and no runtime-context snapshot). DSH 0.3.0-rc.4 Minimal (and Chat) marks the persona `complete: true` / `includeRuntimeContext: false`, calls `suppressRuntimeContext()`, and `dsh-system-prompt` filters contexts with `!runtimeContextSuppressed || entry.required === true`. Both plugin contexts therefore set `required: true`; variables are computed before context filtering, so `{{agy_startup_policy}}` still interpolates in Minimal when active. Both providers return `''` when inactive, and empty sections are omitted without adding tokens.
 - **Events**: Unmarked listeners on the root for `tools.guard`, `tools/execute`, `agent/turn-stopping`, `agent/inbox/inserted`, `agent/created`, `agent/disposed`, and `session/event` receive scoped events. Every hook first short-circuits on session activation; inactive sessions perform no git/fs sampling, write no baselines, receive no closure interception, and are not interrupted.
-- **Legacy sessions (cleaned up in v1.8.0)**: the `legacy-preset` auto-activation/runtime bridge for `agentPreset: 'agy'` is removed. Historical sessions are no longer silently mapped to the default preset; enable collaboration explicitly with the capsule / `/agy` or configure `enabledByDefault` / `defaultPresets`.
+- **Legacy sessions (cleaned up in v1.8.0)**: the `legacy-preset` auto-activation/runtime bridge for `agentPreset: 'agy'` is removed. Historical sessions are no longer silently mapped to the default preset; enable collaboration explicitly with the capsule / `/agy` or enable `enabledByDefault` for new sessions.
 
 Pure low-level helpers are split into `agy-git.js` (prompt budget, `git status`/diff parsing, untracked filtering, non-Git snapshots), `shared.js` (zero-dependency leaf helpers such as `boundedSet`, tool sets, `liveDescendants`, `findRepoRootSync`), and `review-parser.js` (the single `agy_review` text parser, synced into the client by `scripts/sync-client-shared.mjs`). `index.js` exports only the Cordis plugin contract (`name` / `inject` / `apply`) and no longer forwards historical helpers (v1.8.0 ENG-04), while `config-model.js` is the single source of truth for `resolveSessionActivation` / `resolveSessionActive` and activation defaults.
 
 ## Cross-Mode Activation State (ARCH-03)
 
-Activation is orthogonal to the Agent preset and uses global/preset defaults plus per-session overrides:
+Activation is orthogonal to the Agent preset and uses a new-session default plus per-session overrides:
 
-- **Global/preset defaults**: Volatile fields `enabledByDefault` (default `false`) and `defaultPresets` (one host preset ID per line, e.g. `standard`, `ptc`) on the `agy-planner-config` row, writable from the settings page, quick dialog, and `POST /api/agy-mode/config`.
+- **New-session default**: Volatile field `enabledByDefault` (default `false`) on the `agy-planner-config` row, applied equally to every host preset, writable from the settings page, quick dialog, and `POST /api/agy-mode/config`.
 - **Per-session override**: `state-store.js` persists `activation` (`rootId → boolean`, 200-root LRU); `agyRuntimeState` exposes `getActivation/setActivation/clearActivation/onActivationChange`. Child sessions resolve through the `parentSession` chain to the task root.
-- **Precedence**: `resolveSessionActive(rootId, preset, defaults)` resolves explicit session override (`session`) > preset default (`preset-default`) > global default (`global-default`). `GET/POST /api/agy-mode/config` returns `active` and `activeSource` and retains `preset`; orchestration snapshots carry the same fields.
-- **Preset switches preserve activation**: `config-runtime.js` listens to `agent-preset/selected`. If a session was active only through `defaultPresets`, the new preset is not in the list, and no explicit override exists, the runtime writes an explicit `true` override. Explicit `false` is never overwritten.
-- **Old state files**: documents without `activation` load as an empty map; `preset === 'agy'` no longer grants implicit activation—enable it explicitly or configure host-preset defaults.
+- **Precedence**: `resolveSessionActive(rootId, preset, defaults)` resolves explicit session override (`session`) > global default (`global-default`); the `preset` argument remains for compatibility and is no longer consulted. `GET/POST /api/agy-mode/config` returns `active` and `activeSource` and retains `preset`; orchestration snapshots carry the same fields.
+- **Independent of the host mode**: activation no longer reads the host preset or listens to preset switches; Session I/O and per-session overrides are unchanged. An explicit switch (`true`/`false`) always wins over the new-session default.
+- **Old state files**: documents without `activation` load as an empty map; `preset === 'agy'` no longer grants implicit activation—enable it explicitly or turn on the new-session default.
 
 ## Non-Intrusive Dynamic Prompts (ARCH-04)
 
@@ -68,9 +68,9 @@ Both providers check activation before producing content; inactive sessions retu
 
 - **Capsule**: `conversation.hero.options` and `conversation.session.header.actions` render the `agy` capsule in every host mode. Inactive: muted `agy · off` (`agy-pill-off`), one click enables the session. Active: highlighted (`agy-pill-on`), opens the quick configuration popover and shows the `◈ Orchestration` entry.
 - **`/agy`**: Always available in every mode. Its first item toggles collaboration for the session; when active it also offers the orchestration panel, three-tier models, and subagent controls. When off, only the toggle, environment diagnostics, and full settings entry remain.
-- **Quick configuration dialog**: Adds the **Enable Antigravity Collaboration for this session** switch (writes only the `sessionActive` override) and global/per-preset default controls (written on global save or when **Also save as global default** is checked), and displays the active source.
-- **Plugin page**: Adds the default activation section editing `enabledByDefault` and `defaultPresets`; `settings/document-updated` makes the Host runtime re-resolve activation and synchronize online Agents' tool visibility.
-- **POST write paths**: `active` (session or global by `scope`), `sessionActive` (`true`/`false`/`null`), `clearActive`, `activation: { enabledByDefault, defaultPresets }`, and `clearSession` are independent and do not clobber each other.
+- **Quick configuration dialog**: Adds the **Enable Antigravity Collaboration for this session** switch (writes only the `sessionActive` override) and the global new-session default switch (written on global save or when **Also save as global default** is checked), and displays the active source.
+- **Plugin page**: Adds the default activation section editing `enabledByDefault`; `settings/document-updated` makes the Host runtime re-resolve activation and synchronize online Agents' tool visibility.
+- **POST write paths**: `active` (session or global by `scope`), `sessionActive` (`true`/`false`/`null`), `clearActive`, `activation: { enabledByDefault }`, and `clearSession` are independent and do not clobber each other.
 
 ## Start Work Immediately: Saved Defaults, Questions Only When Needed
 
@@ -285,7 +285,7 @@ The plugin page (`client.js` `SettingsCard`) only presents controls: brand heade
 
 The reader also exposes `.delegation()`, `.behavior()`, `.preflight()`, `.reviewPolicy()`, `.guardrails()`, `.cli()`, `.repo()`, `.activation()`, and `.all()`, so budget, preflight, adaptive policy, soft limits, CLI integration, repo policy, and activation defaults reach callers through one object while legacy `agyModeDefaults(tier)` stays compatible.
 
-The config row listens for `settings/document-updated`: after the settings form writes `enabledByDefault` / `defaultPresets`, the Host runtime notifies the planner to resync online Agent tool visibility and the next turn's prompts.
+The config row listens for `settings/document-updated`: after the settings form writes `enabledByDefault`, the Host runtime notifies the planner to resync online Agent tool visibility and the next turn's prompts.
 
 ### Why the Root Entry Is the Config Row
 

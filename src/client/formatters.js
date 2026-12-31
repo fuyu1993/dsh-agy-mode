@@ -46,7 +46,6 @@
     function activeSourceLabel(source, dict) {
       const lookup = key => (typeof dict === 'function' ? dict(key) : key)
       if (source === 'session') return lookup('activeSourceSession')
-      if (source === 'preset-default') return lookup('activeSourcePreset')
       if (source === 'global-default') return lookup('activeSourceGlobal')
       return ''
     }

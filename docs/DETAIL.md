@@ -34,19 +34,19 @@ v1.1.0 起 `cordis.patch.yml` 只在 Host/profile 层插入两行，不再声明
 - **工具**：`ctx.tools` 的分层注册表把根（scoped 之外）的全局层沿作用域链继承给每个 preset 作用域的 Agent，所以 Host 级规划器注册的五个 `agy_*` 工具对 Standard / PTC / Creator / Minimal 均可见；同时 `ctx.tools.restrict({ deny })` 可以在 `agent.ctx`（Agent 自己的作用域）上按会话隐藏继承工具，因此未开启会话的工具目录与宿主预设完全一致。
 - **系统提示词**：`ctx.systemPrompt.section/context/variable` 的全局注册对所有作用域可见，同名时最近作用域覆盖；本插件使用不与宿主冲突的名字（`agy-mode-collaboration`、`agy-mode-startup-policy`、`agy_startup_policy`），不覆盖 `@deepseek-ai/dsh-persona` 的 persona。`AssembleContext` 带 `agent`/`session`，文本回调可以按会话激活态决定是否注入，未开启时返回空串（不进入提示词，也不产生 runtime-context 快照）。DSH 0.3.0-rc.4 的 Minimal（以及 Chat）预设给 `@deepseek-ai/dsh-persona` 设了 `complete: true` / `includeRuntimeContext: false`，persona 会调用 `ctx.systemPrompt.suppressRuntimeContext()`，而 `dsh-system-prompt` 组装 contexts 时会过滤 `!runtimeContextSuppressed || entry.required === true`；因此两个 `systemPrompt.context` 注册都带 `required: true`。`dsh-system-prompt` 在过滤 context 之前无条件计算变量表，所以 `agy-mode-startup-policy` 里的 `{{agy_startup_policy}}` 在 Minimal 开启态仍能正常插值；未开启时两者的文本提供者仍返回 `''`，`renderContextSections` 会过滤空串，不增加 token。
 - **事件**：`tools.guard`、`tools/execute`、`agent/turn-stopping`、`agent/inbox/inserted`、`agent/created`、`agent/disposed`、`session/event` 在根上注册的未标记监听器都会收到各作用域的事件；每条钩子第一步按会话激活态短路，未开启会话不执行任何 git/fs 采样、不写基线、不拦收尾、不抢打断。
-- **旧会话（v1.8.0 清理）**：`preset-agy` 与 `agentPreset: 'agy'` 的 `legacy-preset` 自动激活/运行时桥接已移除；旧会话不再被静默映射到默认预设，需按当前宿主预设显式开启协同（胶囊 / `/agy`）或通过 `enabledByDefault` / `defaultPresets` 配置默认启用。
+- **旧会话（v1.8.0 清理）**：`preset-agy` 与 `agentPreset: 'agy'` 的 `legacy-preset` 自动激活/运行时桥接已移除；旧会话不再被静默映射到默认预设，需显式开启协同（胶囊 / `/agy`）或通过 `enabledByDefault` 让新会话默认开启。
 
 纯粹的底层工具单独成文件：`agy-git.js` 放提示词预算、`git status`/diff 解析、未跟踪文件过滤与非 Git 快照；`shared.js` 放各处共用的 `boundedSet`、工具集合、`liveDescendants` 与向上找 `.git` 的 `findRepoRootSync`（零依赖叶子，任何服务端模块都可以引用它）；`review-parser.js` 放 `agy_review` 渲染文本的唯一解析实现，服务端直接 import，客户端由 `scripts/sync-client-shared.mjs` 生成同一段源码。`index.js` 只导出 Cordis 插件契约 `name` / `inject` / `apply`，不再转发历史辅助函数（v1.8.0 ENG-04）。`config-model.js` 提供单一真相源 `resolveSessionActivation` / `resolveSessionActive` 与激活默认值读取。
 
 ## 跨模式激活状态（ARCH-03）
 
-激活是独立于 Agent 预设的正交状态，沿用「全局/预设默认 + 单会话覆盖」两层模型：
+激活是独立于 Agent 预设的正交状态，沿用「新会话默认 + 单会话覆盖」两层模型：
 
-- **全局/预设默认**：`agy-planner-config` 行的 volatile 字段 `enabledByDefault`（默认 `false`）与 `defaultPresets`（每行一个宿主预设 id，如 `standard`、`ptc`）。插件页「默认启用策略」、快捷配置弹窗和 `POST /api/agy-mode/config` 都可写。
+- **新会话默认**：`agy-planner-config` 行的 volatile 字段 `enabledByDefault`（默认 `false`），对所有宿主会话模式一视同仁。插件页「默认启用策略」、快捷配置弹窗和 `POST /api/agy-mode/config` 都可写。
 - **单会话覆盖**：`state-store.js` 以加法字段 `activation`（`rootId → boolean`，200 root LRU）持久化，`config-runtime.js` 的 `agyRuntimeState` 暴露 `getActivation/setActivation/clearActivation/onActivationChange`。子会话通过 `parentSession` 链归到任务根继承同一份激活态。
-- **解析优先级**：`resolveSessionActive(rootId, preset, defaults)`：会话显式开关（`source: 'session'`）> 预设默认（`preset-default`）> 全局默认（`global-default`）。`GET/POST /api/agy-mode/config` 返回 `active`、`activeSource` 并保留 `preset` 字段；编排快照同样携带 `active` / `activeSource` / `preset`。
-- **预设切换不丢激活**：`config-runtime.js` 监听 `session/event` 的 `agent-preset/selected`；如果会话原本因 `defaultPresets` 而激活，而新预设不在名单里且没有显式覆盖，就写入 `true` 的会话覆盖，保证 Standard → PTC 等中途切换不丢失激活、路由、预算与闸门。显式关闭（`false`）永远不会被覆盖。
-- **旧状态文件**：没有 `activation` 字段的旧文档按空 Map 读取；`preset === 'agy'` 不再提供隐式激活，需显式开启或配置宿主预设默认启用。
+- **解析优先级**：`resolveSessionActive(rootId, preset, defaults)`：会话显式开关（`source: 'session'`）> 全局默认（`global-default`）；`preset` 参数仅为兼容保留，不再参与判定。`GET/POST /api/agy-mode/config` 返回 `active`、`activeSource` 并保留 `preset` 字段；编排快照同样携带 `active` / `activeSource` / `preset`。
+- **与宿主模式无关**：激活不再读取宿主预设，也不监听预设切换；Session I/O 与单会话覆盖保持不变。显式开关（`true`/`false`）始终优先于新会话默认。
+- **旧状态文件**：没有 `activation` 字段的旧文档按空 Map 读取；`preset === 'agy'` 不再提供隐式激活，需显式开启或打开新会话默认启用。
 
 ## 非侵入式动态系统提示词（ARCH-04）
 
@@ -70,9 +70,9 @@ v1.1.0 起 `cordis.patch.yml` 只在 Host/profile 层插入两行，不再声明
 
 - **胶囊**：首页 `conversation.hero.options` 与会话标题栏 `conversation.session.header.actions` 在所有宿主模式下都渲染 `agy` 胶囊。未开启时是低调的灰态 `agy · 关`（`agy-pill-off`），点击即写入本会话 `active: true`；开启后高亮（`agy-pill-on`），点击打开快捷配置，并在右侧显示 `◈ 编排` 入口。
 - **`/agy`**：`available` 恒为真，所有模式可用；首项「开启 / 关闭本会话反重力协同」，开启态继续提供编排面板、三档模型与子代理开关；未开启时只保留开关、环境自检与完整配置入口。
-- **快捷配置弹窗**：新增「本会话开启反重力协同」开关（只在切换时写 `sessionActive` 覆盖）与全局默认/按预设默认策略（全局保存或勾选「同时存为全局默认」时写入）；并显示当前激活来源。
-- **插件页**：新增「默认启用策略」区块，通过配置表单写 `enabledByDefault` 与 `defaultPresets`；`settings/document-updated` 事件触发 Host 运行时重新解析并同步在线 Agent 的工具可见性。
-- **POST 写入路径**：`active`（会话或全局，取决于 `scope`）、`sessionActive`（`true`/`false`/`null` 清除）、`clearActive`、`activation: { enabledByDefault, defaultPresets }`、`clearSession` 语义彼此分离，互不误伤。
+- **快捷配置弹窗**：新增「本会话开启反重力协同」开关（只在切换时写 `sessionActive` 覆盖）与全局新会话默认开关（全局保存或勾选「同时存为全局默认」时写入）；并显示当前激活来源。
+- **插件页**：新增「默认启用策略」区块，通过配置表单写 `enabledByDefault`；`settings/document-updated` 事件触发 Host 运行时重新解析并同步在线 Agent 的工具可见性。
+- **POST 写入路径**：`active`（会话或全局，取决于 `scope`）、`sessionActive`（`true`/`false`/`null` 清除）、`clearActive`、`activation: { enabledByDefault }`、`clearSession` 语义彼此分离，互不误伤。
 
 ## 开工：先沿用默认配置，只在需要时提问
 
@@ -295,7 +295,7 @@ v1.4.0 ~ v1.8.0 的发版说明已归档至 [archive/release-history.md](./archi
 
 reader 上还挂了 `.delegation()`、`.behavior()`、`.preflight()`、`.reviewPolicy()`、`.guardrails()`、`.cli()`、`.repo()`、`.activation()`、`.all()`，这样预算、预检、自适应策略、软上限、CLI 联动、仓库策略与激活默认通过同一个对象到达，而老调用方用的 `agyModeDefaults(tier)` 形状不变。
 
-配置行还会监听 `settings/document-updated` 事件：插件页通过配置表单写入 `enabledByDefault` / `defaultPresets` 后，Host 运行时通知规划器重新同步在线 Agent 的工具可见性与下一轮提示词。
+配置行还会监听 `settings/document-updated` 事件：插件页通过配置表单写入 `enabledByDefault` 后，Host 运行时通知规划器重新同步在线 Agent 的工具可见性与下一轮提示词。
 
 ### 为什么根条目是配置行
 
